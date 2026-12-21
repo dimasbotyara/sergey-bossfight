@@ -58,7 +58,7 @@ def test_intro_plays_sketchbook_and_three_choices_then_boss_track(app):
     assert type(app.scene).__name__ == "BattleScene"
     assert app.music.current_track == "anya"
     assert "fireflies" in app.music.anya_path.name
-    assert app.profile.is_unlocked("polite_choice"), "вежливый ответ idx=2 должен давать ачивку polite_choice"
+    assert not app.profile.is_unlocked("polite_choice")
     assert not app.profile.is_unlocked("skip_dialogue")
     assert app.session.last_intro_choice == 2
 
@@ -81,7 +81,7 @@ def test_intro_rude_choice_unlocks_rude_ach_and_famsul_track(app):
     assert type(app.scene).__name__ == "BattleScene"
     assert app.music.current_track == "famsul"
     assert "demons_shot" in app.music.famsul_path.name
-    assert app.profile.is_unlocked("rude_choice")
+    assert not app.profile.is_unlocked("rude_choice")
 
 
 def test_intro_escape_skip_unlocks_skip_dialogue_and_enters_battle(app):
@@ -91,7 +91,7 @@ def test_intro_escape_skip_unlocks_skip_dialogue_and_enters_battle(app):
     press_key(app, pygame.KSCAN_ESCAPE)
     step(app, 4)
     assert type(app.scene).__name__ == "BattleScene"
-    assert app.profile.is_unlocked("skip_dialogue")
+    assert not app.profile.is_unlocked("skip_dialogue")
 
 
 def test_return_to_main_menu_after_battle_restores_sketchbook(app):

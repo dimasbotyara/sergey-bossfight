@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pygame
 
-from game.core.config import CANVAS_H, CANVAS_W, FPS, MODE_ANYA, MODE_FAMSUL, get_data_dir
+from game.core.config import CANVAS_H, CANVAS_W, FPS, MODE_ANYA, MODE_FAMSUL, get_data_dir, asset
 from game.core.fonts import FontManager
 from game.core.input_state import InputState
 from game.core.save_manager import ProfileData
@@ -69,6 +69,12 @@ class App:
         # Окно и холст:
         sz = screen_size or (CANVAS_W, CANVAS_H)
         flags = 0
+        icon_path = asset("icon", "game_icon.png")
+        if icon_path.exists():
+            try:
+                pygame.display.set_icon(pygame.image.load(str(icon_path)))
+            except pygame.error:
+                pass
         self.screen = pygame.display.set_mode(sz)
         self._blit_rect = self._compute_blit_rect()
         pygame.display.set_caption("Сергей Боссфайт — димас ботяра против Сергея")

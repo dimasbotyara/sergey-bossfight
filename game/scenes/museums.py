@@ -290,8 +290,8 @@ class VladMuseumScene(BaseScene):
         self._load_thumb()
 
         self.open_loud_btn = Button((596, 520, 314, 50), "Смотреть z.mp4", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
-        self.invite_btn = Button((924, 520, 316, 50), "Пригласить Влада в следующий бой!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
-        self.battle_now_btn = Button((596, 582, 644, 48), "Сразу в бой с Фам Суль — Влад залетит на 5-й секунде!", self.invite_and_fight, style="accent", font_size=15, button_id="vlad_fight_now")
+        self.invite_btn = Button((924, 520, 316, 50), "Подготовить Влада к вызову!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
+        self.battle_now_btn = Button((596, 582, 644, 48), "Сразу в бой с Фам Суль — вызови Влада по V!", self.invite_and_fight, style="accent", font_size=15, button_id="vlad_fight_now")
 
         # Кнопки модалки:
         self.mod_ok = Button((344, 486, 290, 54), "Я готов — включай!", self.start_vlad_video, style="danger", font_size=17, button_id="vlad_mod_ok")
@@ -344,7 +344,7 @@ class VladMuseumScene(BaseScene):
         self.app.profile.data["vlad_unlocked"] = True
         self.app.profile.save()
         self.app.sounds.play_synth("ui_toggle", volume=0.9)
-        self._say("Влад приглашён! В следующем бою (любого режима!) он прибудет на 5-й секунде через z.mp4 и бьёт Сергея.")
+        self._say("Влад готов! В бою вызови его клавишей V или кнопкой на экране.")
 
     def invite_and_fight(self) -> None:
         self.app.session.vlad_ready_for_battle = True
@@ -400,7 +400,7 @@ class VladMuseumScene(BaseScene):
             surf, fm.current(14),
             "Влад присылает в Telegram клип z.mp4 и подключается в войс. В нашей игре он союзник игрока: его звук бьёт Сергея на 120 урона и сбивает боссу дыхание!\n"
             "В бою позвать Влада можно кнопкой «Влад» на левом краю HUD или клавишей V (по скан-коду; в русской раскладке — «М»).\n"
-            "Без приглашения в бою Фам Суль Влад иногда приходит сам на 38–62-й секунде. А если пригласить его в этом музее — прилетит в ЛЮБОЙ бой на 5-й секунде со звуком!",
+            "Влад не приходит сам: позови его клавишей V или кнопкой в интерфейсе боя.",
             (lp.x + 18, info_y), lp.w - 36, color=(234, 242, 255), line_height=19, max_lines=14)
 
         # Правая часть: z.mp4 — превью настоящего кадра, характеристики и кнопки:
@@ -435,7 +435,7 @@ class VladMuseumScene(BaseScene):
                         (warn.x + 12, warn.y + 9), warn.w - 24, color=(255, 244, 214), line_height=19, max_lines=4)
 
         ready = self.app.profile.data.get("vlad_unlocked", False)
-        st_msg = f"Статус Влада: {'готов! В любой бой придёт на 5-й секунде (и по клавише V)' if ready else 'ждёт приглашения — пригласи здесь или нажми V в бою'}"
+        st_msg = f"Статус Влада: {'готов! Вызови клавишей V или кнопкой в бою' if ready else 'ждёт приглашения — пригласи здесь или нажми V в бою'}"
         draw_text(surf, fit_font(fm, st_msg, 13, rp.w - 40, bold=True), st_msg,
                   (rp.x + 20, 492), (130, 248, 168) if ready else (216, 224, 246))
 

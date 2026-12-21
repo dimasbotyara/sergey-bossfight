@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""52 достижения с понятными русскими описаниями, категориями и наградами."""
+"""Достижения с понятными русскими описаниями, категориями и наградами."""
 from __future__ import annotations
 
 from game.data.codex_data import CODEX_LIST
@@ -85,12 +85,6 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Чат и мемы", emote="nerd", secret=False, target=20, reward="Ди-джей из войса"),
     dict(id="cursors_220", title="Мышиный король", desc="Открыть полную сетку всех 220 курсоров в Музее курсоров.",
          category="Чат и мемы", emote="amazed", secret=False, target=220, reward="Мышиный король"),
-    dict(id="skip_dialogue", title="Меньше слов!", desc="Пропустить стартовый диалог перед боем.",
-         category="Чат и мемы", emote="mouth-zip", secret=False, target=1, reward="Молчун"),
-    dict(id="polite_choice", title="Попробовать по-хорошему", desc="Выбрать вежливый вариант ответа перед боем.",
-         category="Чат и мемы", emote="hug", secret=False, target=1, reward="Дипломат от бога"),
-    dict(id="rude_choice", title="Сам начал, сам получил", desc="Ответить Сергею максимально дерзко перед боем.",
-         category="Чат и мемы", emote="veryangryswearing", secret=False, target=1, reward="Сломал цензуру"),
     dict(id="ending_1", title="Одна история закрыта", desc="Увидеть любую концовку после победы.",
          category="Концовки и кодекс", emote="yay", secret=False, target=1, reward="Автор сценария? Нет"),
     dict(id="ending_3", title="Три версии реальности", desc="Открыть 3 разные концовки из 6.",

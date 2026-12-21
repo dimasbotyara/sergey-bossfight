@@ -284,10 +284,9 @@ class BattleScene:
         self._laser_zones: list[dict] = []  # заполняется каждый кадр для отрисовки и тестов {x1,y1,x2,y2,eyes:..., active:bool}
         self._air_raid_running = False
         self._vlad_banner_t = 0.0
-        self.vlad_called = bool(getattr(app.session, "vlad_ready_for_battle", False))
-        self._vlad_auto_timer = 5.0 if self.vlad_called else -1.0
-        if self.vlad_called:
-            app.session.vlad_ready_for_battle = False
+        self.vlad_called = False
+        # Приглашение больше не запускает автоматический приход.
+        app.session.vlad_ready_for_battle = False
 
         # Субтитры/дропы/финал:
         self._was_in_drop = False
@@ -543,13 +542,6 @@ class BattleScene:
             if self.roulette_auto_timer <= 0.0:
                 self.start_roulette(by_player=False)
 
-        # Влад прибывает автоматически, если игрок смотрел z.mp4 в музее Влада прямо перед боем:
-        if self._vlad_auto_timer > 0:
-            self._vlad_auto_timer -= dt
-            if self._vlad_auto_timer <= 0 and not getattr(self, "_vlad_arrived", False):
-                self._vlad_arrived = True
-                self.trigger_vlad_voice(loud=True)
-
         # Хоткей V — Влад прилетает в войс:
         if inp.scancode_pressed(pygame.KSCAN_V):
             self.trigger_vlad_voice(loud=True)
@@ -558,14 +550,6 @@ class BattleScene:
         self._handle_direct_mouse_interactions(inp)
 
         # Слои симуляции боя:
-        # Влад залетает в войс прямо в бою: либо раньше по приглашению из музея Влада, либо раз за бой по расписанию!
-        if not getattr(self, "_vlad_timers_init", False):
-            self._vlad_timers_init = True
-            self._vlad_scheduled_at = self.rng.uniform(38.0, 62.0)
-        if not getattr(self, "_vlad_natural_done", False) and self.battle_time >= self._vlad_scheduled_at and self.roulette is None and self.tiktok is None:
-            self._vlad_natural_done = True
-            self.trigger_vlad_voice(loud=False)
-
         self._update_player(dt, inp)
         if self.state != "fight":
             return
@@ -828,7 +812,7 @@ class BattleScene:
                     "kind": "heart", "from_player": True, "reflected": False,
                     "x": self.player_pos.x, "y": self.player_pos.y - 78,
                     "vx": math.cos(a) * 790.0, "vy": math.sin(a) * 790.0,
-                    "r": 17.0, "dmg": 34.0, "life": 3.9, "spin": 0.0,
+                    "r": 17.0, "dmg": 5.5, "life": 3.9, "spin": 0.0,
                 })
                 self.app.profile.add_stat("shots_fired", 1, save=False)
             self.app.sounds.play_synth("shot_heart", volume=0.9, cooldown=0.08)
@@ -847,7 +831,7 @@ class BattleScene:
     def do_slash(self) -> bool:
         if self.slash_cd > 0 or not self._spend_ability(0):
             return False
-        self.slash_cd = 0.42 if self.femboy_timer <= 0 else 0.30
+        self.slash_cd = 0.42 if self.femboy_timer <= 0 else 2.5
         self.app.profile.add_stat("melee_swings", 1, save=False)
         self.app.sounds.play_synth("slash", volume=0.9, cooldown=0.1)
 
@@ -883,7 +867,7 @@ class BattleScene:
 
         # 3) Дуга бьёт Сергея и ломает ящики/бочки (ТОЛЬКО если не пытались бить компаньонку):
         if not comp_d:
-            dmg = 40.0 if self.femboy_timer <= 0 else 92.0
+            dmg = 40.0 if self.femboy_timer <= 0 else 44.0
             bp = self.boss_pos - self.player_pos
             if bp.length() <= reach + BOSS_RADIUS * 0.6 and abs(self._ang_diff(math.atan2(bp.y, bp.x), ang)) <= half_cone:
                 self.damage_boss(dmg, reflected=False, crit=False)
@@ -2484,7 +2468,7 @@ class BattleScene:
         self._music_paused_by_world = True
         self.say("Сергей", "Так, видосы посмотрели — продолжаем получать! Сюда иди!", ["laughing", "wink"], life=3.5)
 
-    def trigger_vlad_voice(self, loud: bool = False) -> bool:
+    def trigger_vlad_voice(self, loud: bool = False, *, deal_damage: bool = True) -> bool:
         """Влад залетает в голосовой канал прямо в бою: его стикер на поляне и звуковая помощь димасу."""
         cd = float(getattr(self, "_vlad_cd", 0.0))
         if cd > 0.0:
@@ -2499,9 +2483,10 @@ class BattleScene:
         if v_entry.get("audio"):
             self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=5000)
         # Влад с разбегу даёт боссу звуковой фейл-вжух в наушник:
-        self.boss_stun = max(self.boss_stun, 1.4)
-        if self.boss_hp > 0:
-            self.damage_boss(120.0, crit=True, source="vlad")
+        if deal_damage:
+            self.boss_stun = max(self.boss_stun, 1.4)
+            if self.boss_hp > 0:
+                self.damage_boss(120.0, crit=True, source="vlad")
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (120, 235, 255), 10))
         self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
         self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
@@ -3877,7 +3862,7 @@ class BattleScene:
         draw_round_panel(surf, self.vlad_badge_rect, fill=(26, 28, 52), border=(120, 235, 255) if vlad_cd <= 0 else (100, 110, 140), radius=10, width=2, shadow=True)
         vs = pygame.transform.smoothscale(self.app.assets.vlad_sticker, (60, 60))
         surf.blit(vs, (self.vlad_badge_rect.x + 8, self.vlad_badge_rect.y + 6))
-        vtxt = "Влад в войс! [V]" if vlad_cd <= 0 else f"Влад занят ({int(vlad_cd)}с)"
+        vtxt = "Влад готов! [V] / клик" if vlad_cd <= 0 else f"Влад: перезарядка {math.ceil(vlad_cd)} с"
         draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (140, 238, 255))
         draw_text(surf, fm.get("pixeloid", 12), "Звук Влада · урон + стан боссу", (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 

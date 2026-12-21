@@ -60,7 +60,7 @@ def test_tutorial_femboy_appearance_and_heart_shot(app, monkeypatch):
 def test_tutorial_information_cards_are_explicit_and_do_not_spawn_companions(app):
     b = app.start_tutorial()
     infos = [(i, item) for i, item in enumerate(STAGES) if item[3] == 'info']
-    assert any('Влад' in item[0] and '28' in item[1] for _, item in infos)
+    assert any('Влад' in item[0] and '28' in item[1] and item[3] == 'vlad' for item in STAGES)
     assert any('трезвость' in item[1].lower() and 'вода' in item[1].lower() for _, item in infos)
     for i, _ in infos:
         b.stage = i

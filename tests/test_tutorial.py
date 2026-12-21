@@ -92,6 +92,7 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     monkeypatch.setattr(b, 'mouse_world_pos', lambda: (b.player_pos.x + 500, b.player_pos.y))
     mouse(app, 3)
     assert p['reflected'] and STAGES[b.stage][3] == 'parry'
+    assert p in b.projectiles  # отражённый снаряд не исчезает при переходе цели
     b.projectiles.clear()
     p = b._spawn_enemy_proj('orb', b.player_pos.x + 65, b.player_pos.y, 0, 0)
     p['age'] = .5
@@ -110,6 +111,15 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     assert STAGES[b.stage][3] == 'pickup' and b.femboy_timer > 0
     b.player_pos.update(b._target_pickup['x'], b._target_pickup['y'])
     app.step(.016)
+    assert STAGES[b.stage][3] == 'health_pickup'
+    before_hp = b.player_hp
+    b.player_pos.update(b._target_pickup['x'], b._target_pickup['y'])
+    app.step(.016)
+    assert b.player_hp == before_hp + 20
+    assert STAGES[b.stage][3] == 'vlad'
+    hp_boss = b.boss_hp
+    tap(app, pygame.K_v, pygame.KSCAN_V)
+    assert b.boss_hp == hp_boss and b._vlad_active_t > 0
     while STAGES[b.stage][3] == 'info':
         app.input.mouse_pos = b.next_btn.rect.center
         mouse(app, 1)

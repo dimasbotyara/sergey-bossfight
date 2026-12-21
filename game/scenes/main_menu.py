@@ -16,6 +16,7 @@ import pygame
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL, DIFFICULTIES, DIFFICULTY_LABELS
 from game.data.codex_data import CODEX_LIST
+from game.data.achievements import ACHIEVEMENT_DEFS
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.scenes.common import BaseScene, draw_bg
@@ -65,7 +66,7 @@ class MainMenuScene(BaseScene):
 
         items = [
             (f"Кодекс атак Сергея ({len(CODEX_LIST)})", "codex"),
-            ("Достижения (52)", "achievements"),
+            (f"Достижения ({len(ACHIEVEMENT_DEFS)})", "achievements"),
             ("Музей Сергея (17 стикеров)", "sergey"),
             ("Музей курсоров (220)", "cursors"),
             ("Галерея концовок (6)", "endings"),
@@ -289,7 +290,7 @@ class MainMenuScene(BaseScene):
         c_ach = self.app.profile.unlocked_achievements_count()
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
-        line_prog = f"Ачивки {c_ach}/52 · Кодекс {c_cod}/{len(CODEX_LIST)} · Концовки {c_end}/6"
+        line_prog = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)} · Кодекс {c_cod}/{len(CODEX_LIST)} · Концовки {c_end}/6"
         draw_text(surf, fm.current(14, bold=True), line_prog, (rp.centerx, 573), (185, 236, 255), anchor="center")
 
         # Подсказка «окакъ» — ВНИЗУ правой панели ПОД кнопкой сложности (difficulty_btn y=606..648, подсказка y=662):
