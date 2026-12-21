@@ -102,9 +102,17 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     tap(app, pygame.K_e, pygame.KSCAN_E)
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
-    assert STAGES[b.stage][3] == 'pickup'
+    assert STAGES[b.stage][3] == 'ult_attack'
+    assert b.femboy_timer > 0
+    mouse(app, 1)
+    assert STAGES[b.stage][3] == 'ult_attack' and b.femboy_timer > 0
+    for _ in range(12): app.step(.1)
+    assert STAGES[b.stage][3] == 'pickup' and b.femboy_timer > 0
     b.player_pos.update(b._target_pickup['x'], b._target_pickup['y'])
     app.step(.016)
+    while STAGES[b.stage][3] == 'info':
+        app.input.mouse_pos = b.next_btn.rect.center
+        mouse(app, 1)
     assert STAGES[b.stage][3] == 'finish'
     assert app.profile.data == real_profile
     app.draw()
@@ -145,7 +153,7 @@ def test_projectile_gate_wrong_action_and_boundary_pickup(app):
     assert b._reflect_projectile(p)
     b._in_slash = False
     assert b.stage_reflections == 0
-    b.stage = 7
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'ult_attack')
     b.player_pos.update(1200, 0)
     b._next_stage()
     point = pygame.Vector2(b._target_pickup['x'], b._target_pickup['y'])

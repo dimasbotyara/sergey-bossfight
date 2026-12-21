@@ -180,9 +180,10 @@ class SubtitleRenderer:
     def _font_for(self, size: int) -> pygame.font.Font:
         if size in self._font_cache:
             return self._font_cache[size]
-        # Субтитры — без стиля: стандартный рендер шрифта (Pixeloid или DejaVuSans как бэкап).
-        f = None
-        if self.font_manager is not None:
+        # Fira Code для оригинала и перевода; шрифт интерфейса остаётся независимым.
+        path = asset("fonts", "fira-code", "FiraCode-VF.ttf")
+        f = pygame.font.Font(str(path), size) if path.exists() else None
+        if f is None and self.font_manager is not None:
             f = self.font_manager.get("pixeloid", size)
         if f is None:
             f = pygame.font.Font(None, size)

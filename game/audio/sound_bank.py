@@ -412,7 +412,7 @@ class SoundBank:
         """Ставит звук видео из `assets/generated/videos/audio/*.ogg` на CH_VIDEO.
 
         `audio_rel == None` (например `homelander`) -> ЗВУКА НЕТ вообще (канал гарантированно тихий!).
-        Для `loud=True` (`friend-vlad/z.mp4`) не снижаем громкость вниз (ставим максимум 1.0 или по master).
+        Исходно громкую дорожку Влада (`loud=True`) дополнительно приглушаем; учитываются обе настройки громкости.
         """
         if self.available:
             self._chan(CH_VIDEO).stop()
@@ -429,10 +429,7 @@ class SoundBank:
                 self._sounds[key] = snd
             except pygame.error:
                 return
-        if loud:
-            vol = max(0.95, min(1.0, float(volume))) if self.settings is None else max(0.95, min(1.0, float(self.settings.get("master_volume", 0.85)) * 1.18))
-        else:
-            vol = max(0.0, min(1.0, float(volume) * self._category_vol("video")))
+        vol = max(0.0, min(1.0, float(volume) * self._category_vol("video") * (0.4 if loud else 1.0)))
         ch = self._chan(CH_VIDEO)
         ch.set_volume(vol)
         ch.play(snd, loops=0, maxtime=max_ms)

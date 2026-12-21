@@ -23,8 +23,12 @@ STAGES = (
     ('Щит', 'Включи щит: он поглощает часть урона, но тратит ману.', 'Сергей: «Защищайся!»', 'shield'),
     ('Телепорт', 'Используй телепорт, чтобы быстро переместиться и ненадолго стать неуязвимым.', 'Сергей: «Куда пропал?!»', 'blink'),
     ('Особая форма', 'Активируй фембой-прилив: выстрелы станут веером сердечек, а мана восстанавливается быстрее.', 'Сергей: «Вот это превращение!»', 'ult'),
+    ('Выстрел в форме', 'Пока действует фембой-прилив, выстрели: вместо одного снаряда полетит веер сердечек.', 'Сергей: «Сразу три?!»', 'ult_attack'),
     ('Зелье маны', 'Подбери зелье на земле. В бою сердечки восстанавливают здоровье.', 'Сергей: «Подбирай припасы!»', 'pickup'),
-    ('Готово!', 'В обычном бою следи за здоровьем и фазами Сергея. Не стреляй по компаньонкам. С Фам Суль следи за трезвостью: вода её восстанавливает.', 'Сергей: «Теперь ты готов!»', 'finish'),
+    ('Влад в войсе', 'В обычном бою V вызывает Влада: он наносит Сергею 120 урона и оглушает его. Повторный вызов доступен через 28 секунд.', 'Сергей: «Только не Влад!»', 'info'),
+    ('Компаньонки', 'В бою с Аней или Фам Суль не стреляй по компаньонке: Сергей перехватит попадание. У каждой свои механики.', 'Сергей: «Не трогай их!»', 'info'),
+    ('Трезвость и видео', 'С Фам Суль следи за трезвостью: вода восстанавливает её и лечит. Тикток ставит бой на паузу; пропуск доступен через 10 секунд.', 'Сергей: «Воду не забывай!»', 'info'),
+    ('Готово!', 'Следи за здоровьем, маной и атаками Сергея. Удачи в настоящем бою!', 'Сергей: «Теперь ты готов!»', 'finish'),
 )
 
 
@@ -41,6 +45,7 @@ class TutorialScene(BattleScene):
         self.walked = 0.0
         self.stage_hits = 0
         self.stage_reflections = 0
+        self.stage_femboy_shots = 0
         self._in_slash = False
         self.shot_timer = 1.0
         self.completed = False
@@ -50,6 +55,7 @@ class TutorialScene(BattleScene):
         self._training_achievements = AchievementService(self._training_profile)
         self.resume_btn = Button((450, 320, 380, 50), 'Продолжить', self.resume_tutorial, style='primary', button_id='tutorial_resume')
         self.exit_btn = Button((450, 382, 380, 50), 'В главное меню', self.exit_tutorial, style='dark', button_id='tutorial_exit')
+        self.next_btn = Button((1000, 450, 250, 46), 'Далее', self._next_stage, style='primary', font_size=16, button_id='tutorial_resume')
         self.finish_btn = Button((1000, 450, 250, 46), 'Завершить обучение', self.finish_tutorial, style='primary', font_size=16, button_id='tutorial_yes')
 
     def enter(self):
@@ -83,6 +89,13 @@ class TutorialScene(BattleScene):
     def _hurt_player(self, amount, source=''):
         return False
 
+    def try_shoot_mana(self, target_pos=None):
+        is_femboy = self.femboy_timer > 0
+        result = super().try_shoot_mana(target_pos)
+        if result and is_femboy and STAGES[self.stage][3] == 'ult_attack':
+            self.stage_femboy_shots += 1
+        return result
+
     def do_slash(self):
         self._in_slash = True
         try:
@@ -103,6 +116,7 @@ class TutorialScene(BattleScene):
         self.stage_time = 0
         self.stage_hits = 0
         self.stage_reflections = 0
+        self.stage_femboy_shots = 0
         self.shot_timer = .8
         self.projectiles.clear()
         self.parry_timer = 0
@@ -110,8 +124,9 @@ class TutorialScene(BattleScene):
         if STAGES[self.stage][3] == 'ult':
             self.femboy_timer = 0
             self.ult_cd = 0
+        if STAGES[self.stage][3] == 'ult_attack':
+            self.shot_cd = 0
         if STAGES[self.stage][3] == 'pickup':
-            self.femboy_timer = 0
             offset = -self.player_pos.normalize() * 120 if self.player_pos.length_squared() > 1 else pygame.Vector2(120, 0)
             target = clamp_to_arena(self.player_pos + offset, margin=80)
             target = clamp_to_arena(self.arena.push_out(target, 35), margin=80)
@@ -137,6 +152,8 @@ class TutorialScene(BattleScene):
         if self.paused:
             handle_buttons([self.resume_btn, self.exit_btn], self.app)
             return
+        if STAGES[self.stage][3] == 'info' and handle_buttons([self.next_btn], self.app):
+            return
         if self.stage == len(STAGES) - 1 and handle_buttons([self.finish_btn], self.app):
             return
         self.time += dt
@@ -145,6 +162,9 @@ class TutorialScene(BattleScene):
         self.app.music.update(dt)
         self.camera.setup_surface(self.app.canvas)
         stage = STAGES[self.stage][3]
+        if stage == 'ult_attack':
+            # Дадим время разглядеть форму и попробовать выстрел без ограничения таймером.
+            self.femboy_timer = max(self.femboy_timer, 3.0)
         old_pos = self.player_pos.copy()
         before = (self.dash_cd, self.shield_timer, self.blink_cd, self.femboy_timer)
         real_profile, real_achievements = self.app.profile, self.app.achievements
@@ -178,6 +198,7 @@ class TutorialScene(BattleScene):
             'shield': before[1] <= 0 and self.shield_timer > 0,
             'blink': before[2] <= 0 and self.blink_cd > 0,
             'ult': before[3] <= 0 and self.femboy_timer > 0,
+            'ult_attack': self.stage_femboy_shots > 0 and self.stage_time >= 1.0,
             'pickup': self._target_pickup not in self.pickups if stage == 'pickup' else False,
         }
         if checks.get(stage, False):
@@ -202,12 +223,14 @@ class TutorialScene(BattleScene):
         draw_text(surf, fm.current(14, bold=True), f'ЦЕЛЬ  {self.stage + 1}/{len(STAGES)}', (1000, 146), th['accent2'])
         draw_text_lines(surf, fm.current(20, bold=True), title, (1000, 177), 246, color=th['text'], line_height=25, max_lines=2)
         draw_text_lines(surf, fm.current(15), desc, (1000, 230), 246, color=th['text'], line_height=22, max_lines=8)
-        if action in self.app.settings.bindings:
-            labels = [InputState.describe_binding(b) for b in self.app.settings.bindings[action]]
+        binding_action = 'attack' if action == 'ult_attack' else action
+        if binding_action in self.app.settings.bindings:
+            labels = [InputState.describe_binding(b) for b in self.app.settings.bindings[binding_action]]
             draw_text_lines(surf, fm.current(14, bold=True), 'Кнопка: ' + ', '.join(labels), (1000, 402), 246, color=th['accent2'], line_height=20, max_lines=2)
         elif action == 'move':
             labels = [InputState.describe_binding(self.app.settings.bindings[k][0]) for k in ('up', 'left', 'down', 'right')]
             draw_text_lines(surf, fm.current(13, bold=True), ', '.join(labels), (1000, 402), 246, color=th['accent2'], line_height=20, max_lines=2)
+        if action == 'info': draw_buttons(surf, [self.next_btn], self.app)
         if action == 'finish': draw_buttons(surf, [self.finish_btn], self.app)
         draw_round_panel(surf, (290, 610, 640, 64), fill=th['bg'], border=th['border'], radius=12, width=2, shadow=True)
         draw_text_lines(surf, fm.current(17), dialogue, (310, 629), 600, color=th['text'], line_height=22, max_lines=2)
