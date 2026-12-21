@@ -44,7 +44,7 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "vortex_67",
 )
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -108,8 +108,10 @@ CODEX_LIST: list[dict] = [
     dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
     dict(id="famsul_corks", title="Пробки Пандемониума", hint="Фам Суль выстреливает пробками шампанского: они отскакивают от края круглой арены до 10 раз! Читай отскоки по кругу или отбивай пробку парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="yay"),
-    dict(id="cork_salute", title="Салют пробок по дропу", hint="Только под DEMON'S SHOT и строго по таймингу песни: на стартах дропов Фам Суль выпускает ровно ТРИ пробки шампанского веером. Каждая отскакивает от края круглой арены до 10 раз! Читай рикошеты или отбивай пробки парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="yay"),
+    dict(id="cork_salute", title="Салют гигантских пробок по дропу", hint="Только под DEMON'S SHOT и строго по таймингу песни: на стартах дропов Фам Суль выпускает ровно ТРИ гигантские пробки веером — каждая в 5 раз крупнее обычной, с хитбоксом радиуса 50 и уроном 30! Каждая отскакивает от края круглой арены до 10 раз. Читай рикошеты или отбивай пробки парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="yay"),
     dict(id="lemonade_flood", title="Лимонадный потоп", hint="Под бас DEMON'S SHOT Сергей заливает поляну ОГРОМНЫМИ лужами лимонада. Внутри не бьют по HP — они забирают ТРЕЗВОСТЬ: хмель растёт, пока стоишь в луже. Видишь жёлтый круг с предупреждением — выходи!", sticker="withlemon", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="gross"),
+    dict(id="countdown_slams", title="Три — два — один: удар по биту", hint="За 2 секунды до дропа DEMON'S SHOT Фам Суль отсчитывает три удара по арене. Золотой круг и цифра показывают следующую точку: уходи из неё за 0,48с до взрыва! Ивент только по скрипту песни, не выпадает случайно.", sticker="scaryface", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="yay"),
+    dict(id="rave_spiral", title="Неоновый рейв-спираль", hint="На финальном рейве DEMON'S SHOT Сергей запускает две разноцветные спирали орбов от себя. Следи за вращением и двигайся по дуге; все орбы можно отбить парированием [R]. Только по таймкоду 3:52, вне случайной ротации.", sticker="lasers3", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="evil"),
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}

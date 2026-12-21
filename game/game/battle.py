@@ -343,6 +343,7 @@ class BattleScene:
         # Кэши для быстрого рендера пиксельных снарядов и вращающихся голов:
         self._bullet_surf_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._ship_rot_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._cork_rot_cache: dict[tuple[bool, int], pygame.Surface] = {}
         self._head_spin_surf: list[pygame.Surface] = []
         hb = app.assets.famsul_head_base
         for k in range(24):
@@ -1418,6 +1419,10 @@ class BattleScene:
         """Запускает конкретную атаку Сергея/компаньона по её id кодекса."""
         if att_id not in ALL_CODEX_IDS:
             return False
+        # Скриптовые ивенты DEMON'S SHOT никогда не запускаются против Ани:
+        if att_id in ("cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral") \
+                and self.mode != MODE_FAMSUL:
+            return False
 
         # Отметка в кодексе при РЕАЛЬНОМ применении (перехват `companion_intercept` тоже отмечается в момент перехвата):
         self.discover(att_id)
@@ -1788,13 +1793,18 @@ class BattleScene:
             self.boss_stem = "tryingnottolaugh"
             origin = self.companion_pos if self.mode == MODE_FAMSUL else self.boss_pos
             aim0 = math.atan2(p.y - origin.y, p.x - origin.x)
+            perp = pygame.Vector2(-math.sin(aim0), math.cos(aim0))
             for off in (-0.22, 0.0, 0.22):
                 aim = aim0 + off
+                # ГИГАНТСКИЕ пробки (спрайт 130×90, ровно в 5 раз больше старых 26×18):
+                # раздвинуты в веере уже на старте, чтобы не слипаться; каждая сносит 30 HP!
+                spawn = pygame.Vector2(origin.x, origin.y - 62) + perp * (off * 250.0)
                 pr = self._spawn_enemy_proj(
-                    "cork", origin.x, origin.y - 62,
+                    "cork", spawn.x, spawn.y,
                     math.cos(aim) * 360.0, math.sin(aim) * 360.0,
-                    r=12.0, dmg=13.0, life=13.0, from_famsul=(self.mode == MODE_FAMSUL))
+                    r=50.0, dmg=30.0, life=13.0, from_famsul=(self.mode == MODE_FAMSUL))
                 pr["bounces_left"] = 10
+                pr["giant"] = True
             self.app.sounds.play_synth("cork", volume=1.0)
             self.app.sounds.play_synth("sonic_boom", volume=0.55, cooldown=0.4)
             self.say("Фам Суль" if self.mode == MODE_FAMSUL else "Сергей",
@@ -1817,6 +1827,31 @@ class BattleScene:
             self._lemon_sign_t = 5.0
             self.say("Сергей", "Ещё по одному? Лимонадный потоп — трезвость прощай!", ["gross", "drunk"], life=3.4)
             self.perf = {"id": "lemonade_flood", "t": 0.0, "dur": 0.5}
+
+        elif att_id == "countdown_slams":
+            # Обратный отсчёт перед дропом: ТРИ удара по биту, каждый с честным телеграфом.
+            self.boss_stem = "scaryface"
+            self.fx.notice("ТРИ — ДВА — ОДИН!", (255, 210, 80), duration=1.35,
+                           sub="Уходи из отмеченного круга до удара!")
+            self.say("Фам Суль", "Три… два… один… ПОШЛИ!", ["yay", "drunk"], life=2.4)
+            self.app.sounds.play_synth("warn_beep", volume=0.9)
+            self.perf = {
+                "id": "countdown_slams", "t": 0.0, "dur": 1.9,
+                "next_slam": 0.08, "slams": 0,
+                "base_angle": self.rng.uniform(0.0, math.tau),
+            }
+
+        elif att_id == "rave_spiral":
+            # Финальный рейв: две неоновые спирали разноцветных орбов крутятся от Сергея.
+            self.boss_stem = "lasers3"
+            self.fx.notice("РЕЙВ-СПИРАЛЬ!", (255, 105, 225), duration=1.8,
+                           sub="Уходи с линии спиралей — яркие орбы можно парировать [R]!")
+            self.say("Сергей", "ФИНАЛЬНЫЙ РЕЙВ! Лови неоновую спираль!", ["evil", "yay"], life=3.0)
+            self.app.sounds.play_synth("laser_blue", volume=0.8)
+            self.perf = {
+                "id": "rave_spiral", "t": 0.0, "dur": 3.75,
+                "next_orb": 0.06, "shots": 0, "base_angle": 0.0,
+            }
 
         elif att_id == "anya_tomatoes":
             # Даже если кто-то вызывает вручную в кодексе — аня кидает помидоры (в режиме Ани она на арене):
@@ -1944,6 +1979,43 @@ class BattleScene:
                     self._spawn_enemy_proj("orb", b.x, b.y - 58, math.cos(a) * 225, math.sin(a) * 225, r=13.0, dmg=12.0, life=5.0)
             # Медленное вращение Сергея на месте:
             self.boss_stem = "nerd"
+
+        elif pid == "countdown_slams":
+            # Три телеграфируемых удара, строго поочерёдно: 3 → 2 → 1.
+            if pf["t"] >= pf["next_slam"] and pf["slams"] < 3:
+                wave = int(pf["slams"])
+                pf["slams"] += 1
+                pf["next_slam"] = pf["t"] + 0.57
+                angle = float(pf["base_angle"]) + wave * 2.15
+                offset = pygame.Vector2(math.cos(angle), math.sin(angle)) * (35.0 if wave == 0 else 105.0)
+                target = clamp_to_arena(p + offset, margin=112.0)
+                self.hazards.append({
+                    "kind": "countdown_slam", "x": target.x, "y": target.y,
+                    "t": 0.0, "warn_dur": 0.48, "r": 92.0, "dmg": 18.0,
+                    "count": 3 - wave, "exploded": False,
+                })
+                self.app.sounds.play_synth("warn_beep", volume=0.62, cooldown=0.1)
+
+        elif pid == "rave_spiral":
+            if pf["t"] >= pf["next_orb"] and pf["shots"] < 25:
+                pf["next_orb"] = pf["t"] + 0.14
+                pf["base_angle"] += 0.27
+                shot = int(pf["shots"])
+                pf["shots"] += 1
+                palette = ((255, 80, 190), (70, 225, 255), (255, 218, 78))
+                for arm in range(2):
+                    angle = pf["base_angle"] + arm * math.pi
+                    color = palette[(shot + arm * 2) % len(palette)]
+                    self._spawn_enemy_proj(
+                        "orb", b.x, b.y - 58,
+                        math.cos(angle) * 238.0, math.sin(angle) * 238.0,
+                        r=15.0, dmg=12.0, life=5.2, orb_color=color,
+                    )
+                if shot % 6 == 0:
+                    self.fx.waves.append(_make_wave(b.x, b.y - 58, 112.0, 0.28, palette[shot % 3], 5))
+                    self.camera.add_shake(1.2, 0.14)
+                self.app.sounds.play_synth("laser_blue", volume=0.34, cooldown=0.16)
+            self.boss_stem = "lasers3"
 
         elif pid == "charge_dash":
             if pf["t"] < pf["windup"]:
@@ -2130,7 +2202,7 @@ class BattleScene:
                 origin = self.companion_pos if self.mode == MODE_FAMSUL else self.boss_pos
                 aim = math.atan2(p.y - origin.y, p.x - origin.x) + (pf["spawned"] % 3 - 1) * 0.28
                 pr = self._spawn_enemy_proj("cork", origin.x, origin.y - 62, math.cos(aim) * 320, math.sin(aim) * 320,
-                                            r=12.0, dmg=13.0, life=9.0, from_famsul=(self.mode == MODE_FAMSUL))
+                                            r=14.0, dmg=13.0, life=9.0, from_famsul=(self.mode == MODE_FAMSUL))
                 pr["bounces_left"] = 10   # отскоки от края круглой арены — по-честному до десяти!
 
         elif pid == "boss_landing":
@@ -2419,7 +2491,8 @@ class BattleScene:
                 continue
             pr["x"] += pr["vx"] * dt
             pr["y"] += pr["vy"] * dt
-            pr["spin"] = pr.get("spin", 0.0) + 420.0 * dt
+            # Гигантские пробки крутятся величаво-медленно, обычные — шустро:
+            pr["spin"] = pr.get("spin", 0.0) + (150.0 if pr.get("giant") else 420.0) * dt
             # Пробки Пандемониума: рикошет от круглого края арены (до 10 раз — честно считаем!):
             if pr.get("kind") == "cork" and not pr.get("from_player") and pr.get("bounces_left", 0) > 0:
                 d_c = math.hypot(pr["x"], pr["y"])
@@ -2432,8 +2505,13 @@ class BattleScene:
                         pr["vx"] -= 2 * vn * nx_
                         pr["vy"] -= 2 * vn * ny_
                     pr["bounces_left"] -= 1
-                    self.fx.hit_burst(pr["x"], pr["y"], color=(232, 196, 130), count=5, speed=130)
-                    self.app.sounds.play_synth("cork", volume=0.5, cooldown=0.08)
+                    if pr.get("giant"):
+                        self.fx.hit_burst(pr["x"], pr["y"], color=(246, 210, 130), count=18, speed=240)
+                        self.app.sounds.play_synth("cork", volume=0.85, cooldown=0.08)
+                        self.camera.add_shake(2.5)
+                    else:
+                        self.fx.hit_burst(pr["x"], pr["y"], color=(232, 196, 130), count=5, speed=130)
+                        self.app.sounds.play_synth("cork", volume=0.5, cooldown=0.08)
             px, py = pr["x"], pr["y"]
 
             if math.hypot(px, py) > ARENA_RADIUS + 900:
@@ -2550,6 +2628,21 @@ class BattleScene:
                             self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52,
                                                 "−трезвость!", (255, 214, 80), crit=False)
                             self.app.sounds.play_synth("hurt", volume=0.25, cooldown=0.4)
+                    keep.append(hz)
+
+            elif k == "countdown_slam":
+                # Удары по обратному отсчёту: круг заранее виден, после 0.48с — взрыв волной.
+                hz["t"] += dt
+                if not hz.get("exploded") and hz["t"] >= hz["warn_dur"]:
+                    hz["exploded"] = True
+                    self.fx.hit_burst(hz["x"], hz["y"] - 14, color=(255, 206, 74), count=24, speed=230)
+                    self.fx.waves.append(_make_wave(hz["x"], hz["y"], hz["r"] * 1.65,
+                                                    0.32, (255, 190, 72), 8))
+                    self.camera.add_shake(3.2, 0.18)
+                    self.app.sounds.play_synth("sonic_boom", volume=0.68, cooldown=0.12)
+                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
+                        self._hurt_player(hz["dmg"], source="countdown_slams")
+                if hz["t"] < hz["warn_dur"] + 0.22:
                     keep.append(hz)
 
             elif k == "tomato_stain":
@@ -3584,6 +3677,24 @@ class BattleScene:
                         pygame.draw.circle(surf, (255, 252, 210), (bx_, by_), 6 if j % 2 else 4)
                     draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "ЛИМОНАД −ТРЕЗВОСТЬ", (sx, sy - 10), (104, 88, 10), anchor="center")
 
+            elif k == "countdown_slam":
+                # Крупное золотое кольцо и цифры 3 → 2 → 1, затем ударная волна:
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                rx = max(1, int(hz["r"] * cam.zoom))
+                ry = max(1, int(rx * 0.62))
+                if hz.get("exploded"):
+                    age = max(0.0, hz["t"] - hz["warn_dur"])
+                    ring_r = max(8, int(rx * (0.35 + age * 2.1)))
+                    pygame.draw.ellipse(surf, (255, 226, 116),
+                                        (sx - ring_r, sy - int(ring_r * 0.62), ring_r * 2, int(ring_r * 1.24)), 4)
+                else:
+                    pulse = 0.5 + 0.5 * abs(math.sin(self.time * 10.0))
+                    draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 154, 40, 88), border=(255, 218, 102), bw=4)
+                    pygame.draw.ellipse(surf, (255, int(150 + 80 * pulse), 90),
+                                        (sx - rx, sy - ry, rx * 2, ry * 2), 3)
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 42), str(hz["count"]),
+                              (sx, sy - ry - 24), (255, 246, 190), anchor="center", outline=4)
+
             elif k == "tomato_stain":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rr = int(hz["r"])
@@ -4224,12 +4335,20 @@ class BattleScene:
                     pygame.draw.arc(surf, (255, 170, 255), (sx - r - 5, sy - r - 5, (r + 5) * 2, (r + 5) * 2),
                                     a0 + kk * 2.1, a0 + kk * 2.1 + 0.9, 3)
             elif k == "cork":
-                # Пробка шампанского: тан-клин с золотой фольгой, вращается по spin:
-                cork_im = pygame.Surface((26, 18), pygame.SRCALPHA)
-                pygame.draw.rect(cork_im, (232, 196, 130), (2, 4, 18, 10), border_radius=4)
-                pygame.draw.rect(cork_im, (246, 210, 80), (17, 2, 8, 14), border_radius=3)
-                pygame.draw.rect(cork_im, (150, 104, 52), (2, 4, 18, 10), width=2, border_radius=4)
-                rim = pygame.transform.rotate(cork_im, -p.get("spin", 0.0))
+                # Пробка шампанского: обычная 26×18 или ГИГАНТСКАЯ 130×90 в салюте (×5).
+                # Повороты кешируются с шагом 5° — большие спрайты не пересоздаются каждый кадр:
+                giant = bool(p.get("giant"))
+                cork_im = a.cork_giant_surf if giant else a.cork_surf
+                if cork_im is None:
+                    cork_im = pygame.Surface((26, 18), pygame.SRCALPHA)
+                    pygame.draw.rect(cork_im, (232, 196, 130), (2, 4, 18, 10), border_radius=4)
+                    pygame.draw.rect(cork_im, (246, 210, 80), (17, 2, 8, 14), border_radius=3)
+                angle_idx = int(round(float(p.get("spin", 0.0)) / 5.0)) % 72
+                cache_key = (giant, angle_idx)
+                rim = self._cork_rot_cache.get(cache_key)
+                if rim is None:
+                    rim = pygame.transform.rotate(ensure_srcalpha(cork_im), -angle_idx * 5.0)
+                    self._cork_rot_cache[cache_key] = rim
                 surf.blit(rim, rim.get_rect(center=(sx, sy)))
             elif k == "split_orb":
                 # Разделяшка: зелёный орб с тремя «зародышами» внутри:

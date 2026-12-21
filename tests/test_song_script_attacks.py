@@ -26,7 +26,13 @@ def test_cork_salute_is_exactly_three_corks_with_ten_bounces(app):
     assert len(corks) == 3, "салют — ровно три пробки!"
     for pr in corks:
         assert pr["bounces_left"] == 10
+        assert pr.get("giant") is True
+        assert pr["r"] == 50.0 and pr["dmg"] == 30.0
         assert math.hypot(pr["vx"], pr["vy"]) == pytest.approx(360.0, abs=6.0)
+    assert app.assets.cork_surf.get_size() == (26, 18)
+    assert app.assets.cork_giant_surf.get_size() == (130, 90)
+    assert min(math.hypot(a["x"] - c["x"], a["y"] - c["y"])
+               for i, a in enumerate(corks) for c in corks[i + 1:]) >= 50.0
     assert "cork_salute" in app.profile.data["discovered_attacks"]
     # Отскок от круглого края: скорость разворачивается, счётчик уменьшается:
     pr = corks[0]
@@ -71,7 +77,8 @@ def test_song_script_cues_fire_on_song_time_only_in_famsul(app):
     # Скриптовые атаки НЕ в случайной ротации (только по таймингу песни):
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     picks = {b._pick_next_attack() for _ in range(300)}
-    assert "cork_salute" not in picks and "lemonade_flood" not in picks
+    script_only = {"cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral"}
+    assert not script_only.intersection(picks)
 
     b.invuln_timer = 9999.0
     app.music.song_time = 17.0
@@ -115,3 +122,67 @@ def test_song_script_no_catchup_when_starting_mid_song(app):
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "lemonade_flood"
     assert any(h.get("kind") == "lemonade" for h in b.hazards)
+
+
+def test_countdown_is_three_telegraphed_slams_and_hurts_on_impact(app):
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    assert b.trigger_attack("countdown_slams")
+    assert b.perf is not None and b.perf["id"] == "countdown_slams"
+
+    # По первому биту появляется круг с цифрой 3, но урона до конца телеграфа нет:
+    b._tick_performance(0.10)
+    slams = [h for h in b.hazards if h.get("kind") == "countdown_slam"]
+    assert len(slams) == 1 and slams[0]["count"] == 3
+    first = slams[0]
+    b.player_pos = pygame.Vector2(first["x"], first["y"])
+    hp0 = b.player_hp
+    b._update_hazards(0.47)
+    assert b.player_hp == pytest.approx(hp0)
+    b._update_hazards(0.02)
+    assert first["exploded"]
+    assert b.player_hp == pytest.approx(hp0 - 18.0)
+
+    # Следующие две цифры запускаются по очереди, а не кучей:
+    b.player_pos = pygame.Vector2(-250.0, 220.0)
+    b._tick_performance(0.57)
+    assert len([h for h in b.hazards if h.get("kind") == "countdown_slam"]) == 2
+    b._tick_performance(0.57)
+    slams = [h for h in b.hazards if h.get("kind") == "countdown_slam"]
+    assert sorted(h["count"] for h in slams) == [1, 2, 3]
+
+
+def test_new_events_fire_on_their_song_cues_and_only_in_famsul(app):
+    for attack_id in ("countdown_slams", "rave_spiral"):
+        assert CODEX_MAP[attack_id]["mode"] == MODE_FAMSUL
+    cue_times = {cue["attack"]: cue["t"] for cue in SONG_SCRIPT_CUES}
+    assert cue_times["countdown_slams"] == pytest.approx(75.95)
+    assert cue_times["rave_spiral"] == pytest.approx(232.0)
+
+    # Новый отсчёт — ровно по музыкальному cue 75.95, не раньше:
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b._song_script_prev = 75.90
+    app.music.song_time = 75.94
+    b._update_song_script(0.016)
+    assert b.perf is None
+    app.music.song_time = 76.02
+    b._update_song_script(0.016)
+    assert b.perf is not None and b.perf["id"] == "countdown_slams"
+
+    # Новая спираль — только на финальном cue 232.0; первый тик выпускает две цветные руки:
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b._song_script_prev = 231.90
+    app.music.song_time = 232.04
+    b._update_song_script(0.016)
+    assert b.perf is not None and b.perf["id"] == "rave_spiral"
+    b._tick_performance(0.08)
+    orbs = [p for p in b.projectiles if p.get("kind") == "orb"]
+    assert len(orbs) == 2
+    assert all(p["dmg"] == 12.0 for p in orbs)
+    assert len({p["orb_color"] for p in orbs}) == 2
+
+    # Сами новые атаки не запускаются и не открывают новых записей кодекса в режиме Ани:
+    already_discovered = set(app.profile.data["discovered_attacks"])
+    ba = app.start_battle(MODE_ANYA, skip_intro=True)
+    assert not ba.trigger_attack("countdown_slams")
+    assert not ba.trigger_attack("rave_spiral")
+    assert set(app.profile.data["discovered_attacks"]) == already_discovered
