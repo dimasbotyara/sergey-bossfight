@@ -3,12 +3,12 @@
 
 1. `SergeyStickersScene` — 17 настоящих стикеров Сергея (`assets/sergey/*.jpg`, чистые вырезки без белого квадрата).
 2. `AnyaMuseumScene` — Аня: явно подписанное сравнение «Фотошоп / монтаж» vs «ИИ / Нейросеть».
-3. `VladMuseumScene` — Влад, просмотр `z.mp4` через модалку «ОЧЕНЬ ГРОМКО», разблокировка прихода Влада в бою.
+3. `VladMuseumScene` — Влад, просмотр `z.mp4` через модалку предупреждения, разблокировка прихода Влада в бою.
 4. `EmotesScene` — 48 эмоций из пака с частицами и секретом 25 нажатий на `skull`.
 5. `CursorsScene` — все 220 слотов курсоров из Kenney сразу на одной сетке (38 пустых слотов помечены и подписаны по номерам!).
 6. `SoundsMuseumScene` — 80 мем-звуков из пака (запускаются только из `.ogg` через `SoundBank.play_meme`).
 7. `EvidenceScene` — 5 реальных скринов переписки Telegram (`fat-лох`, `king-of-ai`, `lowkeyatsundere`, `okak`, `wtf`) с точными цитатами.
-8. `CinemaScene` — все 9 видео (8 со звуком + `homelander` строго БЕЗ звука и `vlad_z` ОЧЕНЬ ГРОМКО с предупреждением).
+8. `CinemaScene` — все 9 видео (8 со звуком + `homelander` строго БЕЗ звука и `vlad_z` с приглушённым звуком и предупреждением).
 
 Во всех музеях (если они открыты из меню, а не поверх паузы боя) играет ТОЛЬКО `Sketchbook` (.ogg).
 """
@@ -289,7 +289,7 @@ class VladMuseumScene(BaseScene):
         self._thumb: pygame.Surface | None = None
         self._load_thumb()
 
-        self.open_loud_btn = Button((596, 520, 314, 50), "Смотреть z.mp4 (ОЧЕНЬ ГРОМКО!)", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
+        self.open_loud_btn = Button((596, 520, 314, 50), "Смотреть z.mp4", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
         self.invite_btn = Button((924, 520, 316, 50), "Пригласить Влада в следующий бой!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
         self.battle_now_btn = Button((596, 582, 644, 48), "Сразу в бой с Фам Суль — Влад залетит на 5-й секунде!", self.invite_and_fight, style="accent", font_size=15, button_id="vlad_fight_now")
 
@@ -400,7 +400,7 @@ class VladMuseumScene(BaseScene):
             surf, fm.current(14),
             "Влад присылает в Telegram клип z.mp4 и подключается в войс. В нашей игре он союзник игрока: его звук бьёт Сергея на 120 урона и сбивает боссу дыхание!\n"
             "В бою позвать Влада можно кнопкой «Влад» на левом краю HUD или клавишей V (по скан-коду; в русской раскладке — «М»).\n"
-            "Без приглашения в бою Фам Суль Влад иногда приходит сам на 38–62-й секунде. А если пригласить его в этом музее — прилетит в ЛЮБОЙ бой на 5-й секунде и очень громко!",
+            "Без приглашения в бою Фам Суль Влад иногда приходит сам на 38–62-й секунде. А если пригласить его в этом музее — прилетит в ЛЮБОЙ бой на 5-й секунде со звуком!",
             (lp.x + 18, info_y), lp.w - 36, color=(234, 242, 255), line_height=19, max_lines=14)
 
         # Правая часть: z.mp4 — превью настоящего кадра, характеристики и кнопки:
@@ -422,7 +422,7 @@ class VladMuseumScene(BaseScene):
         # Карточка параметров звука справа от кадра:
         sp = pygame.Rect(prev_area.right + 14, prev_area.y, 216, prev_area.h)
         draw_round_panel(surf, sp, fill=(38, 16, 28), border=(255, 96, 120), radius=12, width=2, shadow=False)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "ГРОМКО!", (sp.centerx, sp.y + 14), (255, 110, 128), anchor="midtop")
+        draw_text(surf, fm.get("pixeloid_bold", 24), "ТИШЕ", (sp.centerx, sp.y + 14), (255, 110, 128), anchor="midtop")
         draw_text(surf, fit_font(fm, "RMS ≈ −1.6 дБ", 17, sp.w - 16, bold=True), "RMS ≈ −1.6 дБ", (sp.centerx, sp.y + 56), (255, 218, 120), anchor="midtop")
         draw_text_lines(surf, fm.current(13), "Это значит: звуковая дорожка уже отнормализована почти к самому потолку (0 дБ). Надкручивать её в коде нельзя — можно порвать уши!",
                         (sp.x + 12, sp.y + 90), sp.w - 24, color=(255, 232, 236), line_height=18, max_lines=7)
@@ -431,7 +431,7 @@ class VladMuseumScene(BaseScene):
         warn = pygame.Rect(rp.x + 20, 388, rp.w - 40, 92)
         draw_round_panel(surf, warn, fill=(44, 28, 12), border=(255, 204, 86), radius=12, width=2, shadow=False)
         draw_text_lines(surf, fm.current(13),
-                        "ПРАВИЛО ЗВУКА В ИГРЕ: звуки играют из .ogg пака. Пока идёт z.mp4, Sketchbook стоит на паузе (без наложения треков!), а сам клип звучит ГРОМКО.",
+                        "Пока идёт z.mp4, Sketchbook стоит на паузе. Клип приглушён и учитывает настройки громкости видео и общего звука.",
                         (warn.x + 12, warn.y + 9), warn.w - 24, color=(255, 244, 214), line_height=19, max_lines=4)
 
         ready = self.app.profile.data.get("vlad_unlocked", False)
@@ -454,12 +454,12 @@ class VladMuseumScene(BaseScene):
             surf.blit(veil, (0, 0))
             mr = pygame.Rect(290, 166, 700, 390)
             draw_round_panel(surf, mr, fill=(36, 16, 28), border=(255, 110, 110), radius=20, width=4, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 28), "ОПАСНО: ОЧЕНЬ ГРОМКО!", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
+            draw_text(surf, fm.get("pixeloid_bold", 28), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
             draw_text_lines(
                 surf, fm.current(17),
                 "Ты запускаешь оригинальный файл z.mp4 Влада (11.9 секунды).\n\n"
                 "1) Музыка Sketchbook на это время замолчит.\n"
-                "2) Дорожка клипа звучит на пределе громкости — отойди подальше от наушников и не поднимай колонки!\n\n"
+                "2) Звук приглушён, но исходная дорожка громкая. Проверь громкость наушников.\n\n"
                 "Запускаем?",
                 (mr.x + 32, mr.y + 78), mr.w - 64, color=(255, 238, 238), line_height=25, max_lines=11)
             draw_buttons(surf, [self.mod_ok, self.mod_cancel], self.app)
@@ -1069,7 +1069,7 @@ class CinemaScene(BaseScene):
         for vid in self.video_ids:
             self._thumbs[vid] = self._grab_thumb(vid)
         self._card_rects: list[tuple[pygame.Rect, str]] = []
-        # Клип z.mp4 в кинотеатре — ТОЛЬКО через подтверждение «ОПАСНО: ОЧЕНЬ ГРОМКО!»:
+        # Клип z.mp4 в кинотеатре — ТОЛЬКО через подтверждение «ВНИМАНИЕ: ЗВУК ВЛАДА»:
         self.vlad_warn_modal = False
         self.mod_ok = Button((360, 486, 290, 54), "Я готов — включай!", self.confirm_vlad_video, style="danger", font_size=17, button_id="cin_vlad_mod_ok")
         self.mod_cancel = Button((666, 486, 286, 54), "Лучше не надо [Esc]", self.cancel_vlad_modal, style="dark", font_size=16, button_id="cin_vlad_mod_cancel")
@@ -1168,7 +1168,7 @@ class CinemaScene(BaseScene):
             if is_homelander:
                 badge_t, badge_c = "БЕЗ ЗВУКА (ни мелодии, ничего!)", (132, 255, 170)
             elif is_vlad:
-                badge_t, badge_c = "ОЧЕНЬ ГРОМКО! (берегите уши!)", (255, 126, 126)
+                badge_t, badge_c = "Звук приглушён", (255, 126, 126)
             else:
                 badge_t, badge_c = "Со звуком (.ogg)", (164, 224, 255)
             draw_text(surf, fit_font(fm, badge_t, 12, tw_max, bold=True), badge_t, (tx, r.y + 66), badge_c)
@@ -1182,19 +1182,19 @@ class CinemaScene(BaseScene):
             note = VIDEO_NOTES.get(vid, "Из папки видео друзей — классика чата.")
             draw_text_lines(surf, fm.current(11), note, (tx, r.y + 112), tw_max, color=(210, 220, 244), line_height=14, max_lines=4)
 
-        # Модалка «ОПАСНО: ОЧЕНЬ ГРОМКО!» для z.mp4 в кинотеатре — поверх сетки, не пропускает клики на карточки:
+        # Модалка «ВНИМАНИЕ: ЗВУК ВЛАДА» для z.mp4 в кинотеатре — поверх сетки, не пропускает клики на карточки:
         if self.vlad_warn_modal:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
             veil.fill((8, 6, 16, 216))
             surf.blit(veil, (0, 0))
             mr = pygame.Rect(290, 166, 700, 390)
             draw_round_panel(surf, mr, fill=(36, 16, 28), border=(255, 110, 110), radius=20, width=4, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 28), "ОПАСНО: ОЧЕНЬ ГРОМКО!", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
+            draw_text(surf, fm.get("pixeloid_bold", 28), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
             draw_text_lines(
                 surf, fm.current(16),
                 "Из кинотеатра ты запускаешь оригинальный z.mp4 Влада (11.9 секунды).\n\n"
                 "1) Музыка Sketchbook на это время ставится на паузу.\n"
-                "2) Дорожка клипа идёт на максимальной громкости (−1.6 дБ RMS) — отойди от наушников и убери громкость колонок!\n\n"
+                "2) Звук приглушён; исходная дорожка громкая. Проверь громкость наушников.\n\n"
                 "Запускаем?",
                 (mr.x + 32, mr.y + 78), mr.w - 64, color=(255, 238, 238), line_height=24, max_lines=11)
             draw_buttons(surf, [self.mod_ok, self.mod_cancel], self.app)

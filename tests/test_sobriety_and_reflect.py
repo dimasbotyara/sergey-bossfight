@@ -124,7 +124,7 @@ def test_mana_surcharge_only_at_threshold_for_all_actions(app, monkeypatch):
     assert not b.do_slash() and b.player_mana == 2
 
 
-def test_rotation_faces_clockwise_and_fire_uses_facing(app):
+def test_rotation_faces_clockwise_but_fire_aims_at_target(app):
     b = app.start_battle(MODE_FAMSUL)
     b.player_drunk = 55
     for t, expected in [(0, (0,-1)), (.3, (1,0)), (.6, (0,1)), (.9,(-1,0))]:
@@ -134,7 +134,9 @@ def test_rotation_faces_clockwise_and_fire_uses_facing(app):
     b.rng = random.Random(1)
     assert b.try_shoot_mana((-500, 0))
     p = b.projectiles[-1]
-    assert p['vx'] > 0 and abs(math.degrees(math.atan2(p['vy'], p['vx']))) <= 5
+    target = pygame.Vector2(-500, 0) - b.player_pos
+    shot = pygame.Vector2(p['vx'], p['vy'])
+    assert p['vx'] < 0 and abs(target.angle_to(shot)) <= 5
 
 
 def test_sobriety_effects_render_and_anya_unaffected(app):

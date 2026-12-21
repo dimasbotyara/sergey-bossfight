@@ -100,7 +100,7 @@ def test_vlad_zmp4_requires_warning_confirmation_and_unlocks_session_vlad(app):
     with capture_rendered_texts() as seen_mod:
         vm.draw(app.canvas)
     jm = "\n".join(seen_mod)
-    assert "ОПАСНО: ОЧЕНЬ ГРОМКО!" in jm
+    assert "ВНИМАНИЕ: ЗВУК ВЛАДА" in jm
     assert any("наушников" in t or "пределе" in t for t in seen_mod), f"предупреждение об ушах должно быть видно: {seen_mod[-10:]}"
 
     # 2) Отмена закрывает модалку без запуска:
@@ -339,7 +339,7 @@ def test_codex_stats_help_achievements_all_open_close_and_play_only_sketchbook(a
         assert type(app.scene).__name__ == "MainMenuScene"
 
 def test_cinema_vlad_zmp4_also_requires_loud_warning_modal(app):
-    """Клик по карточке `z.mp4` в мем-кинотеатре обязан открывать модалку «ОПАСНО: ОЧЕНЬ ГРОМКО!», а не стартовать клип молча."""
+    """Клик по карточке `z.mp4` в мем-кинотеатре обязан открывать модалку «ВНИМАНИЕ: ЗВУК ВЛАДА», а не стартовать клип молча."""
     cs = app.open_section("cinema")
     cs.draw(app.canvas)
     card_vlad = next(r for (r, vid) in cs._card_rects if vid == "vlad_z")
@@ -350,7 +350,7 @@ def test_cinema_vlad_zmp4_also_requires_loud_warning_modal(app):
 
     with capture_rendered_texts() as rendered:
         step(app, 1)
-    assert any("ОПАСНО: ОЧЕНЬ ГРОМКО!" in t for t in rendered)
+    assert any("ВНИМАНИЕ: ЗВУК ВЛАДА" in t for t in rendered)
 
     # «Лучше не надо» — закрывает модалку без воспроизведения:
     click_button(app, cs.mod_cancel)

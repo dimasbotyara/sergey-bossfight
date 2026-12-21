@@ -107,7 +107,7 @@ from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import sobriety, mana_surcharge
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
-from game.video_player import VideoOverlay, VIDEO_IDS, load_video_manifest
+from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, load_video_manifest
 from game.game.dialogue_system import DialogueController
 from game.data.dialogue_lines import DRINK_CHALLENGE_REACT
 
@@ -550,7 +550,7 @@ class BattleScene:
                 self._vlad_arrived = True
                 self.trigger_vlad_voice(loud=True)
 
-        # Хоткей V — Влад прилетает в войс (loud=True -> z.mp4 дорожка громко!):
+        # Хоткей V — Влад прилетает в войс:
         if inp.scancode_pressed(pygame.KSCAN_V):
             self.trigger_vlad_voice(loud=True)
 
@@ -810,8 +810,7 @@ class BattleScene:
         if dirv.length_squared() < 1:
             dirv = pygame.Vector2(0, -1)
         dirv.normalize_ip()
-        if self.sobriety <= 45:
-            dirv = self._facing_direction()
+        # Поворот анимации не меняет направление выстрела; остаётся только пьяный разброс.
         spread = 14 if self.sobriety <= 40 else (5 if self.sobriety <= 65 else 0)
         if spread:
             dirv.rotate_ip(self.rng.uniform(-spread, spread))
@@ -2464,10 +2463,8 @@ class BattleScene:
             self.roulette.close("tiktok_interrupt")
             self.roulette = None
         manifest = load_video_manifest()
-        pool = list(VIDEO_IDS)
-        # Взвешенный выбор: обычные мемы чаще, очень громкий z.mp4 реже — но все 9 видео доступны:
-        weights = [0.55 if vid == "vlad_z" else 1.0 for vid in pool]
-        vid_id = self.rng.choices(pool, weights=weights, k=1)[0]
+        # z.mp4 остаётся в кинотеатре и музее Влада, но не прерывает бой.
+        vid_id = self.rng.choice(TIKTOK_VIDEO_IDS)
         entry = manifest.get(vid_id) or {}
         dur = float(entry.get("duration", 12.0))
         max_dur = dur
@@ -2500,7 +2497,7 @@ class BattleScene:
         manifest = load_video_manifest()
         v_entry = manifest.get("vlad_z") or {}
         if v_entry.get("audio"):
-            self.app.sounds.play_video_audio(v_entry["audio"], loud=loud, volume=1.0, max_ms=5000)
+            self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=5000)
         # Влад с разбегу даёт боссу звуковой фейл-вжух в наушник:
         self.boss_stun = max(self.boss_stun, 1.4)
         if self.boss_hp > 0:
@@ -3882,7 +3879,7 @@ class BattleScene:
         surf.blit(vs, (self.vlad_badge_rect.x + 8, self.vlad_badge_rect.y + 6))
         vtxt = "Влад в войс! [V]" if vlad_cd <= 0 else f"Влад занят ({int(vlad_cd)}с)"
         draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (140, 238, 255))
-        draw_text(surf, fm.get("pixeloid", 12), "z.mp4 громко · урон + стан боссу", (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
+        draw_text(surf, fm.get("pixeloid", 12), "Звук Влада · урон + стан боссу", (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 
         # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактная панель навыков с иконками клавиш из Kenney! ---
         sk_panel = pygame.Rect(sw - 324, sh - 156, 310, 142)
