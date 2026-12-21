@@ -21,6 +21,8 @@ import random
 
 import pygame
 
+from game.assets.sprite_lib import ensure_srcalpha
+
 
 class EmoteParticle:
     __slots__ = ("surf", "x", "y", "vx", "vy", "life", "max_life", "scale0", "scale1", "spin", "rot", "grav", "orbit_cx", "orbit_cy", "orbit_r", "orbit_ang", "orbit_speed", "orbiting", "flicker")
@@ -61,6 +63,10 @@ class EmoteSystem:
         self.rng = random.Random()
         self.max_particles = 180
         self.density = 1.0
+        # Кэш преобразованных (масштаб+поворот, premultiplied) базовых поверхностей частиц:
+        # раньше каждая частица каждый кадр рождала новые поверхности scale/rotate/copy —
+        # на сотнях частиц это заметные спайки кадра. Ключ держит ссылку на базовый спрайт.
+        self._xform_cache: dict[tuple, pygame.Surface] = {}
 
     def clear(self) -> None:
         self.particles.clear()
@@ -199,18 +205,27 @@ class EmoteSystem:
             appear = min(1.0, (p.max_life - p.life) / 0.15 + 0.05)
             alpha = int(255 * min(1.0, life_ratio * 2.2) * appear)
             sc = p.scale0 + (p.scale1 - p.scale0) * (1.0 - life_ratio)
-            img = p.surf
-            if abs(sc - 1.0) > 0.05:
-                w, h = max(6, int(img.get_width() * sc)), max(6, int(img.get_height() * sc))
-                img = pygame.transform.scale(img, (w, h))
-            if p.rot and abs(p.rot) > 1.0:
-                img = pygame.transform.rotate(img, p.rot)
-            # Умножаем альфа-канал каждого пикселя, а затем используем
-            # premultiplied blending: прозрачные чёрные пиксели не темнят фон.
-            img = img.copy()
+            # Масштаб/поворот квантуем (0.05 / 1°) и берём из кэша premultiplied-базу:
+            sc_q = max(0.05, round(sc * 20) / 20.0)
+            ang_q = int(round(p.rot)) if (p.rot and abs(p.rot) > 1.0) else 0
+            _bw = max(6, int(p.surf.get_width() * sc_q)); _bh = max(6, int(p.surf.get_height() * sc_q))
+            _key = (p.surf, _bw, _bh, ang_q)
+            img = self._xform_cache.get(_key)
+            if img is None:
+                base = ensure_srcalpha(p.surf)
+                if ( _bw, _bh) != base.get_size():
+                    base = pygame.transform.scale(base, (_bw, _bh))
+                if ang_q:
+                    base = pygame.transform.rotate(base, float(ang_q))
+                # Premultiplied один раз при создании базы: прозрачные чёрные пиксели не темнят фон,
+                # а интерполяция scale/rotate не даёт чёрной каймы (главный источник «чёрного фона»).
+                img = ensure_srcalpha(base).premul_alpha()
+                if len(self._xform_cache) > 512:
+                    self._xform_cache.clear()
+                self._xform_cache[_key] = img
             if alpha < 255:
+                img = img.copy()
                 img.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-            img = img.premul_alpha()
             pos = (p.x, p.y)
             if camera is not None and not p.flicker:
                 pos = camera.world_to_screen_xy(p.x, p.y)

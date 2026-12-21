@@ -32,7 +32,7 @@ from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 TIKTOK_REACTIONS = ("eyes-hearts", "laughing", "drunk", "yay")
 TIKTOK_SKIP_AFTER = 10.0
 # Скрытая механика: каждая реакция на видео срезает 0.5 с обязательного просмотра.
-# В игре это НИГДЕ не объясняется — игрок видит только ярлычок «-0.5с» у кнопок реакций:
+# В игре это НИГДЕ не объясняется — игрок лишь видит всплывающий «-0.5с» в момент клика:
 TIKTOK_REACTION_SKIP_BONUS = 0.5
 
 VIDEO_IDS: tuple[str, ...] = ("5", "9", "10", "14", "15", "16", "17", "homelander", "vlad_z")
@@ -152,6 +152,8 @@ class VideoOverlay:
         self.emote_timer = 0.0
         self.reaction_counts = {name: 0 for name in TIKTOK_REACTIONS}
         self.reaction_skip_bonus = 0.0   # суммарно срезанные реакциями секунды (по 0.5 за клик)
+        # Всплывающие «-0.5с» — ТОЛЬКО в момент клика по реакции (лёгкий подъём и затухание):
+        self._reaction_floaters: list[dict] = []
         self._buttons: list[Button] = []
         self._was_music_playing = False
 
@@ -214,6 +216,11 @@ class VideoOverlay:
         if self.closed:
             return True
         self.elapsed_real += dt
+        # Всплывающие «-0.5с» живут 0.9 секунды и сами гаснут:
+        if self._reaction_floaters:
+            for fl in self._reaction_floaters:
+                fl["t"] += dt
+            self._reaction_floaters = [f for f in self._reaction_floaters if f["t"] < 0.9]
         th = current_theme(self.app.settings)
         sw, sh = self.app.canvas.get_size()
 
@@ -233,6 +240,8 @@ class VideoOverlay:
                         # Каждая реакция молча срезает полсекунды обязательного просмотра:
                         self.reaction_skip_bonus = min(
                             TIKTOK_SKIP_AFTER, self.reaction_skip_bonus + TIKTOK_REACTION_SKIP_BONUS)
+                        # Игроку об этом ничего не объясняют: лишь в момент клика всплывает «-0.5с»:
+                        self._reaction_floaters.append({"x": float(rect.centerx), "y": float(rect.y - 8), "t": 0.0})
                         self.app.emote_sys.emit([name], rect.centerx, rect.centery,
                                                 count=6, spread_x=18, speed=130, up_bias=-160,
                                                 life=1.6, scale=1.0, world_space=False)
@@ -349,11 +358,14 @@ class VideoOverlay:
                 es = self.app.assets.emote_surf(em_name, 2)
                 surf.blit(es, es.get_rect(center=rect.center))
                 draw_text(surf, self.app.fonts.current(18, bold=True), str(self.reaction_counts[em_name]),
-                          (rect.right + 12, rect.centery - 8), th["text"], anchor="midleft")
-                # Единственная подсказка скрытой механики: маленький ярлычок у каждой реакции.
-                # Что он значит — в игре не объясняется ни словом:
-                draw_text(surf, self.app.fonts.current(12, bold=True), "-0.5с",
-                          (rect.right + 12, rect.centery + 13), (140, 240, 170), anchor="midleft")
+                          (rect.right + 12, rect.centery), th["text"], anchor="midleft")
+            # Никаких постоянных подсказок: «-0.5с» появляется лишь всплывающим текстом
+            # ровно в момент клика по реакции — и сразу угасает:
+            for fl in self._reaction_floaters:
+                k = fl["t"] / 0.9
+                txt = self.app.fonts.current(14, bold=True).render("-0.5с", True, (140, 240, 170))
+                txt.set_alpha(max(0, int(255 * (1.0 - k))))
+                surf.blit(txt, txt.get_rect(center=(int(fl["x"]), int(fl["y"] - 30 * k))))
             skip_rect = self._skip_rect(sw, sh)
             remaining = max(0.0, self.skip_threshold() - self.elapsed_real)
             if remaining > 0:
