@@ -99,6 +99,10 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     tap(app, pygame.K_r, pygame.KSCAN_R)
     assert p['reflected'] and STAGES[b.stage][3] == 'shield'
     tap(app, pygame.K_q, pygame.KSCAN_Q)
+    assert STAGES[b.stage][3] == 'shield'
+    for _ in range(35):
+        app.step(.1)
+        if STAGES[b.stage][3] == 'blink': break
     assert STAGES[b.stage][3] == 'blink'
     tap(app, pygame.K_e, pygame.KSCAN_E)
     assert STAGES[b.stage][3] == 'ult'
@@ -123,6 +127,19 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     while STAGES[b.stage][3] == 'info':
         app.input.mouse_pos = b.next_btn.rect.center
         mouse(app, 1)
+    from game.game.tutorial import PRACTICE_ATTACKS
+    for action, (_, duration) in PRACTICE_ATTACKS.items():
+        assert STAGES[b.stage][3] == action
+        for _ in range(int(duration * 10) + 2): app.step(.1)
+        app.draw()
+        app.input.mouse_pos = b.next_btn.rect.center
+        mouse(app, 1)
+    assert STAGES[b.stage][3] == 'practice_video'
+    app.input.mouse_pos = b.video_btn.rect.center
+    mouse(app, 1)
+    assert b.tiktok is not None
+    b.tiktok.close('test')
+    app.step(.016)
     assert STAGES[b.stage][3] == 'finish'
     assert app.profile.data == real_profile
     app.draw()
@@ -175,3 +192,143 @@ def test_music_restored_after_training(app):
     assert app.music.current_track == 'tutorial'
     b.exit_tutorial()
     assert app.music.current_track == 'menu' and app.music.playing
+
+
+def test_shield_stage_shoots_and_requires_a_real_block(app):
+    b = app.start_tutorial()
+    b.arena.props.clear()
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'shield')
+    b.player_pos.update(0, 0)
+    b.boss_pos.update(270, 0)
+    b.shot_timer = .1
+    player_hp = b.player_hp
+    app.step(.1)
+    assert STAGES[b.stage][3] == 'shield'
+    assert any(not p['from_player'] for p in b.projectiles)
+    tap(app, pygame.K_q, pygame.KSCAN_Q)
+    shield_hp = b.shield_hp
+    assert STAGES[b.stage][3] == 'shield' and shield_hp > 0
+    for _ in range(35):
+        app.step(.1)
+        if STAGES[b.stage][3] == 'blink':
+            break
+    assert STAGES[b.stage][3] == 'blink'
+    assert 0 < b.shield_hp < shield_hp
+    assert b.player_hp == player_hp
+
+
+def test_femboy_stage_waits_indefinitely_then_has_three_second_exit(app):
+    b = app.start_tutorial()
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'ult_attack')
+    b.femboy_timer = .05
+    for _ in range(350):
+        app.step(.1)
+    assert STAGES[b.stage][3] == 'ult_attack' and b.femboy_timer > 0
+    mouse(app, 1)
+    assert STAGES[b.stage][3] == 'pickup'
+    assert b.femboy_timer == pytest.approx(3.0)
+    for _ in range(29):
+        app.step(.1)
+    assert b.femboy_timer > 0
+    app.step(.1)
+    assert b.femboy_timer == pytest.approx(0.0, abs=1e-8)
+
+
+def test_next_button_consumes_click_even_when_held_until_release(app):
+    b = app.start_tutorial()
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'info')
+    b.projectiles.clear()
+    mana = b.player_mana
+    app.input.mouse_pos = b.next_btn.rect.center
+    app.input.feed_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=app.input.mouse_pos))
+    app.step(.016)
+    assert STAGES[b.stage][3] == 'info'
+    for _ in range(10):
+        app.step(.1)
+    assert not any(p['from_player'] for p in b.projectiles)
+    assert b.player_mana == mana
+    app.input.feed_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=app.input.mouse_pos))
+    app.input.begin_frame()
+    app.input.mouse_pos = (700, 300)
+    app.input.feed_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=app.input.mouse_pos))
+    app.step(.016)
+    assert any(p['from_player'] for p in b.projectiles)
+
+
+def test_normal_battle_femboy_duration_is_not_extended(app):
+    b = app.start_battle('anya', skip_intro=True)
+    b.femboy_timer = .05
+    b._update_player(.1, app.input)
+    assert b.femboy_timer == 0
+
+
+def test_practice_attacks_run_real_mechanics_without_progress(app, monkeypatch):
+    b = app.start_tutorial()
+    b.arena.props.clear()
+    b.player_pos.update(0, 0)
+    b.boss_pos.update(400, 0)
+    saved = copy.deepcopy(app.profile.data)
+    hp = b.player_hp
+    for action, expected in [('practice_laser', 'eye_lasers'),
+                             ('practice_bombs', 'sky_bombs_frag'),
+                             ('practice_planes', 'air_raid_hymn')]:
+        b.stage = next(i for i, item in enumerate(STAGES) if item[3] == action)
+        b.stage_time = 0
+        b._demo_next = 0
+        app.step(.1)
+        if action == 'practice_laser':
+            assert b.perf and b.perf['id'] == expected
+        elif action == 'practice_bombs':
+            assert any(h['kind'] == 'bomb' for h in b.hazards)
+        else:
+            assert b.planes and b._air_raid_running
+        app.draw()
+        for _ in range(20): app.step(.1)
+        assert b.player_hp == hp and app.profile.data == saved
+        b._next_stage()
+        assert not b.hazards and not b.planes and b.perf is None
+        assert not b._air_raid_running
+
+
+def test_training_tiktok_freezes_world_and_uses_real_skip_rules(app, monkeypatch):
+    import game.game.battle as battle
+    monkeypatch.setattr(battle, 'TIKTOK_VIDEO_IDS', ('14',))
+    b = app.start_tutorial()
+    b.stage = next(i for i, item in enumerate(STAGES) if item[3] == 'practice_video')
+    b.stage_time = 0
+    original = copy.deepcopy(app.profile.data)
+    app.input.mouse_pos = b.video_btn.rect.center
+    mouse(app, 1)
+    assert b.tiktok and b.tiktok.vid_id == '14' and app.music.paused
+    saved_time, saved_position = b.battle_time, b.player_pos.copy()
+    tap(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE)
+    assert b.tiktok and not b.paused
+    app.input.held_scancodes.add(pygame.KSCAN_D)
+    for _ in range(100): app.step(.1)
+    app.input.held_scancodes.clear()
+    assert b.tiktok and b.battle_time == saved_time and b.player_pos == saved_position
+    app.draw()
+    tap(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE)
+    assert b.tiktok is None and STAGES[b.stage][3] == 'finish'
+    assert not app.music.paused and app.profile.data == original
+
+
+def test_hints_appear_after_delay_and_follow_stage(app, monkeypatch):
+    from game.game import tutorial
+    b = app.start_tutorial()
+    drawn = []
+    original = tutorial.draw_text_lines
+    def capture(surf, font, text, *args, **kwargs):
+        drawn.append(text)
+        return original(surf, font, text, *args, **kwargs)
+    monkeypatch.setattr(tutorial, 'draw_text_lines', capture)
+    b.stage_time = 11.9
+    app.draw()
+    assert tutorial.HINTS['move'] not in drawn
+    b.stage_time = 12
+    app.draw()
+    assert tutorial.HINTS['move'] in drawn
+    b._next_stage()
+    drawn.clear()
+    app.draw()
+    assert tutorial.HINTS['move'] not in drawn

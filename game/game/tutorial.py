@@ -20,7 +20,7 @@ STAGES = (
     ('Выстрел маной', 'Наведи курсор на Сергея и попади в него. Мана постепенно восстанавливается.', 'Сергей: «Ну-ка, попади!»', 'attack'),
     ('Отражение', 'Отбей снаряд дугой в сторону курсора. Синяя обводка исчезает через 0,5 секунды — тогда снаряд можно отбить.', 'Сергей: «Верни мне снаряд!»', 'slash'),
     ('Парирование', 'Подожди, пока снаряд подлетит и синяя обводка исчезнет, затем парируй рядом с собой.', 'Сергей: «А теперь парируй!»', 'parry'),
-    ('Щит', 'Включи щит: он поглощает часть урона, но тратит ману.', 'Сергей: «Защищайся!»', 'shield'),
+    ('Щит', 'Включи щит и прими им выстрел Сергея. Щит поглощает урон, но тратит ману.', 'Сергей: «Защищайся!»', 'shield'),
     ('Телепорт', 'Используй телепорт, чтобы быстро переместиться и ненадолго стать неуязвимым.', 'Сергей: «Куда пропал?!»', 'blink'),
     ('Особая форма', 'Активируй фембой-прилив: выстрелы станут веером сердечек, а мана восстанавливается быстрее.', 'Сергей: «Вот это превращение!»', 'ult'),
     ('Выстрел в форме', 'Пока действует фембой-прилив, выстрели: вместо одного снаряда полетит веер сердечек.', 'Сергей: «Сразу три?!»', 'ult_attack'),
@@ -29,8 +29,37 @@ STAGES = (
     ('Влад в войсе', 'Нажми V или кнопку слева, чтобы позвать Влада. В бою он наносит 120 урона и оглушает Сергея. Перезарядка 28 секунд; здесь урона нет.', 'Сергей: «Только не Влад!»', 'vlad'),
     ('Компаньонки', 'В бою с Аней или Фам Суль не стреляй по компаньонке: Сергей перехватит попадание. У каждой свои механики.', 'Сергей: «Не трогай их!»', 'info'),
     ('Трезвость и видео', 'С Фам Суль следи за трезвостью: вода восстанавливает её и лечит. Тикток ставит бой на паузу; пропуск доступен через 10 секунд.', 'Сергей: «Воду не забывай!»', 'info'),
+    ('Лазеры', 'Сергей целится линиями, затем стреляет лучами. Уходи в сторону от линии! После показа нажми «Далее».', 'Сергей: «Не стой под прицелом!»', 'practice_laser'),
+    ('Бомбы', 'Тени показывают, куда упадут бомбы. Отойди от них или используй рывок! После показа нажми «Далее».', 'Сергей: «Берегись сверху!»', 'practice_bombs'),
+    ('Самолёты', 'Во время авианалёта самолёты сбрасывают бомбы. Следи за тенями и уходи из опасных мест. После показа нажми «Далее».', 'Сергей: «Вылетаем!»', 'practice_planes'),
+    ('Тикток', 'Во время видео бой и его часы стоят. Через 10 секунд можно пропустить его клавишей Esc, Пробелом или кнопкой.', 'Сергей: «Сначала посмотрим видео!»', 'practice_video'),
     ('Готово!', 'Следи за здоровьем, маной и атаками Сергея. Удачи в настоящем бою!', 'Сергей: «Теперь ты готов!»', 'finish'),
 )
+
+
+PRACTICE_ATTACKS = {
+    'practice_laser': ('eye_lasers', 3.5),
+    'practice_bombs': ('sky_bombs_frag', 4.0),
+    'practice_planes': ('air_raid_hymn', 7.0),
+}
+HINTS = {
+    'move': 'Подсказка: используй назначенные клавиши движения.',
+    'dash': 'Подсказка: нажми клавишу рывка и двигайся.',
+    'attack': 'Подсказка: наведи курсор на Сергея и стреляй.',
+    'slash': 'Подсказка: дождись исчезновения синего контура и отбей снаряд дугой.',
+    'parry': 'Подсказка: парируй готовый снаряд рядом с игроком.',
+    'shield': 'Подсказка: включи щит и дождись попадания снаряда.',
+    'blink': 'Подсказка: нажми назначенную клавишу телепорта.',
+    'ult': 'Подсказка: активируй особую форму назначенной клавишей.',
+    'ult_attack': 'Подсказка: стреляй в форме; она не закончится до выстрела.',
+    'pickup': 'Подсказка: подойди к синему зелью на земле.',
+    'health_pickup': 'Подсказка: подойди к красному зелью на земле.',
+    'vlad': 'Подсказка: нажми V или кнопку Влада слева.',
+    'practice_laser': 'Подсказка: двигайся вбок от линий прицела, затем нажми «Далее».',
+    'practice_bombs': 'Подсказка: уходи из тёмных теней, затем нажми «Далее».',
+    'practice_planes': 'Подсказка: следи за самолётами и тенями бомб, затем нажми «Далее».',
+    'practice_video': 'Подсказка: нажми «Посмотреть видео».',
+}
 
 
 class TutorialScene(BattleScene):
@@ -48,9 +77,11 @@ class TutorialScene(BattleScene):
         self.stage_reflections = 0
         self.stage_femboy_shots = 0
         self.stage_vlad_calls = 0
+        self.stage_shield_blocks = 0
         self._in_slash = False
         self.shot_timer = 1.0
         self.completed = False
+        self._demo_next = 0.0
         # Игровые методы могут писать статистику: учебная копия не сохраняется и не даёт ачивок.
         self._training_profile = copy.deepcopy(app.profile)
         self._training_profile.autosave = False
@@ -58,6 +89,7 @@ class TutorialScene(BattleScene):
         self.resume_btn = Button((450, 320, 380, 50), 'Продолжить', self.resume_tutorial, style='primary', button_id='tutorial_resume')
         self.exit_btn = Button((450, 382, 380, 50), 'В главное меню', self.exit_tutorial, style='dark', button_id='tutorial_exit')
         self.next_btn = Button((1000, 450, 250, 46), 'Далее', self._next_stage, style='primary', font_size=16, button_id='tutorial_resume')
+        self.video_btn = Button((1000, 450, 250, 46), 'Посмотреть видео', self._start_training_video, style='primary', font_size=16, button_id='tutorial_resume')
         self.finish_btn = Button((1000, 450, 250, 46), 'Завершить обучение', self.finish_tutorial, style='primary', font_size=16, button_id='tutorial_yes')
 
     def enter(self):
@@ -79,6 +111,10 @@ class TutorialScene(BattleScene):
         self.app.settings.set('tutorial_completed', True)
         self.app.go_main_menu()
 
+    def _start_training_video(self):
+        if STAGES[self.stage][3] == 'practice_video' and self.tiktok is None:
+            self.trigger_tiktok(force=True)
+
     def _draw_companion(self, surf):
         pass
 
@@ -95,6 +131,16 @@ class TutorialScene(BattleScene):
         return called
 
     def _hurt_player(self, amount, source=''):
+        # Учебный урон никогда не снимает здоровье, но демонстрирует работу щита.
+        if (amount > 0 and self.shield_timer > 0 and self.shield_hp > 0
+                and self.parry_timer <= 0 and self.invuln_timer <= 0):
+            self.shield_hp = max(0.0, self.shield_hp - amount)
+            self.app.sounds.play_synth('shield', volume=0.8, cooldown=0.15)
+            self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(110, 230, 255), count=8, speed=150)
+            if STAGES[self.stage][3] == 'shield':
+                self.stage_shield_blocks += 1
+            if self.shield_hp <= 0:
+                self.shield_timer = 0.0
         return False
 
     def try_shoot_mana(self, target_pos=None):
@@ -120,12 +166,25 @@ class TutorialScene(BattleScene):
         return result
 
     def _next_stage(self):
+        old_action = STAGES[self.stage][3]
+        if old_action in PRACTICE_ATTACKS:
+            self.perf = None
+            self.hazards.clear()
+            self.planes.clear()
+            self._air_raid_running = False
+            self.app.sounds.stop_air_raid_hymn()
+            self.boss_stem = 'areyouserious'
+        if STAGES[self.stage][3] == 'ult_attack':
+            # Отсчёт начинается именно после выполнения задания, а не во время ожидания.
+            self.femboy_timer = 3.0
         self.stage = min(self.stage + 1, len(STAGES) - 1)
         self.stage_time = 0
+        self._demo_next = 0.0
         self.stage_hits = 0
         self.stage_reflections = 0
         self.stage_femboy_shots = 0
         self.stage_vlad_calls = 0
+        self.stage_shield_blocks = 0
         self.shot_timer = .8
         # Отбитые снаряды должны оставаться видимыми и долетать до Сергея.
         self.projectiles = [p for p in self.projectiles if p.get('reflected')]
@@ -159,6 +218,14 @@ class TutorialScene(BattleScene):
 
     def update(self, dt, inp):
         dt = max(0.0, min(float(dt), .1))
+        if self.tiktok is not None:
+            if self.tiktok.update(dt, inp) or self.tiktok.closed:
+                self.tiktok = None
+                self.app.sounds.stop_video_audio()
+                inp.pressed_mouse.discard(1)
+                inp.held_mouse.discard(1)
+                self._next_stage()
+            return
         if inp.esc_pressed():
             self.paused = not self.paused
             if self.paused: self.app.music.pause()
@@ -166,7 +233,16 @@ class TutorialScene(BattleScene):
         if self.paused:
             handle_buttons([self.resume_btn, self.exit_btn], self.app)
             return
-        if STAGES[self.stage][3] == 'info' and handle_buttons([self.next_btn], self.app):
+        action = STAGES[self.stage][3]
+        can_continue = action == 'info' or (action in PRACTICE_ATTACKS and self.stage_time >= PRACTICE_ATTACKS[action][1])
+        if can_continue and handle_buttons([self.next_btn], self.app):
+            # Один клик принадлежит интерфейсу, а не одновременно стрельбе.
+            inp.pressed_mouse.discard(1)
+            inp.held_mouse.discard(1)
+            return
+        if action == 'practice_video' and handle_buttons([self.video_btn], self.app):
+            inp.pressed_mouse.discard(1)
+            inp.held_mouse.discard(1)
             return
         if self.stage == len(STAGES) - 1 and handle_buttons([self.finish_btn], self.app):
             return
@@ -193,7 +269,14 @@ class TutorialScene(BattleScene):
                 inp.pressed_mouse.discard(1)
                 inp.held_mouse.discard(1)
             self._update_player(dt, inp)
-            if stage in ('slash', 'parry'):
+            if stage in PRACTICE_ATTACKS:
+                if self.stage_time >= self._demo_next:
+                    self.trigger_attack(PRACTICE_ATTACKS[stage][0])
+                    self._demo_next = self.stage_time + 12.0
+                self._tick_performance(dt)
+                self._update_planes(dt)
+                self._update_hazards(dt)
+            if stage in ('slash', 'parry', 'shield'):
                 self.shot_timer -= dt
                 if self.shot_timer <= 0:
                     self._fire_practice_shot()
@@ -217,7 +300,7 @@ class TutorialScene(BattleScene):
             'attack': self.stage_hits > 0,
             'slash': self.stage_reflections > 0,
             'parry': self.stage_reflections > 0,
-            'shield': before[1] <= 0 and self.shield_timer > 0,
+            'shield': self.stage_shield_blocks > 0,
             'blink': before[2] <= 0 and self.blink_cd > 0,
             'ult': before[3] <= 0 and self.femboy_timer > 0,
             'ult_attack': self.stage_femboy_shots > 0 and self.stage_time >= 1.0,
@@ -232,9 +315,14 @@ class TutorialScene(BattleScene):
         cam = self.camera
         cam.setup_surface(surf)
         self.arena.draw_ground(surf, cam)
+        self._draw_ground_hazards(surf)
+        self.fx.draw_ground_fx(surf, cam)
         self._draw_pickups(surf)
         self._draw_depth_sorted_actors(surf)
+        self._draw_beams_and_telegraphs(surf)
         self._draw_projectiles(surf)
+        self._draw_hazard_bodies(surf)
+        self._draw_planes(surf)
         self.fx.draw_world(surf, cam, self.app.fonts)
         th = current_theme(self.app.settings)
         fm = self.app.fonts
@@ -268,13 +356,19 @@ class TutorialScene(BattleScene):
         elif action == 'move':
             labels = [InputState.describe_binding(self.app.settings.bindings[k][0]) for k in ('up', 'left', 'down', 'right')]
             draw_text_lines(surf, fm.current(13, bold=True), ', '.join(labels), (1000, 402), 246, color=th['accent2'], line_height=20, max_lines=2)
-        if action == 'info': draw_buttons(surf, [self.next_btn], self.app)
+        if action == 'info' or (action in PRACTICE_ATTACKS and self.stage_time >= PRACTICE_ATTACKS[action][1]):
+            draw_buttons(surf, [self.next_btn], self.app)
+        if action == 'practice_video': draw_buttons(surf, [self.video_btn], self.app)
         if action == 'finish': draw_buttons(surf, [self.finish_btn], self.app)
         draw_round_panel(surf, (290, 610, 640, 64), fill=th['bg'], border=th['border'], radius=12, width=2, shadow=True)
-        draw_text_lines(surf, fm.current(17), dialogue, (310, 629), 600, color=th['text'], line_height=22, max_lines=2)
+        if self.stage_time >= 12.0 and action in HINTS:
+            dialogue = HINTS[action]
+        draw_text_lines(surf, fm.current(17), dialogue, (310, 622), 600, color=th['text'], line_height=22, max_lines=2)
         draw_text(surf, fm.current(13), 'Esc — пауза / выход', (20, 690), th['text'])
         if self.paused:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA); veil.fill((0, 0, 0, 185)); surf.blit(veil, (0, 0))
             draw_round_panel(surf, (405, 230, 470, 240), fill=th['panel'], border=th['accent'], radius=16, width=3, shadow=True)
             draw_text(surf, fm.current(25, bold=True), 'Обучение на паузе', (640, 260), th['text'], anchor='midtop')
             draw_buttons(surf, [self.resume_btn, self.exit_btn], self.app)
+        if self.tiktok is not None:
+            self.tiktok.draw(surf)
