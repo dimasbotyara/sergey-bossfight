@@ -521,4 +521,4 @@ sergey-bossfight/
 
 Шрифт субтитров — **Fira Code** (источник: [Google Fonts на GitHub](https://github.com/google/fonts/tree/main/ofl/firacode), проект [Fira Code](https://github.com/tonsky/FiraCode)); файл лицензии SIL OFL находится в `assets/fonts/fira-code/OFL.txt`. Шрифт интерфейса настраивается отдельно.
 
-Иконка окна нарисована кодом: `tools/create_icon.py` воспроизводит `assets/icon/game_icon.png`.
+Иконка окна сделана из спрайта Сергея с оригинальным фоном: `tools/create_icon.py` воспроизводит `assets/icon/game_icon.png`.
