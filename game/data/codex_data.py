@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Кодекс босса Сергея: ровно 23 уникальные атаки с подсказками, как их пережить.
+"""Кодекс босса Сергея: уникальные атаки с подсказками, как их пережить.
 
 В профиль игрока атака попадает ТОЛЬКО когда Сергей (или его компаньонка для
 специфичных режимных атак) реально применяет её в бою через `profile.discover_attack(id)`.
@@ -30,11 +30,23 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "nerd_beam",
     "turn_right_wave",
     "companion_intercept",
+    "crossfire",
+    "split_fan",
+    "gas_cloud",
+    "gas_trail",
+    "zigzag_fan",
 )
 
 ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink")
 
 CODEX_LIST: list[dict] = [
+    dict(id="gas_cloud", title="Газовая атака", hint="Зелёный круг показывает опасную область заранее. Выйди из круга до появления газа!", sticker="burgers", mode="both", mode_label="Оба режима", emote="gross"),
+    dict(id="gas_trail", title="Газовый след", hint="Три небольших облака появляются по очереди с предупреждением. Уходи в промежутки между ними!", sticker="scaryface", mode="both", mode_label="Оба режима", emote="gross"),
+    dict(id="zigzag_fan", title="Зигзаг из маны", hint="Три медленных веера меняют направление; проход между снарядами всегда остаётся открытым.", sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
+    dict(id="crossfire", title="Пульсирующий крест", hint="Сергей готовит три медленных крестовых залпа. Следи за поворотом лучей и проходи между снарядами.",
+         sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
+    dict(id="split_fan", title="Разорванный веер", hint="После предупреждения Сергей выпускает три веера с заметной щелью посередине. Займи проход или уходи вбок.",
+         sticker="shocked", mode="both", mode_label="Оба режима", emote="shocked"),
     dict(id="melee_smack", title="Околпач — ладошкой!", hint="Уходит в откат после рывка к тебе. Увидев красный сектор перед Сергеем — отойди в сторону или нажми Пробел (рывок).",
          sticker="areyouserious", mode="both", mode_label="Оба режима", emote="VERYangry"),
     dict(id="eye_lasers", title="Фирменный луч из глаз", hint="Два луча строго из глаз стикера «lasers»! Сначала узкие прицельные линии (почти секунду на увод), потом бьёт плазма — уходи с линии вбок.",
@@ -84,6 +96,6 @@ CODEX_LIST: list[dict] = [
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}
-assert len(CODEX_LIST) == 23 and len(CODEX_MAP) == 23
+assert set(CODEX_MAP) == set(ALL_CODEX_IDS)
 
 __all__ = ["COMMON_CODEX_IDS", "ALL_CODEX_IDS", "CODEX_LIST", "CODEX_MAP"]

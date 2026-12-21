@@ -116,11 +116,12 @@ class SettingsScene(BaseScene):
 
         elif self.tab == 2:
             rows = [
-                ("difficulty", "Сложность босса", ["normal", "hard"], ["Обычная", "ХАРДКОР «лох пузатый»"]),
+                ("difficulty", "Сложность босса", ["story", "easy", "normal", "hard", "nightmare"], ["Прогулка", "Легко", "Обычная", "Хардкор", "Кошмар"]),
                 ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
                 ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
                 ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
                 ("tiktok_enabled", "ТикТок-видео вторжения в бой", [True, False], ["Могут врываться", "Выключены"]),
+                ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
             ]
             for i, (key, _label, vals, _names) in enumerate(rows):
                 y = 150 + i * 70
@@ -216,6 +217,8 @@ class SettingsScene(BaseScene):
                 idx = 0
             nxt = vals[(idx + 1) % len(vals)]
             self.app.settings.set(key, nxt)
+            if key == "sergey_background":
+                self.app.assets.set_sergey_background(bool(nxt))
             self.app.sounds.play_synth("ui_toggle", volume=0.85)
         return _run
 
@@ -406,11 +409,12 @@ class SettingsScene(BaseScene):
 
     def _draw_gameplay_tab(self, surf, th, fm) -> None:
         rows = [
-            ("difficulty", "Сложность босса", ["normal", "hard"], ["Обычная", "ХАРДКОР «лох пузатый»"]),
+            ("difficulty", "Сложность босса", ["story", "easy", "normal", "hard", "nightmare"], ["Прогулка", "Легко", "Обычная", "Хардкор", "Кошмар"]),
             ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
             ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
             ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
             ("tiktok_enabled", "ТикТок-видео вторжения в бой", [True, False], ["Могут врываться", "Выключены"]),
+            ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
         ]
         for i, (key, label, vals, names) in enumerate(rows):
             y = 150 + i * 70
@@ -432,7 +436,7 @@ class SettingsScene(BaseScene):
                 b.text = f"Частота тиктоков: ×{self.app.settings.get('tiktok_intensity', 1.0):.1f}"
         draw_buttons(surf, self.body_buttons, self.app)
         draw_text_lines(surf, fm.current(14), "Заметь: в мега-дропе DEMON'S-SHOT с 108.57 до ~123.5 секунды субтитры ВЫКЛЮЧАЮТСЯ полностью — это канонный инструментальный проигрыш!",
-                       (44, 548), 1180, color=(255, 216, 240), line_height=20, max_lines=2)
+                       (44, 620), 1180, color=(255, 216, 240), line_height=20, max_lines=2)
 
     def _draw_theme_tab(self, surf, th, fm) -> None:
         draw_text(surf, fit_font(fm, "Цветовая тема меню и панелей:", 14, 700, bold=True), "Цветовая тема меню и панелей:", (34, 130), (255, 214, 124))

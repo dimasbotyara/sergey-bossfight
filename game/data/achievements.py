@@ -2,6 +2,8 @@
 """52 достижения с понятными русскими описаниями, категориями и наградами."""
 from __future__ import annotations
 
+from game.data.codex_data import CODEX_LIST
+
 # Формат каждой записи:
 # (id, название, описание, категория, эмоция, секрет, цель_прогресса, награда-звание)
 # Способ получения определяется AchievementService (по статистике или событию).
@@ -98,7 +100,7 @@ ACHIEVEMENT_DEFS: list[dict] = [
     dict(id="codex_10", title="Знает его приёмы", desc="Увидеть в бою 10 разных атак босса.",
          category="Концовки и кодекс", emote="shocked", secret=False, target=10, reward="Наблюдательный"),
     dict(id="codex_all", title="Полное досье на Сергея", desc="Открыть в кодексе все основные атаки босса (для обоих компаньонов).",
-         category="Концовки и кодекс", emote="nerd", secret=False, target=23, reward="Аналитик боссфайта"),
+         category="Концовки и кодекс", emote="nerd", secret=False, target=len(CODEX_LIST), reward="Аналитик боссфайта"),
     dict(id="poke_20", title="Ткнул пальцем в босса", desc="20 раз кликнуть по Сергею в главном меню.",
          category="Чат и мемы", emote="showingtongue", secret=False, target=20, reward="Надоедливый в чате"),
     dict(id="seconds_600", title="С ним и минуты мало", desc="Прожить суммарно 10 минут боя.",

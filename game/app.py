@@ -79,11 +79,12 @@ class App:
         self.fps_real = float(FPS)
 
         # Менеджеры данных:
-        self.settings = SettingsManager(path=self.data_dir / "settings.json")
+        self.settings = SettingsManager(path=self.data_dir / "settings.json" if data_dir is not None else None)
         self.profile = ProfileData(path=self.data_dir / "profile.json")
         self.session = SessionState()
         self.fonts = FontManager(self.settings)
         self.assets = AssetLibrary().load_all()
+        self.assets.set_sergey_background(bool(self.settings.get("sergey_background", True)))
         self.sounds = SoundBank(self.settings)
         self.music = MusicDirector(self.settings)
         self._auto_music_enabled = bool(auto_music)
@@ -364,6 +365,10 @@ class App:
     def handle_window_events(self) -> None:
         """Обрабатывает настоящие события окна `pygame.event.get()` (вызывается в живом цикле `main.py`)."""
         for ev in pygame.event.get():
+            if ev.type == pygame.WINDOWLEAVE:
+                self.mouse_in_window = False
+            elif ev.type == pygame.WINDOWENTER:
+                self.mouse_in_window = True
             if ev.type == pygame.VIDEORESIZE:
                 self.screen = pygame.display.set_mode(ev.size, pygame.RESIZABLE)
                 self._blit_rect = self._compute_blit_rect()
@@ -446,10 +451,15 @@ class App:
 
         # Эмоции рисуем поверх сцен (в бою разделяя мировые через камеру и экранные):
         b_now = self.scene if isinstance(self.scene, BattleScene) else None
-        if b_now is not None and self.video_overlay is None and not self.scene_stack:
+        from game.game.death_timing import phase_at, white_alpha_at
+        hidden_fx = b_now is not None and (
+            (b_now.state == "dead" and phase_at(b_now.death_t) == "vhs") or
+            (b_now.state == "retry" and b_now.retry_tl is not None and white_alpha_at(b_now.retry_t, b_now.retry_tl) > 0)
+        )
+        if b_now is not None and self.video_overlay is None and not self.scene_stack and not hidden_fx:
             self.emote_sys.draw(target, b_now.camera, screen_layer=False)
             self.emote_sys.draw(target, None, screen_layer=True)
-        elif self.video_overlay is None and not self.scene_stack:
+        elif b_now is None and self.video_overlay is None and not self.scene_stack:
             # Вне боя показываем экранные эмоции, летящие от кликов в музеях, меню и на концовках:
             self.emote_sys.draw(target, None, screen_layer=True)
             self.emote_sys.draw(target, None, screen_layer=False)
@@ -460,7 +470,8 @@ class App:
             self.emote_sys.draw(target, None, screen_layer=True)
 
         # Тосты ачивок:
-        self.toasts.draw(target)
+        if not hidden_fx:
+            self.toasts.draw(target)
 
         # Мини-FPS если включён в настройках:
         if self.settings.get("show_fps", False):
@@ -468,7 +479,8 @@ class App:
             draw_text(target, self.fonts.current(13), f"{self.fps_real:.0f} FPS", (CANVAS_W - 10, 8), (170, 255, 170), anchor="topright", outline=2)
 
         # Кастомный курсор из пака (рисуется последним поверх любых плееров!):
-        self.cursor_ctrl.draw(target)
+        if not hidden_fx and getattr(self, "mouse_in_window", True):
+            self.cursor_ctrl.draw(target)
         return target
 
     def present(self) -> None:
@@ -485,7 +497,17 @@ class App:
     def run(self) -> None:
         """Живой цикл игры 60 FPS (`python main.py` → здесь)."""
         dt = 1.0 / FPS
+        self.music.use_audio_clock = True
+        try:
+            self._run_loop(dt)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.quit()
+
+    def _run_loop(self, dt: float) -> None:
         while self.running:
+            dt = self.clock.tick(FPS) / 1000.0
             self.handle_window_events()
             if self.input.quit_requested:
                 break
@@ -496,8 +518,7 @@ class App:
             elapsed = pygame.time.get_ticks() - start_ms
             if elapsed > 0:
                 self.fps_real = 1000.0 / max(1, elapsed)
-            self.clock.tick(FPS)
-        self.quit()
+
 
     def quit(self) -> None:
         """Аккуратное закрытие: сохраняем профиль и настройки, глушим звуки и музыку."""

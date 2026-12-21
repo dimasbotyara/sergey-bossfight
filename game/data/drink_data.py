@@ -91,7 +91,27 @@ DRINKS: dict[str, dict] = {
     },
 }
 
-DRINK_IDS = ["water", "hellmouth", "hellquila", "hellspirytus"]
+# Дополнительные авторские напитки — каждую крепость отличает свой цвет и запах.
+_EXTRA_DRINKS = (
+    ("berry_soda", "Ягодный сок", 0, (225, 70, 122), "shot", "лесными ягодами", True),
+    ("mint_fizz", "Мятный шипучий", 2, (83, 225, 178), "tumbler", "прохладной мятой", True),
+    ("plum_mix", "Сливовый микс", 3, (168, 104, 212), "glencairn", "спелой сливой", False),
+    ("orange_pop", "Апельсиновый", 4, (255, 135, 54), "shot", "апельсиновой цедрой", False),
+    ("cherry_ember", "Вишнёвый огонь", 6, (178, 48, 60), "glencairn", "терпкой вишней", False),
+    ("blue_night", "Синяя ночь", 7, (51, 115, 209), "flask_shot", "черникой и лавандой", False),
+)
+for drink_id, name, abv, liquid, glass, scent, ice in _EXTRA_DRINKS:
+    DRINKS[drink_id] = {
+        "id": drink_id, "name": name, "orig": name, "abv": abv,
+        "liquid": liquid, "rim": tuple(min(255, c + 45) for c in liquid),
+        "glow": liquid, "glass": glass, "ice": ice, "bubbles": 2,
+        "steam": 0.3 if abv >= 6 else 0.0,
+        "smell_honest": f"Пахнет {scent}.", "smell_alt": f"Аромат: {scent}.",
+        "look_honest": f"Напиток «{name}» узнаётся по цвету.",
+        "desc_short": f"{name}, крепость {abv}.",
+    }
+
+DRINK_IDS = list(DRINKS)
 
 # Как ABV превращается в единицы игрового опьянения и HP:
 # Множитель 3.0 -> Water (-3) снижает шкалу игрока на 9, Hellmouth (1) даёт +3,

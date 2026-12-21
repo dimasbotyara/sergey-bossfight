@@ -6,7 +6,7 @@ import copy
 import json
 from pathlib import Path
 
-from .config import FONT_OPTIONS, UI_THEMES, get_data_dir
+from .config import FONT_OPTIONS, UI_THEMES, get_data_dir, get_config_dir
 from .input_state import make_default_bindings
 
 SETTINGS_FILENAME = "settings.json"
@@ -34,6 +34,7 @@ DEFAULT_SETTINGS: dict = {
     "drop_fx_intensity": 1.0,
     "reduce_flashes": False,
     "show_damage_numbers": True,
+    "sergey_background": True,  # эксперимент: оригинальные фотографии с фоном
     "emote_density": 1.0,
     # Курсоры
     "custom_cursor": True,
@@ -59,7 +60,15 @@ class SettingsManager:
     """Хранит словарь `data`, грузит и сохраняет его в JSON."""
 
     def __init__(self, path: Path | None = None, autosave: bool = True) -> None:
-        self.path = path or (get_data_dir() / SETTINGS_FILENAME)
+        self.path = path or (get_config_dir() / SETTINGS_FILENAME)
+        if path is None and not self.path.exists():
+            old = get_data_dir() / SETTINGS_FILENAME
+            if old.exists() and old != self.path:
+                import shutil
+                try:
+                    shutil.copy2(old, self.path)
+                except OSError:
+                    pass  # Старый файл недоступен: останутся настройки по умолчанию.
         self.autosave = autosave
         self.data = copy.deepcopy(DEFAULT_SETTINGS)
         self.load()

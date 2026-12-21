@@ -14,7 +14,8 @@ import random
 
 import pygame
 
-from game.core.config import MODE_ANYA, MODE_FAMSUL
+from game.core.config import MODE_ANYA, MODE_FAMSUL, DIFFICULTIES, DIFFICULTY_LABELS
+from game.data.codex_data import CODEX_LIST
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.scenes.common import BaseScene, draw_bg
@@ -29,7 +30,6 @@ POKE_PHRASES = (
     "окакъ",
     "Ты чего меня тыкаешь, король нейронки?!",
     "Да не кликай по мне мышкой!",
-    "Это пиздец..... (с) Данила",
     "Я сейчас Аню позову, честно!",
     "нейронка не заменит родителей",
     "ты хоть раз видел что бы с этой шутки хоть кто то смеяйца",
@@ -57,16 +57,10 @@ class MainMenuScene(BaseScene):
                                       style="accent", font_size=17, button_id="play_famsul")
 
         items = [
-            ("Кодекс атак Сергея (23)", "codex"),
+            (f"Кодекс атак Сергея ({len(CODEX_LIST)})", "codex"),
             ("Достижения (52)", "achievements"),
             ("Музей Сергея (17 стикеров)", "sergey"),
-            ("Альбом Ани (фото и ИИ)", "anya"),
-            ("Музей Влада и z.mp4", "vlad"),
-            ("Галерея эмоций (48)", "emotes"),
             ("Музей курсоров (220)", "cursors"),
-            ("Музей звуков (80 мемов)", "sounds"),
-            ("Кинотеатр (9 видео)", "cinema"),
-            ("Вещдоки: 5 скринов чата", "evidence"),
             ("Галерея концовок (6)", "endings"),
             ("Практика дропов музыки", "practice"),
             ("Статистика и рекорды", "stats"),
@@ -76,8 +70,8 @@ class MainMenuScene(BaseScene):
         self.menu_items = items
         self.grid_buttons: list[Button] = []
         for idx, (label, key) in enumerate(items):
-            col = idx // 8
-            row = idx % 8
+            col = idx // 5
+            row = idx % 5
             bx = 20 + col * 342
             by = 330 + row * 45
             style = "dark"
@@ -91,7 +85,7 @@ class MainMenuScene(BaseScene):
         # Большой кликабельный Сергей на правом постаменте:
         self.sergey_stem = "areyouserious"
         self.poke_flash = 0.0
-        self.poke_bubble = "Кликни по мне — получишь фирменную цитату!"
+        self.poke_bubble = "ты не выиграешь эту игру из-за своего поведения"
         self.poke_rect = pygame.Rect(882, 268, 212, 260)
         # Секрет «окакъ»: последовательность скан-кодов О, К, А, К, Ъ (работает и на «Цфыв», и на «ЦФЫВ»/EN раскладках!):
         self.okak_target = (
@@ -103,7 +97,7 @@ class MainMenuScene(BaseScene):
         )
         self.okak_seq: list[int] = []
         self.okak_banner_t = 0.0
-        self.difficulty_btn.text = "Сложность: " + ("ХАРДКОР «лох пузатый»" if app.settings.get("difficulty") == "hard" else "Обычная")
+        self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS.get(app.settings.get("difficulty"), DIFFICULTY_LABELS["normal"])
 
     # ------------------------------------------------------------------
     def enter(self) -> None:
@@ -111,10 +105,10 @@ class MainMenuScene(BaseScene):
         self.app.cursor_ctrl.mode = "menu"
 
     def start_anya_story(self) -> None:
-        self.app.start_story(MODE_ANYA)
+        self.app.start_battle(MODE_ANYA)
 
     def start_famsul_story(self) -> None:
-        self.app.start_story(MODE_FAMSUL)
+        self.app.start_battle(MODE_FAMSUL)
 
     def start_mode(self, mode: str) -> None:
         """Удобный метод для тестов и кнопок — запускает сюжетный путь выбранного режима."""
@@ -125,9 +119,9 @@ class MainMenuScene(BaseScene):
 
     def toggle_difficulty(self) -> None:
         cur = self.app.settings.get("difficulty", "normal")
-        nxt = "hard" if cur != "hard" else "normal"
+        nxt = DIFFICULTIES[(DIFFICULTIES.index(cur) + 1) % len(DIFFICULTIES)] if cur in DIFFICULTIES else "normal"
         self.app.settings.set("difficulty", nxt)
-        self.difficulty_btn.text = "Сложность: " + ("ХАРДКОР «лох пузатый»" if nxt == "hard" else "Обычная")
+        self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS[nxt]
         self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
     # ------------------------------------------------------------------
@@ -145,16 +139,12 @@ class MainMenuScene(BaseScene):
                                count=12, spread_x=50, speed=220, up_bias=-160, life=1.9, scale=1.0, world_space=False)
 
     def _check_okak_typing(self, inp) -> None:
-        for (key, sc, uni) in list(getattr(inp, "key_presses", [])):
-            matched = False
-            if sc:
-                self.okak_seq.append(int(sc))
-                matched = True
-            if not self.okak_seq and key:
-                self.okak_seq.append(int(key))
-            # Отслеживаем последние 5 скан-кодов:
+        for key, sc, uni in list(getattr(inp, "key_presses", [])):
+            # Physical keys for Russian ОКАКЪ and Latin OKAK].
+            self.okak_seq.append(int(sc or key))
             self.okak_seq = self.okak_seq[-5:]
-            if len(self.okak_seq) == 5 and tuple(self.okak_seq) == self.okak_target:
+            ru = (pygame.KSCAN_J, pygame.KSCAN_R, pygame.KSCAN_F, pygame.KSCAN_R, pygame.KSCAN_RIGHTBRACKET)
+            if tuple(self.okak_seq) in (self.okak_target, ru):
                 self.trigger_okak_secret()
                 self.okak_seq.clear()
                 break
@@ -228,7 +218,7 @@ class MainMenuScene(BaseScene):
                 cim = a.anya_battle or a.anya_cut
             else:
                 sim = a.sergey.get("tryingnottolaugh")
-                cim = a.famsul_battle_surface(self.time)
+                cim = a.famsul_sprite_frame(self.time)
             if sim is not None:
                 sc = min(76.0 / max(1, sim.get_width()), 90.0 / max(1, sim.get_height()))
                 sw, sh = max(1, int(sim.get_width() * sc)), max(1, int(sim.get_height() * sc))
@@ -274,7 +264,7 @@ class MainMenuScene(BaseScene):
         c_ach = self.app.profile.unlocked_achievements_count()
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
-        line_prog = f"Ачивки {c_ach}/52 · Кодекс {c_cod}/23 · Концовки {c_end}/6"
+        line_prog = f"Ачивки {c_ach}/52 · Кодекс {c_cod}/{len(CODEX_LIST)} · Концовки {c_end}/6"
         draw_text(surf, fm.current(14, bold=True), line_prog, (rp.centerx, 573), (185, 236, 255), anchor="center")
 
         # Подсказка «окакъ» — ВНИЗУ правой панели ПОД кнопкой сложности (difficulty_btn y=606..648, подсказка y=662):

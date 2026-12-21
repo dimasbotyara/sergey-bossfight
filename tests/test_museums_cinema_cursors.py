@@ -13,7 +13,7 @@ from tests.helpers import step, click_pos, click_button, press_key, capture_rend
 def test_main_menu_has_cinema_button_that_opens_cinema_with_sketchbook(app):
     m = app.scene
     ids = [b.id for b in m.all_buttons]
-    assert "menu_cinema" in ids, f"в главном меню должна быть кнопка кинотеатра `menu_cinema`! ids={ids}"
+    assert "menu_cinema" not in ids
     # Кнопки меню не пересекаются между собой и не лежат поверх `poke_rect` Сергея:
     for i, b1 in enumerate(m.all_buttons):
         for b2 in m.all_buttons[i + 1:]:
@@ -22,11 +22,6 @@ def test_main_menu_has_cinema_button_that_opens_cinema_with_sketchbook(app):
             if b1.id in ("difficulty", "quick_diff") or b1.rect.x >= 700:
                 assert not b1.rect.colliderect(m.poke_rect), f"{b1.id} налезает на Сергея!"
 
-    # Кликаем мышкой по кнопке кинотеатра в главном меню:
-    cbtn = next(b for b in m.all_buttons if b.id == "menu_cinema")
-    click_button(app, cbtn)
-    assert type(app.scene).__name__ == "CinemaScene", f"кнопка кинотеатра открыла {type(app.scene).__name__}"
-    assert app.music.current_track == "menu"
 
 
 def test_cinema_has_all_9_videos_and_homelander_is_strictly_silent(app):
@@ -149,13 +144,13 @@ def test_evidence_five_screens_quotes_appear_verbatim_and_completely_on_screen(a
         ("А ты лох пузатый", "13:02"),
         ("король нейронки", "нейронка не заменит родителей", "19:14"),
         (
-            "Злобин Святослав",
+            "собеседник",
             "а нахуя ты шутишь про родителей",
             "даун ты шутишь про аню под столом уже месяц и думаешь что это кому то смефно",
             "ты хоть раз видел что бы с этой шутки хоть кто то смеяйца",
         ),
         ("окакъ", "17:24"),
-        ("Зайченко Данила", "Это пиздец.....", "Чо за хуйня ебаня", "18:45"),
+        ("собеседник", "Это пиздец.....", "Чо за хуйня ебаня", "18:45"),
     ]
 
     ev = app.open_section("evidence")

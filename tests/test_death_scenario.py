@@ -56,12 +56,12 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
     assert b.state == "dead" and b.death_t < 1.0
     assert any("не встал" in t for t in seen_corpse), f"подпись мёртвого тела не отрисована: {seen_corpse[:15]}"
 
-    # Фаза 2 (1.0..3.5с): чёрный экран VHS с пометкой «VHS»:
+    # Фаза 2 (1.0..3.5с): помехи без надписи.
     b.death_t = 1.05
     with capture_rendered_texts() as seen_vhs:
         step(app, 5)
     assert b.death_t < DISAPPOINTED_AT
-    assert any("VHS" in t for t in seen_vhs), f"на 1–3.5 с должен быть чёрный экран VHS: {seen_vhs[:20]}"
+    assert not any("VHS" in t or "СИГНАЛ ПОТЕРЯН" in t for t in seen_vhs)
 
     # Фаза 3 (>=3.5с): разочарованный Сергей и фраза «Ну ты и лох пузатый...» — видны на экране и звучат 1 раз!
     b.death_t = DISAPPOINTED_AT + 0.05
@@ -88,12 +88,12 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
     assert b.state == "retry", f"после нажатия «Попробовать ещё раз» должна начаться фаза retry, а state={b.state}"
     assert app.profile.is_unlocked("first_retry")
 
-    # Re:Zero стартует с 0-й секунды файла (`rezero_source_start == 0.0`) после короткого салюта (салют звучит 1 раз за сессию!):
+    # Сначала Re:Zero, полный салют позже.
     assert b.retry_tl["rezero_source_start"] == 0.0
     assert b.retry_tl["saliut_at"] >= 0.0, "при ПЕРВОЙ смерти за сессию салют должен быть в плане!"
-    step(app, 95)  # ~1.58с — уже и салют (0..1.24с), и начало Re:Zero (с 1.30с)!
-    assert b.retry_saliut_started and played["saliut"] == 1
-    assert b.retry_rezero_started and played["rezero"] == 1, f"Re:Zero должен начать играть после салюта: {played}"
+    step(app, 95)
+    assert not b.retry_saliut_started and played["saliut"] == 0
+    assert b.retry_rezero_started and played["rezero"] == 1
 
     # Белый экран плавно уходит именно по секундам звука Re:Zero 2.0..3.4, управление возвращается С УХОДОМ БЕЛОГО:
     tl = b.retry_tl
@@ -119,19 +119,23 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
         step(app, 1, draw=False)
     assert b.state == "fight"
     assert b.boss_hp == b.boss_max_hp and b.player_hp == b.max_player_hp
+    # Салют планируется независимо от состояния retry и срабатывает после звука.
+    b._pending_saliut = 0.01
+    step(app, 1, draw=False)
+    assert played["saliut"] == 1
 
 
-def test_saliut_plays_only_once_per_process_session_and_again_in_new_session(app):
+def test_retry_schedules_salute_even_if_previously_played(app):
     assert app.session.saliut_played is False
     assert app.session.claim_saliut() is True
     assert app.session.saliut_played is True
     assert app.session.claim_saliut() is False, "второй раз за ту же сессию `claim_saliut()` не должен давать салют!"
 
-    # Второй retry в том же `App` имеет `saliut_at == -1.0` — салют не играется!
+    # Салют запланирован и для повторной попытки в той же сессии.
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     b._hurt_player(9999.0)
     b.press_retry()
-    assert b.retry_tl["first_in_session"] is False and b.retry_tl["saliut_at"] == -1.0
+    assert b.retry_tl["saliut_at"] > b.retry_tl["white_fade_out_end"]
 
     # Новый процесс игры (`SessionState` создаётся заново в новом `App`) — салют разрешён снова:
     fresh_session = SessionState()
@@ -140,7 +144,7 @@ def test_saliut_plays_only_once_per_process_session_and_again_in_new_session(app
     # Таймлайн `retry_timeline` соответствует этому правилу в обеих ветках:
     t_first = retry_timeline(True)
     t_next = retry_timeline(False)
-    assert t_first["saliut_at"] == 0.0 and t_next["saliut_at"] == -1.0
+    assert t_first["saliut_at"] > t_first["white_fade_out_end"] and t_next["saliut_at"] == -1.0
     assert t_first["rezero_source_start"] == 0.0 and t_next["rezero_source_start"] == 0.0
     for tl in (t_first, t_next):
         assert tl["rezero_fade_sound_range"] == (2.0, 3.4)

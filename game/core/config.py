@@ -44,13 +44,23 @@ def get_data_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
         p = base / "sergey-bossfight"
-    try:
-        p.mkdir(parents=True, exist_ok=True)
-        return p
-    except OSError:
-        fallback = ROOT_DIR / ".local_game_data"
-        fallback.mkdir(parents=True, exist_ok=True)
-        return fallback
+    # Не сохраняем данные рядом с программой: в сборке это может быть временный каталог.
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get_config_dir() -> Path:
+    override = os.environ.get("SERGEY_BOSSFIGHT_DATA_DIR")
+    if override:
+        p = Path(override).expanduser()
+    elif sys.platform.startswith("win"):
+        p = Path(os.environ.get("APPDATA") or Path.home()) / "SergeyBossfight"
+    elif sys.platform == "darwin":
+        p = Path.home() / "Library" / "Application Support" / "SergeyBossfight"
+    else:
+        p = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "sergey-bossfight"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 # ---------------------------------------------------------------------------
@@ -75,9 +85,9 @@ PLAYER_MAX_HP = 140
 PLAYER_MAX_MANA = 100
 PLAYER_MANA_REGEN = 3.0  # пассивный прирост маны: ровно 3 в секунду!
 PLAYER_SPEED = 270.0
-PLAYER_RADIUS = 15.0  # коллизия отличается от декоративной высоты спрайта
+PLAYER_RADIUS = 12.0  # коллизия отличается от декоративной высоты спрайта
 PLAYER_DRAW_HEIGHT = 64  # высота Боба на арене в мировых пикселях
-PLAYER_FEMBOY_HEIGHT = 144  # фембой-форма заметно ВЫШЕ и мощнее Боба (144 против 64 — в 2.25 раза выше!)
+PLAYER_FEMBOY_HEIGHT = 92  # чуть выше обычного персонажа (64 px)
 DASH_DISTANCE = 190.0
 DASH_IFRAME = 0.27
 DASH_COOLDOWN = 1.25
@@ -113,13 +123,17 @@ MODE_MUSIC_RU = {
     MODE_FAMSUL: "Музыка: «Выстрел демона» (со словами и переводом, луп)",
 }
 
-DIFFICULTIES = ("easy", "normal", "hard")
+DIFFICULTIES = ("story", "easy", "normal", "hard", "nightmare")
 DIFFICULTY_LABELS = {
+    "story": "Прогулка",
     "easy": "Мягкая «окакъ»",
     "normal": "Честный «67»",
     "hard": "Хардкор «лох пузатый»",
+    "nightmare": "Кошмар",
 }
 DIFFICULTY_DESCRIPTIONS = {
+    "story": "Для знакомства с игрой: меньше урона и медленнее снаряды.",
+    "nightmare": "Для опытных игроков: быстрее снаряды и больше урон.",
     "easy": "Босс здоровее терпения, но урон по тебе меньше. Для знакомства и шуток.",
     "normal": "Задуманный баланс: много атак, честные телеграфы, надо двигаться.",
     "hard": "У Сергея больше хп, снаряды быстрее и он меньше даёт тебе вдохнуть.",

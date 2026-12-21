@@ -16,7 +16,7 @@
   ульта фембоя на 16 с (спрайт ~142px против ~46px у Боба — в разы больше и сильнее, розовая аура).
 - Босс Сергей: 4800 HP, ходит по арене и атакует стикерами Сергея. Лазеры берутся строго из точек глаз
   стикеров `lasers` / `lasers2` через `assets.sergey_eye_positions(stem, img.get_rect(midbottom=...))`.
-- 23 уникальные атаки кодекса (`profile.discover_attack(id)` при реальном применении).
+- 25 уникальных атак кодекса (`profile.discover_attack(id)` при реальном применении).
 - Парирование (`parry`, по умолчанию клавиша `R`) отражает снаряды (`reflected=True` — добивание
   отражённым открывает `reflect_kill`) и ближний удар. При промахе ближнего удара Сергея звучит
   `parry-ultrakill` (+20% шанс дополнительно `deko-ono-ne-regaet`), растут статы промахов/парирований.
@@ -310,6 +310,7 @@ class BattleScene:
         self.retry_t = 0.0
         self.retry_rezero_started = False
         self.retry_saliut_started = False
+        self._pending_saliut = None
         self.retry_music_started = False
         self.retry_respawned = False
         self.victory_t = 0.0
@@ -395,7 +396,8 @@ class BattleScene:
             self.tiktok = None
         self.roulette = None
         self.emote_sys.clear()
-        # Если меню-трек был не включён — при уходе в меню он сам восстановится через ensure_menu_music
+        self.app.sounds.stop_rezero()
+        self.app.music.stop()
 
     # ------------------------------------------------------------------
     # Кодекс, реплики и эмоции
@@ -409,7 +411,7 @@ class BattleScene:
         self.app.achievements.set_metric("codex_10", cnt)
         self.app.achievements.set_metric("codex_all", cnt)
         if is_new:
-            self.fx.notice(f"Кодекс: открыт приём «{CODEX_MAP[att_id]['title']}» ({cnt}/23)", (255, 228, 118), duration=2.2)
+            self.fx.notice(f"Кодекс: открыт приём «{CODEX_MAP[att_id]['title']}» ({cnt}/{len(ALL_CODEX_IDS)})", (255, 228, 118), duration=2.2)
         return is_new
 
     def say(self, who: str, text: str, emotes=None, life: float = 4.2) -> None:
@@ -433,6 +435,18 @@ class BattleScene:
     def update(self, dt: float, inp) -> None:
         dt = max(0.0, float(dt))
         self.time += dt
+        if self._pending_saliut is not None:
+            self._pending_saliut -= dt
+            if self._pending_saliut <= 0:
+                from game.audio.sound_bank import CH_REZERO
+                busy = (self.app.music.use_audio_clock and self.app.sounds.available
+                        and self.app.sounds._chan(CH_REZERO).get_busy())
+                if not busy:
+                    self.app.sounds.start_saliut_once()
+                    self.app.session.saliut_played = True
+                    self.app.session.saliut_play_count += 1
+                    self.retry_saliut_started = True
+                    self._pending_saliut = None
         self.camera.setup_surface(self.app.canvas)
 
         # Обновление звуковой плавности в сцене боя:
@@ -442,7 +456,8 @@ class BattleScene:
             self._update_death(dt, inp)
             self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y - 30))
             self.fx.update(dt)
-            self._apply_world_music_freeze(True)
+            if self.app.scene is self:
+                self._apply_world_music_freeze(True)
             return
 
         if self.state == "retry":
@@ -474,7 +489,7 @@ class BattleScene:
             if self.roulette.closed or done:
                 self.roulette = None
             self.emote_sys.update(dt)
-            self._apply_world_music_freeze(True)
+            self._apply_world_music_freeze(self.roulette is not None)
             return
 
         # Пауза по Esc:
@@ -550,9 +565,17 @@ class BattleScene:
         self._update_player(dt, inp)
         self._update_companion(dt)
         self._update_boss(dt)
+        if self.state != "fight":
+            return
         self._update_projectiles(dt)
+        if self.state != "fight":
+            return
         self._update_hazards(dt)
+        if self.state != "fight":
+            return
         self._update_planes(dt)
+        if self.state != "fight":
+            return
         self._update_pickups(dt)
         self.arena.update(dt)
         self.fx.update(dt)
@@ -570,6 +593,10 @@ class BattleScene:
             self.camera.drift.update(math.sin(self.time * 2.1) * 34.0 * w, math.cos(self.time * 1.6) * 26.0 * w)
         else:
             self.camera.drift *= max(0.0, 1.0 - 3.0 * dt)
+        if self.mode == MODE_FAMSUL and in_drop(self._song_pos()):
+            strength = float(self.app.settings.get("screen_shake", 1.0))
+            self.camera.drift.x += math.sin(self.time * 2.3) * 1.8 * strength
+            self.camera.drift.y += math.cos(self.time * 1.9) * 1.2 * strength
 
         if self.player_hp <= 0.0 and self.state == "fight":
             self._enter_death()
@@ -577,6 +604,8 @@ class BattleScene:
             self._enter_victory()
 
     def _apply_world_music_freeze(self, freeze: bool) -> None:
+        if self.app.scene is not self:
+            return
         md = self.app.music
         if freeze:
             if not md.paused:
@@ -684,7 +713,7 @@ class BattleScene:
 
         # Направление взгляда/стикера димаса:
         aim_dir = pygame.Vector2(self.mouse_world_pos()[0] - self.player_pos.x, self.mouse_world_pos()[1] - self.player_pos.y)
-        face_vec = mv if moving else aim_dir
+        face_vec = aim_dir
         if face_vec.length_squared() > 4.0:
             if abs(face_vec.x) > abs(face_vec.y) * 1.15:
                 self.player_dir = "right" if face_vec.x > 0 else "left"
@@ -904,7 +933,11 @@ class BattleScene:
         dmg = float(amount)
         # Сложность из настроек:
         diff = self.app.settings.get("difficulty", "normal")
-        if diff == "easy":
+        if diff == "story":
+            dmg *= 0.55
+        elif diff == "nightmare":
+            dmg *= 1.5
+        elif diff == "easy":
             dmg *= 0.78
         elif diff == "hard":
             dmg *= 1.22
@@ -1006,7 +1039,7 @@ class BattleScene:
         if len(self.pickups) < 4 and self.rng.random() < dt * 0.15:
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(120, 620)
-            self.pickups.append({"kind": "potion", "x": math.cos(ang) * rr, "y": math.sin(ang) * rr, "t": 0.0})
+            self.pickups.append({"kind": self.rng.choice(("potion", "heart")), "x": math.cos(ang) * rr, "y": math.sin(ang) * rr, "t": 0.0})
 
     # ------------------------------------------------------------------
     # КОМПАНЬОНКА: ходит рядом с Сергеем, прячется за его спину, КИДАЕТ (Аня — помидоры, Фам Суль — головы)
@@ -1201,7 +1234,7 @@ class BattleScene:
         self.app.sounds.play_synth("cork", volume=0.75)
 
     # ------------------------------------------------------------------
-    # БОСС СЕРГЕЙ и 23 атаки кодекса
+    # БОСС СЕРГЕЙ и атаки кодекса
     # ------------------------------------------------------------------
     def _dist_to_arena_edge(self, pos: pygame.Vector2) -> float:
         return ARENA_SAFE_RADIUS - pos.length()
@@ -1311,7 +1344,7 @@ class BattleScene:
         return [(float(px), float(py)) for (px, py) in pts_w]
 
     def trigger_attack(self, att_id: str) -> bool:
-        """Запускает конкретную атаку Сергея/компаньона по её id кодекса (23 штуки)."""
+        """Запускает конкретную атаку Сергея/компаньона по её id кодекса."""
         if att_id not in ALL_CODEX_IDS:
             return False
 
@@ -1353,8 +1386,8 @@ class BattleScene:
             eyes = self.eye_world_positions("lasers2")
             ang0 = math.atan2(p.y - eyes[0][1], p.x - eyes[0][0])
             self.perf = {
-                "id": "laser_sweep", "t": 0.0, "dur": 3.3, "phase": "warn", "warn_dur": 0.75,
-                "angle": ang0 - 0.65, "sweep_span": 2.5, "eyes_stem": "lasers2", "half_w": 14.0,
+                "id": "laser_sweep", "t": 0.0, "dur": 3.3, "phase": "warn", "warn_dur": 1.1,
+                "angle": ang0 - 0.65, "sweep_span": 1.55, "eyes_stem": "lasers2", "half_w": 14.0,
             }
             self.app.sounds.play_synth("warn_beep", volume=0.75)
 
@@ -1457,6 +1490,30 @@ class BattleScene:
                     "r": 76.0, "dmg": 22.0, "exploded": False,
                 })
             self.app.sounds.play_synth("bomb_tick", volume=0.95)
+
+        elif att_id in ("gas_cloud", "gas_trail"):
+            self.boss_stem = "burgers" if att_id == "gas_cloud" else "scaryface"
+            direction = p - b
+            direction = direction.normalize() if direction.length_squared() > 1 else pygame.Vector2(1, 0)
+            perpendicular = pygame.Vector2(-direction.y, direction.x)
+            offsets = [0] if att_id == "gas_cloud" else [-1, 0, 1]
+            for i, offset in enumerate(offsets):
+                target = clamp_to_arena(p + perpendicular * (offset * 185), margin=90)
+                self.hazards.append({"kind": "gas", "x": target.x, "y": target.y,
+                                     "t": 0.0, "warn_dur": 1.2 + i * 0.25,
+                                     "dur": 3.5, "r": 110 if len(offsets) == 1 else 75,
+                                     "tick": 0.0, "sound_played": False})
+            self.app.sounds.play_synth("warn_beep", volume=0.65)
+            self.fx.notice("ГАЗОВАЯ АТАКА!", (180, 230, 95), duration=1.4,
+                           sub="Уходи из отмеченной области!")
+
+        elif att_id in ("crossfire", "split_fan", "zigzag_fan"):
+            self.boss_stem = "nerd" if att_id == "crossfire" else "shocked"
+            self.perf = {"id": att_id, "t": 0.0, "dur": 3.0,
+                         "next_burst": 1.0, "bursts_done": 0}
+            self.fx.notice("КРЕСТОВОЙ ЗАЛП!" if att_id == "crossfire" else "РАЗОРВАННЫЙ ВЕЕР!",
+                           (255, 210, 120), duration=1.0)
+            self.app.sounds.play_synth("warn_beep", volume=0.7)
 
         elif att_id == "shmup_fan":
             self.boss_stem = "shocked"
@@ -1611,7 +1668,7 @@ class BattleScene:
                 if pid == "eye_lasers":
                     target_ang = math.atan2(p.y - b.y, p.x - b.x)
                     diff = self._ang_diff(target_ang, pf["angle"])
-                    pf["angle"] += max(-0.55 * dt, min(0.55 * dt, diff))
+                    pf["angle"] += max(-0.25 * dt, min(0.25 * dt, diff))
                     angles = [pf["angle"] - 0.045, pf["angle"] + 0.045]
                 else:
                     # laser_sweep — развёртка двух лучей веером из обоих глаз lasers2!
@@ -1623,6 +1680,23 @@ class BattleScene:
                 stem = pf["eyes_stem"]
                 eyes_w = self.eye_world_positions(stem)
                 self._damage_player_with_beams(eyes_w, angles, pf["half_w"], dps=52.0, dt=dt, snd="laser_pink" if stem == "lasers2" else "laser_blue")
+
+        elif pid in ("crossfire", "split_fan", "zigzag_fan"):
+            if pf["t"] >= pf["next_burst"] and pf["bursts_done"] < 3:
+                wave = pf["bursts_done"]
+                pf["bursts_done"] += 1
+                pf["next_burst"] += 0.6
+                if pid == "crossfire":
+                    angles = [wave * 0.22 + math.tau * i / 8 for i in range(8)]
+                else:
+                    aim = math.atan2(p.y - (b.y - 58), p.x - b.x)
+                    shift = (0.22 if wave % 2 else -0.22) if pid == "zigzag_fan" else 0.0
+                    angles = [aim + shift + i * 0.16 for i in range(-4, 5) if abs(i) >= 2]
+                for angle in angles:
+                    self._spawn_enemy_proj("orb", b.x, b.y - 58,
+                                           math.cos(angle) * 225, math.sin(angle) * 225,
+                                           r=11.0, dmg=10.0, life=4.5)
+                self.app.sounds.play_synth("laser_blue", volume=0.45, cooldown=0.1)
 
         elif pid == "shmup_fan":
             if pf["t"] >= pf["next_burst"] and pf["bursts_done"] < 5:
@@ -1676,6 +1750,7 @@ class BattleScene:
         elif pid == "bullet_ring":
             if pf["t"] >= pf["next_ring"] and pf["rings_done"] < 4:
                 pf["next_ring"] = pf["t"] + 0.52
+                pf["rings_done"] += 1
                 n = 20 if pf["rings_done"] % 2 == 0 else 26
                 offset = pf["rings_done"] * 0.19
                 for i in range(n):
@@ -1891,7 +1966,7 @@ class BattleScene:
     # Снаряды (включая отражённые `reflected=True` и вращающиеся головы Фам Суль)
     # ------------------------------------------------------------------
     def _spawn_enemy_proj(self, kind: str, x: float, y: float, vx: float, vy: float, r: float = 12.0, dmg: float = 12.0, life: float = 4.0, from_famsul: bool = False, orb_color=None) -> dict:
-        spd_mult = 1.18 if self.app.settings.get("difficulty", "normal") == "hard" else (0.88 if self.app.settings.get("difficulty", "normal") == "easy" else 1.0)
+        spd_mult = {"story": 0.72, "easy": 0.88, "normal": 1.0, "hard": 1.18, "nightmare": 1.32}.get(self.app.settings.get("difficulty", "normal"), 1.0)
         p = {
             "kind": kind, "from_player": False, "reflected": False,
             "x": float(x), "y": float(y), "vx": vx * spd_mult, "vy": vy * spd_mult,
@@ -1983,7 +2058,22 @@ class BattleScene:
 
         for hz in list(self.hazards):
             k = hz["kind"]
-            if k == "lemon":
+            if k == "gas":
+                hz["t"] += dt
+                if hz["t"] >= hz["warn_dur"] + hz["dur"]:
+                    continue
+                if hz["t"] >= hz["warn_dur"]:
+                    if not hz["sound_played"]:
+                        hz["sound_played"] = True
+                        self.app.sounds.play_meme(self.rng.choice(("bark-fart_XRsy1HE", "perdezh-dlia-prankov-memnyi", "perdezh_YQ5l54B", "wet-fart_1")), volume=0.8, cooldown=0.2)
+                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
+                        hz["tick"] += dt
+                        if hz["tick"] >= 0.7:
+                            hz["tick"] = 0.0
+                            self._hurt_player(5.0, source="gas")
+                keep.append(hz)
+
+            elif k == "lemon":
                 hz["t"] += dt
                 if hz["t"] >= hz["dur"]:
                     continue
@@ -2184,6 +2274,7 @@ class BattleScene:
                 self.fx.notice("Дроп пережит!", (130, 255, 175), duration=1.8, sub="+8 HP за стойкость духа (и организма)")
         self._was_in_drop = dw is not None
 
+
         # Радужная орбита эмоций вокруг димаса во время дропа:
         self.drop_rainbow_ring_t += dt * (5.2 if dw else 1.5)
         density = float(self.app.settings.get("emote_density", 1.0))
@@ -2310,7 +2401,7 @@ class BattleScene:
         vid_id = self.rng.choices(pool, weights=weights, k=1)[0]
         entry = manifest.get(vid_id) or {}
         dur = float(entry.get("duration", 12.0))
-        max_dur = max(4.0, min(dur, self.rng.uniform(7.0, 11.5)))
+        max_dur = dur
         tline, em = self.rng.choice(TIKTOK_LINES)
         self.say("Сергей", tline, em, life=max_dur + 1.5)
         self._spawn_boss_emotes(em, count=10)
@@ -2339,20 +2430,14 @@ class BattleScene:
         self._vlad_arrived = True
         manifest = load_video_manifest()
         v_entry = manifest.get("vlad_z") or {}
-        # Строго соблюдаем правило: звук `vlad_z` играет с loud=True только для z.mp4 / loud режима!
-        if loud and v_entry.get("audio"):
-            # ГРОМКИЙ режим (клавиша V или приглашённый из музея Влад): z.mp4 дорожка loud=True на CH_VIDEO!
-            self.app.sounds.play_video_audio(v_entry.get("audio"), loud=True, volume=1.0)
-        else:
-            # Обычный визит Влада: фирменный мем из банка 80 мемов, музыка боя не прерывается!
-            self.app.sounds.play_meme("donat-busamu-zadonatili", volume=0.9, cooldown=2.0)
+        if v_entry.get("audio"):
+            self.app.sounds.play_video_audio(v_entry["audio"], loud=loud, volume=1.0, max_ms=5000)
         # Влад с разбегу даёт боссу звуковой фейл-вжух в наушник:
         self.boss_stun = max(self.boss_stun, 1.4)
         if self.boss_hp > 0:
             self.damage_boss(120.0, crit=True, source="vlad")
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (120, 235, 255), 10))
         self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
-        self.say("Влад", "Привет, парни! Серёга, ты чего уже лежишь на своём огороде?!", ["SOshocked", "laughing"], life=5.2)
         self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
         self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=16, world_space=True)
         return True
@@ -2370,6 +2455,7 @@ class BattleScene:
         if self.state in ("dead", "retry", "victory"):
             return
         self.state = "dead"
+        self._pending_saliut = None
         self.death_t = 0.0
         self._death_quote = None
         self.paused = False
@@ -2386,6 +2472,10 @@ class BattleScene:
         if self.tiktok is not None:
             self.tiktok.close("player_died")
             self.tiktok = None
+        self.app.sounds.stop_all_effects()
+        self.app.sounds.stop_synth_on(3)
+        self.app.sounds.stop_synth_on(4)
+        self.app.sounds.stop_synth_on(6)
         self.app.sounds.stop_video_audio()
         self.app.sounds.stop_air_raid_hymn()
         self.app.sounds.stop_rezero()
@@ -2395,10 +2485,12 @@ class BattleScene:
         self.app.music.pause()
 
         # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
-        self.app.sounds.play_death_hit(self.death_variant)
         self.app.profile.add_stat("deaths", 1, save=True)
         self.app.session.mark_death()
         self.app.achievements.refresh(silent=False)
+        # Уведомление о достижении не должно перекрывать звук смерти.
+        self.app.sounds.stop_all_effects()
+        self.app.sounds.play_death_hit(self.death_variant)
 
         self.fx.shake(18, 0.4)
         self.emote_sys.emit(["dead", "cry", "skull", "red-tired-eyes"], self.player_pos.x, self.player_pos.y - 30,
@@ -2466,10 +2558,10 @@ class BattleScene:
         self.app.sounds.stop_video_audio()
         self._vhs_started = False
 
-        first_in_session = bool(self.app.session.claim_saliut())
-        self.retry_tl = retry_timeline(first_in_session)
+        self.retry_tl = retry_timeline(True)
         self.retry_t = 0.0
         self.retry_saliut_started = False
+        self._pending_saliut = float(self.retry_tl["saliut_at"])
         self.retry_rezero_started = False
         self.retry_music_started = False
         self.retry_respawned = False
@@ -2525,11 +2617,6 @@ class BattleScene:
         self.retry_t += dt
         rt = self.retry_t
 
-        # Салют строго в свой момент по плану `retry_timeline` (не более 1 раза за сессию процесса):
-        if not self.retry_saliut_started and float(tl["saliut_at"]) >= 0.0 and rt >= float(tl["saliut_at"]):
-            self.retry_saliut_started = True
-            self.app.sounds.start_saliut_once()
-
         # Re:Zero строго С 0-й секунды файла (`start_rezero_from_zero` -> rezero.ogg на CH_REZERO с позиции 0):
         if not self.retry_rezero_started and rt >= float(tl["rezero_at"]):
             self.retry_rezero_started = True
@@ -2547,7 +2634,6 @@ class BattleScene:
         # Трек босса возвращается на `music_restart_at` (конец плавного ухода белого на 3.4 с Re:Zero):
         if not self.retry_music_started and rt >= float(tl["music_restart_at"]):
             self.retry_music_started = True
-            self.app.sounds.stop_rezero()
             self.app.music.start_battle_music(self.mode, start_offset=self.start_song_offset, restart=True)
             self._music_started_once = True
             self._music_paused_by_world = False
@@ -2844,7 +2930,23 @@ class BattleScene:
         cam = self.camera
         for hz in self.hazards:
             k = hz["kind"]
-            if k == "lemon":
+            if k == "gas":
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                r = int(hz["r"] * cam.zoom)
+                warning = hz["t"] < hz["warn_dur"]
+                if warning:
+                    pygame.draw.ellipse(surf, (210, 245, 110), (sx - r, sy - r // 2, r * 2, r), 3)
+                    draw_text(surf, self.app.fonts.current(13, bold=True), "ГАЗ!", (sx, sy), (225, 255, 150), anchor="center", outline=2)
+                else:
+                    cloud = pygame.Surface((r * 2 + 20, r + 50), pygame.SRCALPHA)
+                    pygame.draw.ellipse(cloud, (118, 166, 48, 135), (10, 25, r * 2, r))
+                    for i in range(5):
+                        x = r + 10 + int(math.sin(self.time * 1.4 + i * 1.8) * r * 0.55)
+                        y = 25 + r // 2 + int(math.cos(self.time * 1.1 + i * 2) * r * 0.18)
+                        pygame.draw.circle(cloud, (165, 204, 72, 130), (x, y), max(6, r // 4))
+                    surf.blit(cloud, (sx - r - 10, sy - r // 2 - 25))
+
+            elif k == "lemon":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rx = int(hz["r"])
                 ry = int(rx * 0.62)
@@ -3017,9 +3119,8 @@ class BattleScene:
                 im = a.potion_surf
                 surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
             else:
-                im = a.heart_hud
-                im2 = pygame.transform.scale(im, (28, 28))
-                surf.blit(im2, im2.get_rect(center=(sx, int(sy - 18 - bob))))
+                im = a.health_potion_surf
+                surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
 
     # ------------------------------------------------------------------
     def _companion_standing_surface(self) -> pygame.Surface:
@@ -3074,6 +3175,7 @@ class BattleScene:
                 draw_ground_ellipse(surf, sx, sy, 42, 16, (30, 62, 32), border=None, bw=0)
                 vs = a.vlad_sticker
                 vs_s = pygame.transform.smoothscale(vs, (128, 128))
+                vs_s.set_alpha(int(255 * min(1.0, (8.0 - self._vlad_active_t) / 0.8)))
                 vr = vs_s.get_rect(midbottom=(sx, int(sy + math.sin(self.time * 6) * 5)))
                 surf.blit(vs_s, vr)
                 self._last_vlad_rect = vr
@@ -3250,6 +3352,10 @@ class BattleScene:
             tmp = im.copy()
             tmp.set_alpha(165)
             im = tmp
+        if self.mode == MODE_FAMSUL and self.state == "fight":
+            from game.audio.music_timing import beat_pulse
+            angle = 3.0 * beat_pulse(self._song_pos()) * math.sin(self._song_pos() * math.pi / (60.0 / 126.0))
+            im = pygame.transform.rotate(im, angle)
         r = im.get_rect(midbottom=(px, py))
         surf.blit(im, r)
         self._last_player_rect = r.copy()
@@ -3760,31 +3866,14 @@ class BattleScene:
             draw_text(surf, fm.get("pixeloid", 18), "димас ботяра упал на траву...", (sw // 2, b_bang.y + 62), (255, 238, 242), anchor="midtop")
 
         elif ph == "vhs":
-            # 1.0–3.5 с: чёрный экран VHS с белыми глюками и полосами (шум vhs играет на Channel(0), ~ -43 dBFS):
             surf.fill((0, 0, 0))
             rng = random.Random(int(self.death_t * 24.0) + 991)
-            # Тонкие белые полосы трекинга плёнки:
-            for _ in range(9):
-                yy = rng.randint(0, sh - 8)
-                hh = rng.choice((2, 3, 5, 8, 14))
-                xx = rng.randint(0, sw // 2)
-                ww = rng.randint(sw // 5, sw - xx)
-                pygame.draw.rect(surf, (242, 242, 248), (xx, yy, ww, hh))
-            for _ in range(60):
-                xx = rng.randint(0, sw - 60)
-                yy = rng.randint(0, sh)
-                ww = rng.randint(12, 130)
-                pygame.draw.rect(surf, (rng.randint(170, 255),) * 3, (xx, yy, ww, rng.choice((1, 2, 3))))
-            # Большие прыгающие белые блоки глюка по бокам (чёрный центр не перегружаем):
-            for _ in range(4):
-                bx = rng.choice((rng.randint(10, 220), rng.randint(sw - 240, sw - 90)))
-                by = rng.randint(60, sh - 120)
-                pygame.draw.rect(surf, (255, 255, 255), (bx, by, rng.randint(40, 180), rng.randint(10, 46)))
-            vbox = pygame.Rect(sw // 2 - 320, sh // 2 - 66, 640, 118)
-            draw_round_panel(surf, vbox, fill=(8, 8, 12), border=(185, 185, 205), radius=6, width=2, shadow=False)
-            draw_text(surf, fit_font_v(fm, "VHS // СИГНАЛ ПОТЕРЯН", 28, vbox.w - 40, bold=True), "VHS // СИГНАЛ ПОТЕРЯН",
-                      (sw // 2, vbox.y + 24), (248, 248, 252), anchor="midtop", outline=3)
-            draw_text(surf, fm.get("pixeloid", 17), "запись оборвалась...", (sw // 2, vbox.y + 76), (218, 218, 228), anchor="midtop", outline=2)
+            # Неровная полоса помех в верхней части экрана.
+            for _ in range(95):
+                x = rng.randrange(sw)
+                y = rng.randrange(12, 80)
+                shade = rng.randrange(90, 240)
+                pygame.draw.rect(surf, (shade, shade, shade), (x, y, rng.randrange(8, 100), rng.choice((1, 2, 3))))
 
         else:
             # >= 3.5 с: разочарованный Сергей стоит рядом с лежащим плашмя димасом на траве (`_draw_boss` + `_draw_player`)!

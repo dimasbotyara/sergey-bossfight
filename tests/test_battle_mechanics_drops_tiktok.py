@@ -65,7 +65,7 @@ def test_max_hp_mana_and_abilities_costs_shield_parry_blink_dash(app):
     im_norm = app.assets.bob_sprite("right", False, 0.0, femboy=False)
     assert im_norm.get_height() < 100
     from game.core.config import PLAYER_FEMBOY_HEIGHT, PLAYER_DRAW_HEIGHT
-    assert PLAYER_FEMBOY_HEIGHT == 144 and PLAYER_DRAW_HEIGHT == 64
+    assert PLAYER_FEMBOY_HEIGHT == 92 and PLAYER_DRAW_HEIGHT == 64
 
     # 4) Щит: 20 маны, 45 HP пузыря, 3.5 с:
     b.player_mana = 100.0

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Кодекс атак Сергея (23), Достижения (52), Статистика игрока и экран «Как играть»."""
+"""Кодекс атак Сергея, Достижения (52), Статистика игрока и экран «Как играть»."""
 from __future__ import annotations
 
 import pygame
@@ -22,7 +22,7 @@ class CodexScene(PagedButtonsMixin, BaseScene):
     name = "codex"
 
     def __init__(self, app, on_back=None) -> None:
-        BaseScene.__init__(self, app, title="Кодекс атак Сергея — 23 приёма", on_back=on_back)
+        BaseScene.__init__(self, app, title=f"Кодекс атак Сергея — {len(CODEX_LIST)} приёмов", on_back=on_back)
         self.entries = list(CODEX_LIST)
         self._init_pager(len(self.entries), per_page=4, y=658)
 
@@ -46,7 +46,7 @@ class CodexScene(PagedButtonsMixin, BaseScene):
         t_cx = "Кодекс босса Сергея"
         draw_text(surf, _fitf_c(fm, t_cx, 24, 390, bold=True), t_cx, (166, 22), th["text"])
         draw_text(surf, fm.current(13), "Стрелки ← → — листать", (578, 28), (180, 200, 236))
-        draw_text(surf, fit_font(fm, f"Открыто в боях: {len(disc)} / 23", 14, 300, bold=True), f"Открыто в боях: {len(disc)} / 23", (1250, 28), (255, 222, 122), anchor="topright")
+        draw_text(surf, fit_font(fm, f"Открыто в боях: {len(disc)} / {len(CODEX_LIST)}", 14, 300, bold=True), f"Открыто в боях: {len(disc)} / {len(CODEX_LIST)}", (1250, 28), (255, 222, 122), anchor="topright")
         start = self.page * self.per_page
         page_items = self.entries[start:start + self.per_page]
         for idx, e in enumerate(page_items):
@@ -270,7 +270,7 @@ class StatsScene(BaseScene):
                 ry = p.y + 16 + i * 66
                 draw_text(surf, fit_font(fm, k, 13, p.w - 28), k, (p.x + 14, ry), (196, 210, 240))
                 draw_text(surf, fit_font(fm, v, 19, p.w - 30, bold=True), v, (p.x + 14, ry + 23), col)
-        draw_text(surf, fm.current(13, bold=True), f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/23  ·  Ачивки: {prof.unlocked_achievements_count()}/52  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
+        draw_text(surf, fm.current(13, bold=True), f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/52  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
                   (640, 680), (255, 226, 130), anchor="midtop")
 
 
@@ -351,7 +351,7 @@ class HelpScene(BaseScene):
                  "Стоя в лимонных лужах Сергея суммарно 20 секунд — откроется кислый секрет. А в музее Влада можно послушать ОЧЕНЬ громкий z.mp4 и позвать Влада в бой — а ещё в бою можно нажать V!", (160, 240, 185)),
                 ("Смерть, VHS и возвращение из Re:Zero",
                  "Упал в 0 HP: 0–1 с лежишь плашмя на траве, 1.0–3.5 с — чёрный VHS с белыми полосами и шумом кассеты, с 3.5 с Сергей разочарованно стоит над тобой и говорит одну из своих фирменных фраз. "
-                 "Жми «Попробовать ещё раз»: белая вспышка, в сессии ровно один раз салют, Re:Zero с 0-й секунды файла, управление возвращается с уходом белого, музыка боя — после.", (140, 214, 255)),
+                 "Жми «Попробовать ещё раз»: Re:Zero и белая вспышка, затем управление возвращается. После окончания звука полностью звучит салют.", (140, 214, 255)),
             ]
             for i, (h, body, col) in enumerate(blocks):
                 r = pygame.Rect(24, 82 + i * 122, 1232, 114)

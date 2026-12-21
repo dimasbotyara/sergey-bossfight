@@ -337,11 +337,11 @@ class SoundBank:
             self._chan(CH_REZERO).stop()
 
     def start_saliut_once(self) -> pygame.mixer.Channel | None:
-        """Проигрывает салют ТОЛЬКО если `SessionState.claim_saliut()` выдал True (проверяется сценой)."""
+        """Проигрывает полный салют на выделенном канале, не обрезая обычными SFX."""
         if self.available:
             self._chan(CH_SALIUT).stop()
         self.saliut_play_calls += 1
-        return self.play_clip("saliut", volume=1.0, loops=0, channel_idx=CH_SALIUT, respect_master=False)
+        return self.play_meme("saliut-eblany-batia-doma-billy-butcher-i-the-boys", volume=1.0, channel_idx=CH_SALIUT)
 
     def start_air_raid_hymn(self) -> pygame.mixer.Channel | None:
         """Гимн авианалёта на своём зарезервированном канале CH_HYMN (его не сбивают мемы!)."""
@@ -354,7 +354,7 @@ class SoundBank:
             self._chan(CH_HYMN).stop()
 
     # --- Звук видео на выделенном канале CH_VIDEO (2) ---
-    def play_video_audio(self, audio_rel: str | None, loud: bool = False, volume: float = 1.0) -> None:
+    def play_video_audio(self, audio_rel: str | None, loud: bool = False, volume: float = 1.0, max_ms: int = 0) -> None:
         """Ставит звук видео из `assets/generated/videos/audio/*.ogg` на CH_VIDEO.
 
         `audio_rel == None` (например `homelander`) -> ЗВУКА НЕТ вообще (канал гарантированно тихий!).
@@ -381,7 +381,7 @@ class SoundBank:
             vol = max(0.0, min(1.0, float(volume) * self._category_vol("video")))
         ch = self._chan(CH_VIDEO)
         ch.set_volume(vol)
-        ch.play(snd, loops=0)
+        ch.play(snd, loops=0, maxtime=max_ms)
         self._active_memes.append(ch)  # не важно для мемов, но при stop_all_video очистим
 
     def stop_video_audio(self) -> None:

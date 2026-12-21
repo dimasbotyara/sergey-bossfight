@@ -201,7 +201,7 @@ class VideoOverlay:
         sw, sh = self.app.canvas.get_size()
 
         # Клавиши управления
-        if input_state.esc_pressed():
+        if self.mode == "cinema" and input_state.esc_pressed():
             self.close("esc")
             return True
 
@@ -212,12 +212,6 @@ class VideoOverlay:
                 self.seek(self.t - 3.0)
             if input_state.scancode_pressed(pygame.KSCAN_RIGHT):
                 self.seek(self.t + 3.0)
-        else:
-            # В ТикТок-вторжении можно быстро закрыть мешающий мем клавишей Пробел (или досмотреть пару секунд)
-            if self.elapsed_real >= 1.5 and (input_state.space_pressed() or input_state.mouse_pressed(3)):
-                self.close("skip")
-                return True
-
         # Считаем эффективную длительность показа: для ТикТока ограничиваем `max_duration` СТАРТА+лимит!
         # ВНИМАНИЕ: `max_duration` задаётся как лимит длительности ПРОСМОТРА от начала таймлайна (обычно 0).
         # Если задан абсолютный предел на шкале видео — используем его:
@@ -297,40 +291,6 @@ class VideoOverlay:
             phone = pygame.Rect(0, 0, 324, 548)
             phone.center = (sw // 2, sh // 2 + 6)
             draw_round_panel(surf, phone, fill=(18, 18, 28), border=(244, 100, 186), radius=24, width=4, shadow=True)
-            # Слева от телефона — своя аккуратная тёмная карточка (x=24..440, до телефона phone.x=478 зазор 38px!),
-            # никаких надписей поверх панелей боя и никакого пересечения с бейджем звука:
-            lp_tt = pygame.Rect(24, phone.y, 416, phone.h)
-            draw_round_panel(surf, lp_tt, fill=(24, 18, 40), border=(244, 100, 186), radius=20, width=3, shadow=True)
-            draw_text(surf, fit_font(self.app.fonts, "ТИКТОК ВРЫВАЕТСЯ В БОЙ!", 23, lp_tt.w - 32, bold=True),
-                      "ТИКТОК ВРЫВАЕТСЯ В БОЙ!", (lp_tt.centerx, lp_tt.y + 26), (255, 220, 96), anchor="midtop")
-
-            if self.stream.audio_rel is None:
-                bt_s, bcol_s = "БЕЗ ЗВУКА", (120, 245, 165)
-            elif self.stream.loud:
-                bt_s, bcol_s = "ОЧЕНЬ ГРОМКО!", (255, 96, 110)
-            else:
-                bt_s, bcol_s = "СО ЗВУКОМ", (160, 216, 255)
-            pill = pygame.Rect(lp_tt.centerx - 118, lp_tt.y + 78, 236, 40)
-            draw_round_panel(surf, pill, fill=(34, 26, 54), border=bcol_s, radius=12, width=2, shadow=False)
-            draw_text(surf, fit_font(self.app.fonts, bt_s, 18, pill.w - 20, bold=True), bt_s, pill.center, bcol_s, anchor="center")
-
-            info_t = VIDEO_TITLES.get(self.vid_id, self.vid_id)
-            draw_text_lines(surf, self.app.fonts.current(16, bold=True), info_t, (lp_tt.x + 22, lp_tt.y + 136), lp_tt.w - 44,
-                            color=(255, 226, 126), line_height=24, max_lines=3)
-            draw_text_lines(
-                surf, self.app.fonts.current(14),
-                "Часы боя, песни и дропов заморожены — бой стоит!\n\n"
-                "Музыка боя поставлена на паузу. После мема бой продолжится с той же секунды трека.",
-                (lp_tt.x + 22, lp_tt.y + 226), lp_tt.w - 44, color=(226, 234, 255), line_height=21, max_lines=8)
-            # Стикер Сергея (узнаваемый «Ты серьёзно?» с лицом) в свободном низу карточки между текстом и подсказкой:
-            st_s = self.app.assets.sergey.get("areyouserious") or self.app.assets.sergey.get("tryingnottolaugh") or self.app.assets.sergey.get("shocked")
-            if st_s is not None:
-                sc_st = min(92.0 / max(1, st_s.get_width()), 96.0 / max(1, st_s.get_height()))
-                im_s = pygame.transform.smoothscale(st_s, (max(1, int(st_s.get_width() * sc_st)), max(1, int(st_s.get_height() * sc_st))))
-                surf.blit(im_s, im_s.get_rect(midbottom=(lp_tt.centerx, lp_tt.bottom - 62)))
-            draw_text(surf, fit_font(self.app.fonts, "Клик, Esc или Пробел — вернуться в бой", 13, lp_tt.w - 28), "Клик, Esc или Пробел — вернуться в бой",
-                      (lp_tt.centerx, lp_tt.bottom - 40), (170, 210, 250), anchor="midtop")
-
             # Сам кадр видео внутри экрана телефона (сохраняем пропорции!)
             scr_rect = pygame.Rect(phone.x + 12, phone.y + 26, phone.w - 24, phone.h - 106)
             self._blit_video_frame(surf, scr_rect)
@@ -349,9 +309,7 @@ class VideoOverlay:
             if frac > 0:
                 pygame.draw.rect(surf, (255, 90, 170), (bar_r.x, bar_r.y, max(4, int(bar_r.w * frac)), bar_r.h), border_radius=3)
 
-            self._buttons = [
-                Button((phone.x + 18, phone.bottom - 50, phone.w - 36, 34), "Хватит мемов! [Esc / Пробел]", lambda: self.close("btn"), font_size=15),
-            ]
+            self._buttons = []
         else:
             # Режим кинотеатра
             veil = pygame.Surface((sw, sh), pygame.SRCALPHA)

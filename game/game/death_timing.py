@@ -19,14 +19,11 @@
    - На экране есть кнопки «Попробовать ещё раз» и «В главное меню».
 
 2. Повторная попытка («Попробовать ещё раз»):
-   - Звук `saliut` звучит РОВНО ОДИН РАЗ за запуск процесса игры (проверяется через
-     `SessionState.claim_saliut()`). При повторной смерти в той же сессии `saliut`
-     уже не звучит; после полного перезапуска игры новая `SessionState` позволяет ему прозвучать снова.
-   - Затем играет звук `re-zero-return-by-death` **с 0-й секунды самого файла**
-     (полная дорожка 11.49 с, офлайн сохранена в `.ogg`).
-   - Белый экран плавно уходит на **2.0–3.4 с звука Re:Zero** (не таймера смерти, а именно
-     секунд аудиофайла Re:Zero!). Управление димасом возвращается С УХОДОМ БЕЛОГО
-     (`respawn_at = white_fade_out_start = rezero_at + 2.0`).
+   - Re:Zero играет с начала; белый экран уходит на 2.0–3.4 с,
+     управление возвращается с началом его ухода.
+   - Полный «салют» запускается после окончания Re:Zero и белого экрана.
+     Его отдельный канал не останавливается при возвращении к бою.
+
 """
 from __future__ import annotations
 
@@ -91,28 +88,22 @@ REZERO_WHITE_FADE_IN_SOUND = (2.0, 3.4)
 def retry_timeline(first_in_session: bool) -> dict:
     """План анимации и звука для нажатия «Попробовать ещё раз».
 
-    first_in_session=True  -> салют ещё не звучал за процесс (звучит ровно этот один раз);
-    first_in_session=False -> салют УЖЕ звучал ранее в этой сессии (НЕ звучит снова!).
+    first_in_session включает планирование салюта; сцена включает его при каждом retry.
+    Параметр сохранён для совместимости с существующими вызовами.
     """
-    if first_in_session:
-        saliut_at = 0.0
-        # Срез saliut — 1.24 с мощных залпов (2.18..3.42 с исходника), Re:Zero стартует сразу после него
-        rezero_at = 1.30
-        white_fade_in_start = 0.45
-        white_full_at = 1.25
-    else:
-        saliut_at = -1.0  # строгий маркер «не звучит»
-        rezero_at = 0.45
-        white_fade_in_start = 0.0
-        white_full_at = 0.40
+    rezero_at = 0.0
+    white_fade_in_start = 0.0
+    white_full_at = 0.4
+    # Re:Zero is 11.49 seconds; salute must follow the entire sound.
+    saliut_at = 11.6 if first_in_session else -1.0
 
     ws, we = REZERO_WHITE_FADE_IN_SOUND
     return {
         "first_in_session": bool(first_in_session),
         "saliut_at": saliut_at,
         "saliut_clip": "saliut",
-        "saliut_source_start": 2.18,
-        "saliut_duration": 1.24,
+        "saliut_source_start": 0.0,
+        "saliut_duration": 0.0,
         "white_fade_in_start": white_fade_in_start,
         "white_full_at": white_full_at,
         "rezero_at": rezero_at,                      # старт таймера звука Re:Zero (от клика)

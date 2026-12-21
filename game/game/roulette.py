@@ -39,7 +39,7 @@ FAMSUL_DRUNK_MAX = 40.0
 PLAYER_DRUNK_MAX = 100.0
 DEFAULT_ROUND_SECONDS = 28.0
 CHANGE_EXTRA_COST_DRUNK = 4.0
-REFERENCE_DRINKS: tuple[str, ...] = ("water", "hellmouth", "hellquila", "hellspirytus")
+REFERENCE_DRINKS: tuple[str, ...] = tuple(DRINK_IDS)
 
 SIN_CARDS: list[dict] = [
     {
