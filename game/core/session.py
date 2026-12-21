@@ -8,9 +8,7 @@ import time
 class SessionState:
     """Флаги, которые живут ровно одну сессию приложения.
 
-    Сюда относится обязательное правило: звук saliut-eblany... при повторной
-    попытке после смерти звучит РОВНО ОДИН раз за сессию. После перезапуска
-    игры создаётся новый SessionState, и звук снова может прозвучать.
+    Счётчики салюта и возрождений обновляются при каждой повторной попытке.
     """
 
     def __init__(self) -> None:
@@ -29,9 +27,7 @@ class SessionState:
         self.last_intro_choice: int | None = None  # последний выбор игрока на интро (0, 1, 2)
 
     def claim_saliut(self) -> bool:
-        """Помечает, что saliut прозвучал. Возвращает True только первый раз."""
-        if self.saliut_played:
-            return False
+        """Регистрирует запуск салюта на очередной повторной попытке."""
         self.saliut_played = True
         self.saliut_play_count += 1
         return True

@@ -160,7 +160,7 @@ def format_clock_battle(sec):
     return f"{s // 60}:{s % 60:02d}"
 
 
-REFLECT_MIN_AGE = 1.5
+REFLECT_MIN_AGE = 0.5
 MAX_REFLECTIONS_PER_ACTION = 8
 
 
@@ -191,6 +191,9 @@ class BattleScene:
 
         # --- Игрок: димас ботяра ---
         self.player_pos = pygame.Vector2(0.0, 175.0)
+        self.cheat_god = False
+        self.cheat_noclip = False
+        self.cheat_speed = 1.0
         self.player_hp = float(PLAYER_MAX_HP)       # 140
         self.max_player_hp = float(PLAYER_MAX_HP)
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
@@ -446,18 +449,6 @@ class BattleScene:
     def update(self, dt: float, inp) -> None:
         dt = max(0.0, float(dt))
         self.time += dt
-        if self._pending_saliut is not None:
-            self._pending_saliut -= dt
-            if self._pending_saliut <= 0:
-                from game.audio.sound_bank import CH_REZERO
-                busy = (self.app.music.use_audio_clock and self.app.sounds.available
-                        and self.app.sounds._chan(CH_REZERO).get_busy())
-                if not busy:
-                    self.app.sounds.start_saliut_once()
-                    self.app.session.saliut_played = True
-                    self.app.session.saliut_play_count += 1
-                    self.retry_saliut_started = True
-                    self._pending_saliut = None
         self.camera.setup_surface(self.app.canvas)
 
         # Обновление звуковой плавности в сцене боя:
@@ -670,9 +661,9 @@ class BattleScene:
 
     def _facing_direction(self) -> pygame.Vector2:
         if self.sobriety <= 45:
-            # Четыре стороны по часовой стрелке, шаг каждые полсекунды.
+            # Четыре стороны по часовой стрелке, шаг каждые 0,3 секунды.
             return (pygame.Vector2(0, -1), pygame.Vector2(1, 0),
-                    pygame.Vector2(0, 1), pygame.Vector2(-1, 0))[int(self.battle_time * 2) % 4]
+                    pygame.Vector2(0, 1), pygame.Vector2(-1, 0))[int(self.battle_time / 0.3) % 4]
         pos = pygame.Vector2(self.mouse_world_pos()) - self.player_pos
         return pos.normalize() if pos.length_squared() > 1 else pygame.Vector2(0, -1)
 
@@ -684,7 +675,7 @@ class BattleScene:
         return self.camera.screen_to_world_xy(mx, my)
 
     def _update_player(self, dt: float, inp) -> None:
-        if self.mode == MODE_FAMSUL and self.sobriety <= 0 and self.state == "fight":
+        if self.mode == MODE_FAMSUL and self.sobriety <= 0 and self.state == "fight" and not self.cheat_god:
             self.player_hp = 0.0
             self._enter_death()
             return
@@ -735,7 +726,7 @@ class BattleScene:
             self.dash_dir = mv.normalize() if moving else pygame.Vector2(0, -1)
             self.app.sounds.play_synth("dash", volume=0.85)
 
-        speed = PLAYER_SPEED * (1.24 if self.femboy_timer > 0 else 1.0)
+        speed = PLAYER_SPEED * self.cheat_speed * (1.24 if self.femboy_timer > 0 else 1.0)
         # При 75% появляется инерция; при 70% реакция ещё медленнее.
         if self.sobriety <= 75:
             rate = 4.0 if self.sobriety <= 70 else 7.0
@@ -760,8 +751,9 @@ class BattleScene:
         self._ghost_trail = [g for g in self._ghost_trail if self.time - g[2] < 0.65 and self.sobriety <= 40][-7:]
 
         # Толкание из твёрдых ящиков/деревьев и удержание в круге арены (`ARENA_SAFE_RADIUS`):
-        self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
-        self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
+        if not self.cheat_noclip:
+            self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
+            self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
 
         # Направление взгляда/стикера димаса:
         aim_dir = pygame.Vector2(self.mouse_world_pos()[0] - self.player_pos.x, self.mouse_world_pos()[1] - self.player_pos.y)
@@ -792,8 +784,9 @@ class BattleScene:
             dest_dir = mv.normalize() if moving else (aim_dir.normalize() if aim_dir.length_squared() > 1 else pygame.Vector2(0, -1))
             self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
             self.player_pos += dest_dir * 230.0
-            self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
-            self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
+            if not self.cheat_noclip:
+                self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
+                self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
             self.invuln_timer = max(self.invuln_timer, 0.3)
             self.app.sounds.play_synth("teleport", volume=0.9)
             self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(120, 240, 255), count=16, speed=210)
@@ -836,7 +829,7 @@ class BattleScene:
                     "kind": "heart", "from_player": True, "reflected": False,
                     "x": self.player_pos.x, "y": self.player_pos.y - 78,
                     "vx": math.cos(a) * 790.0, "vy": math.sin(a) * 790.0,
-                    "r": 17.0, "dmg": 34.0, "life": 2.6, "spin": 0.0,
+                    "r": 17.0, "dmg": 34.0, "life": 3.9, "spin": 0.0,
                 })
                 self.app.profile.add_stat("shots_fired", 1, save=False)
             self.app.sounds.play_synth("shot_heart", volume=0.9, cooldown=0.08)
@@ -846,7 +839,7 @@ class BattleScene:
                 "kind": "mana", "from_player": True, "reflected": False,
                 "x": self.player_pos.x, "y": self.player_pos.y - 24,
                 "vx": dirv.x * 820.0, "vy": dirv.y * 820.0,
-                "r": 11.0, "dmg": 18.0, "life": 2.8, "spin": 0.0,
+                "r": 11.0, "dmg": 18.0, "life": 4.2, "spin": 0.0,
             })
             self.app.profile.add_stat("shots_fired", 1, save=False)
             self.app.sounds.play_synth("shot_mana", volume=0.85, cooldown=0.08)
@@ -859,7 +852,9 @@ class BattleScene:
         self.app.profile.add_stat("melee_swings", 1, save=False)
         self.app.sounds.play_synth("slash", volume=0.9, cooldown=0.1)
 
-        aim = self._facing_direction()
+        # Во время вращения взгляд игрока блуждает, но отбивать можно к курсору.
+        aim = pygame.Vector2(self.mouse_world_pos()) - self.player_pos
+        aim = aim.normalize() if aim.length_squared() > 1 else self._facing_direction()
         ang = math.atan2(aim.y, aim.x)
         reach = 150.0 if self.femboy_timer <= 0 else 235.0
         half_cone = 1.05  # ~60 градусов в каждую сторону
@@ -978,7 +973,7 @@ class BattleScene:
         speed = max(560.0, math.hypot(p["vx"], p["vy"]) * speed_mul)
         p["vx"] = dirv.x * speed
         p["vy"] = dirv.y * speed
-        p["life"] = 3.2
+        p["life"] = 4.8
         p["r"] = max(p.get("r", 10.0), 14.0)
         self.reflect_count += 1
         self.app.profile.add_stat("parries_on_misses", 0, save=False)
@@ -987,7 +982,7 @@ class BattleScene:
 
     def _hurt_player(self, amount: float, source: str = "") -> bool:
         """Наносит игроку урон. Игрок в рывке (invuln) или в окне парирования урон не получает."""
-        if amount <= 0 or self.state != "fight":
+        if amount <= 0 or self.state != "fight" or self.cheat_god:
             return False
         if self.parry_timer > 0:
             self.parry_count += 1
@@ -2036,7 +2031,7 @@ class BattleScene:
         p = {
             "kind": kind, "from_player": False, "reflected": False,
             "x": float(x), "y": float(y), "vx": vx * spd_mult, "vy": vy * spd_mult,
-            "r": float(r), "dmg": float(dmg), "life": float(life), "spin": 0.0,
+            "r": float(r), "dmg": float(dmg), "life": float(life) * 1.5, "spin": 0.0,
             "from_famsul": bool(from_famsul), "orb_color": orb_color, "age": 0.0,
         }
         self.projectiles.append(p)
@@ -2058,7 +2053,7 @@ class BattleScene:
             pr["spin"] = pr.get("spin", 0.0) + 420.0 * dt
             px, py = pr["x"], pr["y"]
 
-            if math.hypot(px, py) > ARENA_RADIUS + 240:
+            if math.hypot(px, py) > ARENA_RADIUS + 900:
                 continue
 
             # Попадание игроковского (НЕотражённого!) снаряда в компаньонку:
@@ -2381,7 +2376,7 @@ class BattleScene:
         # Шот-рулетка есть ТОЛЬКО в режиме Фам Суль (режим Ани идёт по «Светлячкам» и её не использует)!
         if self.mode != MODE_FAMSUL or self.state != "fight":
             return None
-        if self.sobriety <= 0:
+        if self.sobriety <= 0 and not self.cheat_god:
             self.player_hp = 0.0
             self._enter_death()
             return None
@@ -2636,9 +2631,14 @@ class BattleScene:
 
         self.retry_tl = retry_timeline(True)
         self.retry_t = 0.0
-        self.retry_saliut_started = False
-        self._pending_saliut = float(self.retry_tl["saliut_at"])
-        self.retry_rezero_started = False
+        # Оба звука запускаются на каждом нажатии; каждый использует свой канал.
+        self._pending_saliut = None
+        self.app.sounds.start_rezero_from_zero()
+        self.app.session.rezero_play_count += 1
+        self.retry_rezero_started = True
+        self.app.sounds.start_saliut_once()
+        self.app.session.claim_saliut()
+        self.retry_saliut_started = True
         self.retry_music_started = False
         self.retry_respawned = False
         self.state = "retry"
@@ -2696,7 +2696,7 @@ class BattleScene:
         self.retry_t += dt
         rt = self.retry_t
 
-        # Re:Zero строго С 0-й секунды файла (`start_rezero_from_zero` -> rezero.ogg на CH_REZERO с позиции 0):
+        # Резервный путь на случай восстановления старого состояния retry.
         if not self.retry_rezero_started and rt >= float(tl["rezero_at"]):
             self.retry_rezero_started = True
             self.app.sounds.start_rezero_from_zero()
@@ -3004,25 +3004,25 @@ class BattleScene:
         reduce = bool(self.app.settings.get("reduce_flashes", False))
         if s <= 65:
             source = surf.copy()
-            strength = 2 if s > 40 else 6
+            strength = 4 if s > 40 else 9
             for y in range(0, h, 24):
                 offset = int(math.sin(y * 0.018 + self.time * 2.2) * strength)
                 surf.blit(source, (offset, y), (0, y, w, min(24, h - y)))
         if s <= 55:
             ghost = surf.copy()
-            ghost.set_alpha(38 if s > 15 else 46)
+            ghost.set_alpha(55 if s > 15 else 70)
             surf.blit(ghost, (8, 0))
             if s <= 15:
                 surf.blit(ghost, (-8, 0))
-        alpha = 12 if s > 70 else 23 if s > 50 else 38 if s > 30 else 52 if s > 25 else 72
+        alpha = 38 if s > 70 else 65 if s > 50 else 90 if s > 30 else 112 if s > 25 else 140
         if reduce:
-            alpha = min(alpha, 24)
+            alpha = min(alpha, 30)
         tint = pygame.Surface((w, h), pygame.SRCALPHA)
         tint.fill((170, 72, 154, alpha))
         surf.blit(tint, (0, 0))
         if s <= 30:
             bloom = pygame.Surface((w, h), pygame.SRCALPHA)
-            pygame.draw.ellipse(bloom, (255, 180, 225, 15 if reduce else 35), (-120, -100, w + 240, h + 200), 40)
+            pygame.draw.ellipse(bloom, (255, 180, 225, 15 if reduce else 65), (-120, -100, w + 240, h + 200), 40)
             surf.blit(bloom, (0, 0))
 
 
@@ -3213,12 +3213,8 @@ class BattleScene:
             bob = math.sin(self.time * 4.0 + pk.get("t", 0)) * 4.0
             draw_ground_ellipse(surf, sx, sy, 18, 8, (40, 80, 40), border=None, bw=0)
             if pk["kind"] == "potion":
-                glow = get_glow_surface(30, (90, 200, 255))
-                glow = glow.copy()
-                glow.set_alpha(110)
-                surf.blit(glow, glow.get_rect(center=(sx, sy - 22)))
-                im = a.potion_surf
-                surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
+                im = a.potion_surf.premul_alpha()
+                surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))), special_flags=pygame.BLEND_PREMULTIPLIED)
             else:
                 im = a.health_potion_surf
                 surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
@@ -3447,9 +3443,11 @@ class BattleScene:
                 if ghost.get_height() != target_h:
                     ghost = pygame.transform.scale(ghost, (max(1, round(ghost.get_width() * target_h / ghost.get_height())), target_h))
                 ghost = ghost.copy()
-                ghost.set_alpha(max(0, int(110 * (1 - (self.time - born) / 0.65))))
+                alpha = max(0, min(255, int(110 * (1 - (self.time - born) / 0.65))))
+                ghost.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                ghost = ghost.premul_alpha()
                 gx, gy = cam.world_to_screen_xy(pos.x, pos.y)
-                surf.blit(ghost, ghost.get_rect(midbottom=(gx, gy)))
+                surf.blit(ghost, ghost.get_rect(midbottom=(gx, gy)), special_flags=pygame.BLEND_PREMULTIPLIED)
 
         # Мерцание во время рывка или короткой неуязвимости:
         if self.invuln_timer > 0 and int(self.time * 22) % 2 == 0:
@@ -3580,8 +3578,8 @@ class BattleScene:
                 pygame.draw.circle(surf, (22, 24, 40), (sx, sy), r + 2)
                 pygame.draw.circle(surf, col, (sx, sy), r)
                 pygame.draw.circle(surf, (255, 255, 255), (sx - r // 3, sy - r // 3), max(2, r // 3))
-            # Синяя обводка только после 1.5 секунд реального полёта в бою.
-            if self._can_reflect(p):
+            # Контур обозначает опасные снаряды, которые пока нельзя отразить.
+            if not p.get("from_player") and not self._can_reflect(p):
                 outline_r = max(r + 6, 27 if k == "head" else 28 if k == "flag" else r + 6)
                 pygame.draw.circle(surf, (60, 185, 255), (sx, sy), outline_r, 3)
 

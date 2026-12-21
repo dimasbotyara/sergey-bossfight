@@ -76,7 +76,7 @@ def test_projectile_age_gate_applies_to_slash_parry_and_outline(app, monkeypatch
     assert b.do_parry() and not p['from_player']
     b.parry_timer = 0
     b.invuln_timer = 100
-    b._update_projectiles(1.49)
+    b._update_projectiles(.49)
     assert p in b.projectiles and not b._can_reflect(p)
     b._update_projectiles(.01)
     assert b._can_reflect(p)
@@ -84,17 +84,18 @@ def test_projectile_age_gate_applies_to_slash_parry_and_outline(app, monkeypatch
     assert b.do_slash() and p['from_player'] and p['reflected']
 
 
-def test_outline_visible_only_when_reflectable(app):
+def test_outline_visible_only_when_not_reflectable(app):
     b = app.start_battle('anya')
     b.camera.setup_surface(app.canvas)
     p = b._spawn_enemy_proj('orb', 0, 0, 0, 0)
     x, y = b.camera.world_to_screen_xy(p['x'], p['y'])
     surf = pygame.Surface((1280, 720)); surf.fill((0, 0, 0))
     b._draw_projectiles(surf)
-    assert surf.get_at((x + 17, y))[:3] != (60, 185, 255)
-    p['age'] = 1.5
-    b._draw_projectiles(surf)
     assert surf.get_at((x + 17, y))[:3] == (60, 185, 255)
+    p['age'] = 0.5
+    surf.fill((0, 0, 0))
+    b._draw_projectiles(surf)
+    assert surf.get_at((x + 17, y))[:3] != (60, 185, 255)
 
 
 def test_active_parry_retains_reflected_projectile(app):

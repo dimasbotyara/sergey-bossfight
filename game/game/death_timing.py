@@ -19,10 +19,9 @@
    - На экране есть кнопки «Попробовать ещё раз» и «В главное меню».
 
 2. Повторная попытка («Попробовать ещё раз»):
-   - Re:Zero играет с начала; белый экран уходит на 2.0–3.4 с,
-     управление возвращается с началом его ухода.
-   - Полный «салют» запускается после окончания Re:Zero и белого экрана.
-     Его отдельный канал не останавливается при возвращении к бою.
+   - Первые 2 секунды Re:Zero и «салют» с 1.5-й секунды исходника
+     запускаются одновременно при каждом нажатии.
+   - Белый экран уходит на 2.0–3.4 с; управление возвращается с началом ухода.
 
 """
 from __future__ import annotations
@@ -88,21 +87,19 @@ REZERO_WHITE_FADE_IN_SOUND = (2.0, 3.4)
 def retry_timeline(first_in_session: bool) -> dict:
     """План анимации и звука для нажатия «Попробовать ещё раз».
 
-    first_in_session включает планирование салюта; сцена включает его при каждом retry.
-    Параметр сохранён для совместимости с существующими вызовами.
+    Салют планируется на каждом retry. Параметр сохранён для совместимости.
     """
     rezero_at = 0.0
     white_fade_in_start = 0.0
     white_full_at = 0.4
-    # Re:Zero is 11.49 seconds; salute must follow the entire sound.
-    saliut_at = 11.6 if first_in_session else -1.0
+    saliut_at = 0.0
 
     ws, we = REZERO_WHITE_FADE_IN_SOUND
     return {
         "first_in_session": bool(first_in_session),
         "saliut_at": saliut_at,
         "saliut_clip": "saliut",
-        "saliut_source_start": 0.0,
+        "saliut_source_start": 1.5,
         "saliut_duration": 0.0,
         "white_fade_in_start": white_fade_in_start,
         "white_full_at": white_full_at,
