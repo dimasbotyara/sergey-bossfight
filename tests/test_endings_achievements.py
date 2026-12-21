@@ -31,10 +31,10 @@ def test_six_endings_data_complete_and_matchable():
 
 
 def test_achievements_all_fields_valid_and_ids_unique():
-    assert len(ACHIEVEMENT_DEFS) == 49
-    assert len(ACHIEVEMENT_MAP) == 49
+    assert len(ACHIEVEMENT_DEFS) == 50
+    assert len(ACHIEVEMENT_MAP) == 50
     ids = [a["id"] for a in ACHIEVEMENT_DEFS]
-    assert len(set(ids)) == 49
+    assert len(set(ids)) == 50
     for a in ACHIEVEMENT_DEFS:
         assert a["id"] and a["title"] and a["desc"] and a["category"]
         assert isinstance(a["emote"], str) and a["emote"]
@@ -60,7 +60,7 @@ def test_toasts_shown_on_new_achievement_and_not_repeated_on_same(app):
         ac.filter_mode = mode
         ac._apply_filter()
         ac.draw(app.canvas)
-    assert len(ac.defs) == 49
+    assert len(ac.defs) == 50
 
 
 def test_all_six_endings_reachable_after_victory_with_full_text_rendered_and_gallery(app):

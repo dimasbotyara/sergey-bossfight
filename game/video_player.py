@@ -31,6 +31,9 @@ from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 # Все 9 видео в порядке их показа в музее видео:
 TIKTOK_REACTIONS = ("eyes-hearts", "laughing", "drunk", "yay")
 TIKTOK_SKIP_AFTER = 10.0
+# Скрытая механика: каждая реакция на видео срезает 0.5 с обязательного просмотра.
+# В игре это НИГДЕ не объясняется — игрок видит только ярлычок «-0.5с» у кнопок реакций:
+TIKTOK_REACTION_SKIP_BONUS = 0.5
 
 VIDEO_IDS: tuple[str, ...] = ("5", "9", "10", "14", "15", "16", "17", "homelander", "vlad_z")
 TIKTOK_VIDEO_IDS: tuple[str, ...] = tuple(vid for vid in VIDEO_IDS if vid != "vlad_z")
@@ -148,6 +151,7 @@ class VideoOverlay:
         self.audio_channel_used: int = 2
         self.emote_timer = 0.0
         self.reaction_counts = {name: 0 for name in TIKTOK_REACTIONS}
+        self.reaction_skip_bonus = 0.0   # суммарно срезанные реакциями секунды (по 0.5 за клик)
         self._buttons: list[Button] = []
         self._was_music_playing = False
 
@@ -178,6 +182,14 @@ class VideoOverlay:
 
     def t0_limit_end(self) -> float:
         return float(self.max_duration) if self.max_duration is not None else 999999.0
+
+    def skip_threshold(self) -> float:
+        """Сколько секунд надо реально смотреть, прежде чем откроется пропуск (реакции срезают по 0.5 с)."""
+        return max(0.0, TIKTOK_SKIP_AFTER - float(getattr(self, "reaction_skip_bonus", 0.0)))
+
+    def can_skip(self) -> bool:
+        """Можно ли уже пропустить ТикТок (обязательное время с учётом скидки за реакции вышло)."""
+        return self.mode == "tiktok" and not self.closed and self.elapsed_real >= self.skip_threshold()
 
     def close(self, reason: str = "closed") -> None:
         if self.closed:
@@ -211,19 +223,22 @@ class VideoOverlay:
             return True
 
         if self.mode == "tiktok":
-            if self.elapsed_real >= TIKTOK_SKIP_AFTER and (input_state.esc_pressed() or input_state.space_pressed()):
+            if self.elapsed_real >= self.skip_threshold() and (input_state.esc_pressed() or input_state.space_pressed()):
                 self.close("skip")
                 return True
             if input_state.mouse_pressed(1):
                 for name, rect in self._reaction_rects(sw, sh):
                     if rect.collidepoint(input_state.mouse_pos):
                         self.reaction_counts[name] += 1
+                        # Каждая реакция молча срезает полсекунды обязательного просмотра:
+                        self.reaction_skip_bonus = min(
+                            TIKTOK_SKIP_AFTER, self.reaction_skip_bonus + TIKTOK_REACTION_SKIP_BONUS)
                         self.app.emote_sys.emit([name], rect.centerx, rect.centery,
                                                 count=6, spread_x=18, speed=130, up_bias=-160,
                                                 life=1.6, scale=1.0, world_space=False)
                         self.app.sounds.play_synth("ui_click", volume=0.6, cooldown=0.03, category="ui")
                         break
-                if self.elapsed_real >= TIKTOK_SKIP_AFTER and self._skip_rect(sw, sh).collidepoint(input_state.mouse_pos):
+                if self.elapsed_real >= self.skip_threshold() and self._skip_rect(sw, sh).collidepoint(input_state.mouse_pos):
                     self.close("skip")
                     return True
 
@@ -334,9 +349,13 @@ class VideoOverlay:
                 es = self.app.assets.emote_surf(em_name, 2)
                 surf.blit(es, es.get_rect(center=rect.center))
                 draw_text(surf, self.app.fonts.current(18, bold=True), str(self.reaction_counts[em_name]),
-                          (rect.right + 12, rect.centery), th["text"], anchor="midleft")
+                          (rect.right + 12, rect.centery - 8), th["text"], anchor="midleft")
+                # Единственная подсказка скрытой механики: маленький ярлычок у каждой реакции.
+                # Что он значит — в игре не объясняется ни словом:
+                draw_text(surf, self.app.fonts.current(12, bold=True), "-0.5с",
+                          (rect.right + 12, rect.centery + 13), (140, 240, 170), anchor="midleft")
             skip_rect = self._skip_rect(sw, sh)
-            remaining = max(0, TIKTOK_SKIP_AFTER - self.elapsed_real)
+            remaining = max(0.0, self.skip_threshold() - self.elapsed_real)
             if remaining > 0:
                 label = f"Пропуск через {int(remaining + 0.999)} с"
                 draw_round_panel(surf, skip_rect, fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)

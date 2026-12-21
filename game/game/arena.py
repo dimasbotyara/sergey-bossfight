@@ -62,12 +62,20 @@ class ArenaWorld:
 
     def _build_props(self) -> None:
         a = self.assets
+
+        def _tree_surf() -> pygame.Surface:
+            # Венок и рощи — смесь круглых деревьев и сосен (полноценные, с верхушками):
+            pine = getattr(a, "tree_pine_surf", None)
+            if pine is not None and self.rng.random() < 0.38:
+                return pine
+            return a.tree_surf
+
         # 1) Опоясывающий лесной венок у кромки круга (76 деревьев):
         for i in range(64):
             ang = math.tau * i / 64.0 + self.rng.uniform(-0.018, 0.018)
             rr = ARENA_RADIUS - 16.0 + self.rng.uniform(-28.0, 8.0)
             px, py = math.cos(ang) * rr, math.sin(ang) * rr
-            t = Prop("tree", px, py, a.tree_surf, hp=9999, solid=False, radius=22.0)
+            t = Prop("tree", px, py, _tree_surf(), hp=9999, solid=False, radius=22.0)
             # Деревья на самом кольце 1235 мягко отталкивают (solid=True, но центр ствола за краем):
             t.solid = True
             self.props.append(t)
@@ -79,7 +87,7 @@ class ArenaWorld:
                 rr = self.rng.uniform(480.0, 1060.0)
                 px, py = math.cos(ang) * rr, math.sin(ang) * rr
                 if self._is_free(px, py, 185.0):
-                    self.props.append(Prop("tree", px, py, a.tree_surf, hp=9999, solid=True, radius=22.0))
+                    self.props.append(Prop("tree", px, py, _tree_surf(), hp=9999, solid=True, radius=22.0))
                     break
 
         # 3) Мягкие кусты (70 шт., декор, сквозь них можно проходить):
@@ -173,10 +181,53 @@ class ArenaWorld:
             pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
         grass_layer.blit(blades, (0, 0))
 
-        # Редкие маленькие цветочные полянки (~38 пятен на всю огромную арену Ø2560 — травы 95% чистой!).
+        # Разнообразие тона травы: заметные мягкие лужайки/тени (режутся круговой маской ниже):
+        patches = pygame.Surface((S, S), pygame.SRCALPHA)
+        for _ in range(90):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(0, ARENA_RADIUS - 120)
+            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            rx, ry = rr.randint(70, 240), rr.randint(55, 170)
+            col = rr.choice(((52, 96, 44, 42), (150, 200, 105, 34), (88, 140, 66, 30), (64, 118, 52, 38)))
+            pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
+        # Редкие земляные прогалины — тоже часть живой травы:
+        for _ in range(14):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(0, ARENA_RADIUS - 160)
+            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            rx, ry = rr.randint(36, 90), rr.randint(24, 60)
+            pygame.draw.ellipse(patches, (150, 124, 78, 30), (lx - rx, ly - ry, rx * 2, ry * 2))
+        grass_layer.blit(patches, (0, 0))
+
+        # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков:
+        tufts = pygame.Surface((S, S), pygame.SRCALPHA)
+        for _ in range(650):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(0, ARENA_RADIUS - 40)
+            tx_, ty_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            if not (8 <= tx_ < S - 8 and 14 <= ty_ < S - 4):
+                continue
+            for _b in range(rr.randint(3, 5)):
+                col = rr.choice(((58, 122, 52, 150), (140, 196, 88, 140), (80, 150, 66, 160)))
+                h = rr.randint(8, 15)
+                pygame.draw.line(tufts, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
+        grass_layer.blit(tufts, (0, 0))
+
+        # Мелкие крапинки разного оттенка — трава перестаёт быть «solid»:
+        dots = pygame.Surface((S, S), pygame.SRCALPHA)
+        for _ in range(2200):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(0, ARENA_RADIUS - 20)
+            dx_, dy_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            if 0 <= dx_ < S - 3 and 0 <= dy_ < S - 3:
+                col = rr.choice(((46, 100, 46, 90), (166, 212, 110, 80), (96, 150, 70, 90), (210, 226, 140, 60)))
+                pygame.draw.rect(dots, col, (dx_, dy_, rr.randint(2, 4), rr.randint(2, 3)))
+        grass_layer.blit(dots, (0, 0))
+
+        # Цветочные полянки (~64 пятна на всю огромную арену Ø2560).
         fg = pygame.Surface((S, S), pygame.SRCALPHA)
         flower_surfs = [self._make_flower_sprite(k) for k in range(4)]
-        for _ in range(38):
+        for _ in range(64):
             ca = rr.uniform(0, math.tau)
             cr = rr.uniform(120, ARENA_RADIUS - 95)
             cx, cy = math.cos(ca) * cr, math.sin(ca) * cr

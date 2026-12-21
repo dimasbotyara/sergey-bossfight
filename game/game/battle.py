@@ -299,6 +299,7 @@ class BattleScene:
         # ТикТок-вторжения и шот-рулетка:
         self.tiktok_enabled = True  # прежняя настройка выключения больше не применяется
         self.tiktok_timer = self.rng.uniform(38.0, 52.0)
+        self.tiktok_shown_this_round = False   # лимит: максимум ОДИН ТикТок за раунд (попытку)
         self.tiktok = None
         self.roulette = None
         self.roulette_key_cd = 0.0
@@ -2831,6 +2832,11 @@ class BattleScene:
             return None
         if self.tiktok is not None and not self.tiktok.closed:
             return self.tiktok
+        # Лимит одного ТикТока за раунд: автоматический таймер второй раз не срабатывает
+        # (`force=True` — только туториал/практика/тесты, там лимит не применяется):
+        if getattr(self, "tiktok_shown_this_round", False) and not force:
+            self.tiktok_timer = 9999.0
+            return None
         if self.roulette is not None:
             self.roulette.close("tiktok_interrupt")
             self.roulette = None
@@ -2844,12 +2850,14 @@ class BattleScene:
         self.say("Сергей", tline, em, life=max_dur + 1.5)
         self._spawn_boss_emotes(em, count=10)
         self.tiktok = VideoOverlay(self.app, vid_id, mode="tiktok", max_duration=max_dur)
+        self.tiktok_shown_this_round = True
         self.tiktok_timer = self.rng.uniform(72.0, 112.0) / max(0.4, float(self.app.settings.get("tiktok_intensity", 1.0)))
         return self.tiktok
 
     def _tiktok_finish(self) -> None:
         self.app.sounds.stop_video_audio()
         self.tiktok = None
+        self.tiktok_shown_this_round = True   # раунд свой лимит уже выбрал — второй не придёт
         self.app.profile.add_stat("tiktoks_watched", 1, save=False)
         self.app.achievements.refresh(silent=False)
         # Музыка боя возвращается ТОЛЬКО к игре (мы уже в `state == "fight"` после выхода из ветки tiktok):
@@ -3046,6 +3054,9 @@ class BattleScene:
         self.blind_flash = 0.0
         self.battle_time = 0.0
         self.boss_clock = 0.0
+        # Новая попытка = новый раунд: лимит ТикТока снова разрешён:
+        self.tiktok_shown_this_round = False
+        self.tiktok_timer = self.rng.uniform(38.0, 52.0)
         self.projectiles.clear()
         self.hazards.clear()
         self.planes.clear()
@@ -4322,6 +4333,28 @@ class BattleScene:
                 draw_text(surf, font, ln, (r.centerx, r.y + 6 + i * lh + (lh // 2 - 1)), (245, 247, 255), anchor="center")
 
     # ------------------------------------------------------------------
+    def draw_subtitles_layer(self, surf: pygame.Surface) -> None:
+        """Субтитры EN + RU поверх эмоций и всего боя (вызывается из App.draw ПОСЛЕ эмоций).
+
+        Строго скрыты в пустых окнах LRC и на паузе/в ТикТоке/рулетке/видео.
+        """
+        subs_ok = (
+            self.mode == MODE_FAMSUL
+            and self.subtitles is not None
+            and self.app.settings.get("show_subtitles", True)
+            and self.state == "fight"
+            and not self.world_paused()
+            and getattr(self.app, "video_overlay", None) is None
+        )
+        if subs_ok:
+            ts = self._song_pos()
+            self._last_subtitle_drawn = self.subtitles.active_cue(ts)
+            if self._last_subtitle_drawn is not None:
+                # Центральный коридор до ~610px в самом растянутом виде (между панелями x=318 и x=956), низ на sh-10:
+                self.subtitles.render_to(surf, ts, max_box_w=410, bottom_margin=10)
+        else:
+            self._last_subtitle_drawn = None
+
     def _draw_hud(self, surf: pygame.Surface) -> None:
         sw, sh = surf.get_size()
         fm = self.app.fonts
@@ -4432,22 +4465,8 @@ class BattleScene:
             # Подпись под панелью рулетки — Фам Суль и перегар:
             draw_text(surf, fm.get("pixeloid", 12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17), (255, 214, 244), anchor="center", outline=3)
 
-        # Субтитры EN + RU (чистый чёрный прямоугольник, белый текст без стиля), СТРОГО скрыты в пустых окнах LRC и на паузе/в ТикТоке/рулетке:
-        subs_ok = (
-            self.mode == MODE_FAMSUL
-            and self.subtitles is not None
-            and self.app.settings.get("show_subtitles", True)
-            and self.state == "fight"
-            and not self.world_paused()
-        )
-        if subs_ok:
-            ts = self._song_pos()
-            self._last_subtitle_drawn = self.subtitles.active_cue(ts)
-            if self._last_subtitle_drawn is not None:
-                # Центральный коридор до ~610px в самом растянутом виде (между панелями x=318 и x=956), низ на sh-10:
-                self.subtitles.render_to(surf, ts, max_box_w=410, bottom_margin=10)
-        else:
-            self._last_subtitle_drawn = None
+        # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
+        # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):
 
     # ------------------------------------------------------------------
     def _draw_pause_overlay(self, surf: pygame.Surface) -> None:
