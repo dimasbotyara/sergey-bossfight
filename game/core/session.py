@@ -22,7 +22,7 @@ class SessionState:
         self.intro_seen_modes: set[str] = set()
         self.created_at = time.time()
         self.active_endings_this_session: list[str] = []
-        self.vlad_ready_for_battle: bool = False   # ставится в музее Влада после z.mp4 -> раннее появление в бою
+        self.vlad_ready_for_battle: bool = False   # ставится в музее после z.mp4; в бою Влад вызывается только вручную
         self.cursors_seen: set[int] = set()        # слоты 0..219, просмотренные в Музее курсоров
         self.last_intro_choice: int | None = None  # последний выбор игрока на интро (0, 1, 2)
 

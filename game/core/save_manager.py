@@ -204,7 +204,10 @@ class ProfileData:
         self.save()
 
     def unlocked_achievements_count(self) -> int:
-        return sum(1 for v in self.data["achievements"].values() if v.get("unlocked"))
+        # Архивные ID остаются в профиле, но не учитываются в текущем каталоге.
+        from game.data.achievements import ACHIEVEMENT_MAP
+        return sum(1 for key, value in self.data["achievements"].items()
+                   if key in ACHIEVEMENT_MAP and value.get("unlocked"))
 
     def snapshot(self) -> dict:
         return copy.deepcopy(self.data)

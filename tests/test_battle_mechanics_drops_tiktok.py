@@ -250,77 +250,20 @@ def test_pause_and_settings_practice_overlays_do_not_move_battle_or_switch_to_sk
     assert b.battle_time > bt0 + 0.3 and app.music.current_track == "famsul"
 
 
-def test_vlad_arrives_on_5th_second_after_watching_from_museum_and_normally_on_38_62_quietly(app):
-    # 1) Через музей Влада: модалка -> «Я готов» -> досмотр до конца -> `session.vlad_ready_for_battle` = True:
-    vm = app.open_section("vlad")
-    vm.start_vlad_video()
-    vo = app.video_overlay
-    assert vo is not None and not vo.closed
-    # При смотрении Влада музыка меню на паузе (строго без наложения `Sketchbook` поверх z.mp4!):
-    assert app.music.paused is True
-    for _ in range(600):
-        app.step(0.04)
-        if app.video_overlay is None or vo.closed:
-            break
-    app.step(1 / 60.0)
-    assert vo.closed, "z.mp4 (11.9 с) должен доиграть до конца сам!"
-    assert app.session.vlad_ready_for_battle is True, "после Влада в сессии должна быть готовность к раннему приходу Влада!"
-
-    # 2) Запускаем битву режима АНЯ (проверяем, что приглашённый Влад приходит в ЛЮБОЙ бой, не только Фам Суль!):
-    b = app.start_battle(MODE_ANYA, skip_intro=True)
-    assert b.mode == MODE_ANYA
-    assert b.vlad_called is True and b._vlad_auto_timer == pytest.approx(5.0)
-    assert app.session.vlad_ready_for_battle is False, "флаг переносится из сессии в таймер конкретного боя!"
-
-    b.invuln_timer = 999999.0
-    b.tiktok_timer = 999999.0
-    b.tiktok_enabled = False
-
-    # Честно идём реальным временем боя шагами `app.step` до 4.85 с — Влада ещё НЕТ:
-    guard = 0
-    while b.battle_time < 4.85 and guard < 1000:
-        b.invuln_timer = 999.0
-        app.step(0.05)
-        guard += 1
-    assert b.battle_time < 5.0
-    assert not getattr(b, "_vlad_arrived", False), f"до 5-й секунды Влад не должен появляться (battle_time={b.battle_time})!"
-    hp_before = b.boss_hp
-
-    # Идём ещё ~0.3с боя — пересекаем 5-ю секунду -> Влад прилетает с `loud=True` (z.mp4), бьёт Сергею на 120 и стунит его!
-    guard = 0
-    while b.battle_time < 5.35 and guard < 100:
-        b.invuln_timer = 999.0
-        app.step(0.05)
-        guard += 1
-    assert getattr(b, "_vlad_arrived", False) is True, f"на 5-й секунде боя Влад обязан залететь! btime={b.battle_time}"
-    assert b.boss_hp <= hp_before - 119.0, f"приход Влада бьёт Сергея на ~120 HP: {b.boss_hp} vs {hp_before}"
-    assert b.boss_stun > 0.0
-
-    # 3) Естественный заход Влада БЕЗ приглашения на 38–62 с — строго с `loud=False`:
-    b3 = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    b3.invuln_timer = 99999.0
-    b3.tiktok_timer = 999999.0
-    b3.tiktok_enabled = False
-    b3.roulette_auto_timer = 999999.0
-    calls = []
-    orig_tv = b3.trigger_vlad_voice
-
-    def spy_vlad(loud=False):
-        calls.append((b3.battle_time, loud))
-        return orig_tv(loud=loud)
-
-    b3.trigger_vlad_voice = spy_vlad
-    # Шагаем настоящим временем боя (dt=0.1 c) с самого начала боя до естественного прихода Влада (38–62 с):
-    for _ in range(900):
-        b3.invuln_timer = 999.0
-        if b3.roulette is not None:
-            b3.roulette.close("test")
-            b3.roulette = None
-        app.step(0.1)
-        if calls:
-            break
-    assert 38.0 <= b3._vlad_scheduled_at <= 62.0
-    assert calls, f"Влад должен прийти естественно на 38–62 с! btime={b3.battle_time}"
-    when, is_loud = calls[0]
-    assert 38.0 - 1e-2 <= when <= 62.5, f"естественный Влад должен прийти в окне 38..62 с, пришёл на {when}"
-    assert is_loud is False, f"естественный Влад НЕ должен играть громкий z.mp4 (`loud=False`), а пришёл {is_loud}!"
+def test_vlad_never_arrives_automatically_and_can_be_called(app):
+    for mode in (MODE_ANYA, MODE_FAMSUL):
+        app.session.vlad_ready_for_battle = True
+        b = app.start_battle(mode, skip_intro=True)
+        b.cheat_god = True
+        b.tiktok_timer = 99999
+        b.roulette_auto_timer = 99999
+        for _ in range(650):
+            app.step(.1)
+        assert b.battle_time >= 64
+        assert not getattr(b, "_vlad_arrived", False)
+        hp = b.boss_hp
+        app.input.pressed_scancodes.add(pygame.KSCAN_V)
+        app.step(.016)
+        assert b._vlad_arrived and b.boss_hp == pytest.approx(hp - 120)
+        assert b._vlad_cd > 27
+        assert not b.trigger_vlad_voice()

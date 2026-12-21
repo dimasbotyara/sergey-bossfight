@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Все 6 концовок с полными текстами на экране, ачивки `ending_1/3/6`, ровно 52 ачивки и живые тосты при выдаче."""
+"""Все 6 концовок с полными текстами на экране, ачивки `ending_1/3/6`, 49 доступных ачивок и живые тосты при выдаче."""
 from __future__ import annotations
 
 import pytest
@@ -30,11 +30,11 @@ def test_six_endings_data_complete_and_matchable():
         assert e["short"]
 
 
-def test_exactly_52_achievements_all_fields_valid_and_ids_unique():
-    assert len(ACHIEVEMENT_DEFS) == 52
-    assert len(ACHIEVEMENT_MAP) == 52
+def test_achievements_all_fields_valid_and_ids_unique():
+    assert len(ACHIEVEMENT_DEFS) == 49
+    assert len(ACHIEVEMENT_MAP) == 49
     ids = [a["id"] for a in ACHIEVEMENT_DEFS]
-    assert len(set(ids)) == 52
+    assert len(set(ids)) == 49
     for a in ACHIEVEMENT_DEFS:
         assert a["id"] and a["title"] and a["desc"] and a["category"]
         assert isinstance(a["emote"], str) and a["emote"]
@@ -60,7 +60,7 @@ def test_toasts_shown_on_new_achievement_and_not_repeated_on_same(app):
         ac.filter_mode = mode
         ac._apply_filter()
         ac.draw(app.canvas)
-    assert len(ac.defs) == 52
+    assert len(ac.defs) == 49
 
 
 def test_all_six_endings_reachable_after_victory_with_full_text_rendered_and_gallery(app):

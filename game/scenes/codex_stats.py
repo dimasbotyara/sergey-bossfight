@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Кодекс атак Сергея, Достижения (52), Статистика игрока и экран «Как играть»."""
+"""Кодекс атак Сергея, Достижения, Статистика игрока и экран «Как играть»."""
 from __future__ import annotations
 
 import pygame
@@ -104,7 +104,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
     name = "achievements"
 
     def __init__(self, app, on_back=None) -> None:
-        BaseScene.__init__(self, app, title="Достижения — 52 штук", on_back=on_back)
+        BaseScene.__init__(self, app, title=f"Достижения — {len(ACHIEVEMENT_DEFS)} штук", on_back=on_back)
         self.defs = list(ACHIEVEMENT_DEFS)
         self._init_pager(len(self.defs), per_page=12, y=658)
         self.filter_mode = 0   # 0 — все, 1 — только открытые, 2 — только закрытые
@@ -144,9 +144,9 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
         draw_text(surf, fm.get("pixeloid_bold", 25), "Достижения", (166, 22), th["text"])
-        draw_text(surf, fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / 52", 16, 270, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / 52", (1250, 28), (255, 222, 116), anchor="topright")
+        draw_text(surf, fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / {len(self.defs)}", 16, 270, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / {len(self.defs)}", (1250, 28), (255, 222, 116), anchor="topright")
 
-        fl_names = ["Фильтр: все 52", "Фильтр: только открытые", "Фильтр: только закрытые"]
+        fl_names = [f"Фильтр: все {len(self.defs)}", "Фильтр: только открытые", "Фильтр: только закрытые"]
         self.filter_btn.text = fl_names[self.filter_mode]
         draw_buttons(surf, [self.filter_btn], self.app)
 
@@ -270,7 +270,7 @@ class StatsScene(BaseScene):
                 ry = p.y + 16 + i * 66
                 draw_text(surf, fit_font(fm, k, 13, p.w - 28), k, (p.x + 14, ry), (196, 210, 240))
                 draw_text(surf, fit_font(fm, v, 19, p.w - 30, bold=True), v, (p.x + 14, ry + 23), col)
-        draw_text(surf, fm.current(13, bold=True), f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/52  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
+        draw_text(surf, fm.current(13, bold=True), f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)}  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
                   (640, 680), (255, 226, 130), anchor="midtop")
 
 
