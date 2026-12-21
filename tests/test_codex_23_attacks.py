@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Все приёмы кодекса (38): открываются ТОЛЬКО при реальном появлении в бою, не до боя."""
+"""Все приёмы кодекса (40): открываются ТОЛЬКО при реальном появлении в бою, не до боя."""
 from __future__ import annotations
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL
@@ -7,12 +7,12 @@ from game.data.codex_data import CODEX_LIST, CODEX_MAP, ALL_CODEX_IDS
 from tests.helpers import step
 
 
-def test_codex_has_exactly_23_entries_with_modes():
-    assert len(CODEX_LIST) == 38
-    assert len(CODEX_MAP) == 38
-    assert len(ALL_CODEX_IDS) == 38
+def test_codex_has_exactly_40_entries_with_modes():
+    assert len(CODEX_LIST) == 40
+    assert len(CODEX_MAP) == 40
+    assert len(ALL_CODEX_IDS) == 40
     ids = [x["id"] for x in CODEX_LIST]
-    assert len(set(ids)) == 38
+    assert len(set(ids)) == 40
     for e in CODEX_LIST:
         assert e["mode"] in ("both", "anya", "famsul")
         assert e["sticker"], f"у атаки {e['id']} пустой стикер Сергея"
@@ -28,7 +28,7 @@ def test_codex_does_not_open_attacks_that_never_happened(app):
     assert not app.profile.is_unlocked("codex_all")
 
 
-def test_all_23_attacks_trigger_and_open_codex_in_their_modes(app):
+def test_all_40_attacks_trigger_and_open_codex_in_their_modes(app):
     # Режим Ани: обычные + режим Ани:
     b_anya = app.start_battle(MODE_ANYA, skip_intro=True)
     b_anya.invuln_timer = 9999.0
@@ -66,11 +66,11 @@ def test_all_23_attacks_trigger_and_open_codex_in_their_modes(app):
     disc = set(app.profile.data["discovered_attacks"])
     assert disc == set(ALL_CODEX_IDS), f"кодекс открыт не полностью: не хватает {set(ALL_CODEX_IDS) - disc}"
     assert app.profile.is_unlocked("codex_10")
-    assert app.profile.is_unlocked("codex_all"), "после открытия всех 38 приёмов должна дать ачивка codex_all"
+    assert app.profile.is_unlocked("codex_all"), "после открытия всех 40 приёмов должна дать ачивка codex_all"
 
-    # И `CodexScene` теперь рисует полное количество 38/38:
+    # И `CodexScene` теперь рисует полное количество 40/40:
     cs = app.open_section("codex")
-    assert len(app.profile.data["discovered_attacks"]) == 38
+    assert len(app.profile.data["discovered_attacks"]) == 40
     cs.draw(app.canvas)
 
 

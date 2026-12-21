@@ -328,6 +328,34 @@ def make_israel_flag_surface(w: int = 110, h: int = 80) -> pygame.Surface:
     return s
 
 
+def make_cork_surface(w: int = 130, h: int = 90) -> pygame.Surface:
+    """Предрендеренная пробка: дубовая пробка + золотая фольга.
+    Для «Салюта пробок» спрайт 130×90 — ровно в 5 раз крупнее прежних 26×18."""
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    # Пропорции исходного спрайта 26×18: (2,4,18,10) для дерева и (17,2,8,14) для фольги.
+    body = pygame.Rect(int(w * 2 / 26), int(h * 4 / 18), int(w * 18 / 26), int(h * 10 / 18))
+    foil = pygame.Rect(int(w * 17 / 26), int(h * 2 / 18), int(w * 8 / 26), int(h * 14 / 18))
+    bw = max(1, int(h * 0.055))
+    pygame.draw.rect(s, (232, 196, 130), body, border_radius=int(h * 0.16))
+    # Фактура пробкового дерева: тёмные крапинки по телу:
+    import random as _random
+    rng = _random.Random(99)
+    for _ in range(max(4, w // 14)):
+        px_, py_ = rng.randint(body.x + 3, body.right - 3), rng.randint(body.y + 3, body.bottom - 3)
+        pygame.draw.circle(s, (196, 158, 96), (px_, py_), max(1, int(h * 0.035)))
+    pygame.draw.rect(s, (246, 210, 80), foil, border_radius=int(h * 0.14))
+    # Полосы фольги:
+    for k in range(1, 4):
+        fx = foil.x + foil.w * k // 4
+        pygame.draw.line(s, (196, 160, 40), (fx, foil.y + 3), (fx, foil.bottom - 3), max(1, bw // 2))
+    pygame.draw.rect(s, (150, 104, 52), body, width=bw, border_radius=int(h * 0.16))
+    pygame.draw.rect(s, (160, 124, 36), foil, width=bw, border_radius=int(h * 0.14))
+    # Блик сверху:
+    pygame.draw.line(s, (255, 236, 180), (body.x + int(w * 0.08), body.y + int(h * 0.07)),
+                     (body.x + int(w * 0.4), body.y + int(h * 0.07)), max(2, int(h * 0.06)))
+    return s
+
+
 def make_crate_surface(w: int = 42, h: int = 44) -> pygame.Surface:
     s = pygame.Surface((w, h), pygame.SRCALPHA)
     body = pygame.Rect(2, 6, w - 4, h - 10)
@@ -460,6 +488,8 @@ class AssetLibrary:
         self.bush_surf: pygame.Surface | None = None
         self.bush_surfs: list[pygame.Surface] = []
         self.flag_surf: pygame.Surface | None = None  # готовый флаг Израиля для атаки (предрендер)
+        self.cork_surf: pygame.Surface | None = None        # обычная пробка 26×18
+        self.cork_giant_surf: pygame.Surface | None = None  # гигантская пробка «Салюта» 130×90 (×5)
         self.potion_surf: pygame.Surface | None = None
         self.health_potion_surf: pygame.Surface | None = None
 
@@ -1067,6 +1097,8 @@ class AssetLibrary:
         self.bush_surfs = [make_bush_surface(76, 54, seed=11, variant=v) for v in range(3)]
         self.bush_surf = self.bush_surfs[0]
         self.flag_surf = make_israel_flag_surface()
+        self.cork_surf = make_cork_surface(26, 18)
+        self.cork_giant_surf = make_cork_surface(130, 90)
         self.burger_surf = make_burger_surface(44, 34)
         self.bomb_surf = make_bomb_surface(28, 34)
         self.rocket_surf = make_rocket_surface(24, 62)

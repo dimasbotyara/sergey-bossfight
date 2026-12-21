@@ -63,6 +63,8 @@ DROP_WINDOWS: list[dict] = [
 SONG_SCRIPT_CUES: list[dict] = [
     {"t": 17.30, "attack": "cork_salute",
      "label": "Салют пробок — «Пьём до смерти»!"},
+    {"t": 75.95, "attack": "countdown_slams",
+     "label": "Обратный отсчёт — три, два, один!"},
     {"t": 78.02, "attack": "cork_salute",
      "label": "Салют пробок — Get loose!"},
     {"t": 108.57, "attack": "lemonade_flood",
@@ -73,6 +75,8 @@ SONG_SCRIPT_CUES: list[dict] = [
      "label": "Салют пробок — «Сойдём с ума»!"},
     {"t": 218.59, "attack": "cork_salute",
      "label": "ФИНАЛЬНЫЙ салют пробок!"},
+    {"t": 232.0, "attack": "rave_spiral",
+     "label": "Рейв-спираль — финальный дроп!"},
 ]
 
 # Подсказки перемотки в меню тренировки (секунды старта песни)
