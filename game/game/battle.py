@@ -3650,14 +3650,17 @@ class BattleScene:
                 bx = rng.choice((rng.randint(10, 220), rng.randint(sw - 240, sw - 90)))
                 by = rng.randint(60, sh - 120)
                 pygame.draw.rect(surf, (255, 255, 255), (bx, by, rng.randint(40, 180), rng.randint(10, 46)))
-            draw_text(surf, fm.get("pixeloid_bold", 28), "VHS // СИГНАЛ ПОТЕРЯН", (sw // 2, sh // 2 - 18), (245, 245, 245), anchor="center")
-            draw_text(surf, fm.get("pixeloid", 17), "запись оборвалась...", (sw // 2, sh // 2 + 22), (210, 210, 210), anchor="center")
+            vbox = pygame.Rect(sw // 2 - 320, sh // 2 - 66, 640, 118)
+            draw_round_panel(surf, vbox, fill=(8, 8, 12), border=(185, 185, 205), radius=6, width=2, shadow=False)
+            draw_text(surf, fit_font_v(fm, "VHS // СИГНАЛ ПОТЕРЯН", 28, vbox.w - 40, bold=True), "VHS // СИГНАЛ ПОТЕРЯН",
+                      (sw // 2, vbox.y + 24), (248, 248, 252), anchor="midtop", outline=3)
+            draw_text(surf, fm.get("pixeloid", 17), "запись оборвалась...", (sw // 2, vbox.y + 76), (218, 218, 228), anchor="midtop", outline=2)
 
         else:
             # >= 3.5 с: разочарованный Сергей стоит рядом с лежащим плашмя димасом на траве (`_draw_boss` + `_draw_player`)!
             draw_round_panel(surf, (sw // 2 - 270, 20, 540, 78), fill=(30, 22, 40), border=(230, 170, 190), radius=14, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 25), "Сергей разочарован...", (sw // 2, 30), (255, 168, 192), anchor="center")
-            draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 68), (232, 228, 246), anchor="center")
+            draw_text(surf, fm.get("pixeloid_bold", 24), "Сергей разочарован...", (sw // 2, 28), (255, 168, 192), anchor="midtop")
+            draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 64), (232, 228, 246), anchor="midtop")
             # Всегда читаемая плашка фирменной фразы Сергея строго между героем и кнопками (y=548..622, кнопки с y=632!):
             draw_round_panel(surf, (300, 548, 680, 74), fill=(26, 20, 36), border=(255, 178, 140), radius=14, width=2, shadow=True)
             s_q = f"«{self.rng_disappointed_quote()}»"

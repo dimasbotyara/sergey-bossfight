@@ -14,7 +14,7 @@ from game.core.config import MODE_ANYA, MODE_FAMSUL, SPEAKER_PLAYER, SPEAKER_SER
 from game.core.utils import draw_round_panel, draw_text
 from game.data.dialogue_lines import INTRO_ANYA, INTRO_CHOICES, INTRO_FAMSUL
 from game.game.dialogue_system import DialogueController
-from game.ui.widgets import Button, draw_buttons, handle_buttons
+from game.ui.widgets import fit_font,  Button, draw_buttons, handle_buttons
 from game.scenes.common import BaseScene, draw_bg
 
 MOOD_STEM = {
@@ -130,7 +130,9 @@ class IntroScene(BaseScene):
                     col_b = ((120, 255, 170), (255, 170, 110), (140, 195, 255), (240, 110, 210))[(k + j) % 4]
                     pygame.draw.rect(surf, col_b, (cx_b, by, 14, 30), border_radius=3)
                     pygame.draw.rect(surf, col_b, (cx_b + 4, by - 9, 6, 12), border_radius=2)
-            draw_text(surf, fm.current(15, bold=True), "Бар «ПАНДЕМОНИУМ» — предбоевые разговоры под Sketchbook (DEMON'S-SHOT включится только в бою!)",
+            from game.ui.widgets import fit_font as _fit_intro
+            line_bar = "Бар «ПАНДЕМОНИУМ» — предбоевые разговоры под Sketchbook (DEMON'S-SHOT включится только в бою!)"
+            draw_text(surf, _fit_intro(fm, line_bar, 15, stage.w - 80, bold=True), line_bar,
                       (stage.centerx, stage.y + 12), (255, 202, 244), anchor="midtop")
 
         # Определяем текущего говорящего для акцентов на сцене:

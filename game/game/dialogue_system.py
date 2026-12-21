@@ -319,7 +319,8 @@ class DialogueController:
         small_font = self.app.fonts.current(16)
         draw_text(surf, name_font, who, (pbox.right + 20, box.y + 16), name_color)
         role_text = "игрок" if who == SPEAKER_PLAYER else ("босс (Ведешкин Сергей)" if who == SPEAKER_SERGEY else ("компаньон Сергея" if who == SPEAKER_ANYA else "компаньон для выпивки"))
-        draw_text(surf, small_font, role_text, (pbox.right + 22 + name_font.size(who)[0], box.y + 26), (175, 188, 215))
+        role_x = pbox.right + 20 + name_font.size(who)[0] + 30
+        draw_text(surf, small_font, role_text, (role_x, box.y + 27), (175, 188, 215))
 
         # Печатающийся текст реплики
         shown = line.get("text", "")[:int(self.visible_chars)]
@@ -350,7 +351,7 @@ class DialogueController:
 
         # Кнопка «Пропустить весь диалог [Tab]» прямо в нижнем левом уголке окна
         if self.can_skip_all:
-            sr = pygame.Rect(box.x + 12, box.bottom + 6, 244, 28)
+            sr = pygame.Rect(box.x + 12, box.bottom + 4, 244, 26)
             mx, my = self.app.input.mouse_pos
             hov = sr.collidepoint(mx, my)
             draw_round_panel(surf, sr, fill=(45, 52, 80) if hov else (28, 34, 56), border=(130, 150, 195) if hov else (75, 85, 120), radius=7, width=1, shadow=False)

@@ -108,7 +108,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
         self.defs = list(ACHIEVEMENT_DEFS)
         self._init_pager(len(self.defs), per_page=12, y=658)
         self.filter_mode = 0   # 0 — все, 1 — только открытые, 2 — только закрытые
-        self.filter_btn = Button((960, 16, 290, 44), "", self._cycle_filter, style="dark", font_size=15, button_id="ach_filter")
+        self.filter_btn = Button((582, 16, 330, 44), "", self._cycle_filter, style="dark", font_size=15, button_id="ach_filter")
         self._apply_filter()
 
     def _cycle_filter(self) -> None:
@@ -144,7 +144,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
         draw_text(surf, fm.get("pixeloid_bold", 25), "Достижения", (166, 22), th["text"])
-        draw_text(surf, fm.current(16, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / 52", (690, 26), (255, 222, 116), anchor="midtop")
+        draw_text(surf, fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / 52", 16, 230, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / 52", (452, 28), (255, 222, 116), anchor="midtop")
 
         fl_names = ["Фильтр: все 52", "Фильтр: только открытые", "Фильтр: только закрытые"]
         self.filter_btn.text = fl_names[self.filter_mode]
