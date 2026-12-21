@@ -1,0 +1,400 @@
+# -*- coding: utf-8 -*-
+"""Банк звуков рантайма — ТОЛЬКО готовые `.ogg` файлы через `pygame.mixer.Sound` и `Channel`.
+
+Никаких `.mp3`, ffmpeg, subprocess, конвертаций, нарезок numpy или PIL — всё срезано,
+нормализовано и собрано заранее в `tools/prepare_assets.py` в `assets/generated/audio/`.
+
+Постоянные (зарезервированные) каналы, чтобы эффекты случайного пула НИКОГДА не перебивали
+шум VHS, гимн авианалёта, звук видеоплеера, Re:Zero или салют:
+- Channel(0) — `vhs-noise` (~ -43 dBFS, офлайн нормализован `vhs_loop.ogg`);
+- Channel(1) — гимн демократии авианалёта `air_raid_hymn.ogg`;
+- Channel(2) — звук видео (ТикТок-вторжения, проигрыватель видео и z.mp4). Стопается при закрытии видео!
+- Channel(3) — стартовый звук смерти (0–1 с: один из трёх заранее срезанных клипов);
+- Channel(4) — звук разочарованного Сергея после 3.5 с (`s-pisiunom`, `mimimi` до 3.6 с, `domoi` с 9 с);
+- Channel(5) — Re:Zero на Retry (`rezero.ogg` с 0-й секунды файла);
+- Channel(6) — салют (1 раз за процесс, `saliut.ogg` — мощный залп);
+- Каналы 8..63 — пул обычных SFX и мемов (с лимитом одновременных мемов и cooldown на один звук).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pygame
+
+from game.core.config import asset
+
+CH_VHS = 0
+CH_HYMN = 1
+CH_VIDEO = 2
+CH_DEATH = 3
+CH_DISAPP = 4
+CH_REZERO = 5
+CH_SALIUT = 6
+RESERVED_COUNT = 8  # каналы 0..7 зарезервированы (0..6 у нас, 7 — резерв под музыкальные сигналы)
+
+POOL_FIRST = 8
+POOL_LAST = 63  # с set_num_channels(64) доступны индексы 0..63
+
+# Алиасы имён, которые вызывают диалоги и старые модули
+SYNTH_ALIASES = {
+    "blip_low": "voice_low",
+    "blip_player": "voice_a",
+    "blip_high": "voice_b",
+    "ui_click": "ui_click",
+    "ui_hover": "ui_hover",
+    "ui_back": "ui_back",
+    "ui_toggle": "ui_toggle",
+    "ui_tab": "ui_tab",
+    "ui_error": "ui_error",
+}
+
+
+class SoundBank:
+    def __init__(self, settings=None, max_meme_voices: int = 6) -> None:
+        self.settings = settings
+        self.max_meme_voices = int(max_meme_voices)
+        self.available = bool(pygame.mixer.get_init())
+        if self.available:
+            # 64 канала — хватит с запасом для пулемёта маны, бомб и мемов одновременно
+            try:
+                pygame.mixer.set_num_channels(64)
+                pygame.mixer.set_reserved(RESERVED_COUNT)
+            except pygame.error:
+                pass
+
+        self.audio_dir = asset("generated", "audio")
+        self.videos_dir = asset("generated", "videos")
+        self.manifest: dict = {}
+        mp = self.audio_dir / "manifest.json"
+        if mp.exists():
+            self.manifest = json.loads(mp.read_text(encoding="utf-8"))
+
+        self._sounds: dict[str, pygame.mixer.Sound] = {}      # ключ (например 'synth/ui_click' или полный путь) -> Sound
+        self._meme_paths: dict[str, str] = {}
+        for m in self.manifest.get("memes", []):
+            self._meme_paths[m["stem"].lower()] = m["file"]
+
+        self._synth_rel: dict[str, str] = dict(self.manifest.get("synth", {}))
+        self._clips_rel: dict[str, str] = {
+            k: v["file"] for k, v in self.manifest.get("clips", {}).items()
+        }
+
+        self._channels: dict[int, pygame.mixer.Channel] = {}
+        if self.available:
+            for i in range(0, 64):
+                self._channels[i] = pygame.mixer.Channel(i)
+
+        self._pool_cursor = POOL_FIRST
+        self._cooldowns: dict[str, float] = {}   # ключ -> оставшийся cooldown в секундах
+        self._active_memes: list[pygame.mixer.Channel] = []
+        self._sfx_chans: list[pygame.mixer.Channel] = []
+
+        self.last_played_meme: str | None = None
+        self.last_played_clip: str | None = None
+        self.last_vhs_volume: float = 1.0
+        # Заполняется при старте для отладки/тестов
+        self.rezero_play_calls: int = 0
+        self.saliut_play_calls: int = 0
+
+    # ------------------------------------------------------------------
+    # Внутренняя загрузка `.ogg`
+    # ------------------------------------------------------------------
+    def _chan(self, idx: int) -> pygame.mixer.Channel:
+        idx = max(0, min(63, int(idx)))
+        return self._channels[idx]
+
+    def _load_rel(self, rel_ogg: str) -> pygame.mixer.Sound | None:
+        if not self.available:
+            return None
+        key = str(self.audio_dir / rel_ogg)
+        snd = self._sounds.get(key)
+        if snd is not None:
+            return snd
+        p = self.audio_dir / rel_ogg
+        if not p.exists():
+            return None
+        try:
+            snd = pygame.mixer.Sound(str(p))
+        except pygame.error:
+            return None
+        self._sounds[key] = snd
+        return snd
+
+    def preload_core(self) -> None:
+        """Заранее загружает синтез-эффекты и спец-клипы, чтобы в бою не было задержек декодирования."""
+        if not self.available:
+            return
+        for rel in self._synth_rel.values():
+            self._load_rel(rel)
+        for rel in self._clips_rel.values():
+            self._load_rel(rel)
+
+    def _category_vol(self, category: str) -> float:
+        s = self.settings
+        if s is None:
+            return 0.85
+        master = float(s.get("master_volume", 0.85))
+        if category == "ui":
+            return master * float(s.get("ui_volume", 0.72))
+        if category == "music":
+            return master * float(s.get("music_volume", 0.62))
+        if category == "meme":
+            return master * float(s.get("meme_volume", 0.78))
+        if category == "video":
+            return master * float(s.get("video_volume", 0.78))
+        return master * float(s.get("sfx_volume", 0.78))
+
+    def _pool_chan(self, is_meme: bool = False) -> pygame.mixer.Channel | None:
+        if not self.available:
+            return None
+        # Сначала ищем свободный канал в пуле 8..63 (которые мы использовали меньше всего)
+        for step in range(POOL_LAST - POOL_FIRST + 1):
+            idx = POOL_FIRST + ((self._pool_cursor - POOL_FIRST + step) % (POOL_LAST - POOL_FIRST + 1))
+            ch = self._chan(idx)
+            if not ch.get_busy():
+                self._pool_cursor = POOL_FIRST + ((idx - POOL_FIRST + 1) % (POOL_LAST - POOL_FIRST + 1))
+                return ch
+        # Все пуловые каналы заняты — перехватываем самый старый из нашего списка `_sfx_chans`
+        busy_list = [c for c in self._sfx_chans if c.get_busy()]
+        if busy_list:
+            ch = busy_list[0]
+            ch.stop()
+            return ch
+        return self._chan(POOL_FIRST)
+
+    def update(self, dt: float) -> None:
+        if self._cooldowns:
+            for k in list(self._cooldowns.keys()):
+                self._cooldowns[k] -= dt
+                if self._cooldowns[k] <= 0.0:
+                    del self._cooldowns[k]
+        self._active_memes = [c for c in self._active_memes if c.get_busy()]
+        self._sfx_chans = [c for c in self._sfx_chans if c.get_busy()]
+
+    # ------------------------------------------------------------------
+    # Игровые звуковые эффекты (готовые синтезированные .ogg)
+    # ------------------------------------------------------------------
+    def play_synth(
+        self,
+        key: str,
+        volume: float = 1.0,
+        cooldown: float = 0.0,
+        category: str = "sfx",
+        loops: int = 0,
+        channel_idx: int | None = None,
+    ) -> pygame.mixer.Channel | None:
+        key = SYNTH_ALIASES.get(key, key)
+        if cooldown > 0.0 and self._cooldowns.get(key, 0.0) > 0.0:
+            return None
+        rel = self._synth_rel.get(key)
+        snd = self._load_rel(rel) if rel else None
+        if snd is None:
+            return None
+        ch = self._chan(channel_idx) if channel_idx is not None else self._pool_chan(False)
+        if ch is None:
+            return None
+        vol = max(0.0, min(1.0, float(volume) * self._category_vol(category)))
+        ch.set_volume(vol)
+        ch.play(snd, loops=max(0, int(loops)))
+        self._sfx_chans.append(ch)
+        if cooldown > 0.0:
+            self._cooldowns[key] = cooldown
+        return ch
+
+    def stop_synth_on(self, channel_idx: int) -> None:
+        if self.available:
+            self._chan(channel_idx).stop()
+
+    # ------------------------------------------------------------------
+    # Мемы из assets/memes/*.mp3 -> подготовленные .ogg
+    # ------------------------------------------------------------------
+    def meme_keys(self) -> list[str]:
+        """Все доступные ключи мемов (стемы исходных `.mp3`) для музея звуков."""
+        return sorted(self._meme_paths.keys(), key=lambda x: x)
+
+    def _norm_meme_stem(self, name: str) -> str:
+        base = str(name).replace("\\", "/").split("/")[-1]
+        if base.lower().endswith(".mp3"):
+            base = base[:-4]
+        elif base.lower().endswith(".ogg"):
+            base = base[:-4]
+        return base.lower()
+
+    def play_meme(
+        self,
+        name: str,
+        volume: float = 1.0,
+        loops: int = 0,
+        cooldown: float = 0.12,
+        category: str = "meme",
+        max_voices: int | None = None,
+        channel_idx: int | None = None,
+    ) -> pygame.mixer.Channel | None:
+        stem = self._norm_meme_stem(name)
+        if cooldown > 0.0 and self._cooldowns.get("meme:" + stem, 0.0) > 0.0:
+            return None
+        rel = self._meme_paths.get(stem)
+        if rel is None:
+            # Мягкий fallback — допускаем точное совпадение регистра при опечатке
+            rel = self._meme_paths.get(stem.lower())
+        if rel is None:
+            return None
+        mv = self.max_meme_voices if max_voices is None else int(max_voices)
+        if channel_idx is None:
+            self._active_memes = [c for c in self._active_memes if c.get_busy()]
+            if mv > 0 and len(self._active_memes) >= mv:
+                # Освобождаем самый давний мем-канал, чтобы звук попаданий был важнее старых мемов
+                ch = self._active_memes.pop(0)
+                ch.stop()
+            else:
+                ch = self._pool_chan(True)
+        else:
+            ch = self._chan(channel_idx)
+        if ch is None:
+            return None
+        snd = self._load_rel(rel)
+        if snd is None:
+            return None
+        ch.set_volume(max(0.0, min(1.0, float(volume) * self._category_vol(category))))
+        ch.play(snd, loops=max(0, int(loops)))
+        if channel_idx is None:
+            self._active_memes.append(ch)
+        self.last_played_meme = stem
+        if cooldown > 0.0:
+            self._cooldowns["meme:" + stem] = cooldown
+        return ch
+
+    # ------------------------------------------------------------------
+    # Специальные клипы (срезы смерти, Re:Zero, салют, VHS, гимн авианалёта)
+    # ------------------------------------------------------------------
+    def play_clip(
+        self,
+        key: str,
+        volume: float = 1.0,
+        loops: int = 0,
+        channel_idx: int | None = None,
+        respect_master: bool = True,
+    ) -> pygame.mixer.Channel | None:
+        rel = self._clips_rel.get(key)
+        snd = self._load_rel(rel) if rel else None
+        if snd is None:
+            return None
+        ch = self._chan(channel_idx) if channel_idx is not None else self._pool_chan(False)
+        if ch is None:
+            return None
+        vol = max(0.0, min(1.0, float(volume)))
+        if respect_master and self.settings is not None:
+            vol *= float(self.settings.get("master_volume", 0.85))
+        ch.set_volume(vol)
+        ch.play(snd, loops=max(0, int(loops)))
+        self.last_played_clip = key
+        return ch
+
+    # --- Готовые процедуры под конкретные механики ТЗ ---
+    def play_death_hit(self, variant_index: int) -> pygame.mixer.Channel | None:
+        """Сразу при смерти — ровно один звук из трёх подготовленных клипов."""
+        keys = ("death_zvuk_udara", "death_roblox", "death_tmp")
+        key = keys[int(variant_index) % 3]
+        ch = self._chan(CH_DEATH)
+        if self.available:
+            ch.stop()
+        return self.play_clip(key, volume=1.0, channel_idx=CH_DEATH)
+
+    def play_disappointed(self, key: str) -> pygame.mixer.Channel | None:
+        """Разочарованный Сергей на 3.5с+: `disapp_pepsi` / `disapp_mimimi` / `disapp_domoi` (уже с 9с!)."""
+        ch = self._chan(CH_DISAPP)
+        if self.available:
+            ch.stop()
+        return self.play_clip(key, volume=1.0, channel_idx=CH_DISAPP)
+
+    def start_vhs_noise(self) -> None:
+        """Тихий шум VHS на 1.0–3.5с смерти (~ -43 dBFS файла!)."""
+        if self.available:
+            self._chan(CH_VHS).stop()
+        # vhs_loop.ogg офлайн нормализован до -43.11 dBFS; ставим ровно volume=1.0 на его канале
+        ch = self.play_clip("vhs_loop", volume=1.0, loops=-1, channel_idx=CH_VHS, respect_master=False)
+        self.last_vhs_volume = self._chan(CH_VHS).get_volume() if self.available else 1.0
+        return None
+
+    def stop_vhs_noise(self) -> None:
+        if self.available:
+            self._chan(CH_VHS).stop()
+
+    def start_rezero_from_zero(self) -> pygame.mixer.Channel | None:
+        """Re:Zero строго С 0-й секунды файла (`rezero.ogg` 11.495 с, начинается с 0)."""
+        if self.available:
+            self._chan(CH_REZERO).stop()
+        self.rezero_play_calls += 1
+        ch = self.play_clip("rezero", volume=1.0, loops=0, channel_idx=CH_REZERO, respect_master=False)
+        # Громкость канала подчиняем master_volume, но старт звука — только с 0-й секунды
+        vol = float(self.settings.get("master_volume", 0.85)) if self.settings else 0.85
+        self._chan(CH_REZERO).set_volume(max(0.0, min(1.0, vol)))
+        return ch
+
+    def stop_rezero(self) -> None:
+        if self.available:
+            self._chan(CH_REZERO).stop()
+
+    def start_saliut_once(self) -> pygame.mixer.Channel | None:
+        """Проигрывает салют ТОЛЬКО если `SessionState.claim_saliut()` выдал True (проверяется сценой)."""
+        if self.available:
+            self._chan(CH_SALIUT).stop()
+        self.saliut_play_calls += 1
+        return self.play_clip("saliut", volume=1.0, loops=0, channel_idx=CH_SALIUT, respect_master=False)
+
+    def start_air_raid_hymn(self) -> pygame.mixer.Channel | None:
+        """Гимн авианалёта на своём зарезервированном канале CH_HYMN (его не сбивают мемы!)."""
+        if self.available:
+            self._chan(CH_HYMN).stop()
+        return self.play_clip("air_raid_hymn", volume=1.0, loops=-1, channel_idx=CH_HYMN)
+
+    def stop_air_raid_hymn(self) -> None:
+        if self.available:
+            self._chan(CH_HYMN).stop()
+
+    # --- Звук видео на выделенном канале CH_VIDEO (2) ---
+    def play_video_audio(self, audio_rel: str | None, loud: bool = False, volume: float = 1.0) -> None:
+        """Ставит звук видео из `assets/generated/videos/audio/*.ogg` на CH_VIDEO.
+
+        `audio_rel == None` (например `homelander`) -> ЗВУКА НЕТ вообще (канал гарантированно тихий!).
+        Для `loud=True` (`friend-vlad/z.mp4`) не снижаем громкость вниз (ставим максимум 1.0 или по master).
+        """
+        if self.available:
+            self._chan(CH_VIDEO).stop()
+        if not audio_rel:
+            return
+        p = self.videos_dir / audio_rel
+        if not p.exists() or not self.available:
+            return
+        key = str(p)
+        snd = self._sounds.get(key)
+        if snd is None:
+            try:
+                snd = pygame.mixer.Sound(str(p))
+                self._sounds[key] = snd
+            except pygame.error:
+                return
+        if loud:
+            vol = max(0.95, min(1.0, float(volume))) if self.settings is None else max(0.95, min(1.0, float(self.settings.get("master_volume", 0.85)) * 1.18))
+        else:
+            vol = max(0.0, min(1.0, float(volume) * self._category_vol("video")))
+        ch = self._chan(CH_VIDEO)
+        ch.set_volume(vol)
+        ch.play(snd, loops=0)
+        self._active_memes.append(ch)  # не важно для мемов, но при stop_all_video очистим
+
+    def stop_video_audio(self) -> None:
+        if self.available:
+            self._chan(CH_VIDEO).stop()
+
+    def stop_all_effects(self) -> None:
+        """Останавливает мемы/SFX, не трогая особые (vhs/rezero стопаются при уходе со сцены)."""
+        if not self.available:
+            return
+        for idx in range(POOL_FIRST, POOL_LAST + 1):
+            self._channels[idx].stop()
+        self._chan(CH_HYMN).stop()
+        self._chan(CH_VIDEO).stop()
+        self._active_memes.clear()
+        self._sfx_chans.clear()

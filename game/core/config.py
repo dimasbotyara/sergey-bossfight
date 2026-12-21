@@ -1,0 +1,196 @@
+# -*- coding: utf-8 -*-
+"""Общие константы проекта «Сергей: Боссфайт из чата».
+
+Все пути к исходным ассетам строятся от корня репозитория, а пользовательские
+сохранения, кэш музыки и скриншоты живут в отдельной папке данных пользователя,
+чтобы игре не требовалось право на запись в папку игры.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Пути и ресурсы
+# ---------------------------------------------------------------------------
+ROOT_DIR = Path(__file__).resolve().parents[2]
+ASSETS_DIR = ROOT_DIR / "assets"
+
+
+def resource_path(*parts: str) -> Path:
+    """Путь к файлу проекта (также совместим с PyInstaller --onefile)."""
+    base = Path(getattr(sys, "_MEIPASS", ROOT_DIR))
+    return base.joinpath(*parts)
+
+
+def asset(*parts: str) -> Path:
+    return resource_path("assets", *parts)
+
+
+def get_data_dir() -> Path:
+    """Папка сохранений и кэша игры.
+
+    В тестах переопределяется переменной окружения SERGEY_BOSSFIGHT_DATA_DIR.
+    """
+    override = os.environ.get("SERGEY_BOSSFIGHT_DATA_DIR")
+    if override:
+        p = Path(override).expanduser()
+    elif sys.platform.startswith("win"):
+        base = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or Path.home())
+        p = base / "SergeyBossfight"
+    elif sys.platform == "darwin":
+        p = Path.home() / "Library" / "Application Support" / "SergeyBossfight"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+        p = base / "sergey-bossfight"
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    except OSError:
+        fallback = ROOT_DIR / ".local_game_data"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+# ---------------------------------------------------------------------------
+# Разрешение, частота кадров и геометрия мира
+# ---------------------------------------------------------------------------
+CANVAS_W = 1280
+CANVAS_H = 720
+FPS = 60
+FRAME_DT = 1.0 / FPS
+
+# Размеры арены и обзора камеры по условию автора:
+# камера видит круг диаметром 1280 мировых пикселей (радиус обзора 640),
+# а круглая арена имеет диаметр 2560 — ровно в ДВА раза больше диаметра обзора!
+CAMERA_VIEW_RADIUS = 640
+CAMERA_VIEW_DIAMETER = CAMERA_VIEW_RADIUS * 2  # 1280
+ARENA_RADIUS = CAMERA_VIEW_DIAMETER  # радиус арены = 1280, диаметр = 2560 (в 2 раза больше 1280!)
+ARENA_DIAMETER = ARENA_RADIUS * 2
+ARENA_SAFE_RADIUS = 1235.0  # радиус безопасного игрового круга внутри ободка
+
+# Параметры персонажа игрока
+PLAYER_MAX_HP = 140
+PLAYER_MAX_MANA = 100
+PLAYER_MANA_REGEN = 3.0  # пассивный прирост маны: ровно 3 в секунду!
+PLAYER_SPEED = 270.0
+PLAYER_RADIUS = 15.0  # коллизия отличается от декоративной высоты спрайта
+PLAYER_DRAW_HEIGHT = 64  # высота Боба на арене в мировых пикселях
+PLAYER_FEMBOY_HEIGHT = 144  # фембой-форма заметно ВЫШЕ и мощнее Боба (144 против 64 — в 2.25 раза выше!)
+DASH_DISTANCE = 190.0
+DASH_IFRAME = 0.27
+DASH_COOLDOWN = 1.25
+
+# Ульта «Фембой-прилив»
+FEMBOY_DURATION = 16.0
+
+# Параметры босса
+BOSS_MAX_HP = 4800
+BOSS_RADIUS = 44.0
+BOSS_DRAW_SIZE = (92, 148)
+
+# Параметры компаньонов
+COMPANION_HIDE_DISTANCE = 275.0   # ближе этого расстояния игрока компаньон прячется за Сергея
+COMPANION_SAFE_DISTANCE = 330.0   # дальше этого — спокойно выходит обратно
+COMPANION_FOLLOW_OFFSET = 105.0   # дистанция визуального стояния рядом с Сергеем
+
+# Разговорные имена (игрок ВСЕГДА строчными!)
+SPEAKER_PLAYER = "димас ботяра"
+SPEAKER_SERGEY = "Сергей"
+SPEAKER_ANYA = "Аня"
+SPEAKER_FAMSUL = "Фам Суль"
+
+# Режимы боя и сложность
+MODE_ANYA = "anya"
+MODE_FAMSUL = "famsul"
+MODE_LABELS = {
+    MODE_ANYA: "Сергей + Аня",
+    MODE_FAMSUL: "Сергей + Фам Суль",
+}
+MODE_MUSIC_RU = {
+    MODE_ANYA: "Музыка: «Светлячки в небе» (луп)",
+    MODE_FAMSUL: "Музыка: «Выстрел демона» (со словами и переводом, луп)",
+}
+
+DIFFICULTIES = ("easy", "normal", "hard")
+DIFFICULTY_LABELS = {
+    "easy": "Мягкая «окакъ»",
+    "normal": "Честный «67»",
+    "hard": "Хардкор «лох пузатый»",
+}
+DIFFICULTY_DESCRIPTIONS = {
+    "easy": "Босс здоровее терпения, но урон по тебе меньше. Для знакомства и шуток.",
+    "normal": "Задуманный баланс: много атак, честные телеграфы, надо двигаться.",
+    "hard": "У Сергея больше хп, снаряды быстрее и он меньше даёт тебе вдохнуть.",
+}
+
+# Варианты шрифта в настройках. Pixeloid — по умолчанию!
+FONT_OPTIONS = {
+    "pixeloid": {
+        "name": "Pixeloid (по умолчанию)",
+        "path": ("fonts", "pixeloid", "PixeloidSans.ttf"),
+        "desc": "Мягкий пиксельный шрифт с полной поддержкой русского языка.",
+    },
+    "pixeloid_bold": {
+        "name": "Pixeloid Жирный",
+        "path": ("fonts", "pixeloid", "PixeloidSans-Bold.ttf"),
+        "desc": "Тот же Pixeloid, но толще — хорошо читается на траве и в эффектах.",
+    },
+    "departure": {
+        "name": "Departure Mono",
+        "path": ("fonts", "departure-mono", "DepartureMono-Regular.otf"),
+        "desc": "Узкий терминальный моноширинный шрифт с кириллицей.",
+    },
+}
+
+# Темы интерфейса для меню (юзер доверил стиль нам — даём выбор в настройках!)
+UI_THEMES = {
+    "neon": {
+        "name": "Неон из чата",
+        "bg": (15, 18, 33),
+        "panel": (27, 31, 52),
+        "panel_hover": (43, 49, 82),
+        "border": (83, 202, 255),
+        "accent": (255, 92, 205),
+        "accent2": (72, 214, 255),
+        "text": (240, 245, 255),
+        "muted": (166, 179, 209),
+    },
+    "bar": {
+        "name": "Паб «Пандемониум»",
+        "bg": (24, 14, 24),
+        "panel": (45, 25, 40),
+        "panel_hover": (68, 35, 58),
+        "border": (236, 118, 163),
+        "accent": (247, 87, 134),
+        "accent2": (255, 194, 92),
+        "text": (255, 240, 240),
+        "muted": (211, 176, 192),
+    },
+    "grass": {
+        "name": "Огород Ани",
+        "bg": (16, 31, 24),
+        "panel": (28, 52, 38),
+        "panel_hover": (43, 77, 52),
+        "border": (139, 228, 110),
+        "accent": (255, 175, 68),
+        "accent2": (119, 229, 132),
+        "text": (238, 252, 233),
+        "muted": (173, 206, 174),
+    },
+    "contrast": {
+        "name": "Максимальный контраст",
+        "bg": (6, 6, 8),
+        "panel": (20, 20, 25),
+        "panel_hover": (48, 48, 60),
+        "border": (255, 255, 255),
+        "accent": (255, 226, 60),
+        "accent2": (80, 230, 255),
+        "text": (255, 255, 255),
+        "muted": (205, 205, 215),
+    },
+}
+
+APP_TITLE = "Сергей: Боссфайт из чата — 67 ОКАКЪ"
+SAVE_VERSION = 1

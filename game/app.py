@@ -1,0 +1,522 @@
+# -*- coding: utf-8 -*-
+"""Главный класс приложения игры «Сергей Боссфайт» (`game.app.App`).
+
+Задачи `App`:
+  * держит холст 1280×720 (`self.canvas`) и выводит его на окно SDL с сохранением пропорций (letterbox),
+    переводя все координаты мыши в координаты холста ДО отдачи событий `InputState` и кнопкам;
+  * владеет профилем (`ProfileData`), настройками (`SettingsManager`), службой ачивок (`AchievementService`),
+    библиотекой ассетов (`AssetLibrary`), звуковой картой мемов (`SoundBank`), музыкой (`MusicDirector`), шрифтами (`FontManager`),
+    эмоциями (`EmoteSystem`) и курсором из пака (`CursorController`);
+  * управляет активной сценой (`self.scene`) и стеком временных сцен поверх паузы (`self.scene_stack`), чтобы настройки
+    или выбор практики из меню паузы НЕ пересоздавали бой, НЕ сбрасывали `battle_time` и НЕ запускали музыку меню поверх трека боя;
+  * запускает видеоплеер (`VideoOverlay` в режиме `'cinema'`) для кинотеатра 9 видео и для `z.mp4` в музее Влада —
+    строго с паузой музыки и восстановлением её после конца показа.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pygame
+
+from game.core.config import CANVAS_H, CANVAS_W, FPS, MODE_ANYA, MODE_FAMSUL, get_data_dir
+from game.core.fonts import FontManager
+from game.core.input_state import InputState
+from game.core.save_manager import ProfileData
+from game.core.session import SessionState
+from game.core.settings import SettingsManager
+from game.core.achievements import AchievementService
+from game.assets.sprite_lib import AssetLibrary
+from game.audio.music_director import MusicDirector
+from game.audio.sound_bank import SoundBank
+from game.fx.emote_particles import EmoteSystem
+from game.ui.widgets import CursorController, ToastQueue
+from game.video_player import VideoOverlay
+
+
+class App:
+    def __init__(
+        self,
+        data_dir: str | Path | None = None,
+        *,
+        auto_music: bool = True,
+        headless: bool | None = None,
+        initial_scene: str | None = "menu",
+        screen_size: tuple[int, int] | None = None,
+    ) -> None:
+        self.headless = bool(headless) if headless is not None else (os.environ.get("SDL_VIDEODRIVER") == "dummy")
+        if self.headless:
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
+            os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+        # Папка сохранений (может быть задана явно тестом — тогда обновляем и переменную окружения!):
+        if data_dir is not None:
+            self.data_dir = Path(data_dir)
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            os.environ["SERGEY_BOSSFIGHT_DATA_DIR"] = str(self.data_dir)
+        else:
+            self.data_dir = get_data_dir()
+
+        if not pygame.get_init():
+            pygame.init()
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+        except pygame.error:
+            pass
+        pygame.font.init()
+
+        # Окно и холст:
+        sz = screen_size or (CANVAS_W, CANVAS_H)
+        flags = 0
+        self.screen = pygame.display.set_mode(sz)
+        self._blit_rect = self._compute_blit_rect()
+        pygame.display.set_caption("Сергей Боссфайт — димас ботяра против Сергея")
+        self.canvas = pygame.Surface((CANVAS_W, CANVAS_H))
+        self.clock = pygame.time.Clock()
+        self.running = True
+        self.time = 0.0
+        self.fps_real = float(FPS)
+
+        # Менеджеры данных:
+        self.settings = SettingsManager(path=self.data_dir / "settings.json")
+        self.profile = ProfileData(path=self.data_dir / "profile.json")
+        self.session = SessionState()
+        self.fonts = FontManager(self.settings)
+        self.assets = AssetLibrary().load_all()
+        self.sounds = SoundBank(self.settings)
+        self.music = MusicDirector(self.settings)
+        self._auto_music_enabled = bool(auto_music)
+        self.toasts = ToastQueue(self)
+        self.achievements = AchievementService(self.profile, on_unlock=self._on_achievement_unlock)
+        self.emote_sys = EmoteSystem(self.assets)
+        self.cursor_ctrl = CursorController(self.settings, self.assets)
+        self.cursor_ctrl.last_mouse = (CANVAS_W // 2, CANVAS_H // 2)
+        self.input = InputState()
+
+        # Разделяемый кэш травы арены, чтобы при рестартах боя 2560×2560 не перепекалась заново:
+        self._shared_ground_cache: pygame.Surface | None = None
+
+        # Состояние сцен и плеера:
+        self.scene = None
+        self.scene_stack: list = []
+        self.video_overlay: VideoOverlay | None = None
+        self.last_battle = None
+
+        if initial_scene is not None:
+            if initial_scene == "menu":
+                self.go_main_menu()
+            elif initial_scene == "famsul":
+                self.start_battle(MODE_FAMSUL, skip_intro=True)
+            elif initial_scene == "anya":
+                self.start_battle(MODE_ANYA, skip_intro=True)
+
+    # ------------------------------------------------------------------
+    # Звук и ачивки
+    # ------------------------------------------------------------------
+    def _on_achievement_unlock(self, info: dict) -> None:
+        self.toasts.push(info)
+
+    # ------------------------------------------------------------------
+    # Переходы сцен
+    # ------------------------------------------------------------------
+    def _cleanup_overlays_now(self) -> None:
+        if self.video_overlay is not None:
+            try:
+                self.video_overlay.close("app_reset_overlays")
+            except Exception:
+                pass
+            self.video_overlay = None
+        for sc in list(self.scene_stack):
+            try:
+                sc.leave()
+            except Exception:
+                pass
+        self.scene_stack.clear()
+
+    def set_scene(self, scene) -> None:
+        """Полная замена базовой сцены (старую выводим через `.leave()`, новую подключаем через `.enter()`)."""
+        self._cleanup_overlays_now()
+        old = self.scene
+        if old is not None and old is not scene:
+            old.leave()
+        self.scene = scene
+        scene.enter()
+
+    def go_main_menu(self):
+        """Возврат в главное меню (идёт под `Sketchbook` — меню-трек стартует в `MainMenuScene.enter`)."""
+        from game.scenes.main_menu import MainMenuScene
+        self.go_main_menu_count = getattr(self, "go_main_menu_count", 0) + 1
+        m = MainMenuScene(self)
+        self.set_scene(m)
+        return m
+
+    def return_to_main_menu(self):
+        """Синоним `go_main_menu()` — этот метод вызывают `BattleScene` (пауза/победа) и `EndingScene`."""
+        return self.go_main_menu()
+
+    def start_story(self, mode: str):
+        """Сюжетный путь из меню: интро на Sketchbook с выбором 1 из 3 ответов → бой выбранного босса."""
+        from game.scenes.intro import IntroScene
+        mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
+        s = IntroScene(self, mode=mode)
+        self.set_scene(s)
+        return s
+
+    def start_battle(
+        self,
+        mode: str = MODE_FAMSUL,
+        *,
+        skip_intro: bool = True,
+        start_song_offset: float = 0.0,
+        practice_label: str = "",
+        intro_info: dict | None = None,
+    ):
+        """Стартует `BattleScene` (или интро, если явно попросили `skip_intro=False`).
+
+        `BattleScene` принимает в себя `start_song_offset` и при `enter()` запускает боевую песню
+        (`fireflies.ogg` для режима Ани или `demons_shot.ogg` для режима Фам Суль) С НУЛЯ (или с `start_song_offset`),
+        а не меню-трек!
+        """
+        from game.game.battle import BattleScene
+        mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
+        if not skip_intro:
+            self.start_story(mode)
+            return self.scene
+
+        old = self.scene
+        b = BattleScene(
+            self,
+            mode=mode,
+            start_song_offset=float(start_song_offset),
+            intro_info=intro_info,
+            practice_label=practice_label,
+            auto_music=True,
+        )
+        # Аккуратно снимаем старые сцены стека и старую сцену боя (если рестарт из паузы или выбора концовки):
+        self._cleanup_overlays_now()
+        if old is not None and old is not b:
+            old.leave()
+        self.scene = b
+        self.last_battle = b
+        # Бой стартует только по настоящему треку режима — Sketchbook здесь уже оборван.
+        b.enter()
+        return b
+
+    def open_section(self, key: str):
+        """Открывает экран раздела главного меню по короткому ключу (`codex`, `anya`, `cursors`, `practice` и т.д.)."""
+        from game.scenes.codex_stats import AchievementsScene, CodexScene, HelpScene, StatsScene
+        from game.scenes.practice import PracticeDropsScene
+        from game.scenes.settings_menu import SettingsScene
+        from game.scenes.museums import (
+            AnyaMuseumScene,
+            CinemaScene,
+            CursorsScene,
+            EmotesScene,
+            EvidenceScene,
+            SergeyStickersScene,
+            SoundsMuseumScene,
+            VladMuseumScene,
+        )
+        from game.scenes.endings import EndingsGalleryScene
+
+        mapping = {
+            "codex": CodexScene,
+            "achievements": AchievementsScene,
+            "sergey": SergeyStickersScene,
+            "sergey_museum": SergeyStickersScene,
+            "anya": AnyaMuseumScene,
+            "anya_museum": AnyaMuseumScene,
+            "vlad": VladMuseumScene,
+            "vlad_museum": VladMuseumScene,
+            "emotes": EmotesScene,
+            "emotes_gallery": EmotesScene,
+            "cursors": CursorsScene,
+            "cursors_museum": CursorsScene,
+            "sounds": SoundsMuseumScene,
+            "sounds_museum": SoundsMuseumScene,
+            "evidence": EvidenceScene,
+            "evidence_museum": EvidenceScene,
+            "endings": EndingsGalleryScene,
+            "endings_gallery": EndingsGalleryScene,
+            "cinema": CinemaScene,
+            "practice": PracticeDropsScene,
+            "practice_drops": PracticeDropsScene,
+            "stats": StatsScene,
+            "settings": SettingsScene,
+            "help": HelpScene,
+        }
+        cls = mapping.get(key)
+        if cls is None:
+            raise KeyError(f"Неизвестный раздел меню: {key}")
+        scene = cls(self)
+        self.set_scene(scene)
+        return scene
+
+    def open_practice_menu(self):
+        """Из паузы боя — открывает лаунчер практики ПОВЕРХ паузы (бой заморожен, трек песни не переключается!).
+
+        Из главного меню — обычной сценой с возвратом в главное меню.
+        """
+        from game.scenes.practice import PracticeDropsScene
+        from game.game.battle import BattleScene
+
+        if isinstance(self.scene, BattleScene):
+            b = self.scene
+            b.paused = True
+            b._apply_world_music_freeze(True)
+            p = PracticeDropsScene(self, on_back=self._close_overlay_scene)
+            # НЕ вызываем `p.enter()`, потому что `BaseScene.enter()` запускает меню-трек Sketchbook!
+            # Кнопка «Назад» работает через `go_back()` → `self.on_back` (`_close_overlay_scene`) — без `.leave()` перезапуска музыки:
+            self.scene_stack.append(p)
+            return p
+        s = PracticeDropsScene(self, on_back=self.go_main_menu)
+        self.set_scene(s)
+        return s
+
+    def open_settings_overlay(self, origin=None):
+        """Открывает настройки поверх паузы боя (`origin` — `BattleScene`) либо отдельным экраном из меню."""
+        from game.game.battle import BattleScene
+        from game.scenes.settings_menu import SettingsScene
+
+        b = origin if isinstance(origin, BattleScene) else (self.scene if isinstance(self.scene, BattleScene) else None)
+        if b is not None:
+            b.paused = True
+            b._apply_world_music_freeze(True)
+            s = SettingsScene(self, on_back=self._close_overlay_scene, from_battle=True)
+            s.enter()   # при `from_battle=True` `enter()` НЕ запускает меню-трек — проверено в `SettingsScene`!
+            self.scene_stack.append(s)
+            return s
+        s = SettingsScene(self, on_back=None, from_battle=False)
+        self.set_scene(s)
+        return s
+
+    def _close_overlay_scene(self) -> None:
+        """Закрывает верхнюю сцену стека паузы, возвращая игрока в то же самое меню паузы боя (на паузе!)."""
+        from game.game.battle import BattleScene
+        if self.scene_stack:
+            top = self.scene_stack.pop()
+            try:
+                top.leave()
+            except Exception:
+                pass
+        if not self.scene_stack and isinstance(self.scene, BattleScene):
+            b = self.scene
+            b.paused = True
+            b._apply_world_music_freeze(True)
+
+    def open_ending_choice(self, source_battle=None, mode: str | None = None):
+        """Вызывается из `BattleScene._open_endings_from_win` — открывает выбор одной из 6 концовок после победы."""
+        from game.scenes.endings import EndingChoiceScene
+        m = mode or (getattr(source_battle, "mode", None)) or getattr(self.last_battle, "mode", MODE_FAMSUL) or MODE_FAMSUL
+        self.profile.data["last_win_mode"] = m
+        self.profile.save()
+        scene = EndingChoiceScene(self, source_battle=None, mode=m)
+        self.set_scene(scene)
+        return scene
+
+    def start_ending(self, ending_id: str, from_battle_mode: str | None = None):
+        from game.scenes.endings import EndingScene
+        if from_battle_mode:
+            self.profile.data["last_win_mode"] = from_battle_mode
+        s = EndingScene(self, ending_id, on_close=self.go_main_menu)
+        self.set_scene(s)
+        return s
+
+    def open_video(self, vid_id: str, on_close=None, origin_scene=None):
+        """Открывает `VideoOverlay` в режиме `'cinema'` поверх текущей сцены.
+
+        Внимание про звук:
+          * `VideoOverlay.__init__` ставит музыку на паузу (`md.pause()`) и запоминает, играла ли она;
+          * для `homelander` (`audio is None`) звук НЕ включается вообще, канал видео обнуляется — полная тишина;
+          * для `vlad_z` звук включается с `loud=True` (`audio/vlad_z.ogg`);
+          * при закрытии `VideoOverlay` вызывает `self.on_close(ov, reason)` — при этом важно, что `VladMuseumScene._after_vlad_video`
+            получает callback из своего замыкания и работает даже поверх любой текущей сцены.
+        """
+        if self.video_overlay is not None:
+            try:
+                self.video_overlay.close("replaced_by_new_video")
+            except Exception:
+                pass
+            self.video_overlay = None
+        ov = VideoOverlay(self, vid_id, mode="cinema", on_close=on_close)
+        self.video_overlay = ov
+        return ov
+
+    # ------------------------------------------------------------------
+    # Координаты мыши и кадры
+    # ------------------------------------------------------------------
+    def _compute_blit_rect(self) -> pygame.Rect:
+        sw, sh = self.screen.get_size()
+        sc = min(sw / CANVAS_W, sh / CANVAS_H)
+        dw = max(1, int(round(CANVAS_W * sc)))
+        dh = max(1, int(round(CANVAS_H * sc)))
+        return pygame.Rect((sw - dw) // 2, (sh - dh) // 2, dw, dh)
+
+    def _screen_to_canvas(self, pos: tuple[float, float]) -> tuple[int, int]:
+        r = self._blit_rect
+        lx = pos[0] - r.x
+        ly = pos[1] - r.y
+        cx = int(lx * CANVAS_W / max(1, r.w))
+        cy = int(ly * CANVAS_H / max(1, r.h))
+        return (max(0, min(CANVAS_W - 1, cx)), max(0, min(CANVAS_H - 1, cy)))
+
+    def handle_window_events(self) -> None:
+        """Обрабатывает настоящие события окна `pygame.event.get()` (вызывается в живом цикле `main.py`)."""
+        for ev in pygame.event.get():
+            if ev.type == pygame.VIDEORESIZE:
+                self.screen = pygame.display.set_mode(ev.size, pygame.RESIZABLE)
+                self._blit_rect = self._compute_blit_rect()
+            elif ev.type == pygame.KEYDOWN and getattr(ev, "key", 0) == pygame.K_F11:
+                pygame.display.toggle_fullscreen()
+            if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and hasattr(ev, "pos"):
+                cpos = self._screen_to_canvas(ev.pos)
+                ev = pygame.event.Event(ev.type, {**ev.dict, "pos": cpos})
+                self.input.feed_event(ev)
+                self.input.mouse_pos = cpos
+                self.input.window_mouse_pos = cpos
+            else:
+                self.input.feed_event(ev)
+        # Текущая позиция мыши в координатах холста (работает и без движения мыши):
+        mpos = self._screen_to_canvas(pygame.mouse.get_pos())
+        if not self.input.mouse_pos == (0, 0) or mpos != (0, 0):
+            self.input.mouse_pos = mpos
+            self.input.window_mouse_pos = mpos
+
+    def step(self, dt: float = 1.0 / FPS, *, clear_input: bool = True) -> None:
+        """Один шаг логики игры длительностью `dt` секунд.
+
+        Критические правила времени:
+          * внутри `BattleScene.update` он САМ продвигает `music.update(dt)` когда нет паузы/рулетки/тиктока;
+          * в меню и музеях (`не BattleScene`) `App` продвигает `music.update(dt)` сам — чтобы `music.song_time` рос;
+          * когда открыт `video_overlay` или стек сцен поверх паузы боя — бой и музыка НЕ продвигаются!
+        """
+        from game.game.battle import BattleScene
+        if self.video_overlay is not None and self.video_overlay.closed:
+            self.video_overlay = None
+        self.time += dt
+        self.toasts.update(dt)
+
+        if self.scene is not None:
+            if self.video_overlay is not None and not self.video_overlay.closed:
+                # Плеер идёт поверх — базовая сцена заморожена, музыка на паузе (`VideoOverlay` сам её вернёт в `close`).
+                closed = self.video_overlay.update(dt, self.input)
+                self.emote_sys.update(dt)
+                if closed or self.video_overlay.closed:
+                    self.video_overlay = None
+            elif self.scene_stack:
+                # Сцена поверх паузы (настройки / практика): логика идёт только ей, музыка остаётся на паузе.
+                top = self.scene_stack[-1]
+                top.update(dt, self.input)
+                self.emote_sys.update(dt)
+            else:
+                is_battle = isinstance(self.scene, BattleScene)
+                self.scene.update(dt, self.input)
+                # Если сцена во время `update` сама переключилась (`go_main_menu`, `start_battle`):
+                # сменившаяся меню-сцена обновит музыку на следующем кадре, а `enter()` уже поставил правильный трек.
+                if not is_battle and self.video_overlay is None and not self.scene_stack:
+                    self.music.update(dt)
+                    self.emote_sys.update(dt)
+
+        # Курсор из пака Kenney:
+        b_now = self.scene if isinstance(self.scene, BattleScene) else None
+        if b_now is not None and self.video_overlay is None and not self.scene_stack:
+            self.cursor_ctrl.mode = "battle"
+        else:
+            self.cursor_ctrl.mode = "menu"
+        mpos = tuple(self.input.mouse_pos)
+        self.cursor_ctrl.last_mouse = mpos
+        self.cursor_ctrl.update(dt, mpos)
+
+        if clear_input:
+            self.input.begin_frame()
+
+    def draw(self, surf: pygame.Surface | None = None) -> pygame.Surface:
+        """Рисует один кадр на `surf` (по умолчанию на `self.canvas`). Курсор и тосты — всегда поверх."""
+        target = self.canvas if surf is None else surf
+        target.fill((14, 18, 30))
+        from game.game.battle import BattleScene
+
+        if self.scene is not None:
+            self.scene.draw(target)
+
+        # Слои стека поверх паузы боя (каждый рисует свой собственный фон поверх замороженного боя):
+        for s in self.scene_stack:
+            s.draw(target)
+
+        # Эмоции рисуем поверх сцен (в бою разделяя мировые через камеру и экранные):
+        b_now = self.scene if isinstance(self.scene, BattleScene) else None
+        if b_now is not None and self.video_overlay is None and not self.scene_stack:
+            self.emote_sys.draw(target, b_now.camera, screen_layer=False)
+            self.emote_sys.draw(target, None, screen_layer=True)
+        elif self.video_overlay is None and not self.scene_stack:
+            # Вне боя показываем экранные эмоции, летящие от кликов в музеях, меню и на концовках:
+            self.emote_sys.draw(target, None, screen_layer=True)
+            self.emote_sys.draw(target, None, screen_layer=False)
+
+        # Видеоплеер поверх всего (сам рисует тёмную вуаль, окно, кадры и свои кнопки):
+        if self.video_overlay is not None and not self.video_overlay.closed:
+            self.video_overlay.draw(target)
+            self.emote_sys.draw(target, None, screen_layer=True)
+
+        # Тосты ачивок:
+        self.toasts.draw(target)
+
+        # Мини-FPS если включён в настройках:
+        if self.settings.get("show_fps", False):
+            from game.core.utils import draw_text
+            draw_text(target, self.fonts.current(13), f"{self.fps_real:.0f} FPS", (CANVAS_W - 10, 8), (170, 255, 170), anchor="topright", outline=2)
+
+        # Кастомный курсор из пака (рисуется последним поверх любых плееров!):
+        self.cursor_ctrl.draw(target)
+        return target
+
+    def present(self) -> None:
+        """Выводит холст 1280×720 на окно с сохранением пропорций и вызывает `pygame.display.flip()`."""
+        if self.screen.get_size() != (CANVAS_W, CANVAS_H):
+            self._blit_rect = self._compute_blit_rect()
+            self.screen.fill((0, 0, 0))
+            scaled = pygame.transform.scale(self.canvas, (self._blit_rect.w, self._blit_rect.h))
+            self.screen.blit(scaled, self._blit_rect)
+        else:
+            self.screen.blit(self.canvas, (0, 0))
+        pygame.display.flip()
+
+    def run(self) -> None:
+        """Живой цикл игры 60 FPS (`python main.py` → здесь)."""
+        dt = 1.0 / FPS
+        while self.running:
+            self.handle_window_events()
+            if self.input.quit_requested:
+                break
+            start_ms = pygame.time.get_ticks()
+            self.step(dt, clear_input=True)
+            self.draw(self.canvas)
+            self.present()
+            elapsed = pygame.time.get_ticks() - start_ms
+            if elapsed > 0:
+                self.fps_real = 1000.0 / max(1, elapsed)
+            self.clock.tick(FPS)
+        self.quit()
+
+    def quit(self) -> None:
+        """Аккуратное закрытие: сохраняем профиль и настройки, глушим звуки и музыку."""
+        try:
+            self.profile.save()
+            self.settings.save()
+        except Exception:
+            pass
+        self._cleanup_overlays_now()
+        if self.scene is not None:
+            try:
+                self.scene.leave()
+            except Exception:
+                pass
+        try:
+            self.sounds.stop_all_effects()
+            self.sounds.stop_vhs_noise()
+            self.sounds.stop_rezero()
+            self.music.stop()
+        except Exception:
+            pass
+        self.running = False

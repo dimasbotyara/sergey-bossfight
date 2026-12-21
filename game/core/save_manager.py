@@ -1,0 +1,210 @@
+# -*- coding: utf-8 -*-
+"""Профиль игрока: ачивки, статистика, концовки, рекорды и открытая энциклопедия."""
+from __future__ import annotations
+
+import copy
+import datetime
+import json
+from pathlib import Path
+
+from .config import get_data_dir
+
+PROFILE_FILENAME = "profile.json"
+
+
+def _default_profile() -> dict:
+    return {
+        "version": 1,
+        "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
+        "stats": {
+            "battles_started": 0,
+            "wins_anya": 0,
+            "wins_famsul": 0,
+            "deaths": 0,
+            "damage_dealt": 0,
+            "damage_taken": 0,
+            "shots_fired": 0,
+            "melee_swings": 0,
+            "potions_collected": 0,
+            "crates_broken": 0,
+            "femboy_ults": 0,
+            "drops_survived": 0,
+            "intercepts_by_sergey": 0,
+            "sergey_melee_misses": 0,
+            "reflect_kills": 0,
+            "burgers_dodged": 0,
+            "drinks_won": 0,
+            "drinks_lost": 0,
+            "hellspirytus_drunk": 0,
+            "famsul_drunk_out": 0,
+            "companion_hides": 0,
+            "tiktoks_watched": 0,
+            "menu_sergey_pokes": 0,
+            "cursors_viewed": 0,
+            "sounds_played_in_museum": 0,
+            "parries_on_misses": 0,
+            "perfect_roulette_streak": 0,
+            "best_roulette_streak": 0,
+            "max_intoxication_reached": 0,
+            "battle_seconds": 0,
+            "museum_distinct_sounds": 0,
+            "museum_sound_names": [],
+            "lemon_seconds": 0,
+            "emotion_skull_clicks": 0,
+            "tiktoks_watched": 0,
+        },
+        "endings": {},               # id -> количество раз
+        "best_time_anya": 0.0,       # лучшее (минимальное) время победы
+        "best_time_famsul": 0.0,
+        "best_damage_taken_anya": 999999,
+        "best_damage_taken_famsul": 999999,
+        "discovered_attacks": [],    # id атак, которые игрок видел в деле
+        "viewed_emotes": [],
+        "viewed_evidence": [],          # какие скрины «Вещдоков» игрок открыл полностью
+        "first_launch_completed": False,
+    }
+
+
+class ProfileData:
+    """Загрузка и сохранение долговременного прогресса с защитой от повреждений."""
+
+    def __init__(self, path: Path | None = None, autosave: bool = True) -> None:
+        self.path = path or (get_data_dir() / PROFILE_FILENAME)
+        self.autosave = autosave
+        self.data = _default_profile()
+        self.listeners = []  # коллбеки об изменениях прогресса достижений
+        self.load()
+
+    def load(self) -> None:
+        fresh = _default_profile()
+        try:
+            if self.path.exists():
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for k, v in raw.items():
+                        if k == "stats" and isinstance(v, dict):
+                            for sk, sv in v.items():
+                                if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                                    fresh["stats"][sk] = sv
+                                elif sk == "museum_sound_names" and isinstance(sv, list):
+                                    fresh["stats"][sk] = list(dict.fromkeys(str(x) for x in sv))
+                        elif k == "achievements" and isinstance(v, dict):
+                            for ak, av in v.items():
+                                if isinstance(av, dict):
+                                    fresh["achievements"][str(ak)] = {
+                                        "unlocked": bool(av.get("unlocked", False)),
+                                        "progress": float(av.get("progress", 0.0)),
+                                        "unlocked_at": str(av.get("unlocked_at", "")),
+                                    }
+                        elif k == "endings" and isinstance(v, dict):
+                            for ek, ev in v.items():
+                                fresh["endings"][str(ek)] = int(ev) if isinstance(ev, (int, float)) else 0
+                        elif k == "discovered_attacks" and isinstance(v, list):
+                            fresh["discovered_attacks"] = list(dict.fromkeys(str(x) for x in v))
+                        elif k == "viewed_emotes" and isinstance(v, list):
+                            fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))
+                        elif k == "viewed_evidence" and isinstance(v, list):
+                            fresh["viewed_evidence"] = list(dict.fromkeys(str(x) for x in v))
+                        elif k in fresh and k != "version":
+                            fresh[k] = v
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[профиль] профиль повреждён или недоступен ({exc}), начинаем новый")
+        self.data = fresh
+
+    def save(self) -> bool:
+        if not self.autosave:
+            return False
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.path)
+            return True
+        except OSError as exc:
+            print(f"[профиль] ошибка сохранения: {exc}")
+            return False
+
+    # --- Статистика ---
+    def stat(self, key: str) -> float:
+        return float(self.data["stats"].get(key, 0))
+
+    def add_stat(self, key: str, amount: float = 1.0, save: bool = False) -> float:
+        st = self.data["stats"]
+        st[key] = st.get(key, 0) + amount
+        self.data["stats"][key] = st[key]
+        if save and self.autosave:
+            self.save()
+        for cb in list(self.listeners):
+            cb(key, st[key])
+        return st[key]
+
+    def max_stat(self, key: str, value: float, save: bool = False) -> None:
+        cur = float(self.data["stats"].get(key, 0))
+        if value > cur:
+            self.data["stats"][key] = value
+            for cb in list(self.listeners):
+                cb(key, value)
+        if save and self.autosave:
+            self.save()
+
+    # --- Достижения ---
+    def is_unlocked(self, ach_id: str) -> bool:
+        entry = self.data["achievements"].get(ach_id)
+        return bool(entry and entry.get("unlocked"))
+
+    def unlock(self, ach_id: str) -> bool:
+        entry = self.data["achievements"].setdefault(ach_id, {"unlocked": False, "progress": 0.0, "unlocked_at": ""})
+        if entry.get("unlocked"):
+            return False
+        entry["unlocked"] = True
+        entry["progress"] = max(1.0, float(entry.get("progress", 1.0)))
+        entry["unlocked_at"] = datetime.datetime.now().strftime("%d.%m.%Y %H:%M")
+        self.save()
+        return True
+
+    def progress_of(self, ach_id: str) -> float:
+        return float(self.data["achievements"].get(ach_id, {}).get("progress", 0.0))
+
+    def set_progress(self, ach_id: str, progress: float, target: float, save: bool = True) -> bool:
+        entry = self.data["achievements"].setdefault(ach_id, {"unlocked": False, "progress": 0.0, "unlocked_at": ""})
+        old = entry["progress"]
+        entry["progress"] = max(old, float(progress))
+        changed = entry["progress"] != old
+        if entry["progress"] >= target and not entry["unlocked"]:
+            unlocked = self.unlock(ach_id)
+            return unlocked or changed
+        if changed and save:
+            self.save()
+        return changed
+
+    # --- Атаки, концовки, рекорды ---
+    def discover_attack(self, attack_id: str) -> bool:
+        lst = self.data["discovered_attacks"]
+        if attack_id in lst:
+            return False
+        lst.append(attack_id)
+        self.save()
+        return True
+
+    def mark_ending(self, ending_id: str) -> int:
+        d = self.data["endings"]
+        d[ending_id] = int(d.get(ending_id, 0)) + 1
+        self.save()
+        return d[ending_id]
+
+    def record_win(self, mode: str, elapsed: float, damage_taken: float) -> None:
+        key_w = "wins_anya" if mode == "anya" else "wins_famsul"
+        self.data["stats"][key_w] = self.data["stats"].get(key_w, 0) + 1
+        bt_key = f"best_time_{mode}"
+        dt_key = f"best_damage_taken_{mode}"
+        bt = float(self.data.get(bt_key, 0.0))
+        if bt <= 0 or elapsed < bt:
+            self.data[bt_key] = float(elapsed)
+        self.data[dt_key] = min(float(self.data.get(dt_key, 999999)), float(damage_taken))
+        self.save()
+
+    def unlocked_achievements_count(self) -> int:
+        return sum(1 for v in self.data["achievements"].values() if v.get("unlocked"))
+
+    def snapshot(self) -> dict:
+        return copy.deepcopy(self.data)
