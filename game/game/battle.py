@@ -1167,7 +1167,17 @@ class BattleScene:
             self.comp_attack_cd -= dt
             if self.comp_attack_cd <= 0.0:
                 if self.mode == MODE_ANYA:
-                    self._anya_tomato_volley()
+                    # Аня чередует томаты с двумя уникальными садовыми атаками:
+                    # пчёлы подруливают, а морковная грядка бьёт только по телеграфным зонам.
+                    anya_attack = self.rng.choices(
+                        ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines"),
+                        weights=(4, 3, 3), k=1)[0]
+                    if anya_attack == "anya_tomatoes":
+                        self._anya_tomato_volley()
+                    elif anya_attack == "anya_bee_swarm":
+                        self._anya_bee_swarm()
+                    else:
+                        self._anya_carrot_mines()
                     self.comp_attack_cd = self.rng.uniform(6.5, 8.5)
                 else:
                     self._famsul_companion_heads()
@@ -1287,6 +1297,48 @@ class BattleScene:
         else:
             self.say(self.companion_name, str(tline), ["kiss"], life=3.4)
         self.app.sounds.play_synth("potion", volume=0.5, cooldown=0.2)
+
+    def _anya_bee_swarm(self) -> None:
+        """Аня выпускает веер из медленно самонаводящихся садовых пчёл (только её режим)."""
+        self.discover("anya_bee_swarm")
+        origin = self.companion_pos
+        aim = math.atan2(self.player_pos.y - (origin.y - 58.0), self.player_pos.x - origin.x)
+        for i in range(7):
+            angle = aim + (i - 3) * 0.105
+            bee = self._spawn_enemy_proj(
+                "bee", origin.x, origin.y - 58.0,
+                math.cos(angle) * 250.0, math.sin(angle) * 250.0,
+                r=10.0, dmg=8.0, life=6.0,
+            )
+            bee["homing"] = 1.25  # поворачивают медленно — смена направления/парирование помогает
+            bee["wing_phase"] = self.rng.random() * math.tau
+        self.fx.notice("ПЧЁЛКИ ВЫЛЕТЕЛИ!", (255, 211, 75), duration=1.6,
+                       sub="Они медленно наводятся — меняй направление или парируй [R]!")
+        self.say("Аня", "Пчёлки, защищайте огород!", ["wink", "smilingwithsweat"], life=2.8)
+        self.app.sounds.play_synth("potion", volume=0.62, cooldown=0.15)
+        self.emote_sys.emit("wink", origin.x, origin.y - 118, count=5, world_space=True)
+
+    def _anya_carrot_mines(self) -> None:
+        """Аня поднимает телеграфированные морковные мины вокруг текущей позиции игрока."""
+        self.discover("anya_carrot_mines")
+        center = pygame.Vector2(self.player_pos)
+        points = [center]
+        ring = 132.0
+        phase = self.rng.uniform(0.0, math.tau)
+        for i in range(6):
+            angle = phase + math.tau * i / 6.0
+            points.append(center + pygame.Vector2(math.cos(angle), math.sin(angle)) * ring)
+        for i, point in enumerate(points):
+            pos = clamp_to_arena(point, margin=70.0)
+            self.hazards.append({
+                "kind": "carrot_mine", "x": pos.x, "y": pos.y,
+                "t": -i * 0.07, "warn_dur": 0.95, "r": 45.0,
+                "dmg": 16.0, "sprout": 1 + (i % 3), "exploded": False,
+            })
+        self.fx.notice("МОРКОВНАЯ ЗАСАДА!", (255, 168, 74), duration=1.9,
+                       sub="Оранжевые круги вот-вот прорастут — освободи грядку!")
+        self.say("Аня", "Огород, проснись! Морковки, вверх!", ["wink", "shocked"], life=3.0)
+        self.app.sounds.play_synth("warn_beep", volume=0.72, cooldown=0.12)
 
     def _famsul_companion_heads(self) -> None:
         """Фам Суль запускает вращающиеся головы листа `famsul_head` (`famsul_heads` — кодекс)."""
@@ -1422,6 +1474,9 @@ class BattleScene:
         # Скриптовые ивенты DEMON'S SHOT никогда не запускаются против Ани:
         if att_id in ("cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral") \
                 and self.mode != MODE_FAMSUL:
+            return False
+        if att_id in ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines") \
+                and self.mode != MODE_ANYA:
             return False
 
         # Отметка в кодексе при РЕАЛЬНОМ применении (перехват `companion_intercept` тоже отмечается в момент перехвата):
@@ -1854,9 +1909,14 @@ class BattleScene:
             }
 
         elif att_id == "anya_tomatoes":
-            # Даже если кто-то вызывает вручную в кодексе — аня кидает помидоры (в режиме Ани она на арене):
+            # Компаньонские залпы не прерывают перфоманс босса:
             self._anya_tomato_volley()
-            self.perf = None
+
+        elif att_id == "anya_bee_swarm":
+            self._anya_bee_swarm()
+
+        elif att_id == "anya_carrot_mines":
+            self._anya_carrot_mines()
 
         elif att_id == "famsul_heads":
             # Снаряды — вращающиеся головы листа `famsul_head` (`famsul_heads`) — веерами от компаньона и босса!
@@ -2644,6 +2704,23 @@ class BattleScene:
                         self._hurt_player(hz["dmg"], source="countdown_slams")
                 if hz["t"] < hz["warn_dur"] + 0.22:
                     keep.append(hz)
+
+            elif k == "carrot_mine":
+                # Морковная мина: 0.95с заметного оранжевого телеграфа, затем один удар.
+                hz["t"] += dt
+                if hz["t"] < 0.0:
+                    keep.append(hz)
+                else:
+                    if not hz.get("exploded") and hz["t"] >= hz["warn_dur"]:
+                        hz["exploded"] = True
+                        self.fx.hit_burst(hz["x"], hz["y"] - 12.0, color=(255, 153, 54), count=18, speed=195)
+                        self.fx.waves.append(_make_wave(hz["x"], hz["y"], hz["r"] * 1.35,
+                                                        0.28, (255, 191, 78), 6))
+                        self.app.sounds.play_synth("puddle_splat", volume=0.55, cooldown=0.1)
+                        if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
+                            self._hurt_player(hz["dmg"], source="anya_carrot_mines")
+                    if hz["t"] < hz["warn_dur"] + 0.24:
+                        keep.append(hz)
 
             elif k == "tomato_stain":
                 hz["t"] += dt
@@ -3695,6 +3772,28 @@ class BattleScene:
                     draw_text(surf, self.app.fonts.get("pixeloid_bold", 42), str(hz["count"]),
                               (sx, sy - ry - 24), (255, 246, 190), anchor="center", outline=4)
 
+            elif k == "carrot_mine":
+                if hz["t"] < 0.0:
+                    continue
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                rr = max(1, int(hz["r"] * cam.zoom))
+                if hz.get("exploded"):
+                    age = max(0.0, hz["t"] - hz["warn_dur"])
+                    ring_r = max(7, int(rr * (0.35 + age * 2.4)))
+                    pygame.draw.ellipse(surf, (255, 211, 93),
+                                        (sx - ring_r, sy - int(ring_r * 0.58), ring_r * 2, int(ring_r * 1.16)), 3)
+                else:
+                    progress = min(1.0, hz["t"] / max(0.1, hz["warn_dur"]))
+                    draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.58), (255, 133, 40, 80), border=(255, 205, 89), bw=3)
+                    inner = max(2, int(rr * progress))
+                    pygame.draw.ellipse(surf, (255, 169, 67),
+                                        (sx - inner, sy - int(inner * 0.58), inner * 2, max(2, int(inner * 1.16))), 2)
+                    carrot = [(sx, sy - 14), (sx - 10, sy + 7), (sx + 10, sy + 7)]
+                    pygame.draw.polygon(surf, (247, 130, 46), carrot)
+                    pygame.draw.polygon(surf, (255, 223, 146), carrot, 2)
+                    pygame.draw.line(surf, (113, 222, 84), (sx - 2, sy - 9), (sx - 7, sy - 17), 3)
+                    pygame.draw.line(surf, (113, 222, 84), (sx + 1, sy - 9), (sx + 8, sy - 15), 3)
+
             elif k == "tomato_stain":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rr = int(hz["r"])
@@ -4315,6 +4414,30 @@ class BattleScene:
                 # Пересчёт готовой серии на компактные 42px:
                 hs = self._spin_head_42[ang_i]
                 surf.blit(hs, hs.get_rect(center=(sx, sy)))
+            elif k == "bee":
+                # Маленькая, но контрастная пчела: золотое тело, чёрные полосы и шевелящиеся крылышки.
+                ang = math.atan2(p.get("vy", 0.0), p.get("vx", 1.0))
+                fx_, fy_ = math.cos(ang), math.sin(ang)
+                px_, py_ = -fy_, fx_
+                wing = 1.0 + 0.22 * math.sin(self.time * 28.0 + p.get("wing_phase", 0.0))
+                for side in (-1.0, 1.0):
+                    wx = sx - int(fx_ * 3.0) + int(px_ * side * 5.0 * wing)
+                    wy = sy - int(fy_ * 3.0) + int(py_ * side * 5.0 * wing)
+                    pygame.draw.ellipse(surf, (210, 242, 255), (wx - 5, wy - 4, 10, 8))
+                    pygame.draw.ellipse(surf, (88, 143, 170), (wx - 5, wy - 4, 10, 8), 1)
+                body_pts = []
+                for along, side in ((8, 0), (1, -6), (-8, 0), (1, 6)):
+                    body_pts.append((sx + int(fx_ * along + px_ * side), sy + int(fy_ * along + py_ * side)))
+                pygame.draw.polygon(surf, (245, 194, 52), body_pts)
+                pygame.draw.polygon(surf, (45, 37, 31), body_pts, 2)
+                for along in (-2, 3):
+                    bx = sx + int(fx_ * along)
+                    by = sy + int(fy_ * along)
+                    pygame.draw.line(surf, (46, 38, 31),
+                                     (bx - int(px_ * 4), by - int(py_ * 4)),
+                                     (bx + int(px_ * 4), by + int(py_ * 4)), 2)
+                pygame.draw.circle(surf, (255, 255, 220),
+                                   (sx + int(fx_ * 5), sy + int(fy_ * 5)), 1)
             elif k == "flag":
                 # Готовый флаг Израиля из библиотеки ассетов (предрендер 110×80, тут только масштаб+блит):
                 flag_im = getattr(a, "flag_surf", None)
