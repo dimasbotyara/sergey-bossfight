@@ -56,8 +56,8 @@ class RouletteOverlay:
             ccost = self.round.change_cost()
             c_label = "Change — БЕСПЛАТНО [C]" if ccost == 0 else f"Change (+{ccost:.0f} хмеля) [C]"
             self._buttons = [
-                Button((302, 492, 356, 56), c_label, self.do_change, font_size=20, button_id="roulette_change"),
-                Button((814, 492, 424, 56), "LOCK IN — ПИТЬ! [Enter]", self.do_lock_in, style="primary", font_size=22, button_id="roulette_lockin"),
+                Button((302, 484, 356, 56), c_label, self.do_change, font_size=20, button_id="roulette_change"),
+                Button((814, 484, 424, 56), "LOCK IN — ПИТЬ! [Enter]", self.do_lock_in, style="primary", font_size=22, button_id="roulette_lockin"),
             ]
         else:
             self._buttons = [
@@ -418,9 +418,7 @@ class RouletteOverlay:
             fd = res.get("famsul_details", [])
             ftxt = "Фам Суль допила: " + ", ".join(f"{DRINKS[f['drink_id']]['name']} ({f['abv']})" for f in fd) if fd else "Фам Суль уже всё допила раньше!"
             draw_text(surf, self.app.fonts.current(12), ftxt[:86], (rr_box.x + 16, rr_box.y + 56), (255, 190, 238))
-        else:
-            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выбрать, повторный клик по выбранной — Lock In. Внизу экрана — памятка крепостей баров!",
-                      (counter_r.centerx, 561), (248, 240, 255), anchor="center")
+
 
         # Панель 7 карт грехов (внизу над справкой ABV):
         hovered_sin = None
@@ -490,3 +488,6 @@ class RouletteOverlay:
             x_cur += iw + gap
 
         draw_buttons(surf, self._buttons, self.app)
+        if not self.round.locked:
+            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выбрать, повторный клик по выбранной — Lock In. Внизу экрана — памятка крепостей баров!",
+                      (counter_r.centerx, 561), (248, 240, 255), anchor="center")

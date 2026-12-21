@@ -424,7 +424,7 @@ class VladMuseumScene(BaseScene):
         draw_round_panel(surf, sp, fill=(38, 16, 28), border=(255, 96, 120), radius=12, width=2, shadow=False)
         draw_text(surf, fm.get("pixeloid_bold", 24), "ГРОМКО!", (sp.centerx, sp.y + 14), (255, 110, 128), anchor="midtop")
         draw_text(surf, fit_font(fm, "RMS ≈ −1.6 дБ", 17, sp.w - 16, bold=True), "RMS ≈ −1.6 дБ", (sp.centerx, sp.y + 56), (255, 218, 120), anchor="midtop")
-        draw_text_lines(surf, fm.current(13), "Это значит: звуковая дорожка уже от нормализована почти к самому потолку (0 дБ). Надкручивать её в коде нельзя — можно порвать уши!",
+        draw_text_lines(surf, fm.current(13), "Это значит: звуковая дорожка уже отнормализована почти к самому потолку (0 дБ). Надкручивать её в коде нельзя — можно порвать уши!",
                         (sp.x + 12, sp.y + 90), sp.w - 24, color=(255, 232, 236), line_height=18, max_lines=7)
 
         # Блоки ниже превью (`prev_area` заканчивается на y=382): warn на y=388..480, статус на y=490..510, кнопки с y=520 — везде чистые зазоры!
