@@ -13,6 +13,8 @@ from game.game.death_timing import (
     REZERO_WHITE_FADE_IN_SOUND,
     phase_at,
     retry_timeline,
+    retry_ui_alpha_at,
+    retry_ui_glow_at,
     white_alpha_at,
 )
 from tests.helpers import step, capture_rendered_texts, press_key
@@ -24,6 +26,30 @@ def test_phase_timeline_constants_match_spec():
     assert phase_at(1.01) == "vhs" and phase_at(3.49) == "vhs"
     assert phase_at(DISAPPOINTED_AT) == "disappointed" and DISAPPOINTED_AT == 3.5
     assert REZERO_WHITE_FADE_IN_SOUND == (2.0, 3.4)
+
+
+def test_respawn_hud_reveals_in_bright_layer_after_white_flash(app, monkeypatch):
+    b = app.start_battle(MODE_ANYA, skip_intro=True)
+    b._enter_death()
+    b.press_retry()
+    b._respawn_fight_state()
+    b.retry_respawned = True
+
+    def marker_hud(target):
+        pygame.draw.rect(target, (235, 65, 160), (100, 100, 80, 80))
+
+    monkeypatch.setattr(b, "_draw_hud", marker_hud)
+    b.retry_t = b.retry_tl["respawn_at"]
+    app.draw()
+    assert tuple(app.canvas.get_at((140, 140))[:3]) == (255, 255, 255)
+
+    b.retry_t = b.retry_tl["respawn_at"] + 0.7
+    app.draw()
+    revealed = tuple(app.canvas.get_at((140, 140))[:3])
+    assert revealed[0] > revealed[1] and revealed[2] > revealed[1]
+    assert sum(revealed) > 500, f"HUD должен проявляться ярким слоем, а не чёрным: {revealed}"
+    assert 0 < retry_ui_alpha_at(b.retry_t, b.retry_tl) < 255
+    assert retry_ui_glow_at(b.retry_t, b.retry_tl) > 0
 
 
 def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app):

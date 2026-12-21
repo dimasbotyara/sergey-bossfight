@@ -102,6 +102,8 @@ from game.game.death_timing import (
     control_returned,
     phase_at,
     retry_timeline,
+    retry_ui_alpha_at,
+    retry_ui_glow_at,
     white_alpha_at,
 )
 from game.game.subtitles import SubtitleRenderer
@@ -260,6 +262,7 @@ class BattleScene:
         self.companion_hp = 100.0                   # Постоянное поле — никогда не уменьшается (она не получает урона!)
         self.companion_max_hp = 100.0
         self.companion_hiding = False
+        self.anya_rush: dict | None = None
         self.comp_side_sign = -1.0
         self.comp_attack_cd = 5.5
         self.comp_hide_say_cd = 0.0
@@ -1122,6 +1125,10 @@ class BattleScene:
         self.comp_emote_cd = max(0.0, self.comp_emote_cd - dt)
         self.comp_intercept_cd = max(0.0, self.comp_intercept_cd - dt)
 
+        if self.mode == MODE_ANYA and self.anya_rush is not None:
+            self._update_anya_rush(dt)
+            return
+
         d_to_player = self.companion_pos.distance_to(self.player_pos)
         should_hide = d_to_player < COMPANION_HIDE_DISTANCE or (self.companion_hiding and d_to_player < COMPANION_SAFE_DISTANCE)
 
@@ -1167,17 +1174,16 @@ class BattleScene:
             self.comp_attack_cd -= dt
             if self.comp_attack_cd <= 0.0:
                 if self.mode == MODE_ANYA:
-                    # Аня чередует томаты с двумя уникальными садовыми атаками:
-                    # пчёлы подруливают, а морковная грядка бьёт только по телеграфным зонам.
+                    # Аня чередует исходный залп с рывком и неоновым контролем зоны.
                     anya_attack = self.rng.choices(
-                        ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines"),
+                        ("anya_tomatoes", "anya_rush", "anya_zone_control"),
                         weights=(4, 3, 3), k=1)[0]
                     if anya_attack == "anya_tomatoes":
                         self._anya_tomato_volley()
-                    elif anya_attack == "anya_bee_swarm":
-                        self._anya_bee_swarm()
+                    elif anya_attack == "anya_rush":
+                        self._anya_rush()
                     else:
-                        self._anya_carrot_mines()
+                        self._anya_zone_control()
                     self.comp_attack_cd = self.rng.uniform(6.5, 8.5)
                 else:
                     self._famsul_companion_heads()
@@ -1298,47 +1304,111 @@ class BattleScene:
             self.say(self.companion_name, str(tline), ["kiss"], life=3.4)
         self.app.sounds.play_synth("potion", volume=0.5, cooldown=0.2)
 
-    def _anya_bee_swarm(self) -> None:
-        """Аня выпускает веер из медленно самонаводящихся садовых пчёл (только её режим)."""
-        self.discover("anya_bee_swarm")
-        origin = self.companion_pos
-        aim = math.atan2(self.player_pos.y - (origin.y - 58.0), self.player_pos.x - origin.x)
-        for i in range(7):
-            angle = aim + (i - 3) * 0.105
-            bee = self._spawn_enemy_proj(
-                "bee", origin.x, origin.y - 58.0,
-                math.cos(angle) * 250.0, math.sin(angle) * 250.0,
-                r=10.0, dmg=8.0, life=6.0,
-            )
-            bee["homing"] = 1.25  # поворачивают медленно — смена направления/парирование помогает
-            bee["wing_phase"] = self.rng.random() * math.tau
-        self.fx.notice("ПЧЁЛКИ ВЫЛЕТЕЛИ!", (255, 211, 75), duration=1.6,
-                       sub="Они медленно наводятся — меняй направление или парируй [R]!")
-        self.say("Аня", "Пчёлки, защищайте огород!", ["wink", "smilingwithsweat"], life=2.8)
-        self.app.sounds.play_synth("potion", volume=0.62, cooldown=0.15)
-        self.emote_sys.emit("wink", origin.x, origin.y - 118, count=5, world_space=True)
+    def _anya_rush(self) -> None:
+        """Аня телеграфирует прямой рывок и несётся к зафиксированной позиции игрока."""
+        self.discover("anya_rush")
+        start = pygame.Vector2(self.companion_pos)
+        target = pygame.Vector2(self.player_pos)
+        direction = target - start
+        distance = direction.length()
+        if distance < 1.0:
+            direction.update(1.0, 0.0)
+            distance = 0.0
+        else:
+            direction.normalize_ip()
+        length = max(260.0, min(560.0, distance + 80.0))
+        end = clamp_to_arena(start + direction * length, margin=70.0)
+        self.companion_hiding = False
+        self.anya_rush = {
+            "phase": "windup", "t": 0.0, "start": start, "end": end,
+            "direction": direction, "warn_dur": 0.82, "dash_dur": 0.46,
+            "recovery_dur": 0.24, "dmg": 21.0, "hit": False,
+        }
+        self.fx.notice("АНЯ ИДЁТ В РЫВОК!", (255, 92, 154), duration=1.7,
+                       sub="Она зафиксировала направление — сверни с розовой линии или парируй [R]!")
+        self.say("Аня", "С дороги — сейчас проскочу!", ["evil", "wink"], life=2.7)
+        self.app.sounds.play_synth("warn_beep", volume=0.78, cooldown=0.12)
 
-    def _anya_carrot_mines(self) -> None:
-        """Аня поднимает телеграфированные морковные мины вокруг текущей позиции игрока."""
-        self.discover("anya_carrot_mines")
-        center = pygame.Vector2(self.player_pos)
-        points = [center]
-        ring = 132.0
-        phase = self.rng.uniform(0.0, math.tau)
-        for i in range(6):
-            angle = phase + math.tau * i / 6.0
-            points.append(center + pygame.Vector2(math.cos(angle), math.sin(angle)) * ring)
-        for i, point in enumerate(points):
-            pos = clamp_to_arena(point, margin=70.0)
-            self.hazards.append({
-                "kind": "carrot_mine", "x": pos.x, "y": pos.y,
-                "t": -i * 0.07, "warn_dur": 0.95, "r": 45.0,
-                "dmg": 16.0, "sprout": 1 + (i % 3), "exploded": False,
-            })
-        self.fx.notice("МОРКОВНАЯ ЗАСАДА!", (255, 168, 74), duration=1.9,
-                       sub="Оранжевые круги вот-вот прорастут — освободи грядку!")
-        self.say("Аня", "Огород, проснись! Морковки, вверх!", ["wink", "shocked"], life=3.0)
-        self.app.sounds.play_synth("warn_beep", volume=0.72, cooldown=0.12)
+    def _update_anya_rush(self, dt: float) -> None:
+        rush = self.anya_rush
+        if rush is None:
+            return
+        rush["t"] += max(0.0, dt)
+        if rush["phase"] == "windup":
+            if rush["t"] >= rush["warn_dur"]:
+                rush["phase"] = "dash"
+                rush["t"] = 0.0
+                rush["dash_start"] = pygame.Vector2(self.companion_pos)
+                rush["dash_end"] = pygame.Vector2(rush["end"])
+                self.app.sounds.play_synth("laser_blue", volume=0.62, cooldown=0.12)
+            return
+
+        if rush["phase"] == "dash":
+            prev = pygame.Vector2(self.companion_pos)
+            progress = min(1.0, rush["t"] / max(0.05, rush["dash_dur"]))
+            start = rush["dash_start"]
+            end = rush["dash_end"]
+            pos = start + (end - start) * progress
+            self.companion_pos.update(clamp_to_arena(pos, margin=70.0))
+            if not rush["hit"]:
+                hit_distance = point_segment_distance(
+                    self.player_pos.x, self.player_pos.y - 28.0,
+                    prev.x, prev.y - 55.0,
+                    self.companion_pos.x, self.companion_pos.y - 55.0,
+                )
+                if hit_distance <= 44.0 + PLAYER_RADIUS:
+                    rush["hit"] = True
+                    self.camera.add_shake(3.0, 0.16)
+                    self.fx.hit_burst(self.companion_pos.x, self.companion_pos.y - 45.0,
+                                      color=(255, 104, 166), count=14, speed=185)
+                    self._hurt_player(rush["dmg"], source="anya_rush")
+            if progress >= 1.0:
+                rush["phase"] = "recovery"
+                rush["t"] = 0.0
+            return
+
+        if rush["t"] >= rush["recovery_dur"]:
+            self.anya_rush = None
+
+    def _anya_zone_control(self) -> None:
+        """Аня размечает три неоновых барьера с безопасными промежутками между ними."""
+        self.discover("anya_zone_control")
+        axis = pygame.Vector2(self.player_pos) - self.companion_pos
+        if axis.length_squared() < 4.0:
+            axis.update(1.0, 0.0)
+        else:
+            axis.normalize_ip()
+        self.hazards.append({
+            "kind": "anya_zone_control",
+            "x": float(self.player_pos.x), "y": float(self.player_pos.y),
+            "axis_x": float(axis.x), "axis_y": float(axis.y),
+            "offsets": (-155.0, 0.0, 155.0), "length": 540.0, "width": 66.0,
+            "t": 0.0, "warn_dur": 1.05, "active_dur": 0.72,
+            "dmg": 18.0, "hit": False,
+        })
+        self.fx.notice("АНЯ ЗАКРЫВАЕТ ЗОНУ!", (103, 216, 255), duration=1.9,
+                       sub="Розовые барьеры скоро вспыхнут — уходи в безопасный промежуток!")
+        self.say("Аня", "Тебе сюда нельзя — ищи свободный коридор!", ["evil", "shocked"], life=3.0)
+        self.app.sounds.play_synth("warn_beep", volume=0.82, cooldown=0.12)
+        self.app.sounds.play_synth("laser_blue", volume=0.46, cooldown=0.12)
+
+    @staticmethod
+    def _anya_zone_segments(hz: dict) -> list[tuple[pygame.Vector2, pygame.Vector2]]:
+        center = pygame.Vector2(float(hz["x"]), float(hz["y"]))
+        axis = pygame.Vector2(float(hz["axis_x"]), float(hz["axis_y"]))
+        if axis.length_squared() < 1e-6:
+            axis.update(1.0, 0.0)
+        else:
+            axis.normalize_ip()
+        normal = pygame.Vector2(-axis.y, axis.x)
+        half_length = float(hz["length"]) * 0.5
+        segments = []
+        for offset in hz["offsets"]:
+            lane_center = center + normal * float(offset)
+            start = clamp_to_arena(lane_center - axis * half_length, margin=40.0)
+            end = clamp_to_arena(lane_center + axis * half_length, margin=40.0)
+            segments.append((start, end))
+        return segments
 
     def _famsul_companion_heads(self) -> None:
         """Фам Суль запускает вращающиеся головы листа `famsul_head` (`famsul_heads` — кодекс)."""
@@ -1475,7 +1545,7 @@ class BattleScene:
         if att_id in ("cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral") \
                 and self.mode != MODE_FAMSUL:
             return False
-        if att_id in ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines") \
+        if att_id in ("anya_tomatoes", "anya_rush", "anya_zone_control") \
                 and self.mode != MODE_ANYA:
             return False
 
@@ -1912,11 +1982,11 @@ class BattleScene:
             # Компаньонские залпы не прерывают перфоманс босса:
             self._anya_tomato_volley()
 
-        elif att_id == "anya_bee_swarm":
-            self._anya_bee_swarm()
+        elif att_id == "anya_rush":
+            self._anya_rush()
 
-        elif att_id == "anya_carrot_mines":
-            self._anya_carrot_mines()
+        elif att_id == "anya_zone_control":
+            self._anya_zone_control()
 
         elif att_id == "famsul_heads":
             # Снаряды — вращающиеся головы листа `famsul_head` (`famsul_heads`) — веерами от компаньона и босса!
@@ -2705,21 +2775,28 @@ class BattleScene:
                 if hz["t"] < hz["warn_dur"] + 0.22:
                     keep.append(hz)
 
-            elif k == "carrot_mine":
-                # Морковная мина: 0.95с заметного оранжевого телеграфа, затем один удар.
+            elif k == "anya_zone_control":
+                # Параллельные неоновые барьеры: один телеграф на весь рисунок, попадание — максимум одно.
                 hz["t"] += dt
                 if hz["t"] < 0.0:
                     keep.append(hz)
                 else:
-                    if not hz.get("exploded") and hz["t"] >= hz["warn_dur"]:
-                        hz["exploded"] = True
-                        self.fx.hit_burst(hz["x"], hz["y"] - 12.0, color=(255, 153, 54), count=18, speed=195)
-                        self.fx.waves.append(_make_wave(hz["x"], hz["y"], hz["r"] * 1.35,
-                                                        0.28, (255, 191, 78), 6))
-                        self.app.sounds.play_synth("puddle_splat", volume=0.55, cooldown=0.1)
-                        if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
-                            self._hurt_player(hz["dmg"], source="anya_carrot_mines")
-                    if hz["t"] < hz["warn_dur"] + 0.24:
+                    if not hz.get("activated") and hz["t"] >= hz["warn_dur"]:
+                        hz["activated"] = True
+                        self.app.sounds.play_synth("laser_blue", volume=0.72, cooldown=0.12)
+                        for start, end in self._anya_zone_segments(hz):
+                            mid = (start + end) * 0.5
+                            self.fx.hit_burst(mid.x, mid.y, color=(255, 92, 172), count=8, speed=135)
+                    if hz["t"] >= hz["warn_dur"] and not hz.get("hit"):
+                        player_y = self.player_pos.y - 28.0
+                        for start, end in self._anya_zone_segments(hz):
+                            if point_segment_distance(self.player_pos.x, player_y, start.x, start.y,
+                                                      end.x, end.y) <= hz["width"] * 0.5 + PLAYER_RADIUS:
+                                hz["hit"] = True
+                                self.camera.add_shake(2.2, 0.14)
+                                self._hurt_player(hz["dmg"], source="anya_zone_control")
+                                break
+                    if hz["t"] < hz["warn_dur"] + hz["active_dur"]:
                         keep.append(hz)
 
             elif k == "tomato_stain":
@@ -3196,6 +3273,7 @@ class BattleScene:
         self._death_quote = None
         self.paused = False
         self.perf = None
+        self.anya_rush = None
         self.death_variant = self.rng.randrange(3)
         self._vhs_started = False
         self._disapp_started = False
@@ -3325,6 +3403,7 @@ class BattleScene:
         self.player_pos.update(0.0, 175.0)
         self.companion_pos.update(55.0, -2.0)
         self.companion_hiding = False
+        self.anya_rush = None
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
         self.player_drunk = 0.0
@@ -3633,8 +3712,6 @@ class BattleScene:
         if self.state == "dead":
             self._draw_death_screen(surf)
         elif self.state == "retry":
-            if self.retry_respawned:
-                self._draw_hud(surf)
             if self.retry_tl is not None:
                 wa = white_alpha_at(self.retry_t, self.retry_tl)
                 if wa > 0:
@@ -3642,6 +3719,21 @@ class BattleScene:
                     white.fill((255, 255, 255))
                     white.set_alpha(wa)
                     surf.blit(white, (0, 0))
+
+                if self.retry_respawned:
+                    # HUD проявляется поверх белого блика на отдельном слое: панели не проваливаются
+                    # в чёрный при появлении, а короткая холодная подсветка плавно возвращает обычные цвета.
+                    ui_alpha = retry_ui_alpha_at(self.retry_t, self.retry_tl)
+                    if ui_alpha >= 255:
+                        self._draw_hud(surf)
+                    elif ui_alpha > 0:
+                        hud = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                        self._draw_hud(hud)
+                        glow = retry_ui_glow_at(self.retry_t, self.retry_tl)
+                        if glow > 0:
+                            hud.fill((glow // 3, glow // 2, glow, 0), special_flags=pygame.BLEND_RGB_ADD)
+                        hud.set_alpha(ui_alpha)
+                        surf.blit(hud, (0, 0))
         elif self.state == "victory":
             self._draw_victory_overlay(surf)
             if getattr(self, "dialogue", None) is not None and self.dialogue.active:
@@ -3701,6 +3793,37 @@ class BattleScene:
     # ------------------------------------------------------------------
     def _draw_ground_hazards(self, surf: pygame.Surface) -> None:
         cam = self.camera
+        sw, sh = surf.get_size()
+
+        rush = self.anya_rush if self.state == "fight" else None
+        if rush is not None and rush["phase"] in ("windup", "dash"):
+            trail = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            if rush["phase"] == "windup":
+                start, end = rush["start"], rush["end"]
+                x1, y1 = cam.world_to_screen_xy(start.x, start.y - 24.0)
+                x2, y2 = cam.world_to_screen_xy(end.x, end.y - 24.0)
+                pygame.draw.line(trail, (255, 62, 142, 46), (x1, y1), (x2, y2), max(8, int(62 * cam.zoom)))
+                pygame.draw.line(trail, (255, 104, 174, 225), (x1, y1), (x2, y2), max(2, int(4 * cam.zoom)))
+                direction = pygame.Vector2(end) - pygame.Vector2(start)
+                if direction.length_squared() > 1.0:
+                    direction.normalize_ip()
+                    normal = pygame.Vector2(-direction.y, direction.x)
+                    distance = pygame.Vector2(end).distance_to(pygame.Vector2(start))
+                    for along in range(38, int(distance), 82):
+                        mark = pygame.Vector2(start) + direction * along
+                        ma = cam.world_to_screen_xy(mark.x - normal.x * 15, mark.y - normal.y * 15)
+                        mb = cam.world_to_screen_xy(mark.x + normal.x * 15, mark.y + normal.y * 15)
+                        pygame.draw.line(trail, (255, 229, 244, 225), ma, mb, 2)
+                pygame.draw.circle(trail, (255, 132, 190, 220), (int(x2), int(y2)), max(4, int(8 * cam.zoom)), 2)
+            else:
+                pos = pygame.Vector2(self.companion_pos)
+                tail = pos - pygame.Vector2(rush["direction"]) * 112.0
+                x1, y1 = cam.world_to_screen_xy(tail.x, tail.y - 24.0)
+                x2, y2 = cam.world_to_screen_xy(pos.x, pos.y - 24.0)
+                pygame.draw.line(trail, (255, 74, 152, 68), (x1, y1), (x2, y2), max(8, int(54 * cam.zoom)))
+                pygame.draw.line(trail, (255, 186, 222, 220), (x1, y1), (x2, y2), max(2, int(5 * cam.zoom)))
+            surf.blit(trail, (0, 0))
+
         for hz in self.hazards:
             k = hz["kind"]
             if k == "gas":
@@ -3772,27 +3895,34 @@ class BattleScene:
                     draw_text(surf, self.app.fonts.get("pixeloid_bold", 42), str(hz["count"]),
                               (sx, sy - ry - 24), (255, 246, 190), anchor="center", outline=4)
 
-            elif k == "carrot_mine":
+            elif k == "anya_zone_control":
                 if hz["t"] < 0.0:
                     continue
-                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
-                rr = max(1, int(hz["r"] * cam.zoom))
-                if hz.get("exploded"):
-                    age = max(0.0, hz["t"] - hz["warn_dur"])
-                    ring_r = max(7, int(rr * (0.35 + age * 2.4)))
-                    pygame.draw.ellipse(surf, (255, 211, 93),
-                                        (sx - ring_r, sy - int(ring_r * 0.58), ring_r * 2, int(ring_r * 1.16)), 3)
+                warning = hz["t"] < hz["warn_dur"]
+                pulse = 0.5 + 0.5 * math.sin(self.time * 14.0)
+                lanes = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                width = max(6, int(hz["width"] * cam.zoom))
+                if warning:
+                    fill = (255, 58, 150, int(26 + 22 * pulse))
+                    edge = (255, 106, 182, 225)
                 else:
-                    progress = min(1.0, hz["t"] / max(0.1, hz["warn_dur"]))
-                    draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.58), (255, 133, 40, 80), border=(255, 205, 89), bw=3)
-                    inner = max(2, int(rr * progress))
-                    pygame.draw.ellipse(surf, (255, 169, 67),
-                                        (sx - inner, sy - int(inner * 0.58), inner * 2, max(2, int(inner * 1.16))), 2)
-                    carrot = [(sx, sy - 14), (sx - 10, sy + 7), (sx + 10, sy + 7)]
-                    pygame.draw.polygon(surf, (247, 130, 46), carrot)
-                    pygame.draw.polygon(surf, (255, 223, 146), carrot, 2)
-                    pygame.draw.line(surf, (113, 222, 84), (sx - 2, sy - 9), (sx - 7, sy - 17), 3)
-                    pygame.draw.line(surf, (113, 222, 84), (sx + 1, sy - 9), (sx + 8, sy - 15), 3)
+                    fill = (255, 48, 128, int(62 + 34 * pulse))
+                    edge = (255, 224, 244, 235)
+                for start, end in self._anya_zone_segments(hz):
+                    x1, y1 = cam.world_to_screen_xy(start.x, start.y)
+                    x2, y2 = cam.world_to_screen_xy(end.x, end.y)
+                    pygame.draw.line(lanes, fill, (x1, y1), (x2, y2), width)
+                    pygame.draw.line(lanes, edge, (x1, y1), (x2, y2), max(2, int(3 * cam.zoom)))
+                    if warning:
+                        dx, dy = x2 - x1, y2 - y1
+                        length = max(1.0, math.hypot(dx, dy))
+                        ux, uy = dx / length, dy / length
+                        for along in range(0, int(length), max(30, int(54 * cam.zoom))):
+                            stop = min(length, along + max(10, int(19 * cam.zoom)))
+                            pygame.draw.line(lanes, (255, 241, 250, 235),
+                                             (int(x1 + ux * along), int(y1 + uy * along)),
+                                             (int(x1 + ux * stop), int(y1 + uy * stop)), max(2, int(3 * cam.zoom)))
+                surf.blit(lanes, (0, 0))
 
             elif k == "tomato_stain":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
@@ -4414,30 +4544,6 @@ class BattleScene:
                 # Пересчёт готовой серии на компактные 42px:
                 hs = self._spin_head_42[ang_i]
                 surf.blit(hs, hs.get_rect(center=(sx, sy)))
-            elif k == "bee":
-                # Маленькая, но контрастная пчела: золотое тело, чёрные полосы и шевелящиеся крылышки.
-                ang = math.atan2(p.get("vy", 0.0), p.get("vx", 1.0))
-                fx_, fy_ = math.cos(ang), math.sin(ang)
-                px_, py_ = -fy_, fx_
-                wing = 1.0 + 0.22 * math.sin(self.time * 28.0 + p.get("wing_phase", 0.0))
-                for side in (-1.0, 1.0):
-                    wx = sx - int(fx_ * 3.0) + int(px_ * side * 5.0 * wing)
-                    wy = sy - int(fy_ * 3.0) + int(py_ * side * 5.0 * wing)
-                    pygame.draw.ellipse(surf, (210, 242, 255), (wx - 5, wy - 4, 10, 8))
-                    pygame.draw.ellipse(surf, (88, 143, 170), (wx - 5, wy - 4, 10, 8), 1)
-                body_pts = []
-                for along, side in ((8, 0), (1, -6), (-8, 0), (1, 6)):
-                    body_pts.append((sx + int(fx_ * along + px_ * side), sy + int(fy_ * along + py_ * side)))
-                pygame.draw.polygon(surf, (245, 194, 52), body_pts)
-                pygame.draw.polygon(surf, (45, 37, 31), body_pts, 2)
-                for along in (-2, 3):
-                    bx = sx + int(fx_ * along)
-                    by = sy + int(fy_ * along)
-                    pygame.draw.line(surf, (46, 38, 31),
-                                     (bx - int(px_ * 4), by - int(py_ * 4)),
-                                     (bx + int(px_ * 4), by + int(py_ * 4)), 2)
-                pygame.draw.circle(surf, (255, 255, 220),
-                                   (sx + int(fx_ * 5), sy + int(fy_ * 5)), 1)
             elif k == "flag":
                 # Готовый флаг Израиля из библиотеки ассетов (предрендер 110×80, тут только масштаб+блит):
                 flag_im = getattr(a, "flag_surf", None)
@@ -4897,6 +5003,84 @@ class BattleScene:
         self.app.settings.adjust("master_volume", 0.1, 0.0, 1.0)
         self.app.music._apply_volume()
 
+    def _draw_vhs_glitch(self, surf: pygame.Surface) -> None:
+        """Собирает VHS-срыв из искажённого кадра арены, хроматического шлейфа, статики и трекинга."""
+        sw, sh = surf.get_size()
+        rng = random.Random(int(self.death_t * 32.0) + 991)
+
+        # Уменьшение/увеличение даёт мягкую «кассетную» потерю резкости, но оставляет арену узнаваемой.
+        source = surf.copy()
+        low = pygame.transform.scale(source, (max(1, sw // 2), max(1, sh // 2)))
+        frame = pygame.transform.scale(low, (sw, sh))
+        tint = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        tint.fill((7, 8, 24, 86))
+        frame.blit(tint, (0, 0))
+        tint.fill((48, 8, 42, 24))
+        frame.blit(tint, (0, 0))
+
+        # Вертикальный прокат кадра; края заворачиваются друг в друга как у сбившейся ленты.
+        surf.fill((2, 3, 12))
+        roll = int(self.death_t * 96.0) % max(1, sh)
+        surf.blit(frame, (0, roll))
+        surf.blit(frame, (0, roll - sh))
+
+        # Горизонтальные разрывы сигнала: разные срезы съезжают на несколько десятков пикселей.
+        for i in range(13):
+            y = rng.randrange(max(1, sh))
+            band_h = min(sh, rng.choice((2, 3, 4, 6, 9, 13, 19)))
+            src_y = max(0, min(sh - band_h, y + rng.randint(-22, 22)))
+            dx = rng.choice((-1, 1)) * rng.randint(8, 72)
+            surf.blit(frame, (dx, y), (0, src_y, sw, band_h))
+
+        # Хроматический сдвиг и короткие цветные «разводы» по краям сорванных строк.
+        red_ghost = frame.copy()
+        red_ghost.fill((255, 52, 82), special_flags=pygame.BLEND_RGB_MULT)
+        red_ghost.set_alpha(34)
+        surf.blit(red_ghost, (3, 0))
+        cyan_ghost = frame.copy()
+        cyan_ghost.fill((62, 184, 255), special_flags=pygame.BLEND_RGB_MULT)
+        cyan_ghost.set_alpha(28)
+        surf.blit(cyan_ghost, (-3, 1))
+
+        # Не полосы, а мелкозернистый цветной шум: сначала рисуем его в низком разрешении.
+        noise = pygame.Surface((max(1, sw // 4), max(1, sh // 4)), pygame.SRCALPHA)
+        nw, nh = noise.get_size()
+        for i in range(520):
+            v = rng.randrange(70, 256)
+            alpha = rng.randrange(38, 155)
+            if i % 9 == 0:
+                color = (v, max(0, v // 3), min(255, v + 20), alpha)
+            elif i % 13 == 0:
+                color = (max(0, v // 3), min(255, v + 12), v, alpha)
+            else:
+                color = (v, v, v, alpha)
+            pygame.draw.rect(noise, color,
+                             (rng.randrange(nw), rng.randrange(nh), rng.choice((1, 1, 2)), rng.choice((1, 2))))
+        noise = pygame.transform.scale(noise, (sw, sh))
+        noise.set_alpha(112)
+        surf.blit(noise, (0, 0))
+
+        # Частые scanlines + яркая бегущая полоса трекинга с рваными кусками помех.
+        overlay = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        for y in range(0, sh, 3):
+            pygame.draw.line(overlay, (0, 0, 8, 44), (0, y), (sw, y))
+        track_y = int((self.death_t * 238.0) % (sh + 88)) - 44
+        for dy in range(46):
+            edge = 1.0 - abs(dy - 23) / 23.0
+            alpha = max(0, int(78 * edge))
+            if alpha:
+                pygame.draw.line(overlay, (166, 215, 255, alpha),
+                                 (0, track_y + dy), (sw, track_y + dy))
+        for _ in range(54):
+            yy = track_y + rng.randint(-12, 58)
+            xx = rng.randrange(max(1, sw))
+            ww = rng.randint(8, min(240, max(8, sw)))
+            color = rng.choice(((255, 72, 152, 125), (58, 218, 255, 115), (236, 240, 255, 105)))
+            pygame.draw.rect(overlay, color, (xx, yy, ww, rng.choice((1, 2, 3))))
+        pygame.draw.rect(overlay, (0, 0, 0, 78), (0, 0, sw, 10))
+        pygame.draw.rect(overlay, (0, 0, 0, 88), (0, sh - 12, sw, 12))
+        surf.blit(overlay, (0, 0))
+
     # ------------------------------------------------------------------
     def _draw_death_screen(self, surf: pygame.Surface) -> None:
         sw, sh = surf.get_size()
@@ -4915,14 +5099,7 @@ class BattleScene:
             draw_text(surf, fm.get("pixeloid", 18), "димас ботяра упал на траву...", (sw // 2, b_bang.y + 62), (255, 238, 242), anchor="midtop")
 
         elif ph == "vhs":
-            surf.fill((0, 0, 0))
-            rng = random.Random(int(self.death_t * 24.0) + 991)
-            # Неровные аналоговые помехи по всей площади кадра.
-            for _ in range(380):
-                x = rng.randrange(sw)
-                y = rng.randrange(sh)
-                shade = rng.randrange(90, 240)
-                pygame.draw.rect(surf, (shade, shade, shade), (x, y, rng.randrange(8, 100), rng.choice((1, 2, 3))))
+            self._draw_vhs_glitch(surf)
 
         else:
             # >= 3.5 с: разочарованный Сергей стоит рядом с лежащим плашмя димасом на траве (`_draw_boss` + `_draw_player`)!

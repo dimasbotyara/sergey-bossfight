@@ -1,8 +1,8 @@
 """Общий модальный выбор сложности для меню и настроек."""
 import pygame
 
-from game.core.config import DIFFICULTIES, DIFFICULTY_LABELS
-from game.core.utils import draw_round_panel, draw_text
+from game.core.config import DIFFICULTIES, DIFFICULTY_DESCRIPTIONS, DIFFICULTY_LABELS
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
 
@@ -10,11 +10,11 @@ class DifficultyOverlay:
     def __init__(self, app):
         self.app = app
         self.closed = False
-        self.buttons = [Button((380, 205 + i * 64, 520, 54), DIFFICULTY_LABELS[key],
-                               lambda k=key: self.choose(k), style='normal', font_size=19,
+        self.buttons = [Button((330, 176 + i * 88, 620, 46), DIFFICULTY_LABELS[key],
+                               lambda k=key: self.choose(k), style='normal', font_size=18,
                                button_id=f'difficulty_{key}')
                         for i, key in enumerate(DIFFICULTIES)]
-        self.buttons.append(Button((810, 150, 90, 38), 'Назад', self.close,
+        self.buttons.append(Button((842, 108, 116, 36), 'Назад', self.close,
                                    style='dark', font_size=14, button_id='difficulty_close'))
 
     def choose(self, key):
@@ -36,8 +36,19 @@ class DifficultyOverlay:
         veil.fill((4, 4, 12, 190))
         surf.blit(veil, (0, 0))
         th = current_theme(self.app.settings)
-        draw_round_panel(surf, (350, 130, 580, 420), fill=th['panel'], border=th['accent'], radius=18, width=3, shadow=True)
-        draw_text(surf, self.app.fonts.current(24, bold=True), 'Выбери сложность', (380, 158), th['text'])
+        draw_round_panel(surf, (300, 88, 680, 566), fill=th['panel'], border=th['accent'], radius=18, width=3, shadow=True)
+        draw_text(surf, self.app.fonts.current(24, bold=True), 'Выбери сложность', (330, 108), th['text'])
+        draw_text_lines(
+            surf, self.app.fonts.current(13),
+            'Множители от «Честного 67»: входящий урон и скорость снарядов. '
+            'У Сергея всегда 4800 HP; темп атак одинаков.',
+            (330, 139), 620, color=th['muted'], line_height=16, max_lines=2,
+        )
         for b, key in zip(self.buttons, DIFFICULTIES):
             b.style = 'primary' if key == self.app.settings.get('difficulty') else 'normal'
-        draw_buttons(surf, self.buttons, self.app)
+        draw_buttons(surf, self.buttons[:len(DIFFICULTIES)], self.app)
+        for b, key in zip(self.buttons, DIFFICULTIES):
+            draw_text_lines(surf, self.app.fonts.current(13), DIFFICULTY_DESCRIPTIONS[key],
+                            (b.rect.x + 10, b.rect.bottom + 7), b.rect.w - 20,
+                            color=th['text'], line_height=15, max_lines=2)
+        draw_buttons(surf, [self.buttons[-1]], self.app)

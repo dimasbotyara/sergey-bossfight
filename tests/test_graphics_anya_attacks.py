@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Проверки вкладки графики и двух эксклюзивных атак-компаньонов Ани."""
+"""Проверки графики, миграции кодекса и новых атак-компаньонов Ани."""
 from __future__ import annotations
 
 import json
-import math
 
 import pygame
 import pytest
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL
+from game.core.save_manager import ProfileData
 from game.core.settings import SettingsManager
 from game.data.codex_data import CODEX_MAP
 from game.scenes.settings_menu import FPS_OPTIONS
@@ -111,45 +111,74 @@ def test_run_loop_uses_selected_fps_cap(app):
     assert observed == [120]
 
 
-def test_anya_bee_swarm_homes_slowly_and_is_anya_only(app):
-    assert CODEX_MAP["anya_bee_swarm"]["mode"] == MODE_ANYA
+def test_anya_rush_warns_then_charges_and_is_anya_only(app):
+    assert CODEX_MAP["anya_rush"]["mode"] == MODE_ANYA
     b = app.start_battle(MODE_ANYA, skip_intro=True)
-    assert b.trigger_attack("anya_bee_swarm")
-    bees = [p for p in b.projectiles if p.get("kind") == "bee"]
-    assert len(bees) == 7
-    assert all(p.get("homing") == 1.25 and p["dmg"] == 8.0 for p in bees)
+    b.companion_pos.update(0.0, 0.0)
+    b.player_pos.update(320.0, 0.0)
+    b.player_hp = b.max_player_hp
+    b.invuln_timer = 0.0
 
-    # После четверти секунды пчёлы плавно доворачивают к игроку, а не мгновенно прилипают:
-    bee = bees[0]
-    bee.update(x=300.0, y=300.0, vx=250.0, vy=0.0, age=0.3)
-    b.player_pos.update(400.0, 100.0)
-    b._update_projectiles(0.1)
-    assert bee["vy"] < 0.0
-    assert math.hypot(bee["vx"], bee["vy"]) == pytest.approx(250.0, abs=1.0)
+    assert b.trigger_attack("anya_rush")
+    assert b.anya_rush["phase"] == "windup"
+    start_x = b.companion_pos.x
+    b._update_companion(0.40)
+    assert b.companion_pos.x == pytest.approx(start_x), "Аня должна дать время свернуть с линии"
+    b._update_companion(0.43)
+    assert b.anya_rush["phase"] == "dash"
+    b._update_companion(0.32)
+    assert b.companion_pos.x > start_x
+    assert b.player_hp < b.max_player_hp, "рывок должен задевать игрока на своей траектории"
 
     fam = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    assert not fam.trigger_attack("anya_bee_swarm")
+    assert not fam.trigger_attack("anya_rush")
 
 
-def test_anya_carrot_mines_have_telegraph_and_damage_once(app):
-    assert CODEX_MAP["anya_carrot_mines"]["mode"] == MODE_ANYA
+def test_anya_zone_control_has_clear_warning_safe_gap_and_single_hit(app):
+    assert CODEX_MAP["anya_zone_control"]["mode"] == MODE_ANYA
     b = app.start_battle(MODE_ANYA, skip_intro=True)
-    assert b.trigger_attack("anya_carrot_mines")
-    mines = [h for h in b.hazards if h.get("kind") == "carrot_mine"]
-    assert len(mines) == 7
-    assert all(h["warn_dur"] == 0.95 and h["dmg"] == 16.0 for h in mines)
-
-    center = mines[0]
+    b.companion_pos.update(0.0, -300.0)
+    b.player_pos.update(0.0, 0.0)
+    b.player_hp = b.max_player_hp
     b.invuln_timer = 0.0
-    b.player_pos.update(center["x"], center["y"])
+
+    assert b.trigger_attack("anya_zone_control")
+    zone = next(h for h in b.hazards if h.get("kind") == "anya_zone_control")
+    assert zone["warn_dur"] == 1.05 and zone["active_dur"] == 0.72
+    assert len(b._anya_zone_segments(zone)) == 3
+
+    # Центр закрытой линии бьёт один раз, а не тикает каждый кадр.
+    zone["t"] = zone["warn_dur"] - 0.02
     hp0 = b.player_hp
-    center["t"] = center["warn_dur"] - 0.02
     b._update_hazards(0.03)
-    assert center["exploded"]
+    assert zone["activated"] and zone["hit"]
     assert b.player_hp < hp0
     hp1 = b.player_hp
     b._update_hazards(0.05)
-    assert b.player_hp == hp1, "одна морковная мина не должна повторно бить"
+    assert b.player_hp == hp1
+
+    # Между соседними линиями оставлен проход, который действительно безопасен.
+    b2 = app.start_battle(MODE_ANYA, skip_intro=True)
+    b2.companion_pos.update(0.0, -300.0)
+    b2.player_pos.update(0.0, 0.0)
+    b2.player_hp = b2.max_player_hp
+    b2.invuln_timer = 0.0
+    assert b2.trigger_attack("anya_zone_control")
+    gap = next(h for h in b2.hazards if h.get("kind") == "anya_zone_control")
+    b2.player_pos.update(75.0, 0.0)
+    gap["t"] = gap["warn_dur"] - 0.02
+    hp_gap = b2.player_hp
+    b2._update_hazards(0.03)
+    assert b2.player_hp == hp_gap
 
     fam = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    assert not fam.trigger_attack("anya_carrot_mines")
+    assert not fam.trigger_attack("anya_zone_control")
+
+
+def test_codex_discoveries_migrate_replaced_anya_attacks(tmp_path):
+    path = tmp_path / "profile.json"
+    path.write_text(json.dumps({
+        "discovered_attacks": ["anya_bee_swarm", "anya_carrot_mines", "anya_rush"],
+    }), encoding="utf-8")
+    profile = ProfileData(path=path)
+    assert profile.data["discovered_attacks"] == ["anya_rush", "anya_zone_control"]

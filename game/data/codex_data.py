@@ -44,7 +44,13 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "vortex_67",
 )
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral")
+CODEX_ID_MIGRATIONS: dict[str, str] = {
+    # Сохраняем найденные ранее страницы после замены сельских атак Ани.
+    "anya_bee_swarm": "anya_rush",
+    "anya_carrot_mines": "anya_zone_control",
+}
+
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_rush", "anya_zone_control", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -103,8 +109,8 @@ CODEX_LIST: list[dict] = [
          sticker="chill2", mode="both", mode_label="Оба режима", emote="hug"),
     dict(id="anya_tomatoes", title="Томатный артиллерист — Аня", hint="Аня приплясывает рядом с Сергеем и швыряет помидоры наугад вокруг тебя — смотри на красные круги посадки помидоров.",
          sticker="areyouserious", mode=MODE_ANYA, mode_label="Только с Аней", emote="pissedoff"),
-    dict(id="anya_bee_swarm", title="Анин пчелиный рой", hint="Аня выпускает веер садовых пчёл, которые медленно подруливают за тобой. Не беги по прямой: резко смени направление или отбей рой парированием [R]. Только бой с Аней.", sticker="shocked", mode=MODE_ANYA, mode_label="Только с Аней", emote="smilingwithsweat"),
-    dict(id="anya_carrot_mines", title="Морковная засада", hint="На земле вспыхивают оранжевые отметки: через миг из них выскакивают морковки! Уходи с оранжевых кругов до всхода. Только бой с Аней.", sticker="areyouserious", mode=MODE_ANYA, mode_label="Только с Аней", emote="wink"),
+    dict(id="anya_rush", title="Анин рывок-перехват", hint="Аня фиксирует направление, затем резко несётся по розовой линии к отмеченной точке. Сверни с траектории или парируй [R]. Только бой с Аней.", sticker="scaryface", mode=MODE_ANYA, mode_label="Только с Аней", emote="evil"),
+    dict(id="anya_zone_control", title="Неоновое зонирование", hint="Три длинных розовых барьера на секунду перекрывают проходы. Ищи безопасный промежуток между линиями и выйди из него до вспышки. Только бой с Аней.", sticker="lasers2", mode=MODE_ANYA, mode_label="Только с Аней", emote="shocked"),
     dict(id="famsul_heads", title="Головокружительный спин-шот", hint="Фам Суль запускает вращающиеся головы листа! Они летят цепочками и веером — их можно отбить парированием [R].",
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
     dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",
@@ -119,4 +125,4 @@ CODEX_LIST: list[dict] = [
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}
 assert set(CODEX_MAP) == set(ALL_CODEX_IDS)
 
-__all__ = ["COMMON_CODEX_IDS", "ALL_CODEX_IDS", "CODEX_LIST", "CODEX_MAP"]
+__all__ = ["COMMON_CODEX_IDS", "CODEX_ID_MIGRATIONS", "ALL_CODEX_IDS", "CODEX_LIST", "CODEX_MAP"]

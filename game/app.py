@@ -573,7 +573,11 @@ class App:
         from game.game.death_timing import phase_at, white_alpha_at
         hidden_fx = b_now is not None and (
             (b_now.state == "dead" and phase_at(b_now.death_t) == "vhs") or
-            (b_now.state == "retry" and b_now.retry_tl is not None and white_alpha_at(b_now.retry_t, b_now.retry_tl) > 0)
+            (b_now.state == "retry" and b_now.retry_tl is not None and (
+                white_alpha_at(b_now.retry_t, b_now.retry_tl) > 0 or
+                (b_now.retry_respawned and b_now.retry_t < float(b_now.retry_tl.get(
+                    "ui_reveal_end", b_now.retry_tl["white_fade_out_end"])))
+            ))
         )
         if b_now is not None and self.video_overlay is None and not self.scene_stack and not hidden_fx:
             self.emote_sys.draw(target, b_now.camera, screen_layer=False)

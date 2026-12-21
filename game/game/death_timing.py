@@ -114,7 +114,8 @@ def retry_timeline(first_in_session: bool) -> dict:
         # Управление возвращается С УХОДОМ БЕЛОГО (с момента начала его ухода):
         "respawn_at": rezero_at + ws,
         "music_restart_at": rezero_at + we,           # трек босса возвращается к оркестру на 3.4 с
-        "done_at": rezero_at + we + 0.10,
+        "ui_reveal_end": rezero_at + we + 0.42,       # HUD мягко возвращает обычные цвета после белого блика
+        "done_at": rezero_at + we + 0.42,
     }
 
 
@@ -140,6 +141,32 @@ def white_alpha_at(retry_elapsed: float, tl: dict) -> int:
     u = (t - fos) / max(1e-4, foe - fos)
     s = u * u * (3.0 - 2.0 * u)
     return int(round(255 * (1.0 - s)))
+
+
+def retry_ui_alpha_at(retry_elapsed: float, tl: dict) -> int:
+    """Прозрачность HUD при возвращении: он проявляется вместе с уходом белого экрана."""
+    t = float(retry_elapsed)
+    start = float(tl["respawn_at"])
+    end = float(tl["white_fade_out_end"])
+    if t <= start:
+        return 0
+    if t >= end:
+        return 255
+    u = (t - start) / max(1e-4, end - start)
+    smooth = u * u * (3.0 - 2.0 * u)
+    return int(round(255 * smooth))
+
+
+def retry_ui_glow_at(retry_elapsed: float, tl: dict) -> int:
+    """Короткая холодная подсветка HUD смягчает переход от белой вспышки к обычной палитре."""
+    t = float(retry_elapsed)
+    start = float(tl["respawn_at"])
+    end = float(tl.get("ui_reveal_end", tl["white_fade_out_end"]))
+    if t <= start or t >= end:
+        return 0
+    u = (t - start) / max(1e-4, end - start)
+    smooth = u * u * (3.0 - 2.0 * u)
+    return int(round(52 * (1.0 - smooth)))
 
 
 def rezero_elapsed(retry_elapsed: float, tl: dict) -> float:
