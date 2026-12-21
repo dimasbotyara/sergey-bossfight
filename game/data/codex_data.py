@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL
 
-# 20 общих атак, которые Сергей может показать в любом из двух режимов:
+# Общие атаки, которые Сергей может показать в любом из двух режимов:
 COMMON_CODEX_IDS: tuple[str, ...] = (
     "melee_smack",
     "eye_lasers",
@@ -35,11 +35,25 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "gas_cloud",
     "gas_trail",
     "zigzag_fan",
+    "triple_charge",
+    "telegram_cards",
+    "neuro_orbs",
+    "split_orbs",
+    "boss_landing",
+    "phantom_clone",
+    "vortex_67",
 )
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks")
 
 CODEX_LIST: list[dict] = [
+    dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
+    dict(id="telegram_cards", title="Скриншоты «Это пиздец.....»", hint="Сергей швыряет прямоугольные скриншоты телеги! Красный прямоугольник на траве — зона падения карточки. Выйди за его углы до удара!", sticker="ohhiunderstanditnow", mode="both", mode_label="Оба режима", emote="shocked"),
+    dict(id="neuro_orbs", title="Нейро-орбы короля нейронки", hint="Фиолетовые орбы сами подруливают за тобой, но медленно. Резкая смена направления, рывок или парирование [R] сбивают им «нейронку»!", sticker="nerd", mode="both", mode_label="Оба режима (фаза 3 — злее наводка)", emote="nerd"),
+    dict(id="split_orbs", title="Разделяшки", hint="Большой зелёный орб на полпути делится в веер из трёх мелких. Не стой на линии деления — сместиться вбок или отбить большой орб парированием до разделения!", sticker="shocked", mode="both", mode_label="Оба режима", emote="SOshocked"),
+    dict(id="boss_landing", title="Приземление Сергея", hint="Сергей прыгает на то место, где ты стоял при взлёте! Тень и красный круг показывают посадку. Уйди с точки до удара — волна кольцом долетит не так далеко.", sticker="scaryface", mode="both", mode_label="Оба режима", emote="VERYscared"),
+    dict(id="phantom_clone", title="Клон-фантом", hint="Прозрачный двойник Сергея встаёт напротив и несётся тараном по розовому коридору. Шаг вбок спасает, а парирование [R] развеивает фантома с «parry-ultrakill»!", sticker="chill2", mode="both", mode_label="Оба режима (с фазы 2 — два тарана)", emote="evil"),
+    dict(id="vortex_67", title="Вихрь «67»", hint="Фиолетовая воронка «67 OKAK» затягивает тебя к центру и тянет снаряды! Беги от круга или рвись рывком наружу, пока воронка не рванула.", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — две воронки)", emote="headache"),
     dict(id="gas_cloud", title="Газовая атака", hint="Зелёный круг показывает опасную область заранее. Выйди из круга до появления газа!", sticker="burgers", mode="both", mode_label="Оба режима", emote="gross"),
     dict(id="gas_trail", title="Газовый след", hint="Три небольших облака появляются по очереди с предупреждением. Уходи в промежутки между ними!", sticker="scaryface", mode="both", mode_label="Оба режима", emote="gross"),
     dict(id="zigzag_fan", title="Зигзаг из маны", hint="Три медленных веера меняют направление; проход между снарядами всегда остаётся открытым.", sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
@@ -81,7 +95,7 @@ CODEX_LIST: list[dict] = [
          sticker="withisraelflagsonbg", mode="both", mode_label="Оба режима", emote="judging"),
     dict(id="selfie_flash", title="Селфи со вспышкой", hint="Сергей вылезает со стикером «selfie» и делает яркую вспышку вокруг себя. Отбеги за внешний голубой круг радиуса (~430 м) до щелчка!",
          sticker="selfie", mode="both", mode_label="Оба режима", emote="amazed"),
-    dict(id="nerd_beam", title="Очкастый луч занудства", hint="Сергей поправляет очки («nerd») и пускает фиолетовый луч, медленно тянущийся за тобой. Резко смени направление движения.",
+    dict(id="nerd_beam", title="Очкастый луч занудства", hint="Сначала красная пунктирная линия целую секунду преследует тебя, как прицел, — сойди с неё! Потом фиолетовый луч идёт за тобой МЕДЛЕННО: боковой рывок, блинк или щит теперь честно спасают. Резко смени направление.",
          sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
     dict(id="turn_right_wave", title="Стикер «Turn right» — волна!", hint="Появляется неоновая стрелка «ПОВЕРНИ НАПРАВО» и красное поле справа от босса. Уйди из подсвеченного сектора за 1.2 секунды!",
          sticker="turn-right", mode="both", mode_label="Оба режима", emote="dumb"),
@@ -93,6 +107,7 @@ CODEX_LIST: list[dict] = [
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
     dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
+    dict(id="famsul_corks", title="Пробки Пандемониума", hint="Фам Суль выстреливает пробками шампанского: они отскакивают от края круглой арены до 10 раз! Читай отскоки по кругу или отбивай пробку парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="yay"),
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}

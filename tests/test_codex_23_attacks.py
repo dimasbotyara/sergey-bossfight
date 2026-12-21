@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Все 23 приёма кодекса: открываются ТОЛЬКО при реальном появлении в бою, не до боя."""
+"""Все приёмы кодекса (36): открываются ТОЛЬКО при реальном появлении в бою, не до боя."""
 from __future__ import annotations
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL
@@ -8,11 +8,11 @@ from tests.helpers import step
 
 
 def test_codex_has_exactly_23_entries_with_modes():
-    assert len(CODEX_LIST) == 28
-    assert len(CODEX_MAP) == 28
-    assert len(ALL_CODEX_IDS) == 28
+    assert len(CODEX_LIST) == 36
+    assert len(CODEX_MAP) == 36
+    assert len(ALL_CODEX_IDS) == 36
     ids = [x["id"] for x in CODEX_LIST]
-    assert len(set(ids)) == 28
+    assert len(set(ids)) == 36
     for e in CODEX_LIST:
         assert e["mode"] in ("both", "anya", "famsul")
         assert e["sticker"], f"у атаки {e['id']} пустой стикер Сергея"
@@ -66,11 +66,11 @@ def test_all_23_attacks_trigger_and_open_codex_in_their_modes(app):
     disc = set(app.profile.data["discovered_attacks"])
     assert disc == set(ALL_CODEX_IDS), f"кодекс открыт не полностью: не хватает {set(ALL_CODEX_IDS) - disc}"
     assert app.profile.is_unlocked("codex_10")
-    assert app.profile.is_unlocked("codex_all"), "после открытия всех 23 приёмов должна дать ачивка codex_all"
+    assert app.profile.is_unlocked("codex_all"), "после открытия всех 36 приёмов должна дать ачивка codex_all"
 
-    # И `CodexScene` теперь рисует полное количество 23/23:
+    # И `CodexScene` теперь рисует полное количество 36/36:
     cs = app.open_section("codex")
-    assert len(app.profile.data["discovered_attacks"]) == 28
+    assert len(app.profile.data["discovered_attacks"]) == 36
     cs.draw(app.canvas)
 
 

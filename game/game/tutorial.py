@@ -130,7 +130,8 @@ class TutorialScene(BattleScene):
             self.stage_vlad_calls += 1
         return called
 
-    def _hurt_player(self, amount, source=''):
+    def _hurt_player(self, amount, source='', *, tick_invuln=None):
+        # `tick_invuln` принимает подпись базового боя (лучи бьют тиками), здесь он не нужен:
         # Учебный урон никогда не снимает здоровье, но демонстрирует работу щита.
         if (amount > 0 and self.shield_timer > 0 and self.shield_hp > 0
                 and self.parry_timer <= 0 and self.invuln_timer <= 0):
