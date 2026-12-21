@@ -3,7 +3,7 @@
 
 Правила по ТЗ:
 - В баре 4 вида напитков с разными степенями крепости (`abv` из `game/data/drink_data.py`):
-    * Вода (`water`)         — ABV = -3 (снижает опьянение игрока, Фам Суль её шкалу тоже охлаждает!)
+    * Вода (`water`)         — ABV = -3 (снижает опьянение игрока и охлаждает шкалу Фам Суль!)
     * Хеллмаут (`hellmouth`) — ABV = 1
     * Хеллкила (`hellquila`) — ABV = 5
     * Хеллспиритус (`hellspirytus`) — ABV = 9
@@ -17,7 +17,7 @@
 - Кнопка **Change** в раунде: первый раз перемешивает положение рюмок на стойке **БЕСПЛАТНО**
   (пометки и предварительно выпитые стаканы едут вместе со своими стаканами!), следующие Change стоят
   +4 единицы опьянения игроку за лишнюю суету. **Lock In** подтверждает выбор выбранной рюмки.
-- Игрок выпивает ВЫБРАННУЮ им рюмку (вода снижает его опьянение на 9 при базе, с картой Жадности — на 18!).
+- Игрок выпивает ВЫБРАННУЮ им рюмку: вода лечит и восстанавливает трезвость.
   **Фам Суль выпивает ОСТАВШИЕСЯ НЕВЫПИТЫЕ ДВЕ рюмки** в свою шкалу опьянения (диапазон **0..40**).
   Переполнение её шкалы (>= 40) **оглушает и бьёт ТОЛЬКО Сергея** (игрок от этого не страдает!).
 - Семь карт грехов (`SIN_CARDS`) имеют реальные игровые эффекты на шкалы, HP Сергея, таймер и знание игрока.
@@ -69,8 +69,8 @@ SIN_CARDS: list[dict] = [
         "orig": "Greed",
         "color": (240, 214, 66),
         "emote": "greedy",
-        "desc": "Вода в этом раунде снимает с игрока ×2 опьянения и даёт дополнительные +14 HP.",
-        "short": "Вода действует ×2 и лечит +14 HP",
+        "desc": "Вода снимает вдвое больше опьянения и даёт дополнительные +14 HP.",
+        "short": "Вода ×2 и лечение +14 HP",
     },
     {
         "id": "envy",
@@ -99,8 +99,8 @@ SIN_CARDS: list[dict] = [
         "orig": "Wrath",
         "color": (244, 74, 86),
         "emote": "VERYangry",
-        "desc": "Наносит Сергею 40 чистого урона (событие `sergey_damage` для боя) и снижает опьянение игрока на 6.",
-        "short": "Сергею −40 HP, игроку −6 опьянения",
+        "desc": "Наносит Сергею 40 чистого урона (событие `sergey_damage` для боя).",
+        "short": "Сергею −40 HP",
     },
     {
         "id": "sloth",
@@ -287,17 +287,16 @@ class RouletteRound:
         # --- ИГРОК ПЬЁТ ВЫБРАННУЮ ---
         drank_abv = int(chosen["abv"])
         if drank_abv < 0:
-            water_base = abs(player_intoxication_gain(drank_abv))  # 9.0
-            mult = 2.0 if self.greed_active else 1.0
-            relief = water_base * mult
             before = self.player_drunk
-            self.player_drunk = max(0.0, self.player_drunk - relief)
+            relief = abs(player_intoxication_gain(drank_abv)) * (2.0 if self.greed_active else 1.0)
+            self.player_drunk = max(0.0, before - relief)
+            restored = before - self.player_drunk
             heal = 8.0 + (14.0 if self.greed_active else 0.0)
             self.events.append({"type": "player_heal", "amount": heal})
-            self.events.append({"type": "player_drank_water", "relief": before - self.player_drunk})
-            self.log.append(f"Игрок выпил Воду ({drank_abv} ABV): опьянение −{before - self.player_drunk:.0f}, лечение +{heal:.0f} HP.")
-            player_effect = "Ледяная вода смывает головокружение и возвращает бодрость!"
-            player_drink_delta = -relief
+            self.events.append({"type": "player_drank_water", "relief": restored})
+            self.log.append(f"Вода: трезвость +{restored:.0f}%, лечение +{heal:.0f} HP.")
+            player_effect = f"Вода: трезвость +{restored:.0f}%, лечение +{heal:.0f} HP!"
+            player_drink_delta = -restored
         else:
             gain = float(player_intoxication_gain(drank_abv))
             self.player_drunk = min(PLAYER_DRUNK_MAX, self.player_drunk + gain)
@@ -366,7 +365,7 @@ class RouletteRound:
 
         elif sin_id == "greed":
             self.greed_active = True
-            msg = "Жадность: вода теперь снимает вдвое больше опьянения и лечит +14 HP дополнительно!"
+            msg = "Жадность: вода восстанавливает вдвое больше трезвости и лечит +14 HP дополнительно!"
 
         elif sin_id == "envy":
             self.envy_revealed = True
@@ -385,9 +384,8 @@ class RouletteRound:
             msg = f"Чревоугодие: Фам Суль САМА выпила «{DRINKS[g['drink_id']]['name']}» ({g['abv']} ABV)! На Lock In этот бокал уже пуст. Шкала: {self.famsul_drunk:.0f}/40."
 
         elif sin_id == "wrath":
-            self.player_drunk = max(0.0, self.player_drunk - 6.0)
             self.events.append({"type": "sergey_damage", "amount": 40.0, "reason": "sin_wrath"})
-            msg = "Гнев бьёт в стол! Сергей получает 40 чистого урона, твоё опьянение падает на 6."
+            msg = "Гнев бьёт в стол! Сергей получает 40 чистого урона."
 
         elif sin_id == "sloth":
             self.time_left = self.duration

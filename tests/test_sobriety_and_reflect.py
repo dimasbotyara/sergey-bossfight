@@ -12,7 +12,7 @@ from game.game.sobriety import required_drinks, mana_surcharge
 
 def projectile(b):
     return {'x': b.player_pos.x + 50, 'y': b.player_pos.y,
-            'vx': -200, 'vy': 0, 'life': 2, 'r': 8, 'dmg': 5, 'from_player': False}
+            'vx': -200, 'vy': 0, 'life': 2, 'r': 8, 'dmg': 5, 'from_player': False, 'age': 1.5}
 
 
 def test_slash_reflection_follows_aim_and_small_assist(app, monkeypatch):
@@ -236,3 +236,37 @@ def test_surcharge_shield_blink_dash(app, monkeypatch):
     monkeypatch.setattr(inp, 'action_pressed', lambda bindings, action: action == 'dash')
     b._update_player(.01, inp)
     assert b.dash_timer > 0 and b.player_mana == pytest.approx(59.06)
+
+
+def test_sobriety_persists_without_passive_recovery_and_water_restores(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 30
+    for _ in range(120):
+        b._update_player(.25, app.input)
+    assert b.player_drunk == 30
+    assert b.sobriety == 70
+
+    overlay = b.start_roulette()
+    overlay.round.deal(fixed_ids=['water', 'hellmouth', 'hellquila'])
+    overlay.do_sin('wrath')
+    assert b.sobriety == 70
+    overlay.round.select(overlay.round.drink_ids().index('water'))
+    b.player_hp = 100
+    overlay.do_lock_in()
+    assert b.player_hp == 108
+    assert b.sobriety == 79
+    overlay.close('test')
+    b.roulette = None
+    b._enter_death()
+    b._respawn_fight_state()
+    assert b.sobriety == 100
+
+
+def test_greed_water_heals_extra_and_restores_twice_as_much_sobriety():
+    r = RouletteRound(rng=random.Random(1), player_drunk=40,
+                      fixed_ids=['water', 'hellmouth', 'hellquila'])
+    r.use_sin('greed')
+    result = r.lock_in(r.drink_ids().index('water'))
+    assert r.player_drunk == 22
+    assert result['player_drink_delta'] == -18
+    assert any(e['type'] == 'player_heal' and e['amount'] == 22 for e in r.events)

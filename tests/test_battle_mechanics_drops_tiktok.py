@@ -120,7 +120,7 @@ def test_parry_window_reflects_projectiles_and_prevents_damage(app):
     b.projectiles.clear()
     b.player_pos = pygame.Vector2(0, 0)
     b.projectiles.append({"kind": "mana", "from_player": False, "reflected": False,
-                          "x": 60.0, "y": 0.0, "vx": -300.0, "vy": 0.0, "r": 12.0, "dmg": 20.0, "life": 3.0, "spin": 0.0})
+                          "x": 60.0, "y": 0.0, "vx": -300.0, "vy": 0.0, "r": 12.0, "dmg": 20.0, "life": 3.0, "spin": 0.0, "age": 1.5})
     # Парри уже активно (`parry_timer > 0`), а `do_parry` имеет кд 0.85 — проверим, как `_hurt_player` или `_update_projectiles` отражает:
     hp0 = b.player_hp
     assert b._hurt_player(20.0, source="parry_test") is False, "в окне парирования игрок не получает урона!"
@@ -147,7 +147,7 @@ def test_slash_reflects_enemy_projectiles_and_damages_boss_not_companion(app):
     b.camera.center.update(b.player_pos)
     b.projectiles.clear()
     b.projectiles.append({"kind": "mana", "from_player": False, "reflected": False,
-                          "x": 55.0, "y": 0.0, "vx": -250.0, "vy": 0.0, "r": 11.0, "dmg": 18.0, "life": 3.0, "spin": 0.0})
+                          "x": 55.0, "y": 0.0, "vx": -250.0, "vy": 0.0, "r": 11.0, "dmg": 18.0, "life": 3.0, "spin": 0.0, "age": 1.5})
     bh0 = b.boss_hp
     assert b.do_slash() is True
     assert b.boss_hp < bh0, "дуга маны должна ранить Сергея рядом!"
