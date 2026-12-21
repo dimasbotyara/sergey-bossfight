@@ -1,0 +1,358 @@
+# -*- coding: utf-8 -*-
+"""Контроллер сюжетных диалогов с печатающимся текстом, портретами, выбором ответов и частицами эмоций."""
+from __future__ import annotations
+
+import random
+from typing import Callable
+
+import pygame
+
+from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SERGEY
+from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, wrap_text
+
+# Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
+SERGEY_MOOD_SPRITE = {
+    "smug": "chill2",
+    "serious": "areyouserious",
+    "angry": "shocked",
+    "crazy": "tryingnottolaugh",
+    "nervous": "tryingnottolaugh",
+    "scared": "shocked",
+    "drunk": "selfie",
+    "defeat": "areyouserious",
+    "default": "chill2",
+}
+
+
+class DialogueController:
+    """Показывает сценарий реплик и отдаёт управление обратно в конце."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+        self.active = False
+        self.script: list[dict] = []
+        self.on_complete: Callable[[dict], None] | None = None
+        self.line_index = 0
+        self.visible_chars = 0.0
+        self.current_full_len = 0
+        self.emote_timer = 0.0
+        self.time = 0.0
+        self.rng = random.Random()
+        self.choice_buttons: list[pygame.Rect] = []
+        self.choice_labels: list[str] = []
+        self.selected_choice: int | None = None
+        self.line_started_sound_done = False
+        self.can_skip_all = True
+        self.allow_choices = False
+        self.open_anim = 0.0
+
+    def start(
+        self,
+        script: list[dict],
+        on_complete: Callable[[dict], None] | None = None,
+        allow_skip: bool = True,
+        allow_choices: bool = False,
+    ) -> None:
+        self.script = [dict(line) for line in script if line and line.get("text")]
+        self.on_complete = on_complete
+        self.can_skip_all = allow_skip
+        self.allow_choices = allow_choices
+        self.active = bool(self.script)
+        self.line_index = 0
+        self.visible_chars = 0.0
+        self.time = 0.0
+        self.open_anim = 0.0
+        self.selected_choice = None
+        self.choice_buttons.clear()
+        self.choice_labels.clear()
+        if self.active:
+            self._enter_line()
+
+    def stop(self) -> None:
+        self.active = False
+        self.script.clear()
+        self.choice_buttons.clear()
+        self.choice_labels.clear()
+
+    def skip_all(self) -> None:
+        if not self.active:
+            return
+        cb = self.on_complete
+        self.stop()
+        if cb:
+            cb({"skipped": True})
+
+    @property
+    def current_line(self) -> dict | None:
+        if not self.active or not self.script:
+            return None
+        if 0 <= self.line_index < len(self.script):
+            return self.script[self.line_index]
+        return None
+
+    def _enter_line(self) -> None:
+        line = self.current_line
+        if line is None:
+            return
+        self.visible_chars = 0.0
+        self.current_full_len = len(line.get("text", ""))
+        self.time = 0.0
+        self.emote_timer = 0.65
+        self.line_started_sound_done = False
+        # Сбрасываем выбор ответов для новой реплики — выбор появляется, когда реплика допечатана
+        self.choice_labels = []
+        if self.allow_choices and line.get("is_choice_prompt") and self.line_index == len(self.script) - 1:
+            self.choice_labels = list(line.get("choices", []))
+        self.choice_buttons.clear()
+        # Эмоции ВЫЛЕТАЮТ ЧАСТИЦАМИ из портрета говорящего сразу!
+        self._spawn_dialogue_emotes(count=8, burst=True)
+
+    def _portrait_screen_pos(self, who: str) -> tuple[float, float]:
+        sh = self.app.canvas.get_height()
+        # В draw() портрет каждого говорящего стоит в окне слева в центре pbox.centerx = 158
+        return (158.0, float(sh - 178))
+
+    def _spawn_dialogue_emotes(self, count: int = 5, burst: bool = False) -> None:
+        line = self.current_line
+        if line is None or self.app.emote_sys is None:
+            return
+        who = line.get("who", SPEAKER_SERGEY)
+        em = line.get("emotes") or ["smileupsidedown"]
+        px, py = self._portrait_screen_pos(who)
+        if burst:
+            # Разлетаются пучком из уголка портрета частицами по экрану!
+            self.app.emote_sys.emit(
+                em, px, py - 20, count=count, spread_x=26, spread_y=18,
+                speed=210 if burst else 130, up_bias=-160, life=2.4, scale=1.05, grav=125.0,
+            )
+            for p in self.app.emote_sys.particles[-count:]:
+                p.flicker = True  # рисуем поверх HUD/диалогов как экранные частицы
+
+    def advance(self) -> None:
+        if not self.active:
+            return
+        line = self.current_line
+        if line is None:
+            self.finish({})
+            return
+        # Если текст ещё не допечатан — допечатываем сразу и при открытых вариантах ждём выбор
+        if self.visible_chars < self.current_full_len:
+            self.visible_chars = float(self.current_full_len)
+            if self.choice_labels:
+                return
+            return
+        # Если на этой реплике требуется выбрать ответ — клик по пустому месту не пропускает его
+        if self.choice_labels:
+            return
+        self.line_index += 1
+        self.app.sounds.play_synth("ui_click", volume=0.7)
+        if self.line_index >= len(self.script):
+            self.finish({"skipped": False})
+        else:
+            self._enter_line()
+
+    def choose(self, idx: int, record_choice: bool = True) -> None:
+        if not self.active or not self.choice_labels:
+            return
+        if not (0 <= idx < len(self.choice_labels)):
+            return
+        text = self.choice_labels[idx]
+        self.selected_choice = idx
+        if record_choice:
+            # По INTRO_CHOICES:
+            #   0 — «Давай без понтов, Серёга. Поехали!» (боевой настрой, нейтральный)
+            #   1 — «Смелый кот (громко и дерзко плюнуть в монитор).» (МАКСИМАЛЬНО дерзкий ответ!)
+            #   2 — «Подождите, я сначала дочитаю сообщение про «окакъ».» (вежливый ответ!)
+            is_rude = idx == 1 or "плюнуть" in text.lower()
+            is_polite = idx == 2 or "про «окакъ»" in text.lower() or ("пожалуйста" in text.lower())
+            if is_rude:
+                self.app.achievements.grant("rude_choice")
+            elif is_polite:
+                self.app.achievements.grant("polite_choice")
+        self.app.sounds.play_synth("ui_toggle", volume=0.9)
+        cb = self.on_complete
+        self.stop()
+        if cb:
+            cb({"choice_index": idx, "choice_text": text, "skipped": False})
+
+    def finish(self, info: dict) -> None:
+        cb = self.on_complete
+        self.stop()
+        if cb:
+            cb(info)
+
+    def update(self, dt: float, input_state) -> None:
+        if not self.active:
+            return
+        self.time += dt
+        self.open_anim = min(1.0, self.open_anim + dt * 5.0)
+        line = self.current_line
+        if line is None:
+            return
+
+        # Печать символов (скорость из настроек, 0 -> мгновенно)
+        speed = float(self.app.settings.get("dialogue_text_speed", 58))
+        full_text = line.get("text", "")
+        prev_int = int(self.visible_chars)
+        if speed <= 1.0:
+            self.visible_chars = float(len(full_text))
+        elif self.visible_chars < len(full_text):
+            self.visible_chars = min(float(len(full_text)), self.visible_chars + speed * dt)
+            if int(self.visible_chars) != prev_int and int(self.visible_chars) % 3 == 0:
+                self._blip_for_who(line.get("who", SPEAKER_SERGEY))
+        # Когда весь текст открыт и это реплика с выбором — показываем 3 кнопки вариантов
+        if int(self.visible_chars) >= len(full_text) and self.choice_labels and not self.choice_buttons:
+            # строим кнопки при первом render (или прямо здесь на базе размера canvas)
+            pass
+
+        # Периодические эмоции частицами, пока висит строка диалога
+        self.emote_timer -= dt
+        if self.emote_timer <= 0:
+            self.emote_timer = self.rng.uniform(0.8, 1.35)
+            self._spawn_dialogue_emotes(count=self.rng.randint(2, 3), burst=False)
+
+        # Управление
+        if input_state.esc_pressed() and self.can_skip_all:
+            # Esc в интро диалоге пропускает его целиком (в меню-паузе сам босс остаётся)
+            self.app.achievements.grant("skip_dialogue")
+            self.skip_all()
+            return
+        if input_state.scancode_pressed(pygame.KSCAN_TAB) and self.can_skip_all:
+            self.app.achievements.grant("skip_dialogue")
+            self.skip_all()
+            return
+        # Выбор варианта ответа клавишами 1, 2, 3 по скан-кодам (работает и в русской раскладке!)
+        if self.choice_labels and self.visible_chars >= self.current_full_len:
+            for idx_key, sc_const in enumerate((pygame.KSCAN_1, pygame.KSCAN_2, pygame.KSCAN_3)):
+                if idx_key < len(self.choice_labels) and input_state.scancode_pressed(sc_const):
+                    self.choose(idx_key)
+                    return
+        if input_state.space_pressed() or input_state.enter_pressed() or input_state.mouse_pressed(1):
+            # Клик мышью: сначала проверяем, не нажали ли по кнопке пропуска или варианта выбора
+            mx, my = input_state.mouse_pos
+            sr = getattr(self, "_skip_button_rect", None)
+            if self.can_skip_all and sr is not None and sr.collidepoint(mx, my) and input_state.mouse_pressed(1):
+                self.app.achievements.grant("skip_dialogue")
+                self.skip_all()
+                return
+            # Кнопки вариантов
+            for i, r in enumerate(self.choice_buttons):
+                if r.collidepoint(mx, my):
+                    self.choose(i)
+                    return
+            self.advance()
+
+    def _blip_for_who(self, who: str) -> None:
+        snd = self.app.sounds
+        if who == SPEAKER_SERGEY:
+            snd.play_synth("voice_low", volume=0.85, cooldown=0.055, category="sfx")
+        elif who == SPEAKER_PLAYER:
+            snd.play_synth("voice_a", volume=0.8, cooldown=0.055, category="sfx")
+        else:
+            snd.play_synth("voice_b", volume=0.8, cooldown=0.055, category="sfx")
+
+    # ------------------------------------------------------------------
+    def _get_portrait(self, who: str, mood: str):
+        """Целый узнаваемый портрет говорящего — голова/лицо НИКОГДА не обрезаются пополам."""
+        assets = self.app.assets
+        if who == SPEAKER_PLAYER:
+            im = getattr(assets, "bob_phone_portrait", None) or assets.bob_idle.get("down")
+            return im, (75, 215, 255)
+        if who == SPEAKER_ANYA:
+            return (assets.anya_portrait or assets.anya_cut), (255, 160, 210)
+        if who == SPEAKER_FAMSUL:
+            anim = assets.famsul_cards.get(1) or assets.famsul_cards.get(4)
+            if anim:
+                fr = anim.frame_at(self.time)
+                return fr, (244, 110, 186)
+            return assets.famsul_sprite_frame(self.time), (244, 110, 186)
+        # Сергей — целый стикер из sergey_big, либо карточка sergey_card (без подрезания лица!)
+        mood_keys = {
+            "smug": "chill2", "serious": "areyouserious", "angry": "areyouserious",
+            "crazy": "tryingnottolaugh", "nervous": "sybau-shutyourbitchassup",
+            "scared": "shocked", "drunk": "tryingnottolaugh", "defeat": "ohhiunderstanditnow",
+            "smirk": "areyouserious", "soft": "shocked", "run": "sybau-shutyourbitchassup",
+            "cheer": "tryingnottolaugh", "default": "chill2",
+        }
+        key = mood_keys.get(mood, mood_keys["default"])
+        if who == SPEAKER_SERGEY and key in assets.sergey_big and key != "chill2":
+            return assets.sergey_big[key], (255, 118, 132)
+        card = assets.sergey_card.get(key) or assets.sergey_card.get("chill2")
+        return card, (255, 118, 132)
+
+    def draw(self, surf: pygame.Surface) -> None:
+        if not self.active or self.current_line is None:
+            return
+        sw, sh = surf.get_width(), surf.get_height()
+        line = self.current_line
+        who = line.get("who", SPEAKER_SERGEY)
+        mood = line.get("mood", "default")
+        portrait, name_color = self._get_portrait(who, mood)
+
+        # Растворяющая затемняющая подложка вокруг нижней части — фокус внимания, мир не исчезает
+        shade = pygame.Surface((sw, 330), pygame.SRCALPHA)
+        for i in range(330):
+            alpha = int(165 * (i / 330) ** 1.5)
+            pygame.draw.line(shade, (8, 10, 20, alpha), (0, i), (sw, i))
+        surf.blit(shade, (0, sh - 330))
+
+        # Главный бокс диалога
+        box = pygame.Rect(40, sh - 258, sw - 80, 222)
+        border_col = name_color
+        draw_round_panel(surf, box, fill=(21, 25, 42), border=border_col, radius=18, width=3, shadow=True)
+        # Декоративная полоса сверху в цвет говорящего
+        pygame.draw.rect(surf, (*name_color, 255), (box.x + 16, box.y + 4, box.w - 32, 3), border_radius=2)
+
+        # Портрет в рамке слева (для игрока — тоже слева в едином окне, чтобы портрет всегда на одном месте!)
+        pbox = pygame.Rect(box.x + 20, box.y + 20, 196, 174)
+        draw_round_panel(surf, pbox, fill=(14, 17, 29), border=border_col, radius=14, width=2, shadow=False)
+        if portrait is not None:
+            im = portrait
+            if im.get_width() > pbox.w - 8 or im.get_height() > pbox.h - 8:
+                sc = min((pbox.w - 8) / im.get_width(), (pbox.h - 8) / im.get_height())
+                im = pygame.transform.smoothscale(im, (int(im.get_width() * sc), int(im.get_height() * sc)))
+            surf.blit(im, im.get_rect(midbottom=(pbox.centerx, pbox.bottom - 4)))
+
+        # Имя персонажа + подпись «димас ботяра» (всегда маленькими!)
+        name_font = self.app.fonts.current(24, bold=True)
+        body_font = self.app.fonts.current(21)
+        small_font = self.app.fonts.current(16)
+        draw_text(surf, name_font, who, (pbox.right + 20, box.y + 16), name_color)
+        role_text = "игрок" if who == SPEAKER_PLAYER else ("босс (Ведешкин Сергей)" if who == SPEAKER_SERGEY else ("компаньон Сергея" if who == SPEAKER_ANYA else "компаньон для выпивки"))
+        draw_text(surf, small_font, role_text, (pbox.right + 22 + name_font.size(who)[0], box.y + 26), (175, 188, 215))
+
+        # Печатающийся текст реплики
+        shown = line.get("text", "")[:int(self.visible_chars)]
+        is_choosing = bool(int(self.visible_chars) >= self.current_full_len and self.choice_labels)
+        draw_text_lines(surf, body_font, shown, (pbox.right + 20, box.y + 52), box.w - (pbox.w + 58), color=(238, 242, 255), line_height=25, max_lines=2 if is_choosing else 5)
+
+        # Если реплика открыта и есть варианты выбора — рисуем 3 кнопки вариантов внутри правой части
+        self.choice_buttons.clear()
+        if int(self.visible_chars) >= self.current_full_len and self.choice_labels:
+            by = box.y + 112
+            mx, my = self.app.input.mouse_pos
+            for i, label in enumerate(self.choice_labels):
+                r = pygame.Rect(pbox.right + 20, by + i * 30, box.w - (pbox.w + 56), 26)
+                hover = r.collidepoint(mx, my)
+                draw_round_panel(surf, r, fill=(48, 62, 96) if hover else (33, 41, 68), border=name_color if hover else (90, 105, 145), radius=7, width=2, shadow=False)
+                draw_text(surf, self.app.fonts.current(15), f"[{i + 1}] {label}", (r.x + 10, r.y + 4), (255, 255, 255))
+                self.choice_buttons.append(r)
+        else:
+            # Подсказка «продолжить»
+            hint = "Клик / Пробел — дальше"
+            if int(self.visible_chars) < self.current_full_len:
+                hint = "Клик — показать сразу"
+            draw_text(surf, small_font, hint, (box.right - 24, box.bottom - 28), (165, 196, 240), anchor="topright")
+            # Мигающий треугольник направления
+            if int(self.visible_chars) >= self.current_full_len and int(self.time * 3) % 2 == 0:
+                cx, cy = box.right - 20, box.bottom - 16
+                pygame.draw.polygon(surf, name_color, [(cx - 5, cy - 6), (cx + 5, cy - 6), (cx, cy + 2)])
+
+        # Кнопка «Пропустить весь диалог [Tab]» прямо в нижнем левом уголке окна
+        if self.can_skip_all:
+            sr = pygame.Rect(box.x + 12, box.bottom + 6, 244, 28)
+            mx, my = self.app.input.mouse_pos
+            hov = sr.collidepoint(mx, my)
+            draw_round_panel(surf, sr, fill=(45, 52, 80) if hov else (28, 34, 56), border=(130, 150, 195) if hov else (75, 85, 120), radius=7, width=1, shadow=False)
+            draw_text(surf, self.app.fonts.get("pixeloid", 14), "Пропустить [Tab]", (sr.centerx, sr.centery), (210, 220, 250), anchor="center")
+            self._skip_button_rect = sr

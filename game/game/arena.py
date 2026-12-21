@@ -1,0 +1,258 @@
+# -*- coding: utf-8 -*-
+"""Круглая травяная арена Ø2560 (`ARENA_RADIUS = 1280`) с чистой травой, цветами, деревьями и ящиками.
+
+Обзор камеры — Ø1280 (`CAMERA_VIEW_RADIUS = 640`), то есть арена ровно в ДВА раза больше
+диаметра видимой области. Слой земли (2560×2560) запекается один раз и переиспользуется
+между попытками через `app._shared_ground_cache`.
+"""
+from __future__ import annotations
+
+import math
+import random
+
+import pygame
+
+from game.core.config import ARENA_RADIUS
+from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
+
+
+class Prop:
+    def __init__(self, kind: str, x: float, y: float, surf: pygame.Surface,
+                 hp: float = 30.0, solid: bool = True, radius: float = 20.0) -> None:
+        self.kind = kind            # 'tree' | 'bush' | 'crate' | 'barrel'
+        self.x = float(x)
+        self.y = float(y)
+        self.surf = surf
+        self.hp = float(hp)
+        self.max_hp = float(hp)
+        self.solid = solid
+        self.radius = float(radius)
+        self.alive = True
+        self.hit_flash = 0.0
+        self.shake_t = 0.0
+
+    @property
+    def pos(self) -> pygame.Vector2:
+        return pygame.Vector2(self.x, self.y)
+
+
+class ArenaWorld:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None) -> None:
+        self.assets = assets
+        self.rng = random.Random(20261220)
+        self.props: list[Prop] = []
+        self.crates_list: list[Prop] = []
+        self.barrels_list: list[Prop] = []
+        self._build_props()
+        self.ground_cache = ground_cache if ground_cache is not None else self._bake_ground()
+
+    # ------------------------------------------------------------------
+    def _is_free(self, x: float, y: float, min_d: float, ignore_bush: bool = True) -> bool:
+        p = pygame.Vector2(x, y)
+        if p.length() < 230:
+            return False
+        if (p - pygame.Vector2(0, 380)).length() < 170:
+            return False
+        for pr in self.props:
+            if ignore_bush and pr.kind == "bush":
+                continue
+            if (pr.pos - p).length() < min_d:
+                return False
+        return True
+
+    def _build_props(self) -> None:
+        a = self.assets
+        # 1) Опоясывающий лесной венок у кромки круга (76 деревьев):
+        for i in range(76):
+            ang = math.tau * i / 76.0 + self.rng.uniform(-0.018, 0.018)
+            rr = ARENA_RADIUS - 16.0 + self.rng.uniform(-28.0, 8.0)
+            px, py = math.cos(ang) * rr, math.sin(ang) * rr
+            t = Prop("tree", px, py, a.tree_surf, hp=9999, solid=False, radius=22.0)
+            # Деревья на самом кольце 1235 мягко отталкивают (solid=True, но центр ствола за краем):
+            t.solid = True
+            self.props.append(t)
+
+        # 2) Внутренние деревья для тактических укрытий (20 шт., ствол ~48px):
+        for _ in range(20):
+            for _try in range(60):
+                ang = self.rng.uniform(0, math.tau)
+                rr = self.rng.uniform(420.0, 1020.0)
+                px, py = math.cos(ang) * rr, math.sin(ang) * rr
+                if self._is_free(px, py, 185.0):
+                    self.props.append(Prop("tree", px, py, a.tree_surf, hp=9999, solid=True, radius=22.0))
+                    break
+
+        # 3) Мягкие кусты (70 шт., декор, сквозь них можно проходить):
+        for _ in range(70):
+            ang = self.rng.uniform(0, math.tau)
+            rr = self.rng.uniform(300.0, ARENA_SAFE_RADIUS - 35)
+            px, py = math.cos(ang) * rr, math.sin(ang) * rr
+            self.props.append(Prop("bush", px, py, a.bush_surf, hp=9999, solid=False, radius=14.0))
+
+        # 4) Разбиваемые деревянные ящики (26 шт.):
+        placed = 0
+        for _try in range(900):
+            if placed >= 26:
+                break
+            ang = self.rng.uniform(0, math.tau)
+            rr = self.rng.uniform(330.0, ARENA_SAFE_RADIUS - 110.0)
+            px, py = math.cos(ang) * rr, math.sin(ang) * rr
+            if self._is_free(px, py, 98.0):
+                pr = Prop("crate", px, py, a.crate_surf, hp=30.0, solid=True, radius=20.0)
+                self.props.append(pr)
+                self.crates_list.append(pr)
+                placed += 1
+
+        # 5) Взрывоопасные бочки (12 шт.):
+        placed_b = 0
+        for _try in range(900):
+            if placed_b >= 12:
+                break
+            ang = self.rng.uniform(0, math.tau)
+            rr = self.rng.uniform(350.0, ARENA_SAFE_RADIUS - 130.0)
+            px, py = math.cos(ang) * rr, math.sin(ang) * rr
+            if self._is_free(px, py, 120.0):
+                pr = Prop("barrel", px, py, a.barrel_surf, hp=24.0, solid=True, radius=18.0)
+                self.props.append(pr)
+                self.barrels_list.append(pr)
+                placed_b += 1
+
+    def _make_flower_sprite(self, kind: int) -> pygame.Surface:
+        sf = pygame.Surface((16, 16), pygame.SRCALPHA)
+        cols = ((255, 236, 108), (255, 146, 204), (255, 255, 255), (188, 158, 255))
+        col = cols[kind % len(cols)]
+        pygame.draw.line(sf, (66, 128, 52), (8, 8), (8, 15), 2)
+        for dx, dy in ((0, -3), (0, 3), (-3, 0), (3, 0)):
+            pygame.draw.circle(sf, col, (8 + dx, 6 + dy), 3)
+        pygame.draw.circle(sf, (236, 168, 40), (8, 6), 2)
+        return sf
+
+    # ------------------------------------------------------------------
+    def _bake_ground(self) -> pygame.Surface:
+        """Запекает круг Ø2560 травы на контрастной лесной подложке вне круга (один раз на сессию)."""
+        S = ARENA_RADIUS * 2
+        C = ARENA_RADIUS
+        # Непрозрачный холст земли (внешняя часть за кругом — густая тёмная поляна):
+        ground = pygame.Surface((S, S)).convert()
+        ground.fill((64, 108, 52))
+        rr = random.Random(7777)
+        # Внешние листья/травинки за пределами круга — без тёмных квадратов, просто мягкие мазки:
+        for _ in range(1800):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(ARENA_RADIUS - 20, ARENA_RADIUS * 1.45)
+            gx, gy = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            if 0 <= gx < S - 8 and 0 <= gy < S - 8:
+                col = rr.choice(((56, 96, 46), (74, 122, 60), (88, 138, 68)))
+                pygame.draw.circle(ground, col, (gx, gy), rr.randint(4, 11))
+
+        # Слой травы внутри круга с ПЕРЕМЕННОЙ альфой (SRCALPHA обязателен!):
+        grass_layer = pygame.Surface((S, S), pygame.SRCALPHA)
+        tile = self.assets.grass_chunks[0] if getattr(self.assets, "grass_chunks", None) else self.assets.grass_base
+        tw, th = tile.get_width(), tile.get_height()
+        for ty in range(0, S, th):
+            for tx in range(0, S, tw):
+                grass_layer.blit(tile, (tx, ty))
+
+        # Нежные пятна освещения/полянок на траве (полупрозрачные эллипсы, очень тонко):
+        light_layer = pygame.Surface((S, S), pygame.SRCALPHA)
+        for _ in range(85):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(0, ARENA_RADIUS - 90)
+            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            rx, ry = rr.randint(70, 180), rr.randint(50, 130)
+            col = (168, 222, 118, 22) if rr.random() < 0.5 else (86, 156, 72, 22)
+            pygame.draw.ellipse(light_layer, col, (lx - rx, ly - ry, rx * 2, ry * 2))
+        grass_layer.blit(light_layer, (0, 0))
+
+        # Клеверя и цветочки в полянах и рассыпухой — сидят внутри круга, никогда не обрезаются у края:
+        fg = pygame.Surface((S, S), pygame.SRCALPHA)
+        flower_surfs = [self._make_flower_sprite(k) for k in range(4)] + list(self.assets.farm_flowers)
+        for _ in range(420):
+            ca = rr.uniform(0, math.tau)
+            cr = rr.uniform(0, ARENA_RADIUS - 85)
+            cx, cy = math.cos(ca) * cr, math.sin(ca) * cr
+            fl = rr.choice(flower_surfs)
+            for _j in range(rr.randint(4, 10)):
+                fx = cx + rr.gauss(0, 30)
+                fy = cy + rr.gauss(0, 24)
+                if math.hypot(fx, fy) < ARENA_RADIUS - 62:
+                    fg.blit(fl, (int(C + fx - fl.get_width() // 2), int(C + fy - fl.get_height() // 2)))
+        grass_layer.blit(fg, (0, 0))
+
+        # Строгая круговая альфа через BLEND_RGBA_MIN (внутри круга (255,255,255,255), снаружи (0,0,0,0)):
+        mask = pygame.Surface((S, S), pygame.SRCALPHA)
+        pygame.draw.circle(mask, (255, 255, 255, 255), (C, C), C)
+        grass_layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        ground.blit(grass_layer, (0, 0))
+
+        # Каменистый ободок по периметру арены Ø2560:
+        for i in range(280):
+            a0 = math.tau * i / 280.0
+            cx = C + math.cos(a0) * (C - 5)
+            cy = C + math.sin(a0) * (C - 5)
+            pygame.draw.circle(ground, (110, 146, 86), (int(cx), int(cy)), 12)
+            pygame.draw.circle(ground, (154, 192, 122), (int(cx - 2), int(cy - 2)), 7)
+
+        # Пунктирная светлая линия безопасного круга (`ARENA_SAFE_RADIUS`):
+        for i in range(160):
+            a0 = math.tau * i / 160.0
+            a1 = a0 + (math.tau / 160.0) * 0.52
+            x0, y0 = C + math.cos(a0) * ARENA_SAFE_RADIUS, C + math.sin(a0) * ARENA_SAFE_RADIUS
+            x1, y1 = C + math.cos(a1) * ARENA_SAFE_RADIUS, C + math.sin(a1) * ARENA_SAFE_RADIUS
+            pygame.draw.line(ground, (238, 248, 182), (int(x0), int(y0)), (int(x1), int(y1)), 4)
+
+        return ground
+
+    # ------------------------------------------------------------------
+    def update(self, dt: float) -> None:
+        for pr in self.props:
+            if pr.hit_flash > 0:
+                pr.hit_flash = max(0.0, pr.hit_flash - dt)
+            if pr.shake_t > 0:
+                pr.shake_t = max(0.0, pr.shake_t - dt)
+
+    def push_out(self, pos: pygame.Vector2, radius: float, only_solid: bool = True) -> pygame.Vector2:
+        out = pygame.Vector2(pos)
+        for pr in self.props:
+            if not pr.alive or (only_solid and not pr.solid):
+                continue
+            dx = out.x - pr.x
+            dy = out.y - pr.y
+            rr = radius + pr.radius
+            d2 = dx * dx + dy * dy
+            if 1e-6 < d2 < rr * rr:
+                d = math.sqrt(d2)
+                push = (rr - d) / d
+                out.x += dx * push
+                out.y += dy * push
+            elif d2 <= 1e-6:
+                out.x += rr
+        return clamp_to_arena(out, margin=radius)
+
+    # ------------------------------------------------------------------
+    def draw_ground(self, surf: pygame.Surface, camera) -> None:
+        """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир."""
+        sw, sh = surf.get_size()
+        surf.fill((64, 108, 52))
+        # Переводим экранный прямоугольник видимой области в мировые координаты:
+        wx0, wy0 = camera.screen_to_world_xy(0, 0)
+        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+        wya, wyb = min(wy0, wy1), max(wy0, wy1)
+        S = self.ground_cache.get_width()
+        # В кэше мировая точка (wx, wy) лежит в пикселе (wx + ARENA_RADIUS, wy + ARENA_RADIUS):
+        gx0 = int(math.floor(wxa + ARENA_RADIUS))
+        gy0 = int(math.floor(wya + ARENA_RADIUS))
+        gx1 = int(math.ceil(wxb + ARENA_RADIUS))
+        gy1 = int(math.ceil(wyb + ARENA_RADIUS))
+        src_r = pygame.Rect(gx0, gy0, max(1, gx1 - gx0), max(1, gy1 - gy0)).clip(pygame.Rect(0, 0, S, S))
+        if src_r.w <= 0 or src_r.h <= 0:
+            return
+        piece = self.ground_cache.subsurface(src_r)
+        z = camera.zoom
+        # Экранные координаты верхнего левого угла выбранного куска (мировая точка = src_r.left - ARENA_RADIUS):
+        ex, ey = camera.world_to_screen_xy(src_r.left - ARENA_RADIUS, src_r.top - ARENA_RADIUS)
+        dw, dh = max(1, int(math.ceil(src_r.w * z))), max(1, int(math.ceil(src_r.h * z)))
+        if (dw, dh) != piece.get_size():
+            piece = pygame.transform.scale(piece, (dw, dh))
+        surf.blit(piece, (ex, ey))

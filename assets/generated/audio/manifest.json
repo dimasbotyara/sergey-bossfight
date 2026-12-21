@@ -1,0 +1,781 @@
+{
+ "meme_count": 80,
+ "memes": [
+  {
+   "stem": "123444",
+   "source_name": "123444.mp3",
+   "file": "memes/123444.ogg",
+   "rms_db": -20.2,
+   "duration": 1.368,
+   "bytes": 25357
+  },
+  {
+   "stem": "4092-mango-phonk",
+   "source_name": "4092-mango-phonk.mp3",
+   "file": "memes/4092-mango-phonk.ogg",
+   "rms_db": -18.01,
+   "duration": 7.848,
+   "bytes": 104260
+  },
+  {
+   "stem": "a-train-zoom",
+   "source_name": "a-train-zoom.mp3",
+   "file": "memes/a-train-zoom.ogg",
+   "rms_db": -18.54,
+   "duration": 5.826,
+   "bytes": 67763
+  },
+  {
+   "stem": "allah-akbar-sound",
+   "source_name": "allah-akbar-sound.mp3",
+   "file": "memes/allah-akbar-sound.ogg",
+   "rms_db": -20.46,
+   "duration": 4.18,
+   "bytes": 41197
+  },
+  {
+   "stem": "anime-girl-senpai",
+   "source_name": "anime-girl-senpai.mp3",
+   "file": "memes/anime-girl-senpai.ogg",
+   "rms_db": -20.45,
+   "duration": 1.764,
+   "bytes": 21352
+  },
+  {
+   "stem": "are-you-are-you-coming-to-the-tree",
+   "source_name": "are-you-are-you-coming-to-the-tree.mp3",
+   "file": "memes/are-you-are-you-coming-to-the-tree.ogg",
+   "rms_db": -18.01,
+   "duration": 14.054,
+   "bytes": 173969
+  },
+  {
+   "stem": "aura-of-letter-t",
+   "source_name": "aura-of-letter-t.mp3",
+   "file": "memes/aura-of-letter-t.ogg",
+   "rms_db": -18.04,
+   "duration": 18.404,
+   "bytes": 183992
+  },
+  {
+   "stem": "aura-phonk",
+   "source_name": "aura-phonk.mp3",
+   "file": "memes/aura-phonk.ogg",
+   "rms_db": -18.03,
+   "duration": 28.189,
+   "bytes": 241458
+  },
+  {
+   "stem": "auraa",
+   "source_name": "auraa.mp3",
+   "file": "memes/auraa.ogg",
+   "rms_db": -18.05,
+   "duration": 12.84,
+   "bytes": 166798
+  },
+  {
+   "stem": "bark-fart_XRsy1HE",
+   "source_name": "bark-fart_XRsy1HE.mp3",
+   "file": "memes/bark-fart_XRsy1HE.ogg",
+   "rms_db": -18.07,
+   "duration": 1.22,
+   "bytes": 16622
+  },
+  {
+   "stem": "bystree-melstroi",
+   "source_name": "bystree-melstroi.mp3",
+   "file": "memes/bystree-melstroi.ogg",
+   "rms_db": -21.76,
+   "duration": 4.672,
+   "bytes": 22142
+  },
+  {
+   "stem": "correct",
+   "source_name": "correct.mp3",
+   "file": "memes/correct.ogg",
+   "rms_db": -17.95,
+   "duration": 1.272,
+   "bytes": 16386
+  },
+  {
+   "stem": "death-note-light-yagami-is-sus",
+   "source_name": "death-note-light-yagami-is-sus.mp3",
+   "file": "memes/death-note-light-yagami-is-sus.ogg",
+   "rms_db": -18.0,
+   "duration": 4.317,
+   "bytes": 50928
+  },
+  {
+   "stem": "deko-ono-ne-regaet",
+   "source_name": "deko-ono-ne-regaet.mp3",
+   "file": "memes/deko-ono-ne-regaet.ogg",
+   "rms_db": -18.08,
+   "duration": 6.844,
+   "bytes": 86749
+  },
+  {
+   "stem": "diadia-zloi1",
+   "source_name": "diadia-zloi1.mp3",
+   "file": "memes/diadia-zloi1.ogg",
+   "rms_db": -18.04,
+   "duration": 14.489,
+   "bytes": 156488
+  },
+  {
+   "stem": "domoi-uolter",
+   "source_name": "domoi-uolter.mp3",
+   "file": "memes/domoi-uolter.ogg",
+   "rms_db": -18.08,
+   "duration": 11.656,
+   "bytes": 108994
+  },
+  {
+   "stem": "donat-busamu-zadonatili",
+   "source_name": "donat-busamu-zadonatili.mp3",
+   "file": "memes/donat-busamu-zadonatili.ogg",
+   "rms_db": -18.04,
+   "duration": 9.643,
+   "bytes": 101584
+  },
+  {
+   "stem": "dota-2-game-ready-sound-youtube1",
+   "source_name": "dota-2-game-ready-sound-youtube1.mp3",
+   "file": "memes/dota-2-game-ready-sound-youtube1.ogg",
+   "rms_db": -18.09,
+   "duration": 5.147,
+   "bytes": 71590
+  },
+  {
+   "stem": "eee-animeshnik",
+   "source_name": "eee-animeshnik.mp3",
+   "file": "memes/eee-animeshnik.ogg",
+   "rms_db": -16.76,
+   "duration": 13.794,
+   "bytes": 153296
+  },
+  {
+   "stem": "eshchio-raz-pozvonish-ubiu-nafek",
+   "source_name": "eshchio-raz-pozvonish-ubiu-nafek.mp3",
+   "file": "memes/eshchio-raz-pozvonish-ubiu-nafek.ogg",
+   "rms_db": -18.13,
+   "duration": 9.985,
+   "bytes": 105340
+  },
+  {
+   "stem": "eto-zhe-mango",
+   "source_name": "eto-zhe-mango.mp3",
+   "file": "memes/eto-zhe-mango.ogg",
+   "rms_db": -17.99,
+   "duration": 1.556,
+   "bytes": 23273
+  },
+  {
+   "stem": "griffiny-poshla_8QOyXrN",
+   "source_name": "griffiny-poshla_8QOyXrN.mp3",
+   "file": "memes/griffiny-poshla_8QOyXrN.ogg",
+   "rms_db": -18.1,
+   "duration": 0.933,
+   "bytes": 13825
+  },
+  {
+   "stem": "i-just-hit-the-jackpot",
+   "source_name": "i-just-hit-the-jackpot.mp3",
+   "file": "memes/i-just-hit-the-jackpot.ogg",
+   "rms_db": -17.41,
+   "duration": 16.953,
+   "bytes": 232847
+  },
+  {
+   "stem": "izvini-no-net",
+   "source_name": "izvini-no-net.mp3",
+   "file": "memes/izvini-no-net.ogg",
+   "rms_db": -20.42,
+   "duration": 1.119,
+   "bytes": 12460
+  },
+  {
+   "stem": "k-vam-letit-raketa-a-train-bez-nachalo",
+   "source_name": "k-vam-letit-raketa-a-train-bez-nachalo.mp3",
+   "file": "memes/k-vam-letit-raketa-a-train-bez-nachalo.ogg",
+   "rms_db": -18.11,
+   "duration": 4.453,
+   "bytes": 51164
+  },
+  {
+   "stem": "kazino",
+   "source_name": "kazino.mp3",
+   "file": "memes/kazino.ogg",
+   "rms_db": -18.02,
+   "duration": 8.461,
+   "bytes": 109290
+  },
+  {
+   "stem": "kul-geims-materitsia",
+   "source_name": "kul-geims-materitsia.mp3",
+   "file": "memes/kul-geims-materitsia.ogg",
+   "rms_db": -18.08,
+   "duration": 10.449,
+   "bytes": 108114
+  },
+  {
+   "stem": "low-cortisol-song",
+   "source_name": "low-cortisol-song.mp3",
+   "file": "memes/low-cortisol-song.ogg",
+   "rms_db": -18.06,
+   "duration": 13.032,
+   "bytes": 174361
+  },
+  {
+   "stem": "message_2",
+   "source_name": "message_2.mp3",
+   "file": "memes/message_2.ogg",
+   "rms_db": -17.95,
+   "duration": 0.781,
+   "bytes": 11372
+  },
+  {
+   "stem": "mimimi-clash-royale",
+   "source_name": "mimimi-clash-royale.mp3",
+   "file": "memes/mimimi-clash-royale.ogg",
+   "rms_db": -18.15,
+   "duration": 3.762,
+   "bytes": 45943
+  },
+  {
+   "stem": "minecraft-critical-hit",
+   "source_name": "minecraft-critical-hit.mp3",
+   "file": "memes/minecraft-critical-hit.ogg",
+   "rms_db": -18.43,
+   "duration": 0.903,
+   "bytes": 10851
+  },
+  {
+   "stem": "minuta-poshla_LeSDguC",
+   "source_name": "minuta-poshla_LeSDguC.mp3",
+   "file": "memes/minuta-poshla_LeSDguC.ogg",
+   "rms_db": -18.12,
+   "duration": 5.526,
+   "bytes": 60021
+  },
+  {
+   "stem": "mommy-asmr",
+   "source_name": "mommy-asmr.mp3",
+   "file": "memes/mommy-asmr.ogg",
+   "rms_db": -18.01,
+   "duration": 14.627,
+   "bytes": 152248
+  },
+  {
+   "stem": "mouse-click-sound",
+   "source_name": "mouse-click-sound.mp3",
+   "file": "memes/mouse-click-sound.ogg",
+   "rms_db": -32.35,
+   "duration": 3.065,
+   "bytes": 8424
+  },
+  {
+   "stem": "nepravilnyi-otvet",
+   "source_name": "nepravilnyi-otvet.mp3",
+   "file": "memes/nepravilnyi-otvet.ogg",
+   "rms_db": -18.02,
+   "duration": 2.849,
+   "bytes": 27153
+  },
+  {
+   "stem": "net-idi-na",
+   "source_name": "net-idi-na.mp3",
+   "file": "memes/net-idi-na.ogg",
+   "rms_db": -18.03,
+   "duration": 1.386,
+   "bytes": 23676
+  },
+  {
+   "stem": "nya_ZtXOXLx",
+   "source_name": "nya_ZtXOXLx.mp3",
+   "file": "memes/nya_ZtXOXLx.ogg",
+   "rms_db": -20.52,
+   "duration": 0.835,
+   "bytes": 12096
+  },
+  {
+   "stem": "o-bratik-ty-che-tozhe-zdes-litvin",
+   "source_name": "o-bratik-ty-che-tozhe-zdes-litvin.mp3",
+   "file": "memes/o-bratik-ty-che-tozhe-zdes-litvin.ogg",
+   "rms_db": -18.0,
+   "duration": 7.082,
+   "bytes": 72950
+  },
+  {
+   "stem": "otdai-mkashku-syn-khuini",
+   "source_name": "otdai-mkashku-syn-khuini.mp3",
+   "file": "memes/otdai-mkashku-syn-khuini.ogg",
+   "rms_db": -18.03,
+   "duration": 13.375,
+   "bytes": 127586
+  },
+  {
+   "stem": "parry-ultrakill",
+   "source_name": "parry-ultrakill.mp3",
+   "file": "memes/parry-ultrakill.ogg",
+   "rms_db": -18.34,
+   "duration": 0.705,
+   "bytes": 11517
+  },
+  {
+   "stem": "patriot-slushaet",
+   "source_name": "patriot-slushaet.mp3",
+   "file": "memes/patriot-slushaet.ogg",
+   "rms_db": -18.47,
+   "duration": 6.184,
+   "bytes": 78886
+  },
+  {
+   "stem": "patsany-trevoga-ded-sbezhal",
+   "source_name": "patsany-trevoga-ded-sbezhal.mp3",
+   "file": "memes/patsany-trevoga-ded-sbezhal.ogg",
+   "rms_db": -18.05,
+   "duration": 8.02,
+   "bytes": 82364
+  },
+  {
+   "stem": "perdezh-dlia-prankov-memnyi",
+   "source_name": "perdezh-dlia-prankov-memnyi.mp3",
+   "file": "memes/perdezh-dlia-prankov-memnyi.ogg",
+   "rms_db": -20.49,
+   "duration": 1.149,
+   "bytes": 10560
+  },
+  {
+   "stem": "perdezh_YQ5l54B",
+   "source_name": "perdezh_YQ5l54B.mp3",
+   "file": "memes/perdezh_YQ5l54B.ogg",
+   "rms_db": -20.39,
+   "duration": 0.31,
+   "bytes": 7323
+  },
+  {
+   "stem": "phqi4nmu",
+   "source_name": "phqi4nmu.mp3",
+   "file": "memes/phqi4nmu.ogg",
+   "rms_db": -17.98,
+   "duration": 1.046,
+   "bytes": 15077
+  },
+  {
+   "stem": "poshla-na-griaznaia-shl-a",
+   "source_name": "poshla-na-griaznaia-shl-a.mp3",
+   "file": "memes/poshla-na-griaznaia-shl-a.ogg",
+   "rms_db": -18.03,
+   "duration": 2.873,
+   "bytes": 31639
+  },
+  {
+   "stem": "privet-eto-navalnyi_AOBqcAS",
+   "source_name": "privet-eto-navalnyi_AOBqcAS.mp3",
+   "file": "memes/privet-eto-navalnyi_AOBqcAS.ogg",
+   "rms_db": -18.09,
+   "duration": 11.546,
+   "bytes": 153994
+  },
+  {
+   "stem": "re-zero-return-by-death_aevTUGH",
+   "source_name": "re-zero-return-by-death_aevTUGH.mp3",
+   "file": "memes/re-zero-return-by-death_aevTUGH.ogg",
+   "rms_db": -18.62,
+   "duration": 11.495,
+   "bytes": 158076
+  },
+  {
+   "stem": "rebiata-my-razgoniaemsia",
+   "source_name": "rebiata-my-razgoniaemsia.mp3",
+   "file": "memes/rebiata-my-razgoniaemsia.ogg",
+   "rms_db": -18.01,
+   "duration": 17.022,
+   "bytes": 184850
+  },
+  {
+   "stem": "repo-hansman-2",
+   "source_name": "repo-hansman-2.mp3",
+   "file": "memes/repo-hansman-2.ogg",
+   "rms_db": -18.02,
+   "duration": 1.2,
+   "bytes": 16148
+  },
+  {
+   "stem": "rezultaty-po-zaprosu-robloks",
+   "source_name": "rezultaty-po-zaprosu-robloks.mp3",
+   "file": "memes/rezultaty-po-zaprosu-robloks.ogg",
+   "rms_db": -18.02,
+   "duration": 10.379,
+   "bytes": 80151
+  },
+  {
+   "stem": "roblox-death-sound_1",
+   "source_name": "roblox-death-sound_1.mp3",
+   "file": "memes/roblox-death-sound_1.ogg",
+   "rms_db": -17.98,
+   "duration": 0.997,
+   "bytes": 8663
+  },
+  {
+   "stem": "s-pisiunom-blin-poigrai",
+   "source_name": "s-pisiunom-blin-poigrai.mp3",
+   "file": "memes/s-pisiunom-blin-poigrai.ogg",
+   "rms_db": -18.01,
+   "duration": 1.817,
+   "bytes": 21536
+  },
+  {
+   "stem": "saliut-eblany-batia-doma-billy-butcher-i-the-boys",
+   "source_name": "saliut-eblany-batia-doma-billy-butcher-i-the-boys.mp3",
+   "file": "memes/saliut-eblany-batia-doma-billy-butcher-i-the-boys.ogg",
+   "rms_db": -18.18,
+   "duration": 6.191,
+   "bytes": 71284
+  },
+  {
+   "stem": "sasha-tania-smeshnoi-zvuk",
+   "source_name": "sasha-tania-smeshnoi-zvuk.mp3",
+   "file": "memes/sasha-tania-smeshnoi-zvuk.ogg",
+   "rms_db": -18.27,
+   "duration": 5.695,
+   "bytes": 60560
+  },
+  {
+   "stem": "segodnia-prazdnik",
+   "source_name": "segodnia-prazdnik.mp3",
+   "file": "memes/segodnia-prazdnik.ogg",
+   "rms_db": -18.03,
+   "duration": 8.409,
+   "bytes": 109826
+  },
+  {
+   "stem": "smekhuiatina",
+   "source_name": "smekhuiatina.mp3",
+   "file": "memes/smekhuiatina.ogg",
+   "rms_db": -18.04,
+   "duration": 15.049,
+   "bytes": 138786
+  },
+  {
+   "stem": "social-credit-music",
+   "source_name": "social-credit-music.mp3",
+   "file": "memes/social-credit-music.ogg",
+   "rms_db": -18.08,
+   "duration": 20.654,
+   "bytes": 289053
+  },
+  {
+   "stem": "social-credit_751J4TV",
+   "source_name": "social-credit_751J4TV.mp3",
+   "file": "memes/social-credit_751J4TV.ogg",
+   "rms_db": -18.02,
+   "duration": 18.784,
+   "bytes": 253643
+  },
+  {
+   "stem": "sqeeling-pig",
+   "source_name": "sqeeling-pig.mp3",
+   "file": "memes/sqeeling-pig.ogg",
+   "rms_db": -18.14,
+   "duration": 9.691,
+   "bytes": 103127
+  },
+  {
+   "stem": "subo-pesnia",
+   "source_name": "subo-pesnia.mp3",
+   "file": "memes/subo-pesnia.ogg",
+   "rms_db": -18.01,
+   "duration": 9.405,
+   "bytes": 127039
+  },
+  {
+   "stem": "taksi",
+   "source_name": "taksi.mp3",
+   "file": "memes/taksi.ogg",
+   "rms_db": -18.14,
+   "duration": 1.738,
+   "bytes": 23203
+  },
+  {
+   "stem": "tatata-sakhur",
+   "source_name": "tatata-sakhur.mp3",
+   "file": "memes/tatata-sakhur.ogg",
+   "rms_db": -18.01,
+   "duration": 27.286,
+   "bytes": 254065
+  },
+  {
+   "stem": "tiomnaia-noch",
+   "source_name": "tiomnaia-noch.mp3",
+   "file": "memes/tiomnaia-noch.ogg",
+   "rms_db": -18.03,
+   "duration": 31.23,
+   "bytes": 311910
+  },
+  {
+   "stem": "tmp_7901-951678082",
+   "source_name": "tmp_7901-951678082.mp3",
+   "file": "memes/tmp_7901-951678082.ogg",
+   "rms_db": -18.07,
+   "duration": 0.981,
+   "bytes": 10553
+  },
+  {
+   "stem": "tvoei-seme-uzhe-pizdets-billi-butcher",
+   "source_name": "tvoei-seme-uzhe-pizdets-billi-butcher.mp3",
+   "file": "memes/tvoei-seme-uzhe-pizdets-billi-butcher.ogg",
+   "rms_db": -18.24,
+   "duration": 22.126,
+   "bytes": 218389
+  },
+  {
+   "stem": "ty-klubnika-ia-klubnika-kak-mog-roditsia-banan",
+   "source_name": "ty-klubnika-ia-klubnika-kak-mog-roditsia-banan.mp3",
+   "file": "memes/ty-klubnika-ia-klubnika-kak-mog-roditsia-banan.ogg",
+   "rms_db": -18.05,
+   "duration": 17.713,
+   "bytes": 214026
+  },
+  {
+   "stem": "u-muzhlan-net-prav_846j1U4",
+   "source_name": "u-muzhlan-net-prav_846j1U4.mp3",
+   "file": "memes/u-muzhlan-net-prav_846j1U4.ogg",
+   "rms_db": -18.01,
+   "duration": 10.91,
+   "bytes": 102542
+  },
+  {
+   "stem": "vash-syn-smotrit-por",
+   "source_name": "vash-syn-smotrit-por.mp3",
+   "file": "memes/vash-syn-smotrit-por.ogg",
+   "rms_db": -18.14,
+   "duration": 6.548,
+   "bytes": 53899
+  },
+  {
+   "stem": "vash-syn-smotrit-sirena",
+   "source_name": "vash-syn-smotrit-sirena.mp3",
+   "file": "memes/vash-syn-smotrit-sirena.ogg",
+   "rms_db": -19.71,
+   "duration": 5.728,
+   "bytes": 58280
+  },
+  {
+   "stem": "vchera-moia-mne-vozrazit-reshila",
+   "source_name": "vchera-moia-mne-vozrazit-reshila.mp3",
+   "file": "memes/vchera-moia-mne-vozrazit-reshila.ogg",
+   "rms_db": -18.01,
+   "duration": 14.771,
+   "bytes": 151311
+  },
+  {
+   "stem": "vhs-noise",
+   "source_name": "vhs-noise.mp3",
+   "file": "memes/vhs-noise.ogg",
+   "rms_db": -18.11,
+   "duration": 16.359,
+   "bytes": 221522
+  },
+  {
+   "stem": "vozdukh",
+   "source_name": "vozdukh.mp3",
+   "file": "memes/vozdukh.ogg",
+   "rms_db": -18.12,
+   "duration": 13.121,
+   "bytes": 124372
+  },
+  {
+   "stem": "vystrel-glock-17-cs-go-shoot-glock-17-cs-go",
+   "source_name": "vystrel-glock-17-cs-go-shoot-glock-17-cs-go.mp3",
+   "file": "memes/vystrel-glock-17-cs-go-shoot-glock-17-cs-go.ogg",
+   "rms_db": -18.15,
+   "duration": 1.109,
+   "bytes": 17468
+  },
+  {
+   "stem": "wet-fart_1",
+   "source_name": "wet-fart_1.mp3",
+   "file": "memes/wet-fart_1.ogg",
+   "rms_db": -18.37,
+   "duration": 1.681,
+   "bytes": 20173
+  },
+  {
+   "stem": "y2mate_VKI8qDn",
+   "source_name": "y2mate_VKI8qDn.mp3",
+   "file": "memes/y2mate_VKI8qDn.ogg",
+   "rms_db": -18.56,
+   "duration": 1.161,
+   "bytes": 15735
+  },
+  {
+   "stem": "yyy-standof-2-govno",
+   "source_name": "yyy-standof-2-govno.mp3",
+   "file": "memes/yyy-standof-2-govno.ogg",
+   "rms_db": -16.98,
+   "duration": 19.852,
+   "bytes": 204716
+  },
+  {
+   "stem": "zvuk-orla",
+   "source_name": "zvuk-orla.mp3",
+   "file": "memes/zvuk-orla.ogg",
+   "rms_db": -18.26,
+   "duration": 5.878,
+   "bytes": 70791
+  },
+  {
+   "stem": "zvuk-udara-po-metalu",
+   "source_name": "zvuk-udara-po-metalu.mp3",
+   "file": "memes/zvuk-udara-po-metalu.ogg",
+   "rms_db": -18.33,
+   "duration": 4.127,
+   "bytes": 43685
+  },
+  {
+   "stem": "zvuki-demokratii",
+   "source_name": "zvuki-demokratii.mp3",
+   "file": "memes/zvuki-demokratii.ogg",
+   "rms_db": -18.2,
+   "duration": 20.029,
+   "bytes": 250210
+  }
+ ],
+ "clips": {
+  "death_zvuk_udara": {
+   "file": "clips/death_zvuk_udara.ogg",
+   "source": "zvuk-udara-po-metalu.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.18,
+   "duration": 0.917,
+   "bytes": 13200
+  },
+  "death_roblox": {
+   "file": "clips/death_roblox.ogg",
+   "source": "roblox-death-sound_1.mp3",
+   "source_start": 0.45,
+   "rms_db": -18.01,
+   "duration": 0.427,
+   "bytes": 7991
+  },
+  "death_tmp": {
+   "file": "clips/death_tmp.ogg",
+   "source": "tmp_7901-951678082.mp3",
+   "source_start": 0.29,
+   "rms_db": -18.26,
+   "duration": 0.627,
+   "bytes": 9891
+  },
+  "disapp_pepsi": {
+   "file": "clips/disapp_pepsi.ogg",
+   "source": "s-pisiunom-blin-poigrai.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.01,
+   "duration": 1.817,
+   "bytes": 21536
+  },
+  "disapp_mimimi": {
+   "file": "clips/disapp_mimimi.ogg",
+   "source": "mimimi-clash-royale.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.14,
+   "duration": 3.6,
+   "bytes": 44385
+  },
+  "disapp_domoi": {
+   "file": "clips/disapp_domoi.ogg",
+   "source": "domoi-uolter.mp3",
+   "source_start": 9.0,
+   "rms_db": -18.18,
+   "duration": 2.656,
+   "bytes": 28188
+  },
+  "vhs_loop": {
+   "file": "clips/vhs_loop.ogg",
+   "source": "vhs-noise.mp3",
+   "source_start": 0.0,
+   "rms_db": -43.11,
+   "duration": 8.0,
+   "bytes": 104610
+  },
+  "saliut": {
+   "file": "clips/saliut.ogg",
+   "source": "saliut-eblany-batia-doma-billy-butcher-i-the-boys.mp3",
+   "source_start": 2.18,
+   "rms_db": -17.3,
+   "duration": 1.24,
+   "bytes": 16778
+  },
+  "rezero": {
+   "file": "clips/rezero.ogg",
+   "source": "re-zero-return-by-death_aevTUGH.mp3",
+   "source_start": 0.0,
+   "rms_db": -20.3,
+   "duration": 11.495,
+   "bytes": 156510
+  },
+  "air_raid_hymn": {
+   "file": "clips/air_raid_hymn.ogg",
+   "source": "zvuki-demokratii.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.2,
+   "duration": 20.029,
+   "bytes": 249937
+  },
+  "rocket_siren": {
+   "file": "clips/rocket_siren.ogg",
+   "source": "k-vam-letit-raketa-a-train-bez-nachalo.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.11,
+   "duration": 4.453,
+   "bytes": 51048
+  }
+ },
+ "music": {
+  "demons_shot": "music/demons_shot.ogg",
+  "demons_shot_duration": 255.28,
+  "fireflies": "music/fireflies.ogg",
+  "fireflies_duration": 198.0,
+  "menu_sketchbook_original": "assets/mainmenu/Sketchbook 2024-08-01_EXTENDED.ogg"
+ },
+ "synth": {
+  "expl_frag": "synth/expl_frag.ogg",
+  "expl_tnt": "synth/expl_tnt.ogg",
+  "expl_cluster": "synth/expl_cluster.ogg",
+  "expl_phosphor": "synth/expl_phosphor.ogg",
+  "expl_mega": "synth/expl_mega.ogg",
+  "expl_pop": "synth/expl_pop.ogg",
+  "laser_blue": "synth/laser_blue.ogg",
+  "laser_pink": "synth/laser_pink.ogg",
+  "ui_click": "synth/ui_click.ogg",
+  "ui_hover": "synth/ui_hover.ogg",
+  "ui_back": "synth/ui_back.ogg",
+  "ui_toggle": "synth/ui_toggle.ogg",
+  "ui_tab": "synth/ui_tab.ogg",
+  "ui_error": "synth/ui_error.ogg",
+  "shot_mana": "synth/shot_mana.ogg",
+  "shot_heart": "synth/shot_heart.ogg",
+  "slash": "synth/slash.ogg",
+  "dash": "synth/dash.ogg",
+  "hit_mana": "synth/hit_mana.ogg",
+  "hit_crit": "synth/hit_crit.ogg",
+  "clink": "synth/clink.ogg",
+  "shatter": "synth/shatter.ogg",
+  "cork": "synth/cork.ogg",
+  "potion": "synth/potion.ogg",
+  "shield": "synth/shield.ogg",
+  "shield_break": "synth/shield_break.ogg",
+  "teleport": "synth/teleport.ogg",
+  "sonic_boom": "synth/sonic_boom.ogg",
+  "achievement": "synth/achievement.ogg",
+  "hurt": "synth/hurt.ogg",
+  "voice_a": "synth/voice_a.ogg",
+  "voice_b": "synth/voice_b.ogg",
+  "voice_low": "synth/voice_low.ogg",
+  "bomb_tick": "synth/bomb_tick.ogg",
+  "warn_beep": "synth/warn_beep.ogg",
+  "parry_ping": "synth/parry_ping.ogg",
+  "puddle_splat": "synth/puddle_splat.ogg"
+ }
+}

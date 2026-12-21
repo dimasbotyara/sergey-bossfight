@@ -221,3 +221,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Godot мета-файлы импорта (в этой pygame-игре не нужны)
+*.import
+
+# Локальные данные игры и скриншоты
+saves/
+screenshots/
+*.ogg.cache
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

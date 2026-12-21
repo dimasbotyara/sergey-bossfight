@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ОФЛАЙН подготовка аудио и видео для игры «Сергей Ведешкин — босс».
+
+Запуск ТОЛЬКО через `.venv/bin/python tools/prepare_assets.py` (Pillow / numpy /
+imageio-ffmpeg разрешены ТОЛЬКО на этапе подготовки — игра сама их не импортирует и не запускает!).
+
+Что делает:
+1. Все `.mp3` из `assets/memes/` (80 шт.) -> `assets/generated/audio/memes/<stem>.ogg`
+   с нормализацией до RMS ~ -18 dBFS и soft limiter (без картинок cover-art `-vn -map 0:a:0`, libvorbis).
+2. Специальные срезы звуков по ТЗ смерти/победы/Re:Zero/VHS/гимна авианалёта/ракеты ->
+   `assets/generated/audio/clips/*.ogg` (см. таблицу `CLIPS_SPEC` ниже). Файл `vhs_loop.ogg`
+   нормализуется ровно до -43 dBFS; `rezero.ogg` идёт с 0-й секунды файла.
+3. Музыка:
+   - `assets/drunk-woman/DEMON'S-SHOT.mp3` -> `assets/generated/audio/music/demons_shot.ogg`
+     (полная длительность 255.28 с, без cover-art, для точного `music.play(start=...)` по дропам);
+   - `assets/fireflies_all_over_the_sky.wav` (37 МБ!) -> `assets/generated/audio/music/fireflies.ogg`
+     (~2 МБ OGG — игра не молотит гигабайты PCM при загрузке).
+   - Фоновая тема меню `Sketchbook 2024-08-01_EXTENDED.ogg` уже в формате `.ogg` — игра берёт её напрямую из `assets/mainmenu/`.
+4. Синтезированные эффекты из `game.audio.synth` -> заранее отрисованные `.ogg` файлы в
+   `assets/generated/audio/synth/` (чтобы в рантайме звуки грузились за миллисекунды через `Sound` на `Channel`).
+5. Все 9 видео -> покадровые потоки готовых JPEG кадров (`assets/generated/videos/frames/<vid>.bin`,
+   12 fps, высота ~256 px, размер кадра и смещения/длины каждого кадра записаны в `manifest.json`)
+   + аудиодорожки в `.ogg` (`assets/generated/videos/audio/<vid>.ogg`) для видео, у которых звук ЕСТЬ.
+   `homelander-laugh.mp4` строго `audio: null` (в рантайме играет без звука). `friend-vlad/z.mp4`
+   помечен `loud: true` и закодирован в `.ogg` БЕЗ убавления громкости — он задуман очень громким.
+
+Оригиналы в `assets/` НЕ удаляются и НЕ перезаписываются.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as futures
+import io
+import json
+import math
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import imageio_ffmpeg
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+OUT = ROOT / "assets" / "generated"
+OUT_AUDIO = OUT / "audio"
+OUT_MEMES = OUT_AUDIO / "memes"
+OUT_CLIPS = OUT_AUDIO / "clips"
+OUT_MUSIC = OUT_AUDIO / "music"
+OUT_SYNTH = OUT_AUDIO / "synth"
+OUT_VIDEO = OUT / "videos"
+OUT_VFRAMES = OUT_VIDEO / "frames"
+OUT_VAUDIO = OUT_VIDEO / "audio"
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def _run(cmd: list[str], input_bytes: bytes | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, input=input_bytes, capture_output=True, timeout=timeout)
+    if r.returncode != 0:
+        tail = r.stderr.decode("utf-8", "replace")[-900:]
+        raise RuntimeError(f"ffmpeg failed (code {r.returncode}):\n{' '.join(cmd[:10])}\n{tail}")
+    return r
+
+
+def decode_pcm_mono(path_or_bytes, sr: int = 8000, seek: float | None = None, duration: float | None = None) -> np.ndarray:
+    """Возвращает mono float32 PCM в [-1, 1] среза (через точный аудиофильтр atrim)."""
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-vn"]
+    is_file = not isinstance(path_or_bytes, (bytes, bytearray))
+    af: list[str] = []
+    if seek is not None or (duration is not None and duration > 0):
+        st = float(seek or 0.0)
+        en = (st + float(duration)) if (duration is not None and duration > 0) else (st + 36000.0)
+        af.append(f"atrim=start={st:.5f}:end={en:.5f},asetpts=PTS-STARTPTS")
+    if is_file:
+        cmd += ["-i", str(path_or_bytes)]
+    else:
+        cmd += ["-f", "ogg", "-i", "pipe:0"]
+    if af:
+        cmd += ["-af", ",".join(af)]
+    cmd += ["-map", "0:a:0", "-ac", "1", "-ar", str(sr), "-f", "s16le", "pipe:1"]
+    r = subprocess.run(cmd, input=None if is_file else bytes(path_or_bytes), capture_output=True, timeout=180)
+    if r.returncode != 0:
+        return np.zeros(1, dtype=np.float32)
+    return np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def rms_db(arr: np.ndarray) -> float:
+    if arr.size == 0:
+        return -80.0
+    val = float(np.sqrt(np.mean(arr.astype(np.float64) ** 2) + 1e-12))
+    return 20.0 * math.log10(max(val, 1e-6))
+
+
+def encode_ogg(
+    src: Path | None,
+    dst: Path,
+    *,
+    target_db: float | None = -18.0,
+    start: float = 0.0,
+    duration: float = 0.0,
+    fade_out: float = 0.0,
+    volume: float | None = None,
+    keep_volume_exact: bool = False,
+    q: str = "3",
+) -> dict:
+    """Кодирует в `.ogg` (libvorbis, без cover art `-vn -map 0:a:0`) с срезом через `atrim`.
+
+    Срез делается внутри `-af` (`atrim` + `asetpts=PTS-STARTPTS`) — это даёт покадрово точную
+    секунду начала (например строго 9.0 с у `domoi`) без сюрпризов MP3-таймстампов.
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    clip_af: list[str] = []
+    if start > 0.0 or duration > 0.0:
+        st = float(start)
+        en = (st + float(duration)) if duration > 0.0 else (st + 36000.0)
+        clip_af.append(f"atrim=start={st:.5f}:end={en:.5f},asetpts=PTS-STARTPTS")
+
+    norm_af: list[str] = []
+    if not keep_volume_exact and volume is None:
+        pcm = decode_pcm_mono(src, sr=8000, seek=start if (start > 0 or duration > 0) else None, duration=duration if duration > 0 else None)
+        measured_db = rms_db(pcm)
+        gain_db = (target_db if target_db is not None else -18.0) - measured_db
+        gain_db = max(-45.0, min(48.0, gain_db))
+        norm_af.append(f"volume={gain_db:.3f}dB")
+        norm_af.append("alimiter=limit=0.93:level=false:attack=3:release=60")
+    elif volume is not None:
+        norm_af.append(f"volume={max(0.0, float(volume)):.4f}")
+
+    fade_af: list[str] = []
+    real_dur = duration
+    if real_dur <= 0.0:
+        full_pcm = decode_pcm_mono(src, sr=8000)
+        real_dur = max(0.05, float(full_pcm.size) / 8000.0 - float(start))
+    if fade_out > 0.0:
+        st = max(0.0, real_dur - fade_out)
+        fade_af.append(f"afade=t=out:st={st:.3f}:d={fade_out:.3f}")
+
+    def run_pass(gain_bonus: float) -> None:
+        af_all = list(clip_af)
+        if gain_bonus != 0.0:
+            af_all.append(f"volume={gain_bonus:.3f}dB")
+        af_all += norm_af + fade_af
+        cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-vn", "-map", "0:a:0"]
+        if af_all:
+            cmd += ["-af", ",".join(af_all)]
+        cmd += ["-ar", "44100", "-ac", "2", "-c:a", "libvorbis", "-q:a", q, str(dst)]
+        _run(cmd)
+
+    run_pass(0.0)
+    out_pcm = decode_pcm_mono(dst, sr=8000)
+    real_db = rms_db(out_pcm)
+    dur = float(out_pcm.size) / 8000.0
+
+    # Точный добивающий проход по факту готового `.ogg` (например чтобы vhs_loop был ровно -43.0 dBFS)
+    if not keep_volume_exact and target_db is not None and abs(real_db - target_db) > 0.5:
+        run_pass(target_db - real_db)
+        out_pcm = decode_pcm_mono(dst, sr=8000)
+        real_db = rms_db(out_pcm)
+        dur = float(out_pcm.size) / 8000.0
+
+    return {"rms_db": round(real_db, 2), "duration": round(dur, 3), "bytes": dst.stat().st_size}
+
+
+# ---------------------------------------------------------------------------
+# 1. Все мемы из assets/memes/ -> .ogg
+# ---------------------------------------------------------------------------
+def process_memes() -> list[dict]:
+    OUT_MEMES.mkdir(parents=True, exist_ok=True)
+    files = sorted((ROOT / "assets" / "memes").glob("*.mp3"), key=lambda p: p.name.lower())
+    print(f"[audio/memes] Нормализуем {len(files)} мемов в .ogg (~ -18 dBFS)...")
+
+    def work(p: Path) -> dict:
+        dst = OUT_MEMES / f"{p.stem}.ogg"
+        info = encode_ogg(p, dst, target_db=-18.0, q="3")
+        return {"stem": p.stem, "source_name": p.name, "file": f"memes/{dst.name}", **info}
+
+    results: list[dict] = []
+    with futures.ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {ex.submit(work, p): p for p in files}
+        for i, fut in enumerate(futures.as_completed(futs), 1):
+            info = fut.result()
+            results.append(info)
+            if i % 20 == 0 or i == len(files):
+                print(f"  ... {i}/{len(files)} мемов готово")
+    results.sort(key=lambda d: d["stem"].lower())
+    return results
+
+
+# ---------------------------------------------------------------------------
+# 2. Специальные срезы под таймлайн смерти / Retry / геймплей
+# ---------------------------------------------------------------------------
+# (ключ, исходник mp3 в assets/memes (glob-паттерн), старт_сек, длительность_сек (0=до конца),
+#  целевой RMS dBFS (None = не нормализовать), fade_out_sec, extra_kwargs)
+CLIPS_SPEC = [
+    ("death_zvuk_udara", "zvuk-udara-po-metalu.mp3", 0.0, 0.92, -18.0, 0.07),
+    ("death_roblox", "roblox-death-sound_1.mp3", 0.45, 0.43, -18.0, 0.04),
+    ("death_tmp", "tmp_7901-951678082.mp3", 0.29, 0.63, -18.0, 0.05),
+    ("disapp_pepsi", "s-pisiunom-blin-poigrai.mp3", 0.0, 0.0, -18.0, 0.0),
+    ("disapp_mimimi", "mimimi-clash-royale.mp3", 0.0, 3.6, -18.0, 0.22),
+    ("disapp_domoi", "domoi-uolter.mp3", 9.0, 0.0, -18.0, 0.08),  # С 9-й секунды до конца!
+    ("vhs_loop", "vhs-noise.mp3", 0.0, 8.0, -43.0, 0.0),           # Ровно -43 dBFS!
+    ("saliut", "saliut-eblany-batia-doma-billy-butcher-i-the-boys.mp3", 2.18, 1.24, -17.0, 0.12),
+    ("rezero", "re-zero-return-by-death_aevTUGH.mp3", 0.0, 0.0, -20.0, 0.0),  # С 0-й секунды!
+    ("air_raid_hymn", "zvuki-demokratii.mp3", 0.0, 0.0, -18.0, 0.2),
+    ("rocket_siren", "k-vam-letit-raketa-a-train-bez-nachalo.mp3", 0.0, 0.0, -18.0, 0.08),
+]
+
+
+def process_clips() -> dict[str, dict]:
+    OUT_CLIPS.mkdir(parents=True, exist_ok=True)
+    out: dict[str, dict] = {}
+    for key, pat, st, dur, tdb, fo in CLIPS_SPEC:
+        found = list((ROOT / "assets" / "memes").glob(pat))
+        if not found:
+            raise FileNotFoundError(f"Не найден исходник для клипа {key}: {pat}")
+        src = found[0]
+        dst = OUT_CLIPS / f"{key}.ogg"
+        info = encode_ogg(src, dst, target_db=tdb, start=st, duration=dur, fade_out=fo, q="3")
+        out[key] = {"file": f"clips/{key}.ogg", "source": src.name, "source_start": st, **info}
+        print(f"  [clip] {key:<16} start={st:<5} dur={info['duration']:<6}s rms={info['rms_db']:<6} dBFS")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 3. Музыка (DEMON'S-SHOT и «Светлячки в небе») -> .ogg
+# ---------------------------------------------------------------------------
+def process_music() -> dict:
+    OUT_MUSIC.mkdir(parents=True, exist_ok=True)
+    demons_src = ROOT / "assets" / "drunk-woman" / "DEMON'S-SHOT.mp3"
+    demons_dst = OUT_MUSIC / "demons_shot.ogg"
+    if not demons_dst.exists() or demons_dst.stat().st_size < 100_000:
+        _run([
+            FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(demons_src),
+            "-vn", "-map", "0:a:0", "-c:a", "libvorbis", "-q:a", "4", "-ar", "44100", "-ac", "2",
+            str(demons_dst),
+        ], timeout=600)
+    demons_pcm = decode_pcm_mono(demons_dst, sr=8000)
+    demons_dur = round(demons_pcm.size / 8000.0, 3)
+    print(f"  [music] demons_shot.ogg: {demons_dur} s (исходник 255.28 s), {demons_dst.stat().st_size // 1024} KB, "
+          f"RMS {rms_db(demons_pcm):.1f} dBFS")
+
+    ff_src = ROOT / "assets" / "fireflies_all_over_the_sky.wav"
+    ff_dst = OUT_MUSIC / "fireflies.ogg"
+    if ff_src.exists() and (not ff_dst.exists() or ff_dst.stat().st_size < 100_000):
+        _run([
+            FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(ff_src),
+            "-vn", "-map", "0:a:0", "-c:a", "libvorbis", "-q:a", "4", "-ar", "44100",
+            str(ff_dst),
+        ], timeout=600)
+    fireflies_dur = round(decode_pcm_mono(ff_dst, sr=8000).size / 8000.0, 2) if ff_dst.exists() else 0.0
+    print(f"  [music] fireflies.ogg: {fireflies_dur} s (из 37 MB WAV -> {ff_dst.stat().st_size // 1024} KB)")
+
+    return {
+        "demons_shot": "music/demons_shot.ogg",
+        "demons_shot_duration": demons_dur,
+        "fireflies": "music/fireflies.ogg",
+        "fireflies_duration": fireflies_dur,
+        # Sketchbook уже в OGG — оригинальный файл в assets/mainmenu/ (не копируем 2.6 MB повторно):
+        "menu_sketchbook_original": "assets/mainmenu/Sketchbook 2024-08-01_EXTENDED.ogg",
+    }
+
+
+# ---------------------------------------------------------------------------
+# 4. Синтезированные звуковые эффекты -> заранее отрисованные .ogg
+# ---------------------------------------------------------------------------
+def _synth_table() -> dict[str, callable]:
+    import synth_sources as sy
+
+    table: dict[str, callable] = {
+        "expl_frag": lambda: sy.make_explosion(11, "frag"),
+        "expl_tnt": lambda: sy.make_explosion(22, "tnt"),
+        "expl_cluster": lambda: sy.make_explosion(33, "cluster"),
+        "expl_phosphor": lambda: sy.make_explosion(44, "phosphor"),
+        "expl_mega": lambda: sy.make_explosion(55, "mega"),
+        "expl_pop": lambda: sy.make_explosion(66, "pop"),
+        "laser_blue": lambda: sy.make_laser_beam("blue_electric", 0.80, 1),
+        "laser_pink": lambda: sy.make_laser_beam("pink", 0.90, 2),
+        "ui_click": lambda: sy.make_ui("click"),
+        "ui_hover": lambda: sy.make_ui("hover"),
+        "ui_back": lambda: sy.make_ui("back"),
+        "ui_toggle": lambda: sy.make_ui("toggle"),
+        "ui_tab": lambda: sy.make_ui("tab"),
+        "ui_error": lambda: sy.make_ui("error"),
+        "shot_mana": lambda: sy.make_player_shot("mana", 1),
+        "shot_heart": lambda: sy.make_player_shot("heart", 2),
+        "slash": sy.make_slash,
+        "dash": sy.make_dash,
+        "hit_mana": lambda: sy.make_hit_mana(False),
+        "hit_crit": lambda: sy.make_hit_mana(True),
+        "clink": lambda: sy.make_glass_clink(3, False),
+        "shatter": lambda: sy.make_glass_clink(4, True),
+        "cork": sy.make_cork,
+        "potion": sy.make_potion,
+        "shield": lambda: sy.make_shield(False),
+        "shield_break": lambda: sy.make_shield(True),
+        "teleport": sy.make_teleport,
+        "sonic_boom": sy.make_sonic_boom,
+        "achievement": sy.make_achievement,
+        "hurt": sy.make_hurt,
+        "voice_a": lambda: sy.make_voice_blip(290.0, 0),
+        "voice_b": lambda: sy.make_voice_blip(410.0, 1),
+        "voice_low": lambda: sy.make_voice_blip(180.0, 2),
+        "bomb_tick": lambda: sy.make_tone_blip(1350, 1150, 0.035, 0.24, "triangle"),
+        "warn_beep": lambda: sy.make_tone_blip(980, 980, 0.14, 0.30, "square_soft"),
+        "parry_ping": lambda: sy.make_tone_blip(1450, 2300, 0.19, 0.36, "triangle"),
+        "puddle_splat": lambda: sy.make_tone_blip(420, 120, 0.18, 0.30, "triangle"),
+    }
+    return table
+
+
+def process_synth() -> dict[str, str]:
+    OUT_SYNTH.mkdir(parents=True, exist_ok=True)
+    table = _synth_table()
+    sr = 44100
+
+    def work(item: tuple[str, callable]) -> tuple[str, str]:
+        key, fn = item
+        arr = fn()
+        pcm = np.asarray(arr, dtype=np.int16)
+        dst = OUT_SYNTH / f"{key}.ogg"
+        cmd = [
+            FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "s16le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0",
+            "-c:a", "libvorbis", "-q:a", "4", str(dst),
+        ]
+        _run(cmd, input_bytes=pcm.tobytes())
+        return key, f"synth/{key}.ogg"
+
+    out: dict[str, str] = {}
+    with futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for k, rel in ex.map(work, table.items()):
+            out[k] = rel
+    print(f"[audio/synth] Готово {len(out)} синтезированных эффектов в .ogg (игра больше не синтезирует PCM!).")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 5. Видео -> JPEG кадры (.bin) + .ogg звук + manifest.json
+# ---------------------------------------------------------------------------
+# (id, относительный путь к видео от корня репо, должен ли быть звук, loud: не убавлять громкость)
+VIDEO_SPECS = [
+    ("5", "assets/videos/5.ogv", True, False),
+    ("9", "assets/videos/9.ogv", True, False),
+    ("10", "assets/videos/10.ogv", True, False),
+    ("14", "assets/videos/14.ogv", True, False),
+    ("15", "assets/videos/15.ogv", True, False),
+    ("16", "assets/videos/16.ogv", True, False),
+    ("17", "assets/videos/17.ogv", True, False),
+    ("homelander", "assets/videos/homelander-laugh.mp4", False, False),  # СТРОГО без звука!
+    ("vlad_z", "assets/friend-vlad/z.mp4", True, True),                  # Очень громкий!
+]
+
+FPS = 12.0
+FRAME_H = 256
+
+
+def _process_one_video(spec: tuple[str, str, bool, bool]) -> tuple[str, dict]:
+    from PIL import Image
+
+    vid, rel, has_audio, loud = spec
+    src = ROOT / rel
+    dst_bin = OUT_VFRAMES / f"{vid}.bin"
+    dst_bin.parent.mkdir(parents=True, exist_ok=True)
+
+    # Декодируем поток JPEG из image2pipe — только один проход!
+    cmd = [
+        FFMPEG, "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        "-vf", f"fps={int(FPS)},scale=-2:{FRAME_H}:flags=lanczos",
+        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "7",
+        "pipe:1",
+    ]
+    raw = _run(cmd, timeout=900).stdout
+
+    # Надёжный разбор JPEG-кадров по маркерам SOI (FF D8) / EOI (FF D9).
+    # Внутри JPEG маркеры экранированы 0xFF00, поэтому байт FF D8/FF D9 без 00 в потоке не встречается
+    # (кроме restart-маркеров FF D0..D7, которые здесь не используются при `-restart 0`).
+    positions: list[tuple[int, int]] = []
+    i = 0
+    n = len(raw)
+    while i < n - 1:
+        if raw[i] == 0xFF and raw[i + 1] == 0xD8:
+            start = i
+            i += 2
+            while i < n - 1:
+                if raw[i] == 0xFF and raw[i + 1] == 0xD9:
+                    positions.append((start, i + 2))
+                    i += 2
+                    break
+                i += 1
+        else:
+            i += 1
+
+    offsets: list[list[int]] = []
+    fw = fh = 0
+    with open(dst_bin, "wb") as fb:
+        off = 0
+        for (s, e) in positions:
+            chunk = raw[s:e]
+            fb.write(chunk)
+            if len(offsets) == 0:
+                with Image.open(io.BytesIO(chunk)) as im0:
+                    fw, fh = im0.size
+            ln = e - s
+            offsets.append([off, ln])
+            off += ln
+
+    count = len(offsets)
+    duration = round(count / FPS, 3) if count else 0.0
+
+    audio_rel = None
+    if has_audio:
+        # Кодируем звук видео в отдельный `.ogg` на постоянный канал видеоплеера
+        adst = OUT_VAUDIO / f"{vid}.ogg"
+        adst.parent.mkdir(parents=True, exist_ok=True)
+        acmd = [
+            FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(src), "-vn", "-map", "0:a:0",
+        ]
+        if not loud:
+            # Обычные видео нормализуем по громкости для комфорта (остаётся в теме громкости «видео»)
+            pcm = decode_pcm_mono(src, sr=8000)
+            gdb = -16.0 - rms_db(pcm)
+            gdb = max(-30.0, min(30.0, gdb))
+            acmd += ["-af", f"volume={gdb:.2f}dB,alimiter=limit=0.94:level=false"]
+        # Для loud=True (`friend-vlad/z.mp4`) НЕ добавляем фильтр громкости вообще — играет на полную!
+        acmd += ["-c:a", "libvorbis", "-q:a", "4", "-ar", "44100", str(adst)]
+        _run(acmd, timeout=600)
+        audio_rel = f"audio/{vid}.ogg"
+
+    return vid, {
+        "file": f"frames/{vid}.bin",
+        "fps": FPS,
+        "frame_w": fw,
+        "frame_h": fh,
+        "count": count,
+        "frames": offsets,
+        "audio": audio_rel,
+        "duration": duration,
+        "loud": bool(loud),
+        "src": rel,
+    }
+
+
+def process_videos() -> dict[str, dict]:
+    OUT_VIDEO.mkdir(parents=True, exist_ok=True)
+    manifest_path = OUT_VIDEO / "manifest.json"
+    manifest: dict[str, dict] = {}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+
+    for spec in VIDEO_SPECS:
+        vid = spec[0]
+        bin_p = OUT_VFRAMES / f"{vid}.bin"
+        # Пропускаем уже полностью готовое видео, если кадры на диске и их длины сходятся с манифестом
+        if vid in manifest and bin_p.exists():
+            m0 = manifest[vid]
+            expected_size = sum(ln for (_, ln) in m0.get("frames", []))
+            audio_ok = (m0.get("audio") is None) or (OUT_VIDEO / m0["audio"]).exists()
+            if m0.get("count", 0) > 0 and bin_p.stat().st_size == expected_size and audio_ok:
+                print(f"  [video {vid}] уже готово ({m0['count']} кадров, {bin_p.stat().st_size // 1024} KB) — пропуск.")
+                continue
+        t0 = time.time()
+        _, entry = _process_one_video(spec)
+        manifest[vid] = entry
+        # Сохраняем манифест инкрементально после каждого видео
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+        sz = (OUT_VIDEO / entry["file"]).stat().st_size // 1024
+        print(f"  [video {vid}] кадров={entry['count']}, размер кадра={entry['frame_w']}x{entry['frame_h']}, "
+              f"{sz} KB, audio={entry['audio']}, loud={entry['loud']} ({time.time() - t0:.1f}s)")
+
+    ordered = {spec[0]: manifest[spec[0]] for spec in VIDEO_SPECS if spec[0] in manifest}
+    manifest_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
+    return ordered
+
+
+def process_all_audio() -> None:
+    t0 = time.time()
+    OUT_AUDIO.mkdir(parents=True, exist_ok=True)
+    memes = process_memes()
+    print("[audio/clips] Срезы смерти, Re:Zero, салюта, VHS и гимна...")
+    clips = process_clips()
+    print("[audio/music] DEMON'S-SHOT и Светлячки -> .ogg...")
+    music = process_music()
+    synth = process_synth()
+    manifest = {
+        "meme_count": len(memes),
+        "memes": memes,
+        "clips": clips,
+        "music": music,
+        "synth": synth,
+    }
+    (OUT_AUDIO / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    total_mb = sum(p.stat().st_size for p in OUT_AUDIO.rglob("*.ogg")) / (1024 * 1024)
+    print(f"[audio] Итого {total_mb:.1f} MB .ogg в {OUT_AUDIO} за {time.time() - t0:.1f}s.")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Подготовка аудио и видео для боссфайта (офлайн)")
+    ap.add_argument("--only", type=str, default="", help="audio, synth, video или конкретные id видео через запятую")
+    args = ap.parse_args()
+
+    only = [x.strip() for x in args.only.split(",") if x.strip()]
+    if not only:
+        only = ["audio", "video"]
+
+    for part in only:
+        if part == "audio":
+            process_all_audio()
+        elif part == "synth":
+            synth = process_synth()
+            mp = OUT_AUDIO / "manifest.json"
+            m = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            m["synth"] = synth
+            OUT_AUDIO.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        elif part == "clips":
+            clips = process_clips()
+            mp = OUT_AUDIO / "manifest.json"
+            m = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            m["clips"] = clips
+            OUT_AUDIO.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        elif part == "video":
+            process_videos()
+        elif part == "all":
+            process_all_audio()
+            process_videos()
+        else:
+            # Ключи отдельных видео ("5", "9", ..., "homelander", "vlad_z")
+            specs = [s for s in VIDEO_SPECS if s[0] == part]
+            if not specs:
+                raise SystemExit(f"Неизвестная секция --only: {part}")
+            mp = OUT_VIDEO / "manifest.json"
+            manifest = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            for sp in specs:
+                vid, entry = _process_one_video(sp)
+                manifest[vid] = entry
+            ordered = {s[0]: manifest[s[0]] for s in VIDEO_SPECS if s[0] in manifest}
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    print("Готово!")
+
+
+if __name__ == "__main__":
+    main()

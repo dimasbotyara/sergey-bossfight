@@ -1,0 +1,89 @@
+# -*- coding: utf-8 -*-
+"""Кодекс босса Сергея: ровно 23 уникальные атаки с подсказками, как их пережить.
+
+В профиль игрока атака попадает ТОЛЬКО когда Сергей (или его компаньонка для
+специфичных режимных атак) реально применяет её в бою через `profile.discover_attack(id)`.
+"""
+from __future__ import annotations
+
+from game.core.config import MODE_ANYA, MODE_FAMSUL
+
+# 20 общих атак, которые Сергей может показать в любом из двух режимов:
+COMMON_CODEX_IDS: tuple[str, ...] = (
+    "melee_smack",
+    "eye_lasers",
+    "laser_sweep",
+    "burgers_rain",
+    "lemon_puddles",
+    "sky_bombs_frag",
+    "cluster_bombs",
+    "phosphor_carpet",
+    "air_raid_hymn",
+    "rocket_warning",
+    "tnt_chain",
+    "shmup_fan",
+    "spiral_mana",
+    "charge_dash",
+    "bullet_ring",
+    "flag_barrage",
+    "selfie_flash",
+    "nerd_beam",
+    "turn_right_wave",
+    "companion_intercept",
+)
+
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink")
+
+CODEX_LIST: list[dict] = [
+    dict(id="melee_smack", title="Околпач — ладошкой!", hint="Уходит в откат после рывка к тебе. Увидев красный сектор перед Сергеем — отойди в сторону или нажми Пробел (рывок).",
+         sticker="areyouserious", mode="both", mode_label="Оба режима", emote="VERYangry"),
+    dict(id="eye_lasers", title="Фирменный луч из глаз", hint="Два луча строго из глаз стикера «lasers»! Сначала узкие прицельные линии (почти секунду на увод), потом бьёт плазма — уходи с линии вбок.",
+         sticker="lasers", mode="both", mode_label="Оба режима", emote="evil"),
+    dict(id="laser_sweep", title="Двойная зачистка глазами", hint="Стикер «lasers2» вращает два луча в стороны веером. Двигайся ПО кругу вместе с вращением, не перебегай луч насквозь!",
+         sticker="lasers2", mode="both", mode_label="Оба режима", emote="shocked"),
+    dict(id="burgers_rain", title="Бургерный облёт", hint="На траве появляются тени бургеров — бургеры падают именно туда. Выйди из красных кругов за секунду!",
+         sticker="burgers", mode="both", mode_label="Оба режима", emote="gross"),
+    dict(id="lemon_puddles", title="Кислый лимонад", hint="Сергей с лимоном заливает газон кислыми лужами. Не стой в жёлтых лужах — там больно (кроме ачивки «Кислая любовь», если очень хочется!).",
+         sticker="withlemon", mode="both", mode_label="Оба режима", emote="hot"),
+    dict(id="sky_bombs_frag", title="Осколочные с неба", hint="Чёрные тени на земле растут — сверху падают осколочные бомбы. Помни про зажатую Пробел рывковую неуязвимость.",
+         sticker="scaryface", mode="both", mode_label="Оба режима", emote="scared"),
+    dict(id="cluster_bombs", title="Кассета на всю поляну", hint="Крупные бомбы разрываются над ареной и рассыпают десяток мелких бомбочек на свободные тайлы. Вставай в пустоты между вторичными тенями!",
+         sticker="scaryface", mode="both", mode_label="Оба режима", emote="VERYscared"),
+    dict(id="phosphor_carpet", title="Фосфорная дорожка", hint="Три параллельные линии светятся бело-зелёным перед падением фосфора. Огненные клочья горят долго — не перебегай их посреди горения!",
+         sticker="sybau-shutyourbitchassup", mode="both", mode_label="Оба режима", emote="cold"),
+    dict(id="air_raid_hymn", title="Авианалёт под гимн", hint="Под звучный гимн над ареной летят настоящие пиксельные самолёты из пака и бомбят полосы! Вставай ВНЕ полос с красными линиями между ними.",
+         sticker="withisraelflagsonbg", mode="both", mode_label="Оба режима (чаще с Аней)", emote="SOshocked"),
+    dict(id="rocket_warning", title="Ракетная сирена", hint="Слышишь сирену — скоро ракеты! Красные кресты показывают точки удара за полторы секунды до взрыва.",
+         sticker="scaryface", mode="both", mode_label="Оба режима", emote="shocked"),
+    dict(id="tnt_chain", title="Динамитная цепочка", hint="Сергей выкладывает ряд банок TNT с шипящим фитилём. Не стой в линию выкладки — динамит взрывается по очереди как домино!",
+         sticker="sybau-shutyourbitchassup", mode="both", mode_label="Оба режима", emote="pissedoff"),
+    dict(id="shmup_fan", title="Шутер-веер пуль", hint="Классический веер жёлтых пуль как в kenney pixel-shmup. Проскальзывай В ПРОМЕЖУТКИ между веерами — не беги прямо от них.",
+         sticker="shocked", mode="both", mode_label="Оба режима", emote="nerd"),
+    dict(id="spiral_mana", title="Украденная спираль маны", hint="Перекрученные синие спирали вращаются вокруг Сергея. Иди в противофазе к вращению или отрази орбы своим парированием [R]!",
+         sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
+    dict(id="charge_dash", title="Таран «Сергей на звуке»", hint="Длинный красный коридор — путь тарана. Шаг вбок на 60 пикселей спасает от удара (и тогда звучит «parry-ultrakill», он промахнулся!).",
+         sticker="sybau-shutyourbitchassup", mode="both", mode_label="Оба режима", emote="evil"),
+    dict(id="bullet_ring", title="Кольцо вокруг себя", hint="Круговой залп во все стороны с интервалами между сферами. Держись на дистанции, кольцо расширяется и редеет.",
+         sticker="chill2", mode="both", mode_label="Оба режима", emote="shocked"),
+    dict(id="flag_barrage", title="Барабан с флагами", hint="Стикер с флагами на фоне выпускает ровные колонны знамен — в каждой стене есть широкие проходы. Найди щель и спокойно проходи.",
+         sticker="withisraelflagsonbg", mode="both", mode_label="Оба режима", emote="judging"),
+    dict(id="selfie_flash", title="Селфи со вспышкой", hint="Сергей вылезает со стикером «selfie» и делает яркую вспышку вокруг себя. Отбеги за внешний голубой круг радиуса (~430 м) до щелчка!",
+         sticker="selfie", mode="both", mode_label="Оба режима", emote="amazed"),
+    dict(id="nerd_beam", title="Очкастый луч занудства", hint="Сергей поправляет очки («nerd») и пускает фиолетовый луч, медленно тянущийся за тобой. Резко смени направление движения.",
+         sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
+    dict(id="turn_right_wave", title="Стикер «Turn right» — волна!", hint="Появляется неоновая стрелка «ПОВЕРНИ НАПРАВО» и красное поле справа от босса. Уйди из подсвеченного сектора за 1.2 секунды!",
+         sticker="turn-right", mode="both", mode_label="Оба режима", emote="dumb"),
+    dict(id="companion_intercept", title="Галантный щит босса", hint="Если ты бьёшь компаньонку (Аню или Фам Суль) или летишь к ней — Сергей перехватывает удар НА СЕБЯ! Курсор покажет «запрет», а компаньонка не получит ни единицы урона.",
+         sticker="chill2", mode="both", mode_label="Оба режима", emote="hug"),
+    dict(id="anya_tomatoes", title="Томатный артиллерист — Аня", hint="Аня приплясывает рядом с Сергеем и швыряет помидоры наугад вокруг тебя — смотри на красные круги посадки помидоров.",
+         sticker="areyouserious", mode=MODE_ANYA, mode_label="Только с Аней", emote="pissedoff"),
+    dict(id="famsul_heads", title="Головокружительный спин-шот", hint="Фам Суль запускает вращающиеся головы листа! Они летят цепочками и веером — их можно отбить парированием [R].",
+         sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
+    dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",
+         sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
+]
+
+CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}
+assert len(CODEX_LIST) == 23 and len(CODEX_MAP) == 23
+
+__all__ = ["COMMON_CODEX_IDS", "ALL_CODEX_IDS", "CODEX_LIST", "CODEX_MAP"]

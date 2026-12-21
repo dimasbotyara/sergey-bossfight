@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""Директор музыки — только готовые `.ogg` файлы через `pygame.mixer.music`.
+
+Никаких ffmpeg, mp3-конвертаций и subprocess во время игры!
+
+Правила по ТЗ:
+- `Sketchbook 2024-08-01_EXTENDED.ogg` (`assets/mainmenu/...`) играет в главном меню,
+  в настройках, в музеях/галереях и на диалогах ПЕРЕД боем, и **обрывается только при входе в бой**;
+  когда игрок возвращается в главное меню, `Sketchbook` возвращается и снова играет.
+- Бой «Сергей + Аня» — `fireflies_all_over_the_sky.wav`, подготовленный офлайн в
+  `assets/generated/audio/music/fireflies.ogg` («Светлячки в небе», луп).
+- Бой «Сергей + Фам Суль» — `DEMON'S-SHOT.mp3`, подготовленный офлайн в
+  `assets/generated/audio/music/demons_shot.ogg` (126 BPM, длина 255.28 с, без cover-art).
+  Поддерживает старт СРАЗУ С НУЖНОЙ СЕКУНДЫ (`start_offset` через `music.play(start=...)` — проверено,
+  что SDL2_mixer делает точный Vorbis seek на эту позицию), поэтому дропы запускаются чётко по битам!
+- Часы песни `song_time` замораживаются во время паузы игры, ТикТок-вторжений и шот-рулетки
+  (`pause()` ставит аудио на паузу и `update(dt)` перестаёт двигать `song_time`), чтобы после
+  возвращения бит, субтитры и атаки дропов оставались синхронными с музыкой.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pygame
+
+from game.audio.music_timing import DEMONS_DURATION, DROP_WINDOWS, beat_pulse, in_drop
+from game.core.config import MODE_ANYA, MODE_FAMSUL, asset
+
+
+class MusicDirector:
+    def __init__(self, settings=None) -> None:
+        self.settings = settings
+        self.menu_path = asset("mainmenu", "Sketchbook 2024-08-01_EXTENDED.ogg")
+        self.anya_path = asset("generated", "audio", "music", "fireflies.ogg")
+        self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
+
+        self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | None
+        self.playing: bool = False
+        self.paused: bool = False
+        self.song_time: float = 0.0             # время внутри текущей песни (секунды файла)
+        self.elapsed_playing: float = 0.0       # сколько секунд текущий трек играл суммарно без пауз
+        self.loops_done: int = 0
+        self.music_lock_until: float = 0.0      # не переключать меню-музыку внутри этого реального тика
+        self._last_volume_applied: float = -1.0
+
+    # ------------------------------------------------------------------
+    def _track_path(self, track: str) -> Path:
+        if track == "menu":
+            return self.menu_path
+        if track == "anya":
+            return self.anya_path
+        if track == "famsul":
+            return self.famsul_path
+        raise ValueError(f"Неизвестный трек MusicDirector: {track}")
+
+    def effective_music_volume(self) -> float:
+        if self.settings is None:
+            return 0.62
+        return max(0.0, min(1.0, float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("music_volume", 0.62))))
+
+    def _apply_volume(self) -> None:
+        if not pygame.mixer.get_init():
+            return
+        vol = self.effective_music_volume()
+        if abs(vol - self._last_volume_applied) > 0.005:
+            try:
+                pygame.mixer.music.set_volume(vol)
+                self._last_volume_applied = vol
+            except pygame.error:
+                pass
+
+    def _do_load_and_play(self, track: str, start_offset: float = 0.0, loops: int = -1) -> bool:
+        path = self._track_path(track)
+        if not path.exists() or not pygame.mixer.get_init():
+            self.current_track = track
+            self.song_time = float(start_offset)
+            self.playing = True
+            self.paused = False
+            return False
+        try:
+            pygame.mixer.music.stop()
+            pygame.mixer.music.load(str(path))
+            pygame.mixer.music.set_volume(self.effective_music_volume())
+            self._last_volume_applied = self.effective_music_volume()
+            start_s = max(0.0, float(start_offset))
+            # В режиме Фам Суль песня может идти дальше длительности при loops=-1, и старт должен быть строго < DEMONS_DURATION
+            if start_s >= 1.0:
+                try:
+                    pygame.mixer.music.play(loops=int(loops), start=start_s)
+                except TypeError:
+                    pygame.mixer.music.play(loops=int(loops))
+            else:
+                pygame.mixer.music.play(loops=int(loops))
+        except pygame.error:
+            self.playing = True  # для логики игры (в dummy окружениях music иногда недоступен)
+            self.paused = False
+            self.current_track = track
+            self.song_time = float(start_offset)
+            return False
+        self.current_track = track
+        self.song_time = float(start_offset)
+        self.elapsed_playing = 0.0
+        self.loops_done = 0
+        self.playing = True
+        self.paused = False
+        return True
+
+    # ------------------------------------------------------------------
+    # Публичное управление треками
+    # ------------------------------------------------------------------
+    def start_menu_music(self, force: bool = False) -> None:
+        """Запускает `Sketchbook` в меню (не перезапускает его при меню->настройки->диалоги!)."""
+        if self.current_track == "menu" and self.playing and not force:
+            if self.paused:
+                self.resume()
+            self._apply_volume()
+            return
+        self._do_load_and_play("menu", start_offset=0.0, loops=-1)
+
+    def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
+        """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""
+        track = "anya" if mode == MODE_ANYA else "famsul"
+        if not restart and self.current_track == track and self.playing:
+            if self.paused:
+                self.resume()
+            return
+        self._do_load_and_play(track, start_offset=start_offset, loops=-1)
+
+    def start_famsul_at(self, start_seconds: float, track_kind: str = "famsul") -> None:
+        """Точный запуск DEMON'S-SHOT (или другого .ogg трека) с указанной секунды файла."""
+        if track_kind == "famsul":
+            self._do_load_and_play("famsul", start_offset=max(0.0, float(start_seconds)), loops=-1)
+        else:
+            self._do_load_and_play(track_kind, start_offset=max(0.0, float(start_seconds)), loops=-1)
+
+    def seek(self, new_song_time: float) -> None:
+        """Перемотка песни Фам Суль на заданную секунду (работает и в лупе)."""
+        st = max(0.0, float(new_song_time)) % DEMONS_DURATION
+        t = self.current_track or "famsul"
+        self._do_load_and_play(t, start_offset=st, loops=-1)
+
+    def stop(self) -> None:
+        if pygame.mixer.get_init():
+            try:
+                pygame.mixer.music.stop()
+            except pygame.error:
+                pass
+        self.playing = False
+        self.paused = False
+        self.current_track = None
+
+    def pause(self) -> None:
+        if self.playing and not self.paused:
+            if pygame.mixer.get_init():
+                try:
+                    pygame.mixer.music.pause()
+                except pygame.error:
+                    pass
+            self.paused = True
+
+    def resume(self) -> None:
+        if self.playing and self.paused:
+            if pygame.mixer.get_init():
+                try:
+                    pygame.mixer.music.unpause()
+                except pygame.error:
+                    pass
+            self.paused = False
+
+    def update(self, dt: float) -> None:
+        self._apply_volume()
+        if self.playing and not self.paused:
+            self.song_time += max(0.0, float(dt))
+            self.elapsed_playing += max(0.0, float(dt))
+
+    # --- Информация о дропах и битах для боёвки и тренировки ---
+    def drop_window_at(self, t: float | None = None) -> dict | None:
+        return in_drop(self.song_time if t is None else t)
+
+    def song_pos_in_loop(self) -> float:
+        return self.song_time % DEMONS_DURATION
+
+    def current_beat_pulse(self) -> float:
+        if self.current_track not in ("famsul", None):
+            return 0.0
+        return beat_pulse(self.song_time)
