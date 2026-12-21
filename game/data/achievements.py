@@ -99,6 +99,8 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Чат и мемы", emote="showingtongue", secret=False, target=20, reward="Надоедливый в чате"),
     dict(id="seconds_600", title="С ним и минуты мало", desc="Прожить суммарно 10 минут боя.",
          category="Бой", emote="sleepy", secret=False, target=600, reward="Ветеран арены"),
+    dict(id="moral_decay_600", title="Абсолютный моральный распад", desc="10 минут чистого геймплея: без пауз, рулеток и тиктоков. Только ты и Сергей.",
+         category="Секреты", emote="dead", secret=True, target=600, reward="Морально разложившийся"),
     dict(id="secret_skull", title="Ты нажимал на череп?", desc="В «Галерее эмоций» пооткрывать частицы и особо усердствовать с черепом.",
          category="Секреты", emote="skull", secret=True, target=25, reward="Друг черепа"),
     dict(id="secret_lemon", title="Кислая любовь", desc="Настоять в кислых лужах лимона суммарно 20 секунд.",
@@ -147,4 +149,7 @@ STAT_ACHIEVEMENTS = {
     "tiktok_1": ("tiktoks_watched", None),
     "museum_20": ("museum_distinct_sounds", None),
     "seconds_600": ("battle_seconds", None),
+    # Скрытая сестра/двойник: та же статистика чистого геймплея (`battle_seconds` растёт
+    # только в активном бою — паузы, рулетка, ТикТок и экраны смерти её не двигают):
+    "moral_decay_600": ("battle_seconds", None),
 }

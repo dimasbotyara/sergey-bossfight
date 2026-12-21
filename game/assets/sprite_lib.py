@@ -178,6 +178,77 @@ def rotate_ship_up(surface: pygame.Surface, angle_rad: float) -> pygame.Surface:
     return pygame.transform.rotate(surface, -math.degrees(angle_rad) - 90.0)
 
 
+def make_tree_surface(w: int = 88, h: int = 132) -> pygame.Surface:
+    """Полноценное круглое дерево: ствол с корнями и многоярусная крона с верхушкой.
+
+    Раньше здесь был квадратный тайл 76×76, из-за чего деревья выглядели как
+    приплюснутый кружок без верхушки. Рисуем процедурно в пиксельном стиле пака.
+    """
+    import random as _random
+    rng = _random.Random(4242)
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    cx = w // 2
+    # Мягкая тень на земле:
+    pygame.draw.ellipse(s, (20, 45, 24, 80), (cx - 26, h - 12, 52, 12))
+    # Ствол: сужается кверху, светлая кора слева, тёмные прожилки:
+    trunk = [(cx - 8, h - 2), (cx + 8, h - 2), (cx + 5, h - 52), (cx - 5, h - 52)]
+    pygame.draw.polygon(s, (122, 82, 48), trunk)
+    pygame.draw.polygon(s, (74, 48, 28), trunk, width=2)
+    pygame.draw.line(s, (168, 118, 70), (cx - 4, h - 6), (cx - 3, h - 48), 3)
+    pygame.draw.line(s, (92, 60, 36), (cx + 3, h - 8), (cx + 2, h - 44), 2)
+    # Корни:
+    pygame.draw.polygon(s, (122, 82, 48), [(cx - 7, h - 4), (cx - 20, h - 1), (cx - 6, h - 12)])
+    pygame.draw.polygon(s, (122, 82, 48), [(cx + 7, h - 4), (cx + 20, h - 1), (cx + 6, h - 12)])
+    # Крона ярусами снизу вверх (каждый комок: тёмный контур → база → свет → блик):
+    blobs = ((cx - 24, 74, 21), (cx + 24, 74, 21), (cx, 62, 32), (cx, 38, 23), (cx, 18, 12))
+    for (bx, by, br) in blobs:
+        pygame.draw.circle(s, (34, 64, 32), (bx, by), br + 3)
+    for (bx, by, br) in blobs:
+        pygame.draw.circle(s, (56, 108, 44), (bx, by), br)
+        pygame.draw.circle(s, (84, 146, 60), (bx - br // 4, by - br // 4), max(5, int(br * 0.68)))
+        pygame.draw.circle(s, (122, 182, 86), (bx - br // 3, by - br // 3), max(3, int(br * 0.38)))
+    # Пиксельные вкрапления листвы (детерминированно):
+    for _ in range(30):
+        bx, by, br = blobs[rng.randrange(len(blobs))]
+        px_ = bx + rng.randint(-br, br)
+        py_ = by + rng.randint(-br, br)
+        if math.hypot(px_ - bx, py_ - by) <= br:
+            col = rng.choice(((44, 92, 38), (150, 204, 102), (70, 130, 52)))
+            pygame.draw.rect(s, col, (px_, py_, 3, 3))
+    # Несколько яблок:
+    for (ax, ay) in ((cx - 26, 82), (cx + 20, 90), (cx - 8, 48), (cx + 30, 62), (cx + 6, 34)):
+        pygame.draw.circle(s, (96, 30, 30), (ax, ay), 4)
+        pygame.draw.circle(s, (214, 64, 64), (ax, ay - 1), 3)
+    # Росток на самой верхушке:
+    pygame.draw.line(s, (74, 48, 28), (cx, 10), (cx + 2, 2), 2)
+    pygame.draw.ellipse(s, (122, 182, 86), (cx - 8, 0, 9, 6))
+    pygame.draw.ellipse(s, (96, 160, 68), (cx + 2, 0, 9, 6))
+    return s
+
+
+
+def make_pine_surface(w: int = 76, h: int = 140) -> pygame.Surface:
+    """Ёлка/сосна: ярусные треугольники кроны с тёмной окантовкой и острой верхушкой."""
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    cx = w // 2
+    pygame.draw.ellipse(s, (20, 45, 24, 80), (cx - 24, h - 12, 48, 12))
+    # Ствол:
+    pygame.draw.rect(s, (110, 74, 44), (cx - 5, h - 30, 10, 28))
+    pygame.draw.rect(s, (74, 48, 28), (cx - 5, h - 30, 10, 28), width=2)
+    pygame.draw.line(s, (150, 104, 60), (cx - 2, h - 26), (cx - 2, h - 6), 2)
+    # Ярусы снизу вверх: сначала тёмная окантовка шире, потом зелень:
+    tiers = ((h - 22, 36, h - 78), (h - 44, 29, h - 102), (h - 66, 21, h - 122), (h - 86, 13, 3))
+    for (base_y, half_w, top_y) in tiers:
+        pygame.draw.polygon(s, (30, 58, 30), [(cx - half_w - 3, base_y + 3), (cx + half_w + 3, base_y + 3), (cx, top_y - 3)])
+    for (base_y, half_w, top_y) in tiers:
+        pygame.draw.polygon(s, (52, 104, 44), [(cx - half_w, base_y), (cx + half_w, base_y), (cx, top_y)])
+        pygame.draw.polygon(s, (82, 142, 60), [(cx - int(half_w * 0.62), base_y - 3), (cx + int(half_w * 0.3), base_y - 3), (cx, top_y + (base_y - top_y) // 3)])
+    # Снежно-светлые искры хвои по ярусам:
+    for (ix, iy) in ((cx - 18, h - 44), (cx + 14, h - 58), (cx - 10, h - 76), (cx + 10, h - 92), (cx - 4, h - 108), (cx + 16, h - 36)):
+        pygame.draw.circle(s, (168, 220, 122), (ix, iy), 3)
+    return s
+
+
 def make_crate_surface(w: int = 42, h: int = 44) -> pygame.Surface:
     s = pygame.Surface((w, h), pygame.SRCALPHA)
     body = pygame.Rect(2, 6, w - 4, h - 10)
@@ -306,6 +377,7 @@ class AssetLibrary:
         self.crate_surf: pygame.Surface | None = None
         self.barrel_surf: pygame.Surface | None = None
         self.tree_surf: pygame.Surface | None = None
+        self.tree_pine_surf: pygame.Surface | None = None
         self.bush_surf: pygame.Surface | None = None
         self.potion_surf: pygame.Surface | None = None
         self.health_potion_surf: pygame.Surface | None = None
@@ -900,8 +972,10 @@ class AssetLibrary:
         stp = asset("processed", "terrain", "stone_tile.png")
         self.stone_tile = pygame.image.load(str(stp)).convert_alpha() if stp.exists() else self.grass_base
 
-        # Дерево `tile_15` из Kenney tiny-farm с настоящими прозрачными углами!
-        self.tree_surf = scale_nearest(_safe_load(tdir / "tile_0015.png"), (76, 76))
+        # Полноценные деревья вместо квадратного тайла: круглое с ярусами кроны и
+        # верхушкой + сосна для разнообразия (процедурные, в стиле пака):
+        self.tree_surf = make_tree_surface()
+        self.tree_pine_surf = make_pine_surface()
         self.bush_surf = scale_nearest(_safe_load(tdir / "tile_0039.png"), (46, 40))  # круглый куст с чистой альфой (проверено)
         self.burger_surf = make_burger_surface(44, 34)
         self.bomb_surf = make_bomb_surface(28, 34)

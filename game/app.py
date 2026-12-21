@@ -474,7 +474,9 @@ class App:
         for s in self.scene_stack:
             s.draw(target)
 
-        # Эмоции рисуем поверх сцен (в бою разделяя мировые через камеру и экранные):
+        # Эмоции рисуем поверх сцен (в бою разделяя мировые через камеру и экранные).
+        # Субтитры Фам Суль — ПОВЕРХ эмоций: отдельным слоем сразу после частиц,
+        # чтобы летящие эмоции не накрывали читаемый текст снизу экрана:
         b_now = self.scene if isinstance(self.scene, BattleScene) else None
         from game.game.death_timing import phase_at, white_alpha_at
         hidden_fx = b_now is not None and (
@@ -484,6 +486,7 @@ class App:
         if b_now is not None and self.video_overlay is None and not self.scene_stack and not hidden_fx:
             self.emote_sys.draw(target, b_now.camera, screen_layer=False)
             self.emote_sys.draw(target, None, screen_layer=True)
+            b_now.draw_subtitles_layer(target)
         elif b_now is None and self.video_overlay is None and not self.scene_stack:
             # Вне боя показываем экранные эмоции, летящие от кликов в музеях, меню и на концовках:
             self.emote_sys.draw(target, None, screen_layer=True)
