@@ -38,7 +38,7 @@ def test_retry_timing_and_sprites(app):
     assert all(s.get_at((0, 0)).a == 0 for s in app.assets.emotes.values())
 
 
-def test_tiktok_is_not_skippable_and_plays_to_end(app):
+def test_tiktok_cannot_be_skipped_before_15_seconds(app):
     battle = app.start_battle(MODE_ANYA)
     overlay = battle.trigger_tiktok(force=True)
     assert overlay.effective_limit_time() == pytest.approx(overlay.stream.effective_end)

@@ -205,11 +205,14 @@ class EmoteSystem:
                 img = pygame.transform.scale(img, (w, h))
             if p.rot and abs(p.rot) > 1.0:
                 img = pygame.transform.rotate(img, p.rot)
-            if alpha < 245:
-                img = img.copy()
-                img.set_alpha(alpha)
+            # Умножаем альфа-канал каждого пикселя, а затем используем
+            # premultiplied blending: прозрачные чёрные пиксели не темнят фон.
+            img = img.copy()
+            if alpha < 255:
+                img.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            img = img.premul_alpha()
             pos = (p.x, p.y)
             if camera is not None and not p.flicker:
                 pos = camera.world_to_screen_xy(p.x, p.y)
             r = img.get_rect(center=(int(pos[0]), int(pos[1])))
-            surf.blit(img, r)
+            surf.blit(img, r, special_flags=pygame.BLEND_PREMULTIPLIED)

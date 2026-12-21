@@ -29,6 +29,9 @@ from game.ui.widgets import fit_font
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
 # Все 9 видео в порядке их показа в музее видео:
+TIKTOK_REACTIONS = ("eyes-hearts", "laughing", "drunk", "yay")
+TIKTOK_SKIP_AFTER = 15.0
+
 VIDEO_IDS: tuple[str, ...] = ("5", "9", "10", "14", "15", "16", "17", "homelander", "vlad_z")
 
 VIDEO_TITLES: dict[str, str] = {
@@ -143,6 +146,7 @@ class VideoOverlay:
         self.closed = False
         self.audio_channel_used: int = 2
         self.emote_timer = 0.0
+        self.reaction_counts = {name: 0 for name in TIKTOK_REACTIONS}
         self._buttons: list[Button] = []
         self._was_music_playing = False
 
@@ -204,6 +208,23 @@ class VideoOverlay:
         if self.mode == "cinema" and input_state.esc_pressed():
             self.close("esc")
             return True
+
+        if self.mode == "tiktok":
+            if self.elapsed_real >= TIKTOK_SKIP_AFTER and (input_state.esc_pressed() or input_state.space_pressed()):
+                self.close("skip")
+                return True
+            if input_state.mouse_pressed(1):
+                for name, rect in self._reaction_rects(sw, sh):
+                    if rect.collidepoint(input_state.mouse_pos):
+                        self.reaction_counts[name] += 1
+                        self.app.emote_sys.emit([name], rect.centerx, rect.centery,
+                                                count=6, spread_x=18, speed=130, up_bias=-160,
+                                                life=1.6, scale=1.0, world_space=False)
+                        self.app.sounds.play_synth("ui_click", volume=0.6, cooldown=0.03, category="ui")
+                        break
+                if self.elapsed_real >= TIKTOK_SKIP_AFTER and self._skip_rect(sw, sh).collidepoint(input_state.mouse_pos):
+                    self.close("skip")
+                    return True
 
         if self.mode == "cinema":
             if input_state.space_pressed():
@@ -274,6 +295,15 @@ class VideoOverlay:
             self.app.sounds.play_video_audio(self.stream.audio_rel, loud=self.stream.loud)
             self.t = 0.0 if new_t <= 0.0 else self.t
 
+    def _reaction_rects(self, sw, sh):
+        phone = pygame.Rect(0, 0, 324, 548)
+        phone.center = (sw // 2, sh // 2 + 6)
+        return [(name, pygame.Rect(phone.right + 23, phone.y + 89 + i * 78, 62, 62))
+                for i, name in enumerate(TIKTOK_REACTIONS)]
+
+    def _skip_rect(self, sw, sh):
+        return pygame.Rect(sw // 2 + 205, sh // 2 + 190, 250, 46)
+
     # ------------------------------------------------------------------
     def draw(self, surf: pygame.Surface) -> None:
         if self.stream is None:
@@ -296,11 +326,23 @@ class VideoOverlay:
             self._blit_video_frame(surf, scr_rect)
 
             # Боковая колонка сердечек и кнопка паузы/закрытия (как в ТикТок!)
-            for i, em_name in enumerate(("eyes-hearts", "laughing", "drunk", "yay")):
-                es = self.app.assets.emote_surf(em_name, 3)
-                pulse = 1.0 + 0.12 * (1.0 if int((self.t * 4) + i) % 2 == 0 else 0.0)
-                rr = es.get_rect(center=(phone.right + 54, phone.y + 120 + i * 78))
-                surf.blit(es, rr)
+            for em_name, rect in self._reaction_rects(sw, sh):
+                hovered = rect.collidepoint((mx, my))
+                draw_round_panel(surf, rect, fill=th["panel_hover"] if hovered else th["panel"],
+                                 border=th["accent"] if hovered else th["border"], radius=14, width=2, shadow=False)
+                es = self.app.assets.emote_surf(em_name, 2)
+                surf.blit(es, es.get_rect(center=rect.center))
+                draw_text(surf, self.app.fonts.current(18, bold=True), str(self.reaction_counts[em_name]),
+                          (rect.right + 12, rect.centery), th["text"], anchor="midleft")
+            skip_rect = self._skip_rect(sw, sh)
+            remaining = max(0, TIKTOK_SKIP_AFTER - self.elapsed_real)
+            if remaining > 0:
+                label = f"Пропуск через {int(remaining + 0.999)} с"
+                draw_round_panel(surf, skip_rect, fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
+                draw_text(surf, self.app.fonts.current(14), label, skip_rect.center, th["muted"], anchor="center")
+            else:
+                self._buttons = [Button(skip_rect, "Пропустить [Esc / Пробел]", lambda: self.close("skip"),
+                                        style="primary", font_size=14, button_id="tiktok_skip")]
             # Полоса прогресса снизу телефона
             end = max(0.01, self.effective_limit_time())
             frac = max(0.0, min(1.0, self.t / end))
@@ -309,7 +351,8 @@ class VideoOverlay:
             if frac > 0:
                 pygame.draw.rect(surf, (255, 90, 170), (bar_r.x, bar_r.y, max(4, int(bar_r.w * frac)), bar_r.h), border_radius=3)
 
-            self._buttons = []
+            if remaining > 0:
+                self._buttons = []
         else:
             # Режим кинотеатра
             veil = pygame.Surface((sw, sh), pygame.SRCALPHA)

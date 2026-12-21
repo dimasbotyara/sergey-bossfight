@@ -138,8 +138,10 @@ class RouletteRound:
         duration: float = DEFAULT_ROUND_SECONDS,
         forced_shuffled: bool | None = None,
         fixed_ids: tuple[str, str, str] | list[str] | None = None,
+        strong_bias: bool = False,
     ) -> None:
         self.rng = rng if rng is not None else random.Random()
+        self.strong_bias = strong_bias
         self.player_drunk = float(max(0.0, min(PLAYER_DRUNK_MAX, player_drunk)))
         self.famsul_drunk = float(max(0.0, min(FAMSUL_DRUNK_MAX, famsul_drunk)))
         self.duration = float(duration)
@@ -171,6 +173,14 @@ class RouletteRound:
             ids = list(fixed_ids)
             if len(ids) != 3 or len(set(ids)) != 3 or any(i not in DRINKS for i in ids):
                 raise ValueError("Для раунда нужно ровно 3 разных валидных id напитков")
+        elif self.strong_bias:
+            pool = list(DRINK_IDS)
+            ids = []
+            for _ in range(3):
+                weights = [4.0 if DRINKS[k]["abv"] >= 5 else 1.0 for k in pool]
+                chosen = self.rng.choices(pool, weights=weights, k=1)[0]
+                ids.append(chosen)
+                pool.remove(chosen)
         else:
             ids = self.rng.sample(DRINK_IDS, 3)
         self.rng.shuffle(ids)

@@ -3,11 +3,11 @@
 
 Пока открыт оверлей, часы боя, Сергей и `music.song_time` стоят.
 Гарантии правил:
-- В бокалах ровно 3 РАЗНЫХ напитка из 4 (`water` −3, `hellmouth` 1, `hellquila` 5, `hellspirytus` 9).
+- В бокалах ровно 3 РАЗНЫХ напитка из набора (`water` −3, `hellmouth` 1, `hellquila` 5, `hellspirytus` 9).
 - Цвет жидкости, бокал, лёд и дым ВСЕГДА честные (`g['liquid']`); только этикетки запахов
   в 50% раундов перепутаны (поэтому стратегия «верить запаху» даёт ~0.667, а по цвету — 1.0).
 - На этикетке запаха НЕ пишется ABV и НЕ пишется название настоящего напитка!
-- Справка ABV четырёх напитков дана ОДНОЙ строкой ВНИЗУ оверлея.
+- Справка ABV напитков дана ВНИЗУ оверлея.
 - Эффекты применяются РОВНО ОДИН РАЗ — через поток событий `round.drain_events()` ->
   `battle.handle_roulette_events(...)`.
 """
@@ -20,6 +20,7 @@ import pygame
 
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
 from game.data.drink_data import DRINKS
+from game.game.sobriety import required_drinks
 from game.game.roulette import FAMSUL_DRUNK_MAX, PLAYER_DRUNK_MAX, REFERENCE_DRINKS, SIN_CARDS, RouletteRound
 from game.ui.widgets import fit_font, Button, current_theme, draw_buttons, handle_buttons
 
@@ -34,7 +35,10 @@ class RouletteOverlay:
         self.battle = battle
         self.on_finish = on_finish
         self.rng = random.Random()
+        self.drinks_required = required_drinks(battle.sobriety) if battle is not None else 1
+        self.drinks_completed = 0
         self.round = RouletteRound(
+            strong_bias=battle is not None and battle.sobriety <= 35,
             rng=self.rng,
             player_drunk=battle.player_drunk if battle is not None else 0.0,
             famsul_drunk=battle.famsul_drunk if battle is not None else 0.0,
@@ -76,6 +80,39 @@ class RouletteOverlay:
             self.battle.player_drunk = max(0.0, min(100.0, self.round.player_drunk))
             self.battle.famsul_drunk = max(0.0, min(FAMSUL_DRUNK_MAX, self.round.famsul_drunk))
 
+    def _check_drunk_death(self) -> bool:
+        if self.battle is not None and self.battle.mode == "famsul" and self.round.player_drunk >= 100:
+            # Смерть немедленная: нельзя сначала отрезветь за счёт следующей рюмки.
+            self.battle.player_drunk = 100.0
+            self.battle.player_hp = 0.0
+            self.round.drain_events()
+            self.battle._enter_death()
+            return True
+        return False
+
+    def _next_round(self) -> None:
+        old = self.round
+        self.round = RouletteRound(rng=self.rng, player_drunk=old.player_drunk,
+                                   famsul_drunk=old.famsul_drunk,
+                                   strong_bias=self.battle is not None and self.battle.sobriety <= 35)
+        # Новая стойка должна отличаться от предыдущей, а не просто перемешать её.
+        previous = set(old.drink_ids())
+        for _ in range(8):
+            if set(self.round.drink_ids()) != previous:
+                break
+            self.round.deal()
+        if set(self.round.drink_ids()) == previous:
+            replacement = self.rng.choice([k for k in DRINKS if k not in previous])
+            ids = list(self.round.drink_ids())
+            ids[0] = replacement
+            self.round.deal(fixed_ids=ids)
+        self.round.used_sins = set(old.used_sins)
+        self.t = 0.0
+        self.result_shown_t = 0.0
+        self.info_msg = f"Новые напитки! Выбор {self.drinks_completed + 1} из {self.drinks_required}."
+        self.info_timer = 6.0
+        self._build_buttons()
+
     def do_change(self) -> None:
         if self.closed or self.round.locked:
             return
@@ -89,6 +126,8 @@ class RouletteOverlay:
         else:
             self.app.sounds.play_synth("ui_error", volume=0.7)
         self.info_timer = 4.5
+        if self._check_drunk_death():
+            return
         self._apply_live_events()
         self._sync_bars_to_battle()
         self._build_buttons()
@@ -98,8 +137,12 @@ class RouletteOverlay:
             return
         self.round.lock_in(self.round.selected)
         self.result_shown_t = 0.0
+        if self._check_drunk_death():
+            return
         self._apply_live_events()
         self._sync_bars_to_battle()
+        if self.battle is not None:
+            self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
         self.app.sounds.play_synth("clink", volume=0.95)
         self._build_buttons()
         if self.battle is not None:
@@ -195,17 +238,27 @@ class RouletteOverlay:
 
             if not self.closed and not self.round.locked:
                 self.round.update(dt)
+                if self._check_drunk_death():
+                    return True
                 self._apply_live_events()
                 self._sync_bars_to_battle()
                 if self.round.locked:
                     self.result_shown_t = 0.0
+                    if self.battle is not None:
+                        self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
                     self.app.sounds.play_synth("clink", volume=0.95)
                     self._build_buttons()
         else:
             self.result_shown_t += dt
             if self.result_shown_t >= self.RESULT_DURATION:
-                self.close("auto_done")
-                return True
+                self.drinks_completed += 1
+                if self.battle is not None:
+                    self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
+                if self.drinks_completed < self.drinks_required and self.battle is not None and self.battle.state == "fight":
+                    self._next_round()
+                else:
+                    self.close("auto_done")
+                    return True
 
         return self.closed
 
@@ -332,7 +385,7 @@ class RouletteOverlay:
         bar_header = pygame.Rect(16, 10, sw - 32, 70)
         draw_round_panel(surf, bar_header, fill=(44, 20, 66), border=(236, 110, 186), radius=14, width=3, shadow=True)
         draw_text(surf, self.app.fonts.current(26, bold=True), "ШОТ-РУЛЕТКА БОГИНИ ПАНДЕМОНИУМ", (bar_header.x + 22, 18), (255, 214, 110))
-        draw_text(surf, self.app.fonts.current(14), "Ты пьёшь ОДНУ выбранную рюмку, Фам Суль выпивает ОСТАЛЬНЫЕ ДВЕ в свою шкалу 0..40!", (bar_header.x + 24, 52), (236, 224, 255))
+        draw_text(surf, self.app.fonts.current(14), f"Выбор {self.drinks_completed + 1} из {self.drinks_required} · ты пьёшь одну рюмку, Фам Суль — остальные!", (bar_header.x + 24, 52), (236, 224, 255))
         t_col = (120, 245, 150) if self.round.time_left > 10 else (255, 92, 92)
         draw_text(surf, self.app.fonts.current(22, bold=True), f"Таймер: {max(0, int(math.ceil(self.round.time_left)))}с", (bar_header.right - 22, 18), t_col, anchor="topright")
         draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · C — перемешать · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
@@ -348,9 +401,9 @@ class RouletteOverlay:
 
         y = y + 162
         pygame.draw.line(surf, (90, 68, 120), (left_panel.x + 12, y), (left_panel.right - 12, y), 2)
-        draw_text(surf, self.app.fonts.current(17, bold=True), "Твой хмель (0–100)", (left_panel.x + 14, y + 10), (130, 228, 255))
-        draw_bar(surf, (left_panel.x + 14, y + 38, left_panel.w - 28, 22), self.round.player_drunk / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
-        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.player_drunk:.0f} / 100", (left_panel.centerx, y + 74), (220, 246, 255), anchor="center")
+        draw_text(surf, self.app.fonts.current(17, bold=True), "Твоя трезвость", (left_panel.x + 14, y + 10), (130, 228, 255))
+        draw_bar(surf, (left_panel.x + 14, y + 38, left_panel.w - 28, 22), (100 - self.round.player_drunk) / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
+        draw_text(surf, self.app.fonts.current(16, bold=True), f"Трезвость: {math.ceil(100 - self.round.player_drunk)}%", (left_panel.centerx, y + 74), (220, 246, 255), anchor="center")
         draw_text_lines(surf, self.app.fonts.current(12), "Самый слабый напиток — чистая ледяная Вода с кубиками льда: она снижает опьянение и лечит!", (left_panel.x + 14, y + 92), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
 
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:

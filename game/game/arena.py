@@ -150,13 +150,6 @@ class ArenaWorld:
         grass_layer = pygame.Surface((S, S), pygame.SRCALPHA)
         tile = self.assets.grass_base if getattr(self.assets, "grass_base", None) is not None else self.assets.grass_chunks[0]
         tw, th = tile.get_width(), tile.get_height()
-        # Лёгкая модуляция яркости целыми плитками (+0..+3) — едва заметная живость травы, стыки 0!
-        variants = []
-        for k in range(4):
-            v = tile.copy()
-            if k:
-                v.fill((0, 0, 0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-            variants.append(v)
         for ty in range(0, S, th):
             for tx in range(0, S, tw):
                 grass_layer.blit(tile, (tx, ty))
@@ -170,6 +163,15 @@ class ArenaWorld:
             rx, ry = rr.randint(110, 220), rr.randint(90, 180)
             pygame.draw.ellipse(light_layer, (175, 228, 120, 14), (lx - rx, ly - ry, rx * 2, ry * 2))
         grass_layer.blit(light_layer, (0, 0))
+
+        # Неброские пучки травы разного оттенка и размера, запечённые без швов.
+        blades = pygame.Surface((S, S), pygame.SRCALPHA)
+        for _ in range(4800):
+            x, y = rr.randrange(S), rr.randrange(S)
+            color = rr.choice(((45, 103, 47, 72), (173, 218, 102, 85), (77, 139, 58, 95)))
+            h = rr.randint(3, 9)
+            pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
+        grass_layer.blit(blades, (0, 0))
 
         # Редкие маленькие цветочные полянки (~38 пятен на всю огромную арену Ø2560 — травы 95% чистой!).
         fg = pygame.Surface((S, S), pygame.SRCALPHA)

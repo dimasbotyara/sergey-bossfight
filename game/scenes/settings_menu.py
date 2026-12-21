@@ -9,6 +9,7 @@ from game.core.input_state import InputState
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
 from game.scenes.common import BaseScene, draw_bg
+from game.ui.difficulty import DifficultyOverlay
 
 ACTION_LABELS = [
     ("up", "Движение вверх"),
@@ -33,6 +34,7 @@ class SettingsScene(BaseScene):
     def __init__(self, app, on_back=None, from_battle: bool = False) -> None:
         super().__init__(app, title="Настройки и управление", on_back=on_back)
         self.from_battle = from_battle
+        self.difficulty_overlay = None
         self.esc_to_back = False   # Esc обрабатываем сами: сначала отменяет прослушивание клавиши, потом выходит!
         self.tab = 1 if from_battle else 0   # Из паузы боя — сразу клавиши, из меню — вкладка «Звук».
         self.tab_buttons: list[Button] = []
@@ -120,18 +122,17 @@ class SettingsScene(BaseScene):
                 ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
                 ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
                 ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
-                ("tiktok_enabled", "ТикТок-видео вторжения в бой", [True, False], ["Могут врываться", "Выключены"]),
                 ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
             ]
             for i, (key, _label, vals, _names) in enumerate(rows):
                 y = 150 + i * 70
-                btn = Button((660, y + 6, 280, 46), "", self._cycle_setting_cb(key, vals), style="primary" if i == 0 else "normal",
+                btn = Button((660, y + 6, 280, 46), "", (self._open_difficulty if key == "difficulty" else self._cycle_setting_cb(key, vals)), style="primary" if i == 0 else "normal",
                              font_size=16, button_id=f"gameplay_{key}")
                 self.body_buttons.append(btn)
             # Размер субтитров — на строке СУБТИТРОВ (y=226, строка i=1: y=220), частота тиктоков — на строке ТикТок (y=436, строка i=4):
             b_sub = Button((960, 226, 272, 46), "Размер субтитров", self._sub_size_cycle, style="normal", font_size=15,
                            button_id="gameplay_sub_size")
-            b_tik = Button((960, 436, 272, 46), "Частота тиктоков", self._tiktok_int_cb, style="normal", font_size=15,
+            b_tik = Button((960, 506, 272, 46), "Частота тиктоков", self._tiktok_int_cb, style="normal", font_size=15,
                            button_id="gameplay_tik_int")
             self.body_buttons.extend([b_sub, b_tik])
 
@@ -153,6 +154,9 @@ class SettingsScene(BaseScene):
                                             font_size=16, button_id="tg_show_fps"))
             self.body_buttons.append(Button((858, 440, 386, 50), "Масштаб курсора 1.0× → 1.5×", self._cursor_scale_cb, style="dark",
                                             font_size=16, button_id="tg_cursor_scale"))
+
+    def _open_difficulty(self):
+        self.difficulty_overlay = DifficultyOverlay(self.app)
 
     # --- Колбеки кнопок -------------------------------------------------
     def _vol_cb(self, key: str, delta: float):
@@ -271,6 +275,11 @@ class SettingsScene(BaseScene):
         self.time += dt
         self.notice_t = max(0.0, self.notice_t - dt)
 
+        if self.difficulty_overlay is not None:
+            self.difficulty_overlay.update(inp)
+            if self.difficulty_overlay.closed:
+                self.difficulty_overlay = None
+            return
         handle_buttons(self.tab_buttons, self.app)
         if self.listening is not None:
             # Во время прослушивания клавиши не пропускаем клики в другие кнопки!
@@ -329,6 +338,7 @@ class SettingsScene(BaseScene):
         th = current_theme(self.app.settings)
         fm = self.app.fonts
 
+        draw_round_panel(surf, (14, 8, 1252, 58), fill=th["panel"], border=th["accent"], radius=14, width=2, shadow=True)
         draw_text(surf, fm.get("pixeloid_bold", 28), "Настройки и управление", (24, 20), th["text"])
         if self.from_battle:
             draw_text(surf, fm.current(14), "Бой на паузе — часы музыки, босса и битов стоят!", (1256, 30), (255, 214, 132), anchor="topright")
@@ -359,6 +369,9 @@ class SettingsScene(BaseScene):
             draw_round_panel(surf, nr, fill=th["panel"], border=(255, 216, 110), radius=12, width=2, shadow=True)
             draw_text_lines(surf, fm.current(14), self.notice_msg, (nr.x + 12, nr.y + 10), nr.w - 24,
                             color=(255, 246, 210), line_height=20, max_lines=3)
+
+        if self.difficulty_overlay is not None:
+            self.difficulty_overlay.draw(surf)
 
     def _draw_sound_tab(self, surf, th, fm) -> None:
         vols = [
@@ -413,7 +426,6 @@ class SettingsScene(BaseScene):
             ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
             ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
             ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
-            ("tiktok_enabled", "ТикТок-видео вторжения в бой", [True, False], ["Могут врываться", "Выключены"]),
             ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
         ]
         for i, (key, label, vals, names) in enumerate(rows):
@@ -429,6 +441,8 @@ class SettingsScene(BaseScene):
                 if b.id == f"gameplay_{key}":
                     b.text = vname
                     b.rect = pygame.Rect(660, y + 6, 280, 46)
+        draw_round_panel(surf, (32, 500, 1220, 58), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(18, bold=True), "Частота ТикТок-вторжений", (54, 517), th["text"])
         for b in self.body_buttons:
             if b.id == "gameplay_sub_size":
                 b.text = f"Размер субтитров: ×{self.app.settings.get('subtitle_size', 1.0):.2f}"
