@@ -127,10 +127,10 @@ def test_mana_surcharge_only_at_threshold_for_all_actions(app, monkeypatch):
 def test_rotation_faces_clockwise_and_fire_uses_facing(app):
     b = app.start_battle(MODE_FAMSUL)
     b.player_drunk = 55
-    for t, expected in [(0, (0,-1)), (.5, (1,0)), (1, (0,1)), (1.5,(-1,0))]:
+    for t, expected in [(0, (0,-1)), (.3, (1,0)), (.6, (0,1)), (.9,(-1,0))]:
         b.battle_time = t
         assert b._facing_direction() == pygame.Vector2(expected)
-    b.battle_time = .5
+    b.battle_time = .3
     b.rng = random.Random(1)
     assert b.try_shoot_mana((-500, 0))
     p = b.projectiles[-1]

@@ -28,12 +28,12 @@ def test_russian_and_latin_okak(app):
 
 def test_retry_timing_and_sprites(app):
     tl = retry_timeline(True)
-    assert tl["saliut_at"] > tl["rezero_at"] + 11.49
-    assert tl["saliut_at"] > tl["white_fade_out_end"]
+    assert tl["saliut_at"] == tl["rezero_at"] == 0.0
+    assert tl["saliut_source_start"] == 1.5
     battle = app.start_battle(MODE_FAMSUL)
     battle._enter_death()
     battle.press_retry()
-    assert battle.retry_tl["saliut_at"] > 0
+    assert battle.retry_tl["saliut_at"] == 0
     assert app.assets.potion_surf.get_at((0, 0)).a == 0
     assert all(s.get_at((0, 0)).a == 0 for s in app.assets.emotes.values())
 
@@ -99,19 +99,16 @@ def test_transparent_art_composites_without_black_backdrop(app):
                    for x in range(25, 55) for y in range(25, 55))
 
 
-def test_retry_returns_to_fight_before_salute(app):
+def test_retry_starts_both_sounds_immediately_and_returns_to_fight(app):
     battle = app.start_battle(MODE_ANYA)
     battle._enter_death()
     battle.press_retry()
+    assert battle.retry_saliut_started and battle.retry_rezero_started
+    assert app.session.saliut_play_count == 1
     for _ in range(220):
         app.step(1 / 60)
     assert battle.state == "fight"
-    assert not battle.retry_saliut_started
-    assert battle._pending_saliut > 0
-    battle._pending_saliut = 0.01
-    app.step(1 / 60)
-    assert battle.retry_saliut_started
-    assert battle._pending_saliut is None
+    assert app.session.saliut_play_count == 1
 
 
 def test_vlad_always_uses_z_for_five_seconds(app, monkeypatch):

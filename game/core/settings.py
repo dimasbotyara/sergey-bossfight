@@ -50,6 +50,7 @@ DEFAULT_SETTINGS: dict = {
     "show_intro_on_retry": False,
     # Тема интерфейса и сложность по умолчанию
     "ui_theme": "bar",
+    "console_language": "ru",  # пока интерфейс игры существует только на русском
     "difficulty": "normal",
     # Управление
     "bindings": make_default_bindings(),

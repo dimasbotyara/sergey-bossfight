@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Смерть по сценарию: труп → VHS → разочарованный Сергей с фразой «Ну ты и лох пузатый...» → Re:Zero с 0с, салют 1 раз за сессию."""
+"""Смерть по сценарию: труп → VHS → разочарованный Сергей с фразой «Ну ты и лох пузатый...» → Re:Zero с 0с, салют на каждую попытку."""
 from __future__ import annotations
 
 import pygame
@@ -88,11 +88,11 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
     assert b.state == "retry", f"после нажатия «Попробовать ещё раз» должна начаться фаза retry, а state={b.state}"
     assert app.profile.is_unlocked("first_retry")
 
-    # Сначала Re:Zero, полный салют позже.
+    # Оба звука стартуют в момент нажатия.
     assert b.retry_tl["rezero_source_start"] == 0.0
     assert b.retry_tl["saliut_at"] >= 0.0, "при ПЕРВОЙ смерти за сессию салют должен быть в плане!"
     step(app, 95)
-    assert not b.retry_saliut_started and played["saliut"] == 0
+    assert b.retry_saliut_started and played["saliut"] == 1
     assert b.retry_rezero_started and played["rezero"] == 1
 
     # Белый экран плавно уходит именно по секундам звука Re:Zero 2.0..3.4, управление возвращается С УХОДОМ БЕЛОГО:
@@ -119,34 +119,24 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
         step(app, 1, draw=False)
     assert b.state == "fight"
     assert b.boss_hp == b.boss_max_hp and b.player_hp == b.max_player_hp
-    # Салют планируется независимо от состояния retry и срабатывает после звука.
-    b._pending_saliut = 0.01
-    step(app, 1, draw=False)
     assert played["saliut"] == 1
 
 
-def test_retry_schedules_salute_even_if_previously_played(app):
-    assert app.session.saliut_played is False
-    assert app.session.claim_saliut() is True
-    assert app.session.saliut_played is True
-    assert app.session.claim_saliut() is False, "второй раз за ту же сессию `claim_saliut()` не должен давать салют!"
-
-    # Салют запланирован и для повторной попытки в той же сессии.
+def test_retry_plays_salute_on_every_attempt(app):
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    b._hurt_player(9999.0)
-    b.press_retry()
-    assert b.retry_tl["saliut_at"] > b.retry_tl["white_fade_out_end"]
-
-    # Новый процесс игры (`SessionState` создаётся заново в новом `App`) — салют разрешён снова:
-    fresh_session = SessionState()
-    assert fresh_session.claim_saliut() is True
-
-    # Таймлайн `retry_timeline` соответствует этому правилу в обеих ветках:
-    t_first = retry_timeline(True)
-    t_next = retry_timeline(False)
-    assert t_first["saliut_at"] > t_first["white_fade_out_end"] and t_next["saliut_at"] == -1.0
-    assert t_first["rezero_source_start"] == 0.0 and t_next["rezero_source_start"] == 0.0
-    for tl in (t_first, t_next):
+    for attempt in range(2):
+        b._enter_death()
+        b.press_retry()
+        assert b.retry_tl["saliut_at"] == 0
+        assert b.retry_tl["saliut_source_start"] == 1.5
+        assert app.sounds.saliut_play_calls == attempt + 1
+        assert app.sounds.rezero_play_calls == attempt + 1
+        assert app.session.saliut_play_count == attempt + 1
+        b.state = "fight"
+    for tl in (retry_timeline(True), retry_timeline(False)):
+        assert tl["saliut_at"] == 0
+        assert tl["saliut_source_start"] == 1.5
+        assert tl["rezero_source_start"] == 0.0
         assert tl["rezero_fade_sound_range"] == (2.0, 3.4)
         assert tl["respawn_at"] == pytest.approx(tl["rezero_at"] + 2.0)
 

@@ -94,6 +94,8 @@ class App:
         self.cursor_ctrl = CursorController(self.settings, self.assets)
         self.cursor_ctrl.last_mouse = (CANVAS_W // 2, CANVAS_H // 2)
         self.input = InputState()
+        from game.ui.console import GameConsole
+        self.console = GameConsole(self)
 
         # Разделяемый кэш травы арены, чтобы при рестартах боя 2560×2560 не перепекалась заново:
         self._shared_ground_cache: pygame.Surface | None = None
@@ -365,6 +367,12 @@ class App:
     def handle_window_events(self) -> None:
         """Обрабатывает настоящие события окна `pygame.event.get()` (вызывается в живом цикле `main.py`)."""
         for ev in pygame.event.get():
+            if ev.type == pygame.QUIT:
+                self.input.quit_requested = True
+                self.running = False
+                continue
+            if self.console.handle_event(ev):
+                continue
             if ev.type == pygame.WINDOWLEAVE:
                 self.mouse_in_window = False
             elif ev.type == pygame.WINDOWENTER:
@@ -397,6 +405,10 @@ class App:
           * когда открыт `video_overlay` или стек сцен поверх паузы боя — бой и музыка НЕ продвигаются!
         """
         from game.game.battle import BattleScene
+        if self.console.is_open:
+            if clear_input:
+                self.input.begin_frame()
+            return
         if self.video_overlay is not None and self.video_overlay.closed:
             self.video_overlay = None
         self.time += dt
@@ -478,8 +490,10 @@ class App:
             from game.core.utils import draw_text
             draw_text(target, self.fonts.current(13), f"{self.fps_real:.0f} FPS", (CANVAS_W - 10, 8), (170, 255, 170), anchor="topright", outline=2)
 
-        # Кастомный курсор из пака (рисуется последним поверх любых плееров!):
-        if not hidden_fx and getattr(self, "mouse_in_window", True):
+        if self.console.is_open:
+            self.console.draw(target)
+        # Курсор виден и поверх консоли.
+        if (not hidden_fx or self.console.is_open) and getattr(self, "mouse_in_window", True):
             self.cursor_ctrl.draw(target)
         return target
 

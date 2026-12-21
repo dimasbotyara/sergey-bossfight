@@ -166,6 +166,7 @@ def test_emote_animation_transparency_across_fade(app, life):
     system.emit('wink', 80, 80, count=1, spread_x=0, spread_y=0,
                 speed=0, up_bias=0, life=1, grav=0, world_space=False)
     p = system.particles[0]
+    p.max_life = 1  # emit randomises the lifetime; keep this fade test deterministic.
     p.life = life
     p.rot = 25
     p.scale0 = p.scale1 = 1.0

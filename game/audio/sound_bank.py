@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Банк звуков рантайма — ТОЛЬКО готовые `.ogg` файлы через `pygame.mixer.Sound` и `Channel`.
 
-Никаких `.mp3`, ffmpeg, subprocess, конвертаций, нарезок numpy или PIL — всё срезано,
-нормализовано и собрано заранее в `tools/prepare_assets.py` в `assets/generated/audio/`.
+Никаких `.mp3`, ffmpeg, subprocess или PIL в рантайме: используем готовые `.ogg`.
+Два среза для возрождения кэшируются из декодированного звука через pygame/numpy.
 
 Постоянные (зарезервированные) каналы, чтобы эффекты случайного пула НИКОГДА не перебивали
 шум VHS, гимн авианалёта, звук видеоплеера, Re:Zero или салют:
@@ -12,7 +12,7 @@
 - Channel(3) — стартовый звук смерти (0–1 с: один из трёх заранее срезанных клипов);
 - Channel(4) — звук разочарованного Сергея после 3.5 с (`s-pisiunom`, `mimimi` до 3.6 с, `domoi` с 9 с);
 - Channel(5) — Re:Zero на Retry (`rezero.ogg` с 0-й секунды файла);
-- Channel(6) — салют (1 раз за процесс, `saliut.ogg` — мощный залп);
+- Channel(6) — салют с 1.5 секунды на каждое возрождение;
 - Каналы 8..63 — пул обычных SFX и мемов (с лимитом одновременных мемов и cooldown на один звук).
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 
 import pygame
+import numpy as np
 
 from game.core.config import asset
 
@@ -70,6 +71,7 @@ class SoundBank:
         if mp.exists():
             self.manifest = json.loads(mp.read_text(encoding="utf-8"))
 
+        self._segment_cache: dict[tuple, pygame.mixer.Sound] = {}
         self._sounds: dict[str, pygame.mixer.Sound] = {}      # ключ (например 'synth/ui_click' или полный путь) -> Sound
         self._meme_paths: dict[str, str] = {}
         for m in self.manifest.get("memes", []):
@@ -336,15 +338,46 @@ class SoundBank:
         if self.available:
             self._chan(CH_VHS).stop()
 
+    def _audio_segment(self, rel: str, start: float = 0.0, duration: float | None = None,
+                       gain: float = 1.0) -> pygame.mixer.Sound | None:
+        """Создаёт и кэширует срез готового OGG без внешних программ во время игры."""
+        if not self.available or not pygame.mixer.get_init():
+            return None
+        key = (rel, start, duration, gain)
+        if key in self._segment_cache:
+            return self._segment_cache[key]
+        source = self._load_rel(rel)
+        if source is None:
+            return None
+        rate, _fmt, _channels = pygame.mixer.get_init()
+        samples = pygame.sndarray.array(source)
+        begin = max(0, int(round(start * rate)))
+        end = min(len(samples), begin + int(round(duration * rate))) if duration is not None else len(samples)
+        data = samples[begin:end].copy()
+        if not len(data):
+            return None
+        if gain != 1.0:
+            if np.issubdtype(data.dtype, np.integer):
+                limits = np.iinfo(data.dtype)
+                data = np.clip(data.astype(np.float32) * gain, limits.min, limits.max).astype(data.dtype)
+            else:
+                data = np.clip(data * gain, -1.0, 1.0).astype(data.dtype)
+        segment = pygame.sndarray.make_sound(np.ascontiguousarray(data))
+        self._segment_cache[key] = segment
+        return segment
+
     def start_rezero_from_zero(self) -> pygame.mixer.Channel | None:
-        """Re:Zero строго С 0-й секунды файла (`rezero.ogg` 11.495 с, начинается с 0)."""
-        if self.available:
-            self._chan(CH_REZERO).stop()
+        """Первые две секунды Re:Zero, усиленные в PCM с ограничением пиков."""
         self.rezero_play_calls += 1
-        ch = self.play_clip("rezero", volume=1.0, loops=0, channel_idx=CH_REZERO, respect_master=False)
-        # Громкость канала подчиняем master_volume, но старт звука — только с 0-й секунды
+        rel = self._clips_rel.get("rezero")
+        snd = self._audio_segment(rel, start=0.0, duration=2.0, gain=1.7) if rel else None
+        if snd is None:
+            return None
+        ch = self._chan(CH_REZERO)
+        ch.stop()
         vol = float(self.settings.get("master_volume", 0.85)) if self.settings else 0.85
-        self._chan(CH_REZERO).set_volume(max(0.0, min(1.0, vol)))
+        ch.set_volume(max(0.0, min(1.0, vol)))
+        ch.play(snd)
         return ch
 
     def stop_rezero(self) -> None:
@@ -352,11 +385,17 @@ class SoundBank:
             self._chan(CH_REZERO).stop()
 
     def start_saliut_once(self) -> pygame.mixer.Channel | None:
-        """Проигрывает полный салют на выделенном канале, не обрезая обычными SFX."""
-        if self.available:
-            self._chan(CH_SALIUT).stop()
+        """Салют с 1.5-й секунды до конца; запускается при каждом retry."""
         self.saliut_play_calls += 1
-        return self.play_meme("saliut-eblany-batia-doma-billy-butcher-i-the-boys", volume=1.0, channel_idx=CH_SALIUT)
+        rel = self._meme_paths.get("saliut-eblany-batia-doma-billy-butcher-i-the-boys")
+        snd = self._audio_segment(rel, start=1.5) if rel else None
+        if snd is None:
+            return None
+        ch = self._chan(CH_SALIUT)
+        ch.stop()
+        ch.set_volume(self._category_vol("meme"))
+        ch.play(snd)
+        return ch
 
     def start_air_raid_hymn(self) -> pygame.mixer.Channel | None:
         """Гимн авианалёта на своём зарезервированном канале CH_HYMN (его не сбивают мемы!)."""
