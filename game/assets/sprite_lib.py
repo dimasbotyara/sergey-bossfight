@@ -43,6 +43,8 @@ SERGEY_ALL_17_STEMS = [
 LASER_EYE_SRC_PX: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
     "lasers": ((80.0, 72.0), (99.5, 72.0)),
     "lasers2": ((85.0, 64.5), (107.5, 64.5)),
+    # lasers3_cut.png (259x292, карточка «67 OKAK»): центры глаз за очками Сергея.
+    "lasers3": ((108.0, 148.0), (152.0, 148.0)),
 }
 
 
@@ -711,6 +713,8 @@ class AssetLibrary:
             self.eye_rel_in_img.update({
                 "lasers": ((310 / 672, 617 / 1536), (382 / 672, 617 / 1536)),
                 "lasers2": ((246 / 560, 468 / 1280), (310 / 560, 468 / 1280)),
+                # lasers3.jpg (848x1251, «67 OKAK»): центры глаз за очками Сергея:
+                "lasers3": ((362 / 848, 498 / 1251), (481 / 848, 498 / 1251)),
             })
         else:
             self.sergey = dict(self._sergey_cut)
