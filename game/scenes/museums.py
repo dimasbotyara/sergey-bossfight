@@ -175,13 +175,13 @@ class SergeyStickersScene(BaseScene):
             draw_text(surf, fm.current(12, bold=True), f"{i + 1}/17", (r.x + 9, r.y + 6), (170, 196, 235))
             im = a.sergey.get(stem)
             if im is not None:
-                sc = min(110.0 / max(1, im.get_height()), 124.0 / max(1, im.get_width()))
+                # Стикер строго внутри своей полосы между номером «N/17» сверху и ником снизу:
+                sc = min(66.0 / max(1, im.get_height()), 114.0 / max(1, im.get_width()))
                 w2, h2 = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
                 draw_im = pygame.transform.smoothscale(im, (w2, h2))
-                # Картинка рисуется ПРЯМО НА ПАНЕЛЬ (без своего квадратного фона — вырезка RGBA!):
-                surf.blit(draw_im, draw_im.get_rect(center=(r.centerx, r.y + 63)))
+                surf.blit(draw_im, draw_im.get_rect(midbottom=(r.centerx, r.bottom - 40)))
             nick = STICKER_NICKS.get(stem, stem)
-            draw_text(surf, fit_font(fm, nick, 14, r.w - 14, bold=True), nick, (r.centerx, r.bottom - 24), (255, 234, 160) if sel else (234, 240, 255), anchor="center")
+            draw_text(surf, fit_font(fm, nick, 14, r.w - 14, bold=True), nick, (r.centerx, r.bottom - 20), (255, 234, 160) if sel else (234, 240, 255), anchor="center")
 
         # Правая большая карточка выбранного стикера:
         rp = pygame.Rect(850, 82, 414, 590)
@@ -413,9 +413,10 @@ class VladMuseumScene(BaseScene):
         pygame.draw.rect(surf, (12, 14, 22), prev_area, border_radius=10)
         pygame.draw.rect(surf, (255, 150, 120), prev_area, width=2, border_radius=10)
         if self._thumb is not None:
-            sc = min((prev_area.w - 8) / self._thumb.get_width(), (prev_area.h - 8) / self._thumb.get_height())
+            # Превью в верхней части prev_area — под ним чистая чёрная полоса под подпись кадра:
+            sc = min((prev_area.w - 16) / self._thumb.get_width(), (prev_area.h - 46) / self._thumb.get_height())
             tw, thh = int(self._thumb.get_width() * sc), int(self._thumb.get_height() * sc)
-            surf.blit(pygame.transform.smoothscale(self._thumb, (tw, thh)), (prev_area.centerx - tw // 2, prev_area.centery - thh // 2))
+            surf.blit(pygame.transform.smoothscale(self._thumb, (tw, thh)), (prev_area.centerx - tw // 2, prev_area.y + 7))
         draw_text(surf, fm.current(12), "Настоящий кадр из z.mp4 (2.4 с)", (prev_area.centerx, prev_area.bottom - 24), (240, 244, 255), anchor="midtop", outline=2)
 
         # Карточка параметров звука справа от кадра:
@@ -443,9 +444,9 @@ class VladMuseumScene(BaseScene):
         # Плашка сообщения внизу (под панелями свободного места нет — рисуем поверх затемнённой строки или в хедер? Рисуем аккуратной плашкой внутри lp внизу НЕТ места — рисуем тостом в нижней части lp? Проверим место: правое поле до 672, значит плашку размещаем в свободной зоне хедера при активном сообщении):
         if self.flash_t > 0 and self.flash_msg and not self.confirm_modal:
             # Рисуем аккуратно В СВОБОДНОЙ ПОЛОСЕ ХЕДЕРА (x=166..1248), заголовок там в это время не рисуется:
-            fm_head = fit_font(fm, self.flash_msg, 16, 1068, bold=True)
-            draw_text(surf, fm_head, self.flash_msg, (166, 40), (130, 255, 178), anchor="midleft")
-            draw_text(surf, fm.current(11, bold=True), "Новости от Влада:", (166, 19), (186, 232, 214))
+            draw_text(surf, fm.current(12, bold=True), "Новости от Влада:", (166, 15), (186, 232, 214), anchor="topleft")
+            fm_head = fit_font(fm, self.flash_msg, 16, 1060, bold=True)
+            draw_text(surf, fm_head, self.flash_msg, (166, 50), (130, 255, 178), anchor="midleft")
 
         if self.confirm_modal:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
@@ -478,8 +479,8 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
         # но сохраним порядок списка естественным:
         sk_idx = self.emote_names.index("skull") if "skull" in self.emote_names else 0
         self.page = min(self.max_page(), sk_idx // self.per_page)
-        self.burst_btn = Button((864, 500, 382, 48), "Нажать на смайл (пустить частицы)", self.press_selected, style="primary", font_size=16, button_id="emo_press")
-        self.skull_btn = Button((864, 562, 382, 48), "Показать череп (skull) и выделить", self.jump_to_skull, style="dark", font_size=15, button_id="emo_jump_skull")
+        self.burst_btn = Button((864, 500, 382, 40), "Нажать на смайл (пустить частицы)", self.press_selected, style="primary", font_size=15, button_id="emo_press")
+        self.skull_btn = Button((864, 554, 382, 40), "Показать череп (skull) и выделить", self.jump_to_skull, style="dark", font_size=14, button_id="emo_jump_skull")
         self._card_rects: list[tuple[pygame.Rect, str]] = []
 
     def jump_to_skull(self) -> None:
@@ -584,7 +585,7 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
                             (tips_box.x + 12, tips_box.y + 10), tips_box.w - 24, color=(228, 238, 255), line_height=20, max_lines=5)
 
         draw_buttons(surf, [self.burst_btn, self.skull_btn], self.app)
-        draw_text(surf, fm.current(12), "Музыка в галерее — Sketchbook", (rp.centerx, rp.bottom - 16), (182, 210, 240), anchor="center")
+        draw_text(surf, fm.current(12), "Музыка в галерее — Sketchbook", (rp.centerx, rp.bottom - 32), (182, 210, 240), anchor="midtop")
 
         self._draw_pager(surf)
 
@@ -853,7 +854,7 @@ class SoundsMuseumScene(PagedButtonsMixin, BaseScene):
         # Нижняя полоса (y=596..646) строго ВЫШЕ пагинации (пагинация на y=652..692):
         draw_round_panel(surf, (14, 596, 1248, 48), fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
         draw_buttons(surf, [self.rand_btn, self.stop_btn], self.app)
-        lp_txt = f"Последний запущен: «{self.pretty(self.last_played)}» (клик — ещё раз!)" if self.last_played else "Нажми на карточку мема — прозвучит его `.ogg` из пака! Громкость меняется в Настройках → Звук."
+        lp_txt = f"Последний запущен: «{self.pretty(self.last_played)}» (клик — ещё раз!)" if self.last_played else "Нажми на карточку мема — прозвучит его .ogg из пака! Громкость меняется в Настройках → Звук."
         draw_text(surf, fit_font(fm, lp_txt, 14, 770, bold=True), lp_txt, (454, 612), (255, 230, 154))
 
         self._draw_pager(surf)

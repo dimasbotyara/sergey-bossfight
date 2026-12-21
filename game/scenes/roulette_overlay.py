@@ -420,7 +420,7 @@ class RouletteOverlay:
             draw_text(surf, self.app.fonts.current(12), ftxt[:86], (rr_box.x + 16, rr_box.y + 56), (255, 190, 238))
         else:
             draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выбрать, повторный клик по выбранной — Lock In. Внизу экрана — памятка крепостей баров!",
-                      (counter_r.centerx, 558), (214, 198, 230), anchor="center")
+                      (counter_r.centerx, 561), (248, 240, 255), anchor="center")
 
         # Панель 7 карт грехов (внизу над справкой ABV):
         hovered_sin = None
@@ -465,14 +465,28 @@ class RouletteOverlay:
         # ЕДИНСТВЕННАЯ справка ABV — строго В САМОМ НИЗУ оверлея, одной широкой строкой:
         ref_bar = pygame.Rect(16, 670, sw - 32, 44)
         draw_round_panel(surf, ref_bar, fill=(26, 20, 42), border=(176, 140, 220), radius=10, width=2, shadow=True)
-        draw_text(surf, self.app.fonts.current(14, bold=True), "СПРАВКА БАРА (крепость):", (ref_bar.x + 16, ref_bar.y + 13), (255, 224, 140))
-        sx = ref_bar.x + 248
+        ref_title = "СПРАВКА БАРА (крепость):"
+        ref_tf = self.app.fonts.current(14, bold=True)
+        draw_text(surf, ref_tf, ref_title, (ref_bar.x + 16, ref_bar.y + 13), (255, 224, 140))
+        title_w = ref_tf.size(ref_title)[0]
+        sx_font = self.app.fonts.current(16, bold=True)
+        items_info = []
         for did in REFERENCE_DRINKS:
             d = DRINKS[did]
-            pygame.draw.circle(surf, d["liquid"], (sx + 10, ref_bar.y + 22), 9)
-            pygame.draw.circle(surf, d["rim"], (sx + 10, ref_bar.y + 22), 9, width=2)
             abv_label = f"{d['abv']}"
-            draw_text(surf, self.app.fonts.current(16, bold=True), f"{d['name']}: {abv_label} ABV", (sx + 26, ref_bar.y + 12), (240, 244, 255))
-            sx += 240
+            lbl_txt = f"{d['name']}: {abv_label} ABV"
+            items_info.append((d, lbl_txt, 26 + sx_font.size(lbl_txt)[0]))
+        # Чистый зазор после «(крепость):» и равные интервалы между всеми 4 пунктами внутри ref_bar:
+        block_x0 = ref_bar.x + 16 + title_w + 28
+        avail_w = (ref_bar.right - 16) - block_x0
+        sum_items = sum(it[2] for it in items_info)
+        gap = max(12.0, (avail_w - sum_items) / max(1, len(items_info) - 1))
+        x_cur = block_x0 + max(0.0, (avail_w - (sum_items + gap * (len(items_info) - 1))) / 2.0)
+        for d, lbl_txt, iw in items_info:
+            cx_dot = int(round(x_cur)) + 10
+            pygame.draw.circle(surf, d["liquid"], (cx_dot, ref_bar.y + 22), 9)
+            pygame.draw.circle(surf, d["rim"], (cx_dot, ref_bar.y + 22), 9, width=2)
+            draw_text(surf, sx_font, lbl_txt, (int(round(x_cur)) + 26, ref_bar.y + 12), (240, 244, 255))
+            x_cur += iw + gap
 
         draw_buttons(surf, self._buttons, self.app)

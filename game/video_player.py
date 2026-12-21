@@ -322,12 +322,12 @@ class VideoOverlay:
                 "Часы боя, песни и дропов заморожены — бой стоит!\n\n"
                 "Музыка боя поставлена на паузу. После мема бой продолжится с той же секунды трека.",
                 (lp_tt.x + 22, lp_tt.y + 226), lp_tt.w - 44, color=(226, 234, 255), line_height=21, max_lines=8)
-            # Небольшой стикер Сергея в свободном низу карточки (проверим высоту: он выше подсказки на bottom-30 и ниже текста):
-            st_s = self.app.assets.sergey.get("ohhiunderstanditnow") or self.app.assets.sergey.get("shocked")
+            # Стикер Сергея (узнаваемый «Ты серьёзно?» с лицом) в свободном низу карточки между текстом и подсказкой:
+            st_s = self.app.assets.sergey.get("areyouserious") or self.app.assets.sergey.get("tryingnottolaugh") or self.app.assets.sergey.get("shocked")
             if st_s is not None:
-                sc_st = min(74.0 / max(1, st_s.get_width()), 74.0 / max(1, st_s.get_height()))
+                sc_st = min(92.0 / max(1, st_s.get_width()), 96.0 / max(1, st_s.get_height()))
                 im_s = pygame.transform.smoothscale(st_s, (max(1, int(st_s.get_width() * sc_st)), max(1, int(st_s.get_height() * sc_st))))
-                surf.blit(im_s, im_s.get_rect(center=(lp_tt.centerx, lp_tt.bottom - 108)))
+                surf.blit(im_s, im_s.get_rect(midbottom=(lp_tt.centerx, lp_tt.bottom - 62)))
             draw_text(surf, fit_font(self.app.fonts, "Клик, Esc или Пробел — вернуться в бой", 13, lp_tt.w - 28), "Клик, Esc или Пробел — вернуться в бой",
                       (lp_tt.centerx, lp_tt.bottom - 40), (170, 210, 250), anchor="midtop")
 

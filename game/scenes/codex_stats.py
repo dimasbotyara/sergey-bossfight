@@ -144,7 +144,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
         draw_text(surf, fm.get("pixeloid_bold", 25), "Достижения", (166, 22), th["text"])
-        draw_text(surf, fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / 52", 16, 230, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / 52", (452, 28), (255, 222, 116), anchor="midtop")
+        draw_text(surf, fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / 52", 16, 270, bold=True), f"Открыто: {prof.unlocked_achievements_count()} / 52", (1250, 28), (255, 222, 116), anchor="topright")
 
         fl_names = ["Фильтр: все 52", "Фильтр: только открытые", "Фильтр: только закрытые"]
         self.filter_btn.text = fl_names[self.filter_mode]
@@ -322,7 +322,7 @@ class HelpScene(BaseScene):
         bl = self.app.settings.bindings
         if self.page == 0:
             rows = [
-                (bl.get("up", []) + bl.get("down", [])[:0] or bl.get("left", []), "Движение по круглой траве Ø2560", "WASD работает и как ЦФЫВ (по скан-кодам)! Стрелки тоже двигают. Арена круглая, обзор Ø1280 (вдвое меньше арены)."),
+                (bl.get("up", []) + bl.get("down", [])[:0] or bl.get("left", []), "Движение по круглой траве (2560)", "WASD работает и как ЦФЫВ (по скан-кодам)! Стрелки тоже двигают. Обзор камеры — 1280, арена вдвое больше (2560)."),
                 (bl.get("dash", []), "Рывок с неуязвимостью", "Пробел / Shift — короткий рывок (0.15 с движения и до 0.26 с неуязвимости). Проскакивай сквозь лучи и бомбы!"),
                 (bl.get("attack", []), "Выстрел маной (2.5 маны)", "Держи ЛКМ — летят шарики маны в сторону курсора. Мана 100 и сама восстанавливается на +3 в секунду!"),
                 (bl.get("slash", []), "Клинок / мана-дуга (бесплатно!)", "Удар ближней дугой в сторону курсора. ОТРАЖАЕТ вражеские снаряды обратно в Сергея — добей Сергея отражённым!"),

@@ -2673,7 +2673,7 @@ class BattleScene:
             ("Получено урона", f"{int(round(self.damage_taken))}", (255, 146, 162)),
             ("Потрачено маны", f"{int(round(self.mana_spent_total))}", (128, 214, 255)),
             ("Сложность", diff_txt, (255, 180, 240)),
-            ("Попыток в сессии", f"{self.app.profile.stat('battles_started')} боёв", (188, 244, 170)),
+            ("Попыток в сессии", f"{int(self.app.profile.stat('battles_started'))} боёв", (188, 244, 170)),
             ("Концовок в коллекции", f"{len(self.app.profile.data.get('endings', {}))} из 6", (255, 226, 128)),
         ]
         for i, (k, v, col) in enumerate(stats_cards):
@@ -2687,11 +2687,11 @@ class BattleScene:
                         (panel.x + 34, panel.y + 280), panel.w - 68, color=(236, 242, 255), line_height=23, max_lines=2)
 
         # В нижней свободной полосе панели: стикер Сергея слева и чёткая строка-призыв РЯДОМ с ним на одной высоте:
-        si = a.sergey.get("ohhiunderstanditnow") or a.sergey.get("shocked")
+        si = a.sergey.get("areyouserious") or a.sergey.get("tryingnottolaugh") or a.sergey.get("chill2")
         if si is not None:
-            sc = min(1.0, 104.0 / max(1, si.get_height()), 90.0 / max(1, si.get_width()))
+            sc = min(112.0 / max(1, si.get_width()), 112.0 / max(1, si.get_height()))
             im2 = pygame.transform.smoothscale(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
-            surf.blit(im2, im2.get_rect(midbottom=(panel.x + 78, panel.bottom - 20)))
+            surf.blit(im2, im2.get_rect(midbottom=(panel.x + 76, panel.bottom - 16)))
         f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
         draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, panel.bottom - 62), (255, 218, 136), anchor="midleft")
         draw_buttons(surf, self._win_buttons, self.app)
@@ -2773,7 +2773,7 @@ class BattleScene:
         # 8. Эффекты и вспышки от FXManager:
         self.fx.draw_world(surf, cam, self.app.fonts)
         if self.app.settings.get("show_damage_numbers", True):
-            self.fx.draw_damage_numbers(surf, cam, self.app.fonts)
+            self.fx.draw_damage_numbers(surf, cam, self.app.fonts, avoid_rects=self._top_ui_rects(surf))
 
         # 9. Самолёты авианалёта в небе (над бомбами и землёй, с тенями на траве):
         self._draw_planes(surf)
@@ -3143,6 +3143,7 @@ class BattleScene:
         if self.state != "dead":
             hp_r = pygame.Rect(sx - 56, img_rect.top - 16, 112, 9)
             pygame.draw.rect(surf, (34, 24, 34), hp_r, border_radius=4)
+            self._last_boss_hp_bar_rect = pygame.Rect(hp_r.x - 2, hp_r.y - 4, hp_r.w + 4, hp_r.h + 8)
             fill_w = int(round(112 * max(0.0, self.boss_hp / max(1.0, self.boss_max_hp))))
             if fill_w > 0:
                 pygame.draw.rect(surf, (242, 66, 92), pygame.Rect(hp_r.x, hp_r.y, fill_w, hp_r.h), border_radius=4)
@@ -3166,8 +3167,14 @@ class BattleScene:
 
         # Имя компаньонки и плашка «НЕ БИТЬ!» при наведении/попытке удара — маленькая и понятная:
         lbl_col = (255, 176, 216) if self.mode == MODE_ANYA else (255, 166, 234)
-        if self.state != "dead":
-            draw_text(surf, self.app.fonts.current(13, bold=True), self.companion_name, (cx, cy - im.get_height() - 24), lbl_col, anchor="center", outline=3)
+        self._last_comp_label_rect = None
+        if self.state not in ("dead", "victory"):
+            lbl_y = cy - im.get_height() - 24
+            for zr in self._top_ui_rects(surf):
+                if pygame.Rect(int(cx) - 75, int(lbl_y) - 11, 150, 22).colliderect(zr):
+                    lbl_y = zr.bottom + 14
+            draw_text(surf, self.app.fonts.current(13, bold=True), self.companion_name, (cx, lbl_y), lbl_col, anchor="center", outline=3)
+            self._last_comp_label_rect = pygame.Rect(int(cx) - 75, int(lbl_y) - 11, 150, 22)
         # Шкала её хмеля (Фам Суль) / отметка что она неуязвима для ударов игрока:
         if self.mode == MODE_FAMSUL and self.famsul_drunk > 0.5:
             br = pygame.Rect(cx - 30, cy - im.get_height() - 11, 60, 6)
@@ -3424,6 +3431,33 @@ class BattleScene:
             surf.blit(im, im.get_rect(center=(sx, int(sy - z))))
 
     # ------------------------------------------------------------------
+    def _top_ui_rects(self, surf: pygame.Surface) -> list[pygame.Rect]:
+        """Прямоугольники верхних панелей HUD, кнопки рулетки и баннеров событий — сюда текст не пускаем."""
+        sw = surf.get_width()
+        rects = [
+            pygame.Rect(10, 8, 284, 112),
+            pygame.Rect(296, 6, 688, 96),
+            pygame.Rect(988, 8, 284, 118),
+        ]
+        if self.mode == MODE_FAMSUL:
+            rects.append(pygame.Rect(994, 126, 282, 84))
+        from game.ui.widgets import fit_font as _fit_n
+        ny = 104
+        has_nt = False
+        if self.state == "fight" and self.roulette is None and self.tiktok is None and not self.paused:
+            for ft in self.fx.floating_texts[-2:]:
+                has_nt = True
+                bf = _fit_n(self.app.fonts, ft["text"], 22, 570, bold=True)
+                ny += bf.size(ft["text"])[1] + 2
+                if ft.get("sub"):
+                    sf = _fit_n(self.app.fonts, ft["sub"], 13, 570, bold=False)
+                    ny += sf.size(ft["sub"])[1] + 12
+                else:
+                    ny += 10
+        if has_nt:
+            rects.append(pygame.Rect(sw // 2 - 300, 100, 600, max(16, (ny - 104) + 12)))
+        return rects
+
     def _draw_bubbles(self, surf: pygame.Surface) -> None:
         cam = self.camera
         from game.core.utils import wrap_text
@@ -3435,41 +3469,82 @@ class BattleScene:
             if k not in order:
                 order.append(k)
         used_rects: list[pygame.Rect] = []
+        sw, sh = surf.get_width(), surf.get_height()
+        # Запрещённые зоны: верхний HUD + баннеры notices, затем подписи персонажей, затем соседние пузыри:
+        hud_zones = self._top_ui_rects(surf)
+        label_zones: list[pygame.Rect] = []
+        px_s, py_s = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+        from game.core.config import PLAYER_DRAW_HEIGHT, PLAYER_FEMBOY_HEIGHT
+        pl_h_now = PLAYER_FEMBOY_HEIGHT if self.femboy_timer > 0 else PLAYER_DRAW_HEIGHT
+        tag_y_s = py_s - (pl_h_now + 18)
+        label_zones.append(pygame.Rect(int(px_s) - 95, int(tag_y_s) - 14, 190, 28))
+        hp_b = getattr(self, "_last_boss_hp_bar_rect", None)
+        if hp_b is not None and self.state != "dead":
+            label_zones.append(pygame.Rect(hp_b))
+        comp_l = getattr(self, "_last_comp_label_rect", None)
+        if comp_l is not None:
+            label_zones.append(pygame.Rect(comp_l))
+        if getattr(self, "_vlad_active_t", 0.0) > 0.0:
+            vs_w, vs_y = cam.world_to_screen_xy(self.player_pos.x - 135, self.player_pos.y - 25)
+            label_zones.append(pygame.Rect(int(vs_w) - 95, int(vs_y) - 148, 190, 26))
+        # Пузыри живут строго выше нижнего HUD (включая панель Влада на y=sh-236) и выше субтитров:
+        bottom_lim = sh - 244
+        avoid_all = hud_zones + label_zones
         for who in order:
             b = self.bubbles[who]
             if who == "Сергей":
                 bx, by = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
-                # Пузырь Сергея сбоку от него (на той стороне, где больше места на экране), на уровне плеч:
                 b_left = bx + 72
-                if b_left + 260 > surf.get_width() - 12:
+                if b_left + 260 > sw - 12:
                     b_left = bx - 72 - 270
-                sy_base = by - 118
-                center_cand = (b_left + 130, sy_base)
+                center_cand = (b_left + 130, by - 118)
             elif who == self.companion_name:
                 bx, by = cam.world_to_screen_xy(self.companion_pos.x, self.companion_pos.y)
-                sy_base = by - 168
-                center_cand = (bx, sy_base)
+                center_cand = (bx, by - 176)
             else:
                 bx, by = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
-                center_cand = (bx - 130, by - 150)
+                center_cand = (bx - 185, by - 162)
             lines = wrap_text(font, b["text"], 248)[:3]
             bw = min(272, max((font.size(ln)[0] for ln in lines), default=40) + 22)
             bh = len(lines) * lh + 12
             cx_b, cy_b = center_cand
             r = pygame.Rect(int(cx_b - bw // 2), int(cy_b - bh // 2), bw, bh)
-            # Ограничиваем свободной зоной экрана (под плашкой HP Сергея и выше нижних панелей):
-            max_bottom = surf.get_height() - 200
-            # Если сверху сейчас висят баннеры событий/дропов (draw_notices), пузыри реплик уступают им полосу сверху:
-            nf = len(self.fx.floating_texts[-2:])
-            min_by = 118 if nf == 0 else (178 + (nf - 1) * 52)
-            r.x = max(12, min(surf.get_width() - bw - 12, r.x))
-            r.y = max(min_by, min(max_bottom - bh, r.y))
-            r.y = min(r.y, max(104, max_bottom - bh))
-            # Если после ограничения пузырь наложился на предыдущий пузырь — сдвигаем его ниже предыдущего:
-            for ur in used_rects:
-                if r.colliderect(ur):
-                    r.y = ur.bottom + 6
-                    r.y = min(r.y, max_bottom - bh)
+            r.x = max(10, min(sw - bw - 10, r.x))
+            r.y = max(108, min(bottom_lim - bh, r.y))
+
+            for _ in range(40):
+                hit = None
+                for obs in avoid_all:
+                    if r.colliderect(obs):
+                        hit = obs
+                        break
+                if hit is None:
+                    for ur in used_rects:
+                        if r.colliderect(ur):
+                            hit = ur
+                            break
+                if hit is None:
+                    break
+                cands = [
+                    (r.x, hit.top - bh - 6),
+                    (r.x, hit.bottom + 6),
+                    (hit.left - bw - 6, r.y),
+                    (hit.right + 6, r.y),
+                ]
+                ok = []
+                for nx, ny in cands:
+                    tx = max(10, min(sw - bw - 10, int(nx)))
+                    ty = max(108, min(bottom_lim - bh, int(ny)))
+                    pen = abs(tx - nx) + abs(ty - ny)
+                    d2 = (tx - r.x) ** 2 + (ty - r.y) ** 2
+                    ok.append((d2 + pen * pen * 4, tx, ty))
+                ok.sort(key=lambda t: t[0])
+                _, tx, ty = ok[0]
+                if (tx, ty) == (r.x, r.y):
+                    r.y = max(108, min(bottom_lim - bh, r.y + 14))
+                else:
+                    r.x, r.y = tx, ty
+
             used_rects.append(r.copy())
             col = (255, 110, 130) if who == "Сергей" else ((255, 160, 212) if who in ("Аня", "Фам Суль") else (140, 230, 255))
             draw_round_panel(surf, r, fill=(22, 24, 40), border=col, radius=10, width=2, shadow=True)
@@ -3494,7 +3569,7 @@ class BattleScene:
         draw_round_panel(surf, (14, 12, 276, 104), fill=(20, 32, 36), border=(120, 220, 150), radius=12, width=2, shadow=True)
         mlabel = "Сергей + Аня" if self.mode == MODE_ANYA else "Сергей + Фам Суль"
         draw_text(surf, fm.get("pixeloid_bold", 15), mlabel, (28, 20), (168, 255, 190))
-        draw_text(surf, fm.get("pixeloid", 13), f"Обзор Ø1280 · Арена Ø2560", (28, 42), (220, 240, 226))
+        draw_text(surf, fm.get("pixeloid", 13), "Диам. 2560 · Обзор 1280", (28, 42), (220, 240, 226))
         draw_text(surf, fm.get("pixeloid", 13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
         draw_text(surf, fm.get("pixeloid", 13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
 
@@ -3579,14 +3654,22 @@ class BattleScene:
             draw_text(surf, fm.get("pixeloid_bold", 14), f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}",
                       (self.roulette_btn_rect.centerx, self.roulette_btn_rect.y + 12), (255, 228, 250), anchor="center")
             # Подпись под панелью рулетки — Фам Суль и перегар:
-            draw_text(surf, fm.get("pixeloid", 12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 5), (255, 214, 244), anchor="center", outline=3)
+            draw_text(surf, fm.get("pixeloid", 12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 12), (255, 214, 244), anchor="center", outline=3)
 
-        # Субтитры EN + RU (чёрный прямоугольник снизу по центру, без стиля), СТРОГО выключены в 108.57–123.50!
-        if self.mode == MODE_FAMSUL and self.subtitles is not None and self.app.settings.get("show_subtitles", True):
+        # Субтитры EN + RU (чистый чёрный прямоугольник, белый текст без стиля), СТРОГО скрыты в пустых окнах LRC и на паузе/в ТикТоке/рулетке:
+        subs_ok = (
+            self.mode == MODE_FAMSUL
+            and self.subtitles is not None
+            and self.app.settings.get("show_subtitles", True)
+            and self.state == "fight"
+            and not self.world_paused()
+        )
+        if subs_ok:
             ts = self._song_pos()
-            if not (108.50 <= ts <= 123.65) and ts < 255.20:
-                self.subtitles.render_to(surf, ts, position_y=sh - 96)
             self._last_subtitle_drawn = self.subtitles.active_cue(ts)
+            if self._last_subtitle_drawn is not None:
+                # Центральный коридор до ~610px в самом растянутом виде (между панелями x=318 и x=956), низ на sh-10:
+                self.subtitles.render_to(surf, ts, max_box_w=410, bottom_margin=10)
         else:
             self._last_subtitle_drawn = None
 
@@ -3626,8 +3709,11 @@ class BattleScene:
             dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
             dim.fill((70, 10, 20, max(0, int(110 * (1.0 - self.death_t)))))
             surf.blit(dim, (0, 0))
-            draw_text(surf, fm.get("pixeloid_bold", 34), "БАМ!", (sw // 2, 120), (255, 96, 110), anchor="center", outline=4)
-            draw_text(surf, fm.get("pixeloid", 18), "димас ботяра упал на траву...", (sw // 2, 168), (255, 236, 238), anchor="center", outline=3)
+            b_bang = pygame.Rect(0, 20, 560, 96)
+            b_bang.centerx = sw // 2
+            draw_round_panel(surf, b_bang, fill=(30, 16, 28), border=(255, 110, 128), radius=12, width=2, shadow=True)
+            draw_text(surf, fm.get("pixeloid_bold", 30), "БАМ!", (sw // 2, b_bang.y + 12), (255, 106, 120), anchor="midtop")
+            draw_text(surf, fm.get("pixeloid", 18), "димас ботяра упал на траву...", (sw // 2, b_bang.y + 62), (255, 238, 242), anchor="midtop")
 
         elif ph == "vhs":
             # 1.0–3.5 с: чёрный экран VHS с белыми глюками и полосами (шум vhs играет на Channel(0), ~ -43 dBFS):

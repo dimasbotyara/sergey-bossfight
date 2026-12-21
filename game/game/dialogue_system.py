@@ -308,10 +308,17 @@ class DialogueController:
         draw_round_panel(surf, pbox, fill=(14, 17, 29), border=border_col, radius=14, width=2, shadow=False)
         if portrait is not None:
             im = portrait
-            if im.get_width() > pbox.w - 8 or im.get_height() > pbox.h - 8:
-                sc = min((pbox.w - 8) / im.get_width(), (pbox.h - 8) / im.get_height())
-                im = pygame.transform.smoothscale(im, (int(im.get_width() * sc), int(im.get_height() * sc)))
-            surf.blit(im, im.get_rect(midbottom=(pbox.centerx, pbox.bottom - 4)))
+            # Вписываем портрет в рамку и увеличиваем маленькие спрайты (пиксельный димас ботяра 37x56 -> крупно по центру!):
+            avail_w, avail_h = pbox.w - 20, pbox.h - 20
+            sc = min(avail_w / max(1, im.get_width()), avail_h / max(1, im.get_height()))
+            nw = max(1, int(round(im.get_width() * sc)))
+            nh = max(1, int(round(im.get_height() * sc)))
+            if (nw, nh) != im.get_size():
+                if who == SPEAKER_PLAYER:
+                    im = pygame.transform.scale(im, (nw, nh))
+                else:
+                    im = pygame.transform.smoothscale(im, (nw, nh))
+            surf.blit(im, im.get_rect(center=(pbox.centerx, pbox.centery)))
 
         # Имя персонажа + подпись «димас ботяра» (всегда маленькими!)
         name_font = self.app.fonts.current(24, bold=True)
@@ -343,11 +350,11 @@ class DialogueController:
             hint = "Клик / Пробел — дальше"
             if int(self.visible_chars) < self.current_full_len:
                 hint = "Клик — показать сразу"
-            draw_text(surf, small_font, hint, (box.right - 24, box.bottom - 28), (165, 196, 240), anchor="topright")
-            # Мигающий треугольник направления
+            cx_t, cy_t = box.right - 30, box.bottom - 24
+            draw_text(surf, small_font, hint, (cx_t - 24, box.bottom - 34), (165, 196, 240), anchor="topright")
+            # Мигающий треугольник направления — справа от подсказки с чистым зазором ~20px, не поверх слова «дальше»:
             if int(self.visible_chars) >= self.current_full_len and int(self.time * 3) % 2 == 0:
-                cx, cy = box.right - 20, box.bottom - 16
-                pygame.draw.polygon(surf, name_color, [(cx - 5, cy - 6), (cx + 5, cy - 6), (cx, cy + 2)])
+                pygame.draw.polygon(surf, name_color, [(cx_t - 5, cy_t - 6), (cx_t + 5, cy_t - 6), (cx_t, cy_t + 2)])
 
         # Кнопка «Пропустить весь диалог [Tab]» прямо в нижнем левом уголке окна
         if self.can_skip_all:

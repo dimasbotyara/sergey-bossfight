@@ -960,6 +960,14 @@ class AssetLibrary:
                 if t is not None:
                     tmp.blit(t, (i * 16, 0))
             surf.blit(pygame.transform.scale(tmp, (w, h)), r)
+            if start == 235:
+                # В наборе Kenney широкая клавиша Space — пустой белый брусок: подписываем её «Space»!
+                lbl = "Space"
+                fs = max(10, min(18, int(h * 0.44)))
+                f = _small_font(fs)
+                if f.size(lbl)[0] > w - 10:
+                    f = _small_font(max(9, fs - 4))
+                draw_text(surf, f, lbl, r.center, (34, 38, 56), anchor="center")
             return r
 
         if kind == "arrow":

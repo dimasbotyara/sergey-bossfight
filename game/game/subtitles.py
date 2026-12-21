@@ -189,7 +189,7 @@ class SubtitleRenderer:
         self._font_cache[size] = f
         return f
 
-    def render_to(self, surf: pygame.Surface, song_time: float, position_y: int | None = None, scale_boost: float = 1.0) -> bool:
+    def render_to(self, surf: pygame.Surface, song_time: float, position_y: int | None = None, scale_boost: float = 1.0, max_box_w: int | None = None, bottom_margin: int | None = None) -> bool:
         settings = self.settings
         if settings is not None and not settings.get("show_subtitles", True):
             return False
@@ -203,13 +203,22 @@ class SubtitleRenderer:
         # Текст внутри строки МЫСЛЕННО растягивается через растягивание итоговой плашки,
         # чтобы вместе с прямоугольником расширялись обе строки в 1.0..1.5, а высота
         # и позиция оставались стабильными, и между буквами было просторно при 1.5.
-        max_w_box = int(surf.get_width() * 0.74)
-        en_lines = wrap_text(font, cue.en, int(max_w_box / 1.5))
-        ru_lines = wrap_text(font, cue.ru, int(max_w_box / 1.5)) if cue.ru else []
-        text_lines = en_lines + ru_lines
+        if max_box_w is not None:
+            pad_x, pad_y = 16, 8
+            box_cap = max(120, int(max_box_w))
+            wrap_w = max(100, box_cap - pad_x * 2)
+            en_lines = wrap_text(font, cue.en, wrap_w)
+            ru_lines = wrap_text(font, cue.ru, wrap_w) if cue.ru else []
+            text_lines = en_lines + ru_lines
+            lh = font.get_height()
+        else:
+            max_w_box = int(surf.get_width() * 0.74)
+            en_lines = wrap_text(font, cue.en, int(max_w_box / 1.5))
+            ru_lines = wrap_text(font, cue.ru, int(max_w_box / 1.5)) if cue.ru else []
+            text_lines = en_lines + ru_lines
 
-        lh = font.get_height()
-        pad_x, pad_y = 26, 10
+            lh = font.get_height()
+            pad_x, pad_y = 26, 10
         text_w = max((font.size(s)[0] for s in text_lines), default=60)
         box_w = max(120, text_w + pad_x * 2)
         box_h = lh * len(text_lines) + line_gap * max(0, len(text_lines) - 1) + pad_y * 2
@@ -228,7 +237,11 @@ class SubtitleRenderer:
         draw_w = min(int(surf.get_width() - 20), int(round(box_w * sx)))
         final = pygame.transform.scale(tmp, (max(10, draw_w), box_h)) if abs(sx - 1.0) > 0.001 or True else tmp
 
-        py = position_y if position_y is not None else (surf.get_height() - box_h - 18)
+        if bottom_margin is not None:
+            py = surf.get_height() - int(bottom_margin) - box_h
+        else:
+            py = position_y if position_y is not None else (surf.get_height() - box_h - 18)
+        py = min(py, surf.get_height() - box_h - 6)
         rect = final.get_rect(center=(surf.get_width() // 2, py + box_h // 2))
         surf.blit(final, rect)
         return True

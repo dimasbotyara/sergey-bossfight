@@ -297,13 +297,29 @@ class FXManager:
             w = max(1, int(t["width"] * p))
             pygame.draw.line(surf, t["color"], (int(x1), int(y1)), (int(x2), int(y2)), w)
 
-    def draw_damage_numbers(self, surf: pygame.Surface, camera, font_manager) -> None:
+    def draw_damage_numbers(self, surf: pygame.Surface, camera, font_manager, avoid_rects: list[pygame.Rect] | None = None) -> None:
         font = font_manager.get("pixeloid_bold", 20)
         small = font_manager.get("pixeloid_bold", 16)
+        sh = surf.get_height()
         for d in self.dmg_nums:
             sx, sy = camera.world_to_screen_xy(d.x, d.y)
             f = font if d.crit else small
-            draw_text(surf, f, d.text, (sx, sy), d.color, anchor="center", outline=2)
+            px_t, py_t = float(sx), float(sy)
+            if avoid_rects:
+                tw, th = f.size(str(d.text))
+                for _ in range(8):
+                    moved = False
+                    dr = pygame.Rect(0, 0, tw + 12, th + 6)
+                    dr.center = (int(px_t), int(py_t))
+                    for ar in avoid_rects:
+                        if dr.colliderect(ar):
+                            py_t = ar.bottom + th / 2.0 + 8
+                            dr.center = (int(px_t), int(py_t))
+                            moved = True
+                    py_t = min(py_t, float(sh - 165))
+                    if not moved:
+                        break
+            draw_text(surf, f, d.text, (px_t, py_t), d.color, anchor="center", outline=2)
 
     def draw_notices(self, surf: pygame.Surface, font_manager, y_base: int = 132) -> int:
         # Баннеры событий идут одним аккуратным столбиком СТРОГО по центру между боковыми HUD и тостами

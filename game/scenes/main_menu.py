@@ -239,7 +239,7 @@ class MainMenuScene(BaseScene):
                 surf.blit(pygame.transform.smoothscale(cim, (cw, ch)), (r.centerx + 48 - cw // 2, band_bottom - ch))
 
         # Правая панель — Сергей, которого можно тыкать, его цитата и счётчики:
-        draw_text(surf, fm.get("pixeloid_bold", 20), "Сергей — босс (тыкай по нему мышкой!)", (rp.centerx, rp.y + 12), (255, 170, 190), anchor="midtop")
+        draw_text(surf, fit_font_menu(fm, "Сергей — босс (тыкай по нему мышкой!)", 20, rp.w - 28, bold=True), "Сергей — босс (тыкай по нему мышкой!)", (rp.centerx, rp.y + 12), (255, 170, 190), anchor="midtop")
 
         # Пузырь фразы: y=150..246 (96px), только цитата, без наложения подписи внутри пузыря:
         bub = pygame.Rect(rp.x + 24, 150, rp.w - 48, 94)

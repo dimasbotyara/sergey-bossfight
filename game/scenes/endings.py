@@ -191,14 +191,17 @@ class EndingScene(BaseScene):
             im = pygame.transform.smoothscale(art, (w2, h2))
             surf.blit(im, im.get_rect(midbottom=(lp.centerx, lp.y + 330)))
 
-        # Три фирменные эмоции концовки на орбите вверху левого блока:
+        # Три фирменные эмоции концовки аккуратным рядом НАД макушкой стикера (никогда не на его лице!):
         em_names = [nm for nm in e.get("emotes", []) if nm in a.emotes]
+        n_em = len(em_names)
         for i, nm in enumerate(em_names):
-            es = a.emote_surf(nm, 3)
-            ang = -math.pi * 0.85 + i * (math.pi * 0.35)
-            ex = int(lp.centerx + math.cos(ang + self.time * 0.35) * 128)
-            ey = int(lp.y + 170 + math.sin(ang + self.time * 0.35) * 40)
-            surf.blit(es, es.get_rect(center=(ex, ey)))
+            es = a.emote_surf(nm, 2)
+            if es is not None and es.get_size() != (34, 34):
+                es = pygame.transform.smoothscale(es, (34, 34))
+            ex = int(round(lp.centerx + (i - (n_em - 1) / 2.0) * 52))
+            ey = int(round(lp.y + 38 + math.sin(self.time * 3.0 + i * 0.9) * 2.0))
+            if es is not None:
+                surf.blit(es, es.get_rect(center=(ex, ey)))
 
         draw_text(surf, fit_font(fm, f"В твоей коллекции: {len(self.app.profile.data.get('endings', {}))} / 6", 16, lp.w - 24, bold=True),
                   f"В коллекции: {len(self.app.profile.data.get('endings', {}))} / 6", (lp.centerx, lp.bottom - 64), (255, 222, 128), anchor="midtop")
