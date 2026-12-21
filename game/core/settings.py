@@ -41,7 +41,7 @@ DEFAULT_SETTINGS: dict = {
     "cursor_menu_id": 26,
     "cursor_crosshair_id": 122,
     "cursor_scale": 1.0,
-    "cursor_trail": True,
+    "cursor_trail": False,
     # Видео-мемы
     "tiktok_enabled": True,
     "tiktok_intensity": 1.0,
@@ -49,7 +49,7 @@ DEFAULT_SETTINGS: dict = {
     "dialogue_text_speed": 58,  # символов в секунду; 0 — сразу вся строка
     "show_intro_on_retry": False,
     # Тема интерфейса и сложность по умолчанию
-    "ui_theme": "neon",
+    "ui_theme": "bar",
     "difficulty": "normal",
     # Управление
     "bindings": make_default_bindings(),
@@ -105,9 +105,10 @@ class SettingsManager:
         # Санитизация значений
         for key in (
             "master_volume", "music_volume", "sfx_volume", "meme_volume",
-            "ui_volume", "video_volume", "emote_density", "tiktok_intensity",
+            "ui_volume", "video_volume", "emote_density",
         ):
             merged[key] = max(0.0, min(1.0, float(merged.get(key, DEFAULT_SETTINGS[key]))))
+        merged["tiktok_intensity"] = max(0.5, min(2.5, float(merged.get("tiktok_intensity", 1.0))))
         for key in ("screen_shake", "drop_fx_intensity"):
             merged[key] = max(0.0, min(1.5, float(merged.get(key, 1.0))))
         merged["cursor_scale"] = max(0.75, min(2.0, float(merged.get("cursor_scale", 1.0))))
@@ -116,7 +117,7 @@ class SettingsManager:
         if merged.get("font_id") not in FONT_OPTIONS:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:
-            merged["ui_theme"] = "neon"
+            merged["ui_theme"] = "bar"
         self.data = merged
 
     def save(self) -> bool:

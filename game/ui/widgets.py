@@ -12,8 +12,8 @@ from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines,
 
 
 def current_theme(settings) -> dict:
-    tid = settings.get("ui_theme", "neon") if settings is not None else "neon"
-    return UI_THEMES.get(tid, UI_THEMES["neon"])
+    tid = settings.get("ui_theme", "bar") if settings is not None else "bar"
+    return UI_THEMES.get(tid, UI_THEMES["bar"])
 
 
 def fit_font(fonts, text: str, base_size: int, max_w: int, bold: bool = False) -> pygame.font.Font:
@@ -59,36 +59,42 @@ class Button:
     def draw(self, surf: pygame.Surface, app, hovered: bool = False) -> None:
         th = current_theme(app.settings)
         colors = {
-            "normal": (th["panel_hover"], (56, 64, 98)),
+            "normal": (th["panel_hover"], th["panel"]),
             "primary": (th["accent"], tuple(int(c * 0.55) for c in th["accent"])),
             "accent": (th["accent2"], tuple(int(c * 0.45) for c in th["accent2"])),
             "danger": ((214, 62, 96), (120, 24, 46)),
-            "dark": ((25, 29, 48), (16, 18, 32)),
+            "dark": (th["panel_hover"], th["bg"]),
         }
         hi, base = colors.get(self.style, colors["normal"])
         fill = hi if (hovered or self.style in ("primary", "accent")) else base
         if self.style in ("primary", "accent") and not hovered:
             fill = tuple(max(0, int(c * 0.86)) for c in hi)
-        border = th["border"] if hovered else (tuple(min(255, c + 26) for c in base) if self.style == "normal" else (255, 255, 255))
+        border = th["accent2"] if hovered else th["border"]
         draw_round_panel(surf, self.rect, fill, border=border, radius=10, width=2, shadow=True)
         text_col = (22, 24, 38) if self.style in ("primary", "accent") else th["text"]
-        text_lower = self.text.lower()
-        icon_name = ("settings_gear" if "настрой" in text_lower else
-                     "heart" if "здоров" in text_lower else
-                     "sword" if "играть" in text_lower or "бой" in text_lower else
-                     "main_menu" if "меню" in text_lower else "accept")
-        if not hasattr(Button, "_icons"):
-            Button._icons = {}
-        if icon_name not in Button._icons:
-            path = asset("rpgiab_icon_pack_v1.3", "16x16", icon_name + ".png")
-            Button._icons[icon_name] = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
-        icon = Button._icons[icon_name]
-        icon_px = min(16, max(5, self.rect.h - 6), max(5, self.rect.w // 4))
-        gap = icon_px + 6
+        # Иконки привязаны к назначению кнопки, а не к случайному тексту.
+        icon_map = {
+            "play_anya": "sword", "play_famsul": "swords", "menu_codex": "book",
+            "menu_achievements": "star", "menu_sergey": "character", "menu_cursors": "cursor",
+            "menu_endings": "flag_blue", "menu_practice": "music", "menu_stats": "script_text",
+            "menu_settings": "settings_gear", "menu_help": "help", "quick_diff": "shield",
+        }
+        icon_name = icon_map.get(self.id)
+        if icon_name:
+            if not hasattr(Button, "_icons"):
+                Button._icons = {}
+            if icon_name not in Button._icons:
+                path = asset("rpgiab_icon_pack_v1.3", "16x16", icon_name + ".png")
+                Button._icons[icon_name] = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
+            icon = Button._icons[icon_name]
+        else:
+            icon = None
+        icon_px = min(28, self.rect.h - 10, self.rect.w // 5) if icon is not None else 0
+        gap = icon_px + 12 if icon_px else 0
         if icon is not None:
-            img = icon if icon_px == 16 else pygame.transform.scale(icon, (icon_px, icon_px))
-            surf.blit(img, img.get_rect(midleft=(self.rect.x + 3, self.rect.centery)))
-        f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 6), bold=self.style in ("primary", "accent"))
+            img = pygame.transform.scale(icon, (icon_px, icon_px))
+            surf.blit(img, img.get_rect(midleft=(self.rect.x + 10, self.rect.centery)))
+        f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 20), bold=self.style in ("primary", "accent"))
         draw_text(surf, f, self.text, (self.rect.centerx + gap // 2, self.rect.centery), text_col, anchor="center")
 
 
@@ -222,18 +228,8 @@ class CursorController:
         self.override_timer = max(0.0, self.override_timer - dt)
         if self.override_timer <= 0.0:
             self.override_id = None
-        # Лёгкий трейл точек для красоты (обновляем не чаще чем через 24px)
-        lx, ly = self._last_trail_pos
-        if math.hypot(mouse_pos[0] - lx, mouse_pos[1] - ly) > 28.0:
-            self.trail.append((int(mouse_pos[0]), int(mouse_pos[1]), 0.35))
-            self._last_trail_pos = (int(mouse_pos[0]), int(mouse_pos[1]))
-            self.trail = self.trail[-7:]
-        keep = []
-        for x, y, life in self.trail:
-            life -= dt
-            if life > 0:
-                keep.append((x, y, life))
-        self.trail = keep
+        # След курсора отключён для всех настроек, включая старые сохранения.
+        self.trail.clear()
 
     def draw(self, surf: pygame.Surface) -> None:
         if self.assets is None:
@@ -248,12 +244,6 @@ class CursorController:
         cid = self.current_cursor_id()
         # Прицел и «запрещено» центрируем по острию/центру, стрелку привязываем остриём в левом верхнем углу!
         mx, my = self.last_mouse if hasattr(self, "last_mouse") else (0, 0)
-        for (tx, ty, life) in self.trail:
-            r = max(2, int(5 * life / 0.35))
-            ring = pygame.Surface((r * 4 + 4, r * 4 + 4), pygame.SRCALPHA)
-            pygame.draw.circle(ring, (255, 210, 110, int(70 * life / 0.35)), (r * 2 + 2, r * 2 + 2), r)
-            surf.blit(ring, (tx - r * 2 - 2, ty - r * 2 - 2))
-
         img = self.assets.cursor_surface(cid, base_px)
         rect = img.get_rect()
         if cid == self.BATTLE_DEFAULT or cid == self.FORBIDDEN:

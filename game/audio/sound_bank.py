@@ -89,6 +89,8 @@ class SoundBank:
         self._cooldowns: dict[str, float] = {}   # ключ -> оставшийся cooldown в секундах
         self._active_memes: list[pygame.mixer.Channel] = []
         self._sfx_chans: list[pygame.mixer.Channel] = []
+        self.echo_enabled = False
+        self._echo_queue = []
 
         self.last_played_meme: str | None = None
         self.last_played_clip: str | None = None
@@ -163,7 +165,18 @@ class SoundBank:
             return ch
         return self._chan(POOL_FIRST)
 
+    def clear_echoes(self) -> None:
+        self._echo_queue.clear()
+
     def update(self, dt: float) -> None:
+        pending = self._echo_queue
+        self._echo_queue = []
+        for delay, key, volume in pending:
+            delay -= dt
+            if delay <= 0 and self.echo_enabled:
+                self.play_synth(key, volume=volume, category="echo")
+            elif delay > 0 and self.echo_enabled:
+                self._echo_queue.append((delay, key, volume))
         if self._cooldowns:
             for k in list(self._cooldowns.keys()):
                 self._cooldowns[k] -= dt
@@ -197,6 +210,8 @@ class SoundBank:
         vol = max(0.0, min(1.0, float(volume) * self._category_vol(category)))
         ch.set_volume(vol)
         ch.play(snd, loops=max(0, int(loops)))
+        if self.echo_enabled and category == "sfx" and loops == 0 and channel_idx is None and len(self._echo_queue) < 8:
+            self._echo_queue.append((0.18, key, float(volume) * 0.32))
         self._sfx_chans.append(ch)
         if cooldown > 0.0:
             self._cooldowns[key] = cooldown

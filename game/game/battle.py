@@ -105,6 +105,7 @@ from game.game.death_timing import (
 )
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
+from game.game.sobriety import sobriety, mana_surcharge
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, VIDEO_IDS, load_video_manifest
 from game.game.dialogue_system import DialogueController
@@ -191,6 +192,9 @@ class BattleScene:
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
         self.max_player_mana = float(PLAYER_MAX_MANA)
         self.player_drunk = 0.0
+        self._drunk_velocity = pygame.Vector2()
+        self._ghost_trail = []
+        self._ghost_timer = 0.0
         self.famsul_drunk = 0.0                     # в режиме Фам Суль сохраняется часть хмеля между раундами
         self.player_dir = "up"
         self.player_moving = False
@@ -284,7 +288,7 @@ class BattleScene:
         self.drop_rainbow_ring_t = 0.0
 
         # ТикТок-вторжения и шот-рулетка:
-        self.tiktok_enabled = bool(app.settings.get("tiktok_enabled", True))
+        self.tiktok_enabled = True  # прежняя настройка выключения больше не применяется
         self.tiktok_timer = self.rng.uniform(38.0, 52.0)
         self.tiktok = None
         self.roulette = None
@@ -385,6 +389,8 @@ class BattleScene:
         self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
+        self.app.sounds.echo_enabled = False
+        self.app.sounds.clear_echoes()
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_air_raid_hymn()
         self.app.sounds.stop_video_audio()
@@ -450,6 +456,7 @@ class BattleScene:
         self.camera.setup_surface(self.app.canvas)
 
         # Обновление звуковой плавности в сцене боя:
+        self.app.sounds.echo_enabled = self.state == "fight" and self.sobriety <= 30 and not self.paused and self.roulette is None and self.tiktok is None
         self.app.sounds.update(dt)
 
         if self.state == "dead":
@@ -485,8 +492,9 @@ class BattleScene:
 
         # Шот-рулетка: мини-игра идёт, бой и Сергей стоят!
         if self.roulette is not None:
-            done = self.roulette.update(dt, inp)
-            if self.roulette.closed or done:
+            overlay = self.roulette
+            done = overlay.update(dt, inp)
+            if self.roulette is overlay and (overlay.closed or done):
                 self.roulette = None
             self.emote_sys.update(dt)
             self._apply_world_music_freeze(self.roulette is not None)
@@ -518,7 +526,7 @@ class BattleScene:
 
         # Таймер ТикТок-вторжений (только в активном бою, отсчёт заморожен во время просмотра):
         self.tiktok_timer -= dt
-        if self.tiktok_timer <= 0.0 and self.tiktok_enabled and self.app.settings.get("tiktok_enabled", True):
+        if self.tiktok_timer <= 0.0 and self.tiktok_enabled:
             self.trigger_tiktok()
 
         # Хоткей шот-рулетки B (`KSCAN_B` — работает и на «И» в русской раскладке!):
@@ -563,6 +571,8 @@ class BattleScene:
             self.trigger_vlad_voice(loud=False)
 
         self._update_player(dt, inp)
+        if self.state != "fight":
+            return
         self._update_companion(dt)
         self._update_boss(dt)
         if self.state != "fight":
@@ -588,8 +598,8 @@ class BattleScene:
         # Лёгкий уклон к Сергею (18%) + смещение камеры на 72px вверх, чтобы оба героя и его голова не уходили под верхний HUD:
         mid_target = self.player_pos * 0.82 + self.boss_pos * 0.18 + pygame.Vector2(0.0, -72.0)
         self.camera.follow(mid_target, dt, stiffness=5.0)
-        if self.player_drunk > 8.0:
-            w = self.player_drunk / 100.0
+        if self.sobriety <= 65:
+            w = (self.player_drunk - 30.0) / 70.0
             self.camera.drift.update(math.sin(self.time * 2.1) * 34.0 * w, math.cos(self.time * 1.6) * 26.0 * w)
         else:
             self.camera.drift *= max(0.0, 1.0 - 3.0 * dt)
@@ -638,6 +648,29 @@ class BattleScene:
     # ------------------------------------------------------------------
     # Плеерская часть: димас ботяра
     # ------------------------------------------------------------------
+    @property
+    def sobriety(self) -> float:
+        return sobriety(self.mode, self.player_drunk)
+
+    def _ability_cost(self, base: float) -> float:
+        return base + mana_surcharge(self.sobriety)
+
+    def _spend_ability(self, base: float) -> bool:
+        cost = self._ability_cost(base)
+        if self.player_mana < cost:
+            return False
+        self.player_mana -= cost
+        self.mana_spent_total += cost
+        return True
+
+    def _facing_direction(self) -> pygame.Vector2:
+        if self.sobriety <= 45:
+            # Четыре стороны по часовой стрелке, шаг каждые полсекунды.
+            return (pygame.Vector2(0, -1), pygame.Vector2(1, 0),
+                    pygame.Vector2(0, 1), pygame.Vector2(-1, 0))[int(self.battle_time * 2) % 4]
+        pos = pygame.Vector2(self.mouse_world_pos()) - self.player_pos
+        return pos.normalize() if pos.length_squared() > 1 else pygame.Vector2(0, -1)
+
     def _bindings(self) -> dict:
         return self.app.settings.bindings
 
@@ -646,6 +679,10 @@ class BattleScene:
         return self.camera.screen_to_world_xy(mx, my)
 
     def _update_player(self, dt: float, inp) -> None:
+        if self.mode == MODE_FAMSUL and self.sobriety <= 0 and self.state == "fight":
+            self.player_hp = 0.0
+            self._enter_death()
+            return
         # Опьянение падает очень медленно со временем само по себе (трезвеем):
         self.player_drunk = max(0.0, self.player_drunk - 1.1 * dt)
         self.player_mana = min(self.max_player_mana, self.player_mana + PLAYER_MANA_REGEN * dt)
@@ -686,7 +723,7 @@ class BattleScene:
             self._spawn_player_emotes(["eyes-hearts", "inloved"], count=1)
 
         # Рывок (Space / Shift):
-        if inp.action_pressed(bindings, "dash") and self.dash_cd <= 0.0 and self.dash_timer <= 0:
+        if inp.action_pressed(bindings, "dash") and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0):
             self.dash_timer = 0.15
             self.dash_cd = 1.05
             self.invuln_timer = max(self.invuln_timer, 0.26)
@@ -694,18 +731,28 @@ class BattleScene:
             self.app.sounds.play_synth("dash", volume=0.85)
 
         speed = PLAYER_SPEED * (1.24 if self.femboy_timer > 0 else 1.0)
-        # Опьянение слегка мешает держать ровный курс (не сильно — бегать можно всегда!):
-        if self.player_drunk > 0:
-            wob = (self.player_drunk / 100.0) * 0.45
-            mv = mv.rotate(math.sin(self.time * 2.7) * 34.0 * wob)
+        # При 75% появляется инерция; при 70% реакция ещё медленнее.
+        if self.sobriety <= 75:
+            rate = 4.0 if self.sobriety <= 70 else 7.0
+            blend = 1.0 - math.exp(-rate * max(0.0, dt))
+            self._drunk_velocity += (mv * speed - self._drunk_velocity) * blend
+        else:
+            self._drunk_velocity = mv * speed
 
         if self.dash_timer > 0:
             self.dash_timer = max(0.0, self.dash_timer - dt)
             self.player_pos += self.dash_dir * (980.0 * dt)
             self.player_moving = True
         else:
-            self.player_pos += mv * (speed * dt)
-            self.player_moving = moving
+            self.player_pos += self._drunk_velocity * dt
+            self.player_moving = self._drunk_velocity.length_squared() > 25
+
+        if self.sobriety <= 40 and self.player_moving:
+            self._ghost_timer -= dt
+            if self._ghost_timer <= 0:
+                self._ghost_timer = 0.11
+                self._ghost_trail.append((self.player_pos.copy(), self.player_dir, self.time))
+        self._ghost_trail = [g for g in self._ghost_trail if self.time - g[2] < 0.65 and self.sobriety <= 40][-7:]
 
         # Толкание из твёрдых ящиков/деревьев и удержание в круге арены (`ARENA_SAFE_RADIUS`):
         self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
@@ -713,7 +760,7 @@ class BattleScene:
 
         # Направление взгляда/стикера димаса:
         aim_dir = pygame.Vector2(self.mouse_world_pos()[0] - self.player_pos.x, self.mouse_world_pos()[1] - self.player_pos.y)
-        face_vec = aim_dir
+        face_vec = self._facing_direction()
         if face_vec.length_squared() > 4.0:
             if abs(face_vec.x) > abs(face_vec.y) * 1.15:
                 self.player_dir = "right" if face_vec.x > 0 else "left"
@@ -730,17 +777,13 @@ class BattleScene:
         if inp.action_pressed(bindings, "parry"):
             self.do_parry()
 
-        if inp.action_pressed(bindings, "shield") and self.shield_timer <= 0.5 and self.player_mana >= 20:
-            self.player_mana -= 20
-            self.mana_spent_total += 20
+        if inp.action_pressed(bindings, "shield") and self.shield_timer <= 0.5 and self._spend_ability(20):
             self.shield_timer = 3.5
             self.shield_hp = 45.0
             self.app.sounds.play_synth("shield", volume=0.9)
 
-        if inp.action_pressed(bindings, "blink") and self.blink_cd <= 0 and self.player_mana >= 12:
+        if inp.action_pressed(bindings, "blink") and self.blink_cd <= 0 and self._spend_ability(12):
             self.blink_cd = 3.6
-            self.player_mana -= 12
-            self.mana_spent_total += 12
             dest_dir = mv.normalize() if moving else (aim_dir.normalize() if aim_dir.length_squared() > 1 else pygame.Vector2(0, -1))
             self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
             self.player_pos += dest_dir * 230.0
@@ -760,7 +803,7 @@ class BattleScene:
         if self.shot_cd > 0:
             return False
         fem = self.femboy_timer > 0
-        cost = 5.0 if fem else 2.5
+        cost = self._ability_cost(5.0 if fem else 2.5)
         if self.player_mana < cost:
             # Если маны совсем нет — не стреляем шариками маны (дуга [ПКМ] бесплатная!).
             return False
@@ -769,6 +812,11 @@ class BattleScene:
         if dirv.length_squared() < 1:
             dirv = pygame.Vector2(0, -1)
         dirv.normalize_ip()
+        if self.sobriety <= 45:
+            dirv = self._facing_direction()
+        spread = 14 if self.sobriety <= 40 else (5 if self.sobriety <= 65 else 0)
+        if spread:
+            dirv.rotate_ip(self.rng.uniform(-spread, spread))
 
         self.player_mana -= cost
         self.mana_spent_total += cost
@@ -789,8 +837,6 @@ class BattleScene:
             self.app.sounds.play_synth("shot_heart", volume=0.9, cooldown=0.08)
         else:
             # Лёгкое плавание прицела при высоком хмеле — игрок сам страдает от алкоголя, а не от воды!
-            if self.player_drunk > 0:
-                dirv = dirv.rotate(self.rng.uniform(-1, 1) * (self.player_drunk * 0.35))
             self.projectiles.append({
                 "kind": "mana", "from_player": True, "reflected": False,
                 "x": self.player_pos.x, "y": self.player_pos.y - 24,
@@ -802,17 +848,13 @@ class BattleScene:
         return True
 
     def do_slash(self) -> bool:
-        if self.slash_cd > 0:
+        if self.slash_cd > 0 or not self._spend_ability(0):
             return False
         self.slash_cd = 0.42 if self.femboy_timer <= 0 else 0.30
         self.app.profile.add_stat("melee_swings", 1, save=False)
         self.app.sounds.play_synth("slash", volume=0.9, cooldown=0.1)
 
-        mx, my = self.mouse_world_pos()
-        aim = pygame.Vector2(mx - self.player_pos.x, my - self.player_pos.y)
-        if aim.length_squared() < 1:
-            aim = pygame.Vector2(1, 0)
-        aim.normalize_ip()
+        aim = self._facing_direction()
         ang = math.atan2(aim.y, aim.x)
         reach = 150.0 if self.femboy_timer <= 0 else 235.0
         half_cone = 1.05  # ~60 градусов в каждую сторону
@@ -833,7 +875,7 @@ class BattleScene:
             pp = pygame.Vector2(p["x"], p["y"])
             v = pp - self.player_pos
             if v.length() <= reach and abs(self._ang_diff(math.atan2(v.y, v.x), ang)) <= half_cone + 0.2:
-                self._reflect_projectile(p, speed_mul=1.7, bonus_dmg=24.0)
+                self._reflect_projectile(p, speed_mul=1.7, bonus_dmg=24.0, aim=aim)
                 reflected_any += 1
         if reflected_any:
             self.app.sounds.play_synth("parry_ping", volume=0.95)
@@ -848,7 +890,7 @@ class BattleScene:
         return True
 
     def do_parry(self) -> bool:
-        if self.parry_cd > 0:
+        if self.parry_cd > 0 or not self._spend_ability(0):
             return False
         self.parry_cd = 0.85
         self.parry_timer = 0.42
@@ -870,7 +912,7 @@ class BattleScene:
         return True
 
     def try_femboy_ult(self) -> bool:
-        if self.femboy_timer > 0.5 or self.ult_cd > 0.0:
+        if self.femboy_timer > 0.5 or self.ult_cd > 0.0 or not self._spend_ability(0):
             return False
         self.femboy_timer = float(FEMBOY_DURATION)  # 16 секунд!
         self.ult_cd = 25.0
@@ -900,16 +942,22 @@ class BattleScene:
     def _ang_diff(a: float, b: float) -> float:
         return (a - b + math.pi) % (math.tau) - math.pi
 
-    def _reflect_projectile(self, p: dict, speed_mul: float = 1.6, bonus_dmg: float = 24.0) -> None:
+    def _reflect_projectile(self, p: dict, speed_mul: float = 1.6, bonus_dmg: float = 24.0, aim=None) -> None:
         p["reflected"] = True
         p["from_player"] = True
         p["dmg"] = float(p.get("dmg", 12.0)) * 2.4 + bonus_dmg
-        target = self.boss_pos
-        # Отражённые снаряды летят прямо в босса Сергея!
-        dirv = pygame.Vector2(target.x - p["x"], target.y - (p["y"] - 50))
-        if dirv.length_squared() < 1:
-            dirv = pygame.Vector2(0, -1)
-        dirv.normalize_ip()
+        target = pygame.Vector2(self.boss_pos.x, self.boss_pos.y - 72)
+        to_boss = target - pygame.Vector2(p["x"], p["y"])
+        if aim is None:
+            # Парирование R сохраняет прежнее поведение.
+            dirv = to_boss.normalize() if to_boss.length_squared() > 1 else pygame.Vector2(0, -1)
+        else:
+            dirv = pygame.Vector2(aim).normalize()
+            if to_boss.length_squared() > 1:
+                boss_dir = to_boss.normalize()
+                # Ассист только когда цель совсем рядом с линией прицеливания.
+                if abs(dirv.angle_to(boss_dir)) <= 9.0:
+                    dirv = boss_dir
         speed = max(560.0, math.hypot(p["vx"], p["vy"]) * speed_mul)
         p["vx"] = dirv.x * speed
         p["vy"] = dirv.y * speed
@@ -2311,6 +2359,10 @@ class BattleScene:
         # Шот-рулетка есть ТОЛЬКО в режиме Фам Суль (режим Ани идёт по «Светлячкам» и её не использует)!
         if self.mode != MODE_FAMSUL or self.state != "fight":
             return None
+        if self.sobriety <= 0:
+            self.player_hp = 0.0
+            self._enter_death()
+            return None
         if self.roulette is not None and not self.roulette.closed:
             return self.roulette
         self.roulette_key_cd = 24.0
@@ -2455,6 +2507,8 @@ class BattleScene:
         if self.state in ("dead", "retry", "victory"):
             return
         self.state = "dead"
+        self.app.sounds.echo_enabled = False
+        self.app.sounds.clear_echoes()
         self._pending_saliut = None
         self.death_t = 0.0
         self._death_quote = None
@@ -2583,6 +2637,9 @@ class BattleScene:
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
         self.player_drunk = 0.0
+        self._drunk_velocity = pygame.Vector2()
+        self._ghost_trail = []
+        self._ghost_timer = 0.0
         self.famsul_drunk = 0.0
         self.mana_spent_total = 0.0
         self.damage_taken = 0.0
@@ -2874,6 +2931,10 @@ class BattleScene:
             self._draw_bubbles(surf)
 
 
+        # Оптическое искажение только мира: шкалы и меню остаются читаемыми.
+        if self.state == "fight" and self.mode == MODE_FAMSUL and self.sobriety <= 80:
+            self._draw_sobriety_effect(surf)
+
         # 12. Слои состояния боя:
         if self.state == "dead":
             self._draw_death_screen(surf)
@@ -2915,14 +2976,32 @@ class BattleScene:
             bl.fill((235, 248, 255, a_val))
             surf.blit(bl, (0, 0))
 
-        # Мягкое тонирование экрана при очень высоком опьянении:
-        if self.player_drunk > 40 and self.state == "fight":
-            dr = min(1.0, (self.player_drunk - 40) / 60.0)
-            dv = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            col = (120, 60, 190, int(38 * dr)) if int(self.time * 0.7) % 2 == 0 else (200, 70, 120, int(34 * dr))
-            dv.fill(col)
-            surf.blit(dv, (0, 0))
-
+    def _draw_sobriety_effect(self, surf):
+        s = self.sobriety
+        w, h = surf.get_size()
+        reduce = bool(self.app.settings.get("reduce_flashes", False))
+        if s <= 65:
+            source = surf.copy()
+            strength = 2 if s > 40 else 6
+            for y in range(0, h, 24):
+                offset = int(math.sin(y * 0.018 + self.time * 2.2) * strength)
+                surf.blit(source, (offset, y), (0, y, w, min(24, h - y)))
+        if s <= 55:
+            ghost = surf.copy()
+            ghost.set_alpha(38 if s > 15 else 46)
+            surf.blit(ghost, (8, 0))
+            if s <= 15:
+                surf.blit(ghost, (-8, 0))
+        alpha = 12 if s > 70 else 23 if s > 50 else 38 if s > 30 else 52 if s > 25 else 72
+        if reduce:
+            alpha = min(alpha, 24)
+        tint = pygame.Surface((w, h), pygame.SRCALPHA)
+        tint.fill((170, 72, 154, alpha))
+        surf.blit(tint, (0, 0))
+        if s <= 30:
+            bloom = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.ellipse(bloom, (255, 180, 225, 15 if reduce else 35), (-120, -100, w + 240, h + 200), 40)
+            surf.blit(bloom, (0, 0))
 
 
     # ------------------------------------------------------------------
@@ -3347,15 +3426,26 @@ class BattleScene:
             sc = target_h / float(max(1, im.get_height()))
             im = pygame.transform.scale(im, (max(1, int(round(im.get_width() * sc))), target_h))
 
+        # Призрачные копии следуют по реальным предыдущим позициям игрока.
+        if self.sobriety <= 40 and self.state == "fight":
+            for pos, direction, born in self._ghost_trail:
+                ghost = a.bob_sprite(direction, True, born, femboy=fem)
+                if ghost.get_height() != target_h:
+                    ghost = pygame.transform.scale(ghost, (max(1, round(ghost.get_width() * target_h / ghost.get_height())), target_h))
+                ghost = ghost.copy()
+                ghost.set_alpha(max(0, int(110 * (1 - (self.time - born) / 0.65))))
+                gx, gy = cam.world_to_screen_xy(pos.x, pos.y)
+                surf.blit(ghost, ghost.get_rect(midbottom=(gx, gy)))
+
         # Мерцание во время рывка или короткой неуязвимости:
         if self.invuln_timer > 0 and int(self.time * 22) % 2 == 0:
             tmp = im.copy()
             tmp.set_alpha(165)
             im = tmp
         if self.mode == MODE_FAMSUL and self.state == "fight":
-            from game.audio.music_timing import beat_pulse
-            angle = 3.0 * beat_pulse(self._song_pos()) * math.sin(self._song_pos() * math.pi / (60.0 / 126.0))
-            im = pygame.transform.rotate(im, angle)
+            if self.sobriety <= 90:
+                angle = 12.0 * math.sin(self.battle_time * 4.0)
+                im = pygame.transform.rotate(im, angle)
         r = im.get_rect(midbottom=(px, py))
         surf.blit(im, r)
         self._last_player_rect = r.copy()
@@ -3760,7 +3850,13 @@ class BattleScene:
         # Мана 100 (+3/с):
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 22), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
         draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+3/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
-        draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
+        if self.mode == MODE_FAMSUL:
+            value = self.sobriety
+            draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 90, bar_panel.w - 24, 22), value / 100,
+                     (230, 180, 78) if value > 35 else (240, 82, 95), (45, 30, 40), border=(255, 220, 160), radius=5)
+            draw_text(surf, fm.get("pixeloid_bold", 13), f"Трезвость {math.ceil(value)}%", (bar_panel.centerx, bar_panel.y + 101), (255, 255, 255), anchor="center", outline=1)
+        else:
+            draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
         # Маленькие кнопки мини-карт Влада и рулетки — над панелью игрока слева (кликабельны из `_handle_direct_mouse_interactions`):
         self.vlad_badge_rect = pygame.Rect(14, sh - 236, 304, 72)
@@ -3868,10 +3964,10 @@ class BattleScene:
         elif ph == "vhs":
             surf.fill((0, 0, 0))
             rng = random.Random(int(self.death_t * 24.0) + 991)
-            # Неровная полоса помех в верхней части экрана.
-            for _ in range(95):
+            # Неровные аналоговые помехи по всей площади кадра.
+            for _ in range(380):
                 x = rng.randrange(sw)
-                y = rng.randrange(12, 80)
+                y = rng.randrange(sh)
                 shade = rng.randrange(90, 240)
                 pygame.draw.rect(surf, (shade, shade, shade), (x, y, rng.randrange(8, 100), rng.choice((1, 2, 3))))
 

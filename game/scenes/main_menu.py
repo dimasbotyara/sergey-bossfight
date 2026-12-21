@@ -19,6 +19,7 @@ from game.data.codex_data import CODEX_LIST
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.scenes.common import BaseScene, draw_bg
+from game.ui.difficulty import DifficultyOverlay
 
 SERGEY_POKE_STEMS = (
     "areyouserious", "shocked", "chill2", "nerd", "tryingnottolaugh",
@@ -49,6 +50,7 @@ class MainMenuScene(BaseScene):
         super().__init__(app, title="", on_back=None)
         self.esc_to_back = False
         self.rng = random.Random()
+        self.difficulty_overlay = None
 
         # Кнопки старта боссов (ведут в сюжетное интро с 3 вариантами ответа на Sketchbook!):
         self.play_anya_btn = Button((30, 270, 312, 46), "Играть: Сергей + Аня!", self.start_anya_story,
@@ -70,16 +72,17 @@ class MainMenuScene(BaseScene):
         self.menu_items = items
         self.grid_buttons: list[Button] = []
         for idx, (label, key) in enumerate(items):
-            col = idx // 5
-            row = idx % 5
+            col = idx % 2
+            row = idx // 2
             bx = 20 + col * 342
-            by = 330 + row * 45
-            style = "dark"
-            b = Button((bx, by, 332, 38), label, lambda k=key: self.open_section(k),
+            by = 334 + row * 54
+            style = "normal"
+            width = 674 if idx == len(items) - 1 and len(items) % 2 else 332
+            b = Button((bx, by, width, 48), label, lambda k=key: self.open_section(k),
                        style=style, font_size=16, button_id=f"menu_{key}")
             self.grid_buttons.append(b)
 
-        self.difficulty_btn = Button((732, 606, 512, 42), "", self.toggle_difficulty, style="dark", font_size=15, button_id="quick_diff")
+        self.difficulty_btn = Button((732, 606, 512, 48), "", self.toggle_difficulty, style="dark", font_size=15, button_id="quick_diff")
         self.all_buttons = [self.play_anya_btn, self.play_famsul_btn] + self.grid_buttons + [self.difficulty_btn]
 
         # Большой кликабельный Сергей на правом постаменте:
@@ -118,11 +121,7 @@ class MainMenuScene(BaseScene):
         self.app.open_section(key)
 
     def toggle_difficulty(self) -> None:
-        cur = self.app.settings.get("difficulty", "normal")
-        nxt = DIFFICULTIES[(DIFFICULTIES.index(cur) + 1) % len(DIFFICULTIES)] if cur in DIFFICULTIES else "normal"
-        self.app.settings.set("difficulty", nxt)
-        self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS[nxt]
-        self.app.sounds.play_synth("ui_toggle", volume=0.8)
+        self.difficulty_overlay = DifficultyOverlay(self.app)
 
     # ------------------------------------------------------------------
     def poke_sergey(self) -> None:
@@ -163,6 +162,13 @@ class MainMenuScene(BaseScene):
         self.poke_flash = max(0.0, self.poke_flash - dt * 2.5)
         self.okak_banner_t = max(0.0, self.okak_banner_t - dt)
 
+        if self.difficulty_overlay is not None:
+            self.difficulty_overlay.update(inp)
+            if self.difficulty_overlay.closed:
+                self.difficulty_overlay = None
+                self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS[self.app.settings.get("difficulty", "normal")]
+            return
+
         # Клики по кнопкам:
         handle_buttons(self.all_buttons, self.app)
 
@@ -196,7 +202,7 @@ class MainMenuScene(BaseScene):
 
         # Сначала ВСЕ панели (сетка слева x=14..700, правая панель Сергея x=710..1268), потом тексты/спрайты и в конце кнопки!
         left_panel = pygame.Rect(14, 112, 686, 580)
-        draw_round_panel(surf, left_panel, fill=(16, 20, 34), border=th["border"], radius=16, width=1, shadow=True)
+        draw_round_panel(surf, left_panel, fill=th["bg"], border=th["border"], radius=16, width=1, shadow=True)
         rp = pygame.Rect(710, 112, 556, 580)
         draw_round_panel(surf, rp, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
 
@@ -257,8 +263,6 @@ class MainMenuScene(BaseScene):
         surf.blit(draw_im, draw_im.get_rect(midbottom=(min(self.poke_rect.centerx, rp.right - dw // 2 - 10) + dx, self.poke_rect.bottom)))
 
         # Счётчик тычков и прогресс профиля (между низом Сергея 528 и кнопкой сложности 606 — чистые строки y=544 и y=572):
-        pokes = int(self.app.profile.stat("menu_sergey_pokes"))
-        draw_text(surf, fm.current(14, bold=True), f"Тычков по Сергею: {min(20, pokes)}/20 до ачивки", (rp.centerx, 546), (255, 214, 132), anchor="center")
 
         prof = self.app.profile.data
         c_ach = self.app.profile.unlocked_achievements_count()
@@ -272,6 +276,8 @@ class MainMenuScene(BaseScene):
 
         # КНОПКИ — строго ПОСЛЕ всех фонов и панелей, чтобы ни одна кнопка не была закрашена панелью!
         draw_buttons(surf, self.all_buttons, self.app)
+        if self.difficulty_overlay is not None:
+            self.difficulty_overlay.draw(surf)
 
         # Баннер секрета «окакъ» поверх центра (только на время празднования):
         if self.okak_banner_t > 0:

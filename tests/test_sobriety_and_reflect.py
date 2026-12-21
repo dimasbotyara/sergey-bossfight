@@ -1,0 +1,238 @@
+import math
+import random
+
+import pygame
+import pytest
+
+from game.core.config import MODE_ANYA, MODE_FAMSUL
+from game.data.drink_data import DRINKS
+from game.game.roulette import RouletteRound
+from game.game.sobriety import required_drinks, mana_surcharge
+
+
+def projectile(b):
+    return {'x': b.player_pos.x + 50, 'y': b.player_pos.y,
+            'vx': -200, 'vy': 0, 'life': 2, 'r': 8, 'dmg': 5, 'from_player': False}
+
+
+def test_slash_reflection_follows_aim_and_small_assist(app, monkeypatch):
+    b = app.start_battle(MODE_ANYA)
+    b.player_pos.update(0, 0)
+    b.boss_pos.update(0, -500)
+    b.companion_pos.update(-600, 0)
+    monkeypatch.setattr(b, 'mouse_world_pos', lambda: (500, 0))
+    p = projectile(b); b.projectiles = [p]
+    assert b.do_slash()
+    assert p['reflected'] and p['vx'] > 500 and abs(p['vy']) < 1
+    # Boss just off the aim ray: assist corrects towards the target.
+    b.boss_pos.update(550, 10)
+    b.slash_cd = 0
+    p = projectile(b); b.projectiles = [p]
+    assert b.do_slash()
+    boss = pygame.Vector2(b.boss_pos.x, b.boss_pos.y - 72) - pygame.Vector2(p['x'], p['y'])
+    assert abs(pygame.Vector2(p['vx'], p['vy']).angle_to(boss)) < .01
+    # Parry R retains its former homing behaviour independently.
+    b.boss_pos.update(0, -500)
+    p = projectile(b); b._reflect_projectile(p)
+    assert p['vy'] < -500
+
+
+@pytest.mark.parametrize('value,count', [(100,1),(66,1),(65,2),(36,2),(35,3),(26,3),(25,5),(0,5)])
+def test_drink_thresholds(value,count):
+    assert required_drinks(value) == count
+
+
+def test_multi_rounds_new_drinks_persist_and_do_not_unpause(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 35
+    o = b.start_roulette()
+    assert o.drinks_required == 2
+    o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
+    water = o.round.drink_ids().index('water')
+    o.round.select(water); o.do_lock_in()
+    assert o.round.locked
+    before_time = b.battle_time
+    app.step(2.1)
+    assert b.roulette is o and not o.closed and o.drinks_completed == 1
+    assert not o.round.locked and len(set(o.round.drink_ids())) == 3
+    assert b.battle_time == before_time
+    assert o.drinks_required == 2  # вода не отменяет уже начатое обязательство
+    o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
+    o.round.select(o.round.drink_ids().index('water')); o.do_lock_in()
+    app.step(2.1)
+    assert o.closed and b.roulette is None
+
+
+def test_crossing_threshold_during_bar_requires_another_glass(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 30
+    o = b.start_roulette()
+    o.round.deal(fixed_ids=['hellmouth', 'hellquila', 'hellspirytus'])
+    o.round.select(o.round.drink_ids().index('hellquila')); o.do_lock_in()
+    assert b.sobriety == 55
+    assert o.drinks_required == 2
+    app.step(2.1)
+    assert o.drinks_completed == 1 and not o.closed
+
+
+def test_strong_drinks_weighting_and_no_duplicates():
+    rng = random.Random(33)
+    strong = 0
+    for _ in range(500):
+        r = RouletteRound(rng=rng, strong_bias=True)
+        ids = r.drink_ids()
+        assert len(set(ids)) == 3
+        strong += sum(DRINKS[x]['abv'] >= 5 for x in ids)
+    assert strong / 1500 > .65
+
+
+def test_death_at_zero_sobriety_during_roulette(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 90
+    o = b.start_roulette()
+    o.round.deal(fixed_ids=['hellmouth','hellquila','hellspirytus'])
+    o.round.select(o.round.drink_ids().index('hellspirytus'))
+    o.do_lock_in()
+    assert b.state == 'dead' and b.player_hp == 0 and b.sobriety == 0
+    assert o.closed and b.roulette is None
+    app.step(.1)
+    assert b.state == 'dead'
+
+
+def test_zero_sobriety_kills_before_passive_recovery(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 100
+    app.step(.1)
+    assert b.state == 'dead' and b.player_hp == 0
+
+
+def test_mana_surcharge_only_at_threshold_for_all_actions(app, monkeypatch):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 39
+    assert mana_surcharge(b.sobriety) == 0
+    assert b.do_slash() and b.player_mana == 100
+    b.player_drunk = 40
+    assert mana_surcharge(b.sobriety) == 3
+    b.slash_cd = 0
+    assert b.do_slash() and b.player_mana == 97
+    assert b.do_parry() and b.player_mana == 94
+    assert b.try_femboy_ult() and b.player_mana == 91
+    b.shot_cd = 0
+    assert b.try_shoot_mana((500, 0)) and b.player_mana == 83  # 5 + 3
+    b.player_mana = 2
+    b.slash_cd = 0
+    assert not b.do_slash() and b.player_mana == 2
+
+
+def test_rotation_faces_clockwise_and_fire_uses_facing(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 55
+    for t, expected in [(0, (0,-1)), (.5, (1,0)), (1, (0,1)), (1.5,(-1,0))]:
+        b.battle_time = t
+        assert b._facing_direction() == pygame.Vector2(expected)
+    b.battle_time = .5
+    b.rng = random.Random(1)
+    assert b.try_shoot_mana((-500, 0))
+    p = b.projectiles[-1]
+    assert p['vx'] > 0 and abs(math.degrees(math.atan2(p['vy'], p['vx']))) <= 5
+
+
+def test_sobriety_effects_render_and_anya_unaffected(app):
+    b = app.start_battle(MODE_FAMSUL)
+    assert b.sobriety == 100
+    for value in (90,80,75,70,65,60,55,50,45,40,35,30,25,15,1):
+        b.player_drunk = 100 - value
+        b.draw(app.canvas)
+    b = app.start_battle(MODE_ANYA)
+    b.player_drunk = 100
+    assert b.sobriety == 100
+    app.step(.01)
+    assert b.state == 'fight'
+
+
+def test_next_bar_redeals_distinct_set_even_when_random_repeats(app, monkeypatch):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 35
+    o = b.start_roulette()
+    o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
+    original = set(o.round.drink_ids())
+    o._next_round()
+    assert set(o.round.drink_ids()) != original
+
+
+def test_movement_slides_and_recovers_responsiveness(app, monkeypatch):
+    b = app.start_battle(MODE_FAMSUL)
+    b.arena.push_out = lambda pos, radius: pos
+    inp = app.input
+    monkeypatch.setattr(inp, 'movement_vector', lambda bindings: pygame.Vector2(1, 0))
+    b.player_drunk = 24
+    b._update_player(.1, inp)
+    full_speed = b._drunk_velocity.x
+    b.player_drunk = 25.5
+    monkeypatch.setattr(inp, 'movement_vector', lambda bindings: pygame.Vector2(-1, 0))
+    b._update_player(.1, inp)
+    assert b._drunk_velocity.x > -full_speed  # остаточная инерция после разворота
+    b._drunk_velocity.update(full_speed, 0)
+    b.player_drunk = 30.5
+    b._update_player(.1, inp)
+    slower_turn = b._drunk_velocity.x
+    b._drunk_velocity.update(full_speed, 0)
+    b.player_drunk = 25.5
+    b._update_player(.1, inp)
+    assert slower_turn > b._drunk_velocity.x
+    b.player_drunk = 0
+    b._update_player(.1, inp)
+    assert b._drunk_velocity.x == pytest.approx(-full_speed)
+
+
+def test_echo_schedules_only_sfx_below_threshold_and_clears_on_death(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 71
+    app.step(.01)
+    assert app.sounds.echo_enabled
+    app.sounds.play_synth('slash', volume=.8)
+    assert len(app.sounds._echo_queue) == 1
+    app.sounds.play_synth('ui_click', category='ui')
+    assert len(app.sounds._echo_queue) == 1
+    b._enter_death()
+    assert not app.sounds.echo_enabled and not app.sounds._echo_queue
+
+
+@pytest.mark.parametrize('drunk, count', [(65,3), (75,5)])
+def test_exact_number_of_sequential_bar_choices(app, drunk, count):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = drunk
+    o = b.start_roulette()
+    assert o.drinks_required == count
+    for i in range(count):
+        assert not o.closed
+        o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
+        o.round.select(o.round.drink_ids().index('water'))
+        o.do_lock_in()
+        app.step(2.01)
+        assert o.drinks_completed == i + 1
+        if i + 1 < count:
+            assert b.roulette is o and not o.round.locked
+    assert o.closed and b.roulette is None
+
+
+def test_zero_sobriety_cannot_enter_bar(app):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 100
+    assert b.start_roulette() is None
+    assert b.state == 'dead'
+
+
+def test_surcharge_shield_blink_dash(app, monkeypatch):
+    b = app.start_battle(MODE_FAMSUL)
+    b.player_drunk = 41
+    inp = app.input
+    monkeypatch.setattr(inp, 'action_pressed', lambda bindings, action: action == 'shield')
+    b._update_player(.01, inp)
+    assert b.shield_timer > 0 and b.player_mana == pytest.approx(77)
+    monkeypatch.setattr(inp, 'action_pressed', lambda bindings, action: action == 'blink')
+    b._update_player(.01, inp)
+    assert b.blink_cd > 0 and b.player_mana == pytest.approx(62.03)
+    monkeypatch.setattr(inp, 'action_pressed', lambda bindings, action: action == 'dash')
+    b._update_player(.01, inp)
+    assert b.dash_timer > 0 and b.player_mana == pytest.approx(59.06)
