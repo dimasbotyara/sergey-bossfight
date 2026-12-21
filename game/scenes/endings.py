@@ -39,10 +39,10 @@ class EndingChoiceScene(BaseScene):
 
     name = "ending_choice"
 
-    def __init__(self, app, source_battle=None) -> None:
+    def __init__(self, app, source_battle=None, mode: str | None = None) -> None:
         super().__init__(app, title="Победа! Выбери концовку этой истории", on_back=None)
         self.source_battle = source_battle
-        self.mode = getattr(source_battle, "mode", MODE_FAMSUL) or MODE_FAMSUL
+        self.mode = mode or getattr(source_battle, "mode", MODE_FAMSUL) or MODE_FAMSUL
         self.esc_to_back = False
         self.buttons: list[Button] = []
         for i, e in enumerate(ENDINGS):
@@ -153,7 +153,7 @@ class EndingScene(BaseScene):
         from game.game.battle import BattleScene
         src = None
         b = self.app.last_battle if isinstance(getattr(self.app, "last_battle", None), BattleScene) else None
-        self.app.set_scene(EndingChoiceScene(self.app, source_battle=b))
+        self.app.open_ending_choice(source_battle=None, mode=self.app.profile.data.get("last_win_mode", MODE_FAMSUL))
 
     def update(self, dt: float, inp) -> None:
         self.time += dt

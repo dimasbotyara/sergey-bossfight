@@ -15,7 +15,7 @@ from game.core.utils import draw_round_panel, draw_text
 from game.data.dialogue_lines import INTRO_ANYA, INTRO_CHOICES, INTRO_FAMSUL
 from game.game.dialogue_system import DialogueController
 from game.ui.widgets import Button, draw_buttons, handle_buttons
-from game.scenes.common import draw_bg
+from game.scenes.common import BaseScene, draw_bg
 
 MOOD_STEM = {
     "smug": "chill2",

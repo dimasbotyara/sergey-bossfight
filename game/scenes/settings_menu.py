@@ -34,7 +34,7 @@ class SettingsScene(BaseScene):
         super().__init__(app, title="Настройки и управление", on_back=on_back)
         self.from_battle = from_battle
         self.esc_to_back = False   # Esc обрабатываем сами: сначала отменяет прослушивание клавиши, потом выходит!
-        self.tab = 1 if not from_battle else 1   # Чаще заходят переназначить управление — откроем вкладку «Управление»!
+        self.tab = 1 if from_battle else 0   # Из паузы боя — сразу клавиши, из меню — вкладка «Звук».
         self.tab_buttons: list[Button] = []
         self.body_buttons: list[Button] = []
         self.listening: tuple[str, int] | None = None   # (action, slot) или None

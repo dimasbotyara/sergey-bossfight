@@ -134,6 +134,20 @@ def draw_mini_flag(surf: pygame.Surface, rect: pygame.Rect) -> None:
         pygame.draw.line(surf, (32, 108, 212), (cx - dx, cy - dy), (cx + dx, cy + dy), 1)
 
 
+
+def fit_font_v(fm, text, size, max_w, bold=False):
+    f = fm.current(size, bold=bold)
+    while size > 11 and f.size(text)[0] > max_w:
+        size -= 1
+        f = fm.current(size, bold=bold)
+    return f
+
+
+def format_clock_battle(sec):
+    s = max(0, int(sec))
+    return f"{s // 60}:{s % 60:02d}"
+
+
 class BattleScene:
     cursor_mode = "battle"
 
@@ -2624,18 +2638,65 @@ class BattleScene:
             return
         handle_buttons(self._win_buttons, self.app)
 
+    def _draw_victory_overlay(self, surf: pygame.Surface) -> None:
+        fm = self.app.fonts
+        a = self.app.assets
+        dlg_active = bool(getattr(self, "dialogue", None) is not None and self.dialogue.active)
+
+        # Золотая лента победы сверху — работает и поверх живого боя с конфетти, и отдельно от диалога (бокс диалога y=462..684):
+        draw_round_panel(surf, (220, 18, 840, 86), fill=(42, 34, 14), border=(255, 218, 96), radius=16, width=3, shadow=True)
+        draw_text(surf, fm.get("pixeloid_bold", 30), "ПОБЕДА! СЕРГЕЙ ПОВЕРЖЕН!", (640, 28), (255, 228, 110), anchor="midtop")
+        mode_cap = "«Сергей + Аня» сдался — помидоры отменяются!" if self.mode == MODE_ANYA else "«Сергей + Фам Суль» отыгран до конца — бар закрывается!"
+        draw_text(surf, fm.current(14), mode_cap, (640, 72), (255, 244, 214), anchor="midtop")
+
+        if dlg_active:
+            # Пока идёт финальный диалог, его окно занимает низ (y=462..720), поэтому кнопки выбора пока не рисуем!
+            return
+
+        panel = pygame.Rect(96, 122, 1088, 470)
+        draw_round_panel(surf, panel, fill=(24, 28, 46), border=(120, 220, 255), radius=20, width=3, shadow=True)
+        draw_text(surf, fit_font_v(fm, f"Димас ботяра одержал верх в режиме {('«Сергей + Аня»' if self.mode == MODE_ANYA else '«Сергей + Фам Суль»')}!", 22, panel.w - 60, bold=True),
+                  f"Димас ботяра победил — отличный файт!", (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
+
+        diff_txt = "ХАРДКОР «лох пузатый»" if self.app.settings.get("difficulty", "normal") == "hard" else "Обычная"
+        stats_cards = [
+            ("Время боя", format_clock_battle(self.battle_time), (255, 222, 128)),
+            ("Получено урона", f"{int(round(self.damage_taken))}", (255, 146, 162)),
+            ("Потрачено маны", f"{int(round(self.mana_spent_total))} из 100", (128, 214, 255)),
+            ("Сложность", diff_txt, (255, 180, 240)),
+            ("Попыток в сессии", f"{self.app.profile.stat('battles_started')} боёв", (188, 244, 170)),
+            ("Концовок в коллекции", f"{len(self.app.profile.data.get('endings', {}))} из 6", (255, 226, 128)),
+        ]
+        for i, (k, v, col) in enumerate(stats_cards):
+            cx_i, row_i = i % 3, i // 3
+            cr = pygame.Rect(126 + cx_i * 350, panel.y + 64 + row_i * 102, 330, 88)
+            draw_round_panel(surf, cr, fill=(18, 22, 38), border=(70, 92, 138), radius=12, width=1, shadow=False)
+            draw_text(surf, fm.current(14), k, (cr.centerx, cr.y + 10), (186, 204, 236), anchor="midtop")
+            draw_text(surf, fit_font_v(fm, v, 22, cr.w - 20, bold=True), v, (cr.centerx, cr.y + 40), col, anchor="midtop")
+
+        draw_text_lines(surf, fm.current(15), "Теперь можно выбрать любую из 6 концовок этой истории — даже те, что звучат совсем не так, как ты ожидал! Нажми кнопку ниже:",
+                        (panel.x + 34, panel.y + 282), panel.w - 68, color=(236, 242, 255), line_height=24, max_lines=2)
+
+        # Раскрываем характерный стикер Сергея и компаньонку слева/справа пустой полосы — мимо текста и кнопок!
+        si = a.sergey.get("ohhiunderstanditnow") or a.sergey.get("shocked")
+        if si is not None:
+            sc = min(1.0, 118.0 / max(1, si.get_height()), 106.0 / max(1, si.get_width()))
+            im2 = pygame.transform.smoothscale(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
+            surf.blit(im2, im2.get_rect(midbottom=(panel.x + 92, panel.bottom - 14)))
+        draw_text(surf, fm.current(13, bold=True), "Финал на выбор игрока:", (panel.centerx + 40, panel.bottom - 34), (255, 214, 130), anchor="center")
+        draw_buttons(surf, self._win_buttons, self.app)
+
     def _build_pause_buttons(self) -> None:
         btns = [
-            Button((440, 166, 400, 46), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=21, button_id="pause_resume"),
-            Button((440, 220, 400, 42), "Начать бой заново", self._restart_fight_from_pause, font_size=19, button_id="pause_restart"),
+            Button((440, 160, 400, 44), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
+            Button((440, 210, 400, 42), "Начать бой заново", self._restart_fight_from_pause, font_size=18, button_id="pause_restart"),
         ]
+        y_next = 258
         if self.mode == MODE_FAMSUL:
-            btns.append(Button((440, 270, 400, 42), "Практика дропов (выбор секунды)…", self._open_practice_from_pause, font_size=18, button_id="pause_practice"))
-            y_next = 320
-        else:
-            y_next = 270
-        btns.append(Button((440, y_next, 400, 44), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=18, button_id="pause_settings"))
-        btns.append(Button((440, y_next + 50, 400, 42), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=18, button_id="pause_menu"))
+            btns.append(Button((440, y_next, 400, 40), "Практика дропов (выбор секунды)…", self._open_practice_from_pause, font_size=17, button_id="pause_practice"))
+            y_next += 46
+        btns.append(Button((440, y_next, 400, 42), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=17, button_id="pause_settings"))
+        btns.append(Button((440, y_next + 48, 400, 42), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=17, button_id="pause_menu"))
         self._pause_buttons = btns
 
     def _resume_from_pause(self) -> None:
@@ -2659,8 +2720,8 @@ class BattleScene:
             self._build_pause_buttons()
         handle_buttons(self._pause_buttons, self.app)
         if not hasattr(self, "_vol_minus_btn"):
-            self._vol_minus_btn = Button((468, 552, 76, 40), "−", self._vol_down_pause, font_size=24)
-            self._vol_plus_btn = Button((736, 552, 76, 40), "+", self._vol_up_pause, font_size=24)
+            self._vol_minus_btn = Button((446, 546, 56, 42), "−", self._vol_down_pause, font_size=24)
+            self._vol_plus_btn = Button((778, 546, 56, 42), "+", self._vol_up_pause, font_size=24)
         handle_buttons([self._vol_minus_btn, self._vol_plus_btn], self.app)
 
     # ==================================================================
@@ -3525,8 +3586,9 @@ class BattleScene:
         draw_text(surf, self.app.fonts.get("pixeloid_bold", 28), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
         draw_buttons(surf, self._pause_buttons, self.app)
         # Маленькие кнопки настройки сложности/громкости прямо в паузе:
-        draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "Общая громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
-                  (640, 564), (232, 238, 255), anchor="center")
+        draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
+                  (640, 546), (232, 238, 255), anchor="midtop")
+        draw_bar(surf, (544, 572, 192, 12), self.app.settings.get("master_volume", 0.85), (120, 226, 255), (42, 48, 76), border=(120, 226, 255), radius=5, border_w=1)
         if hasattr(self, "_vol_minus_btn"):
             draw_buttons(surf, [self._vol_minus_btn, self._vol_plus_btn], self.app)
         draw_text(surf, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")

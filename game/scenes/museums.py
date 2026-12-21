@@ -964,7 +964,7 @@ class EvidenceScene(BaseScene):
             if s is not None:
                 sc = min((mini_box.w - 10) / max(1, s.get_width()), (mini_box.h - 8) / max(1, s.get_height()))
                 tw, thh = max(1, int(s.get_width() * sc)), max(1, int(s.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(s, (tw, thh)), mini_box.centerx - tw // 2, mini_box.centery - thh // 2)
+                surf.blit(pygame.transform.smoothscale(s, (tw, thh)), (mini_box.centerx - tw // 2, mini_box.centery - thh // 2))
 
             tx = r.x + 256
             draw_text(surf, fit_font(fm, f"Вещдок №{i + 1} · {item['title']}", 17, 960, bold=True),
