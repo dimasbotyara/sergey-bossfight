@@ -534,10 +534,6 @@ class BattleScene:
         if not getattr(self, "_vlad_natural_done", False) and self.battle_time >= self._vlad_scheduled_at and self.roulette is None and self.tiktok is None:
             self._vlad_natural_done = True
             self.trigger_vlad_voice(loud=False)
-        if getattr(self.app.session, "vlad_ready_for_battle", False) and self.battle_time >= 5.0 and not getattr(self, "_vlad_invited_done", False):
-            self._vlad_invited_done = True
-            self.app.session.vlad_ready_for_battle = False
-            self.trigger_vlad_voice(loud=True)
 
         self._update_player(dt, inp)
         self._update_companion(dt)
@@ -3641,9 +3637,13 @@ class BattleScene:
 
         else:
             # >= 3.5 с: разочарованный Сергей стоит рядом с лежащим плашмя димасом на траве (`_draw_boss` + `_draw_player`)!
-            draw_round_panel(surf, (sw // 2 - 250, 22, 500, 74), fill=(30, 22, 40), border=(230, 170, 190), radius=14, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 26), "Сергей разочарован...", (sw // 2, 32), (255, 168, 192), anchor="center")
-            draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 70), (232, 228, 246), anchor="center")
+            draw_round_panel(surf, (sw // 2 - 270, 20, 540, 78), fill=(30, 22, 40), border=(230, 170, 190), radius=14, width=2, shadow=True)
+            draw_text(surf, fm.get("pixeloid_bold", 25), "Сергей разочарован...", (sw // 2, 30), (255, 168, 192), anchor="center")
+            draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 68), (232, 228, 246), anchor="center")
+            # Всегда читаемая плашка фирменной фразы Сергея строго между героем и кнопками (y=548..622, кнопки с y=632!):
+            draw_round_panel(surf, (300, 548, 680, 74), fill=(26, 20, 36), border=(255, 178, 140), radius=14, width=2, shadow=True)
+            draw_text(surf, fit_font_v(fm, self.rng_disappointed_quote(), 19, 646, bold=True), self.rng_disappointed_quote(), (sw // 2, 568), (255, 218, 168), anchor="center")
+            draw_text(surf, fm.get("pixeloid", 12), "Попробуй снова — вернёшься в бой с нуля!", (sw // 2, 601), (196, 212, 240), anchor="center")
             draw_buttons(surf, self._death_buttons, self.app)
 
     def rng_disappointed_quote(self) -> str:

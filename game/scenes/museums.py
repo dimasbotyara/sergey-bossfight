@@ -208,7 +208,7 @@ class AnyaMuseumScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(255, 168, 212), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Альбом Ани: «Фотошоп / монтаж» против «ИИ»", (164, 22), (255, 222, 238))
+        draw_text(surf, fm.get("pixeloid_bold", 23), "Альбом Ани: реальное фото (слева) и арт ИИ (справа) — отдельно", (164, 22), (255, 222, 238))
 
         cols = [
             (pygame.Rect(22, 82, 606, 588), a.anya_photo_real, (255, 178, 214), "ВАРИАНТ 1 — ФОТОШОП / МОНТАЖ (фото человека)",
@@ -236,9 +236,8 @@ class AnyaMuseumScene(BaseScene):
             badge_col = (80, 34, 58) if col == (255, 178, 214) else (20, 64, 84)
             br = pygame.Rect(p.x + 24, p.y + 404, p.w - 48, 40)
             draw_round_panel(surf, br, fill=badge_col, border=col, radius=10, width=2, shadow=False)
-            draw_text(surf, fit_font(fm, "КОРОТКО: ФОТОШОП (реальное фото)" if col == (255, 178, 214) else "КОРОТКО: ИИ (нейросеть нарисовала)",
-                                    18, br.w - 20, bold=True),
-                      ("ФОТОШОП / МОНТАЖ" if col == (255, 178, 214) else "ИИ — НЕЙРОСЕТЬ"),
+            label_short = "РЕАЛЬНОЕ ФОТО АНИ" if col == (255, 178, 214) else "ИИ (НЕЙРОСЕТЬ)"
+            draw_text(surf, fit_font(fm, label_short, 20, br.w - 20, bold=True), label_short,
                       (br.centerx, br.y + 8), (255, 255, 255), anchor="midtop")
 
             draw_text_lines(surf, fm.current(13), body, (p.x + 26, p.y + 454), p.w - 52, color=(236, 242, 255), line_height=18, max_lines=8)
@@ -340,7 +339,9 @@ class VladMuseumScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(130, 222, 255), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 25), "Музей Влада — стиль войс-каналов и клип z.mp4", (166, 20), (170, 232, 255))
+        flash_on = self.flash_t > 0 and bool(self.flash_msg) and not self.confirm_modal
+        if not flash_on:
+            draw_text(surf, fit_font(fm, "Музей Влада — стиль войс-каналов и клип z.mp4", 24, 1080, bold=True), "Музей Влада — стиль войс-каналов и клип z.mp4", (166, 20), (170, 232, 255))
 
         # Левая часть: настоящий стикер Влада из пака и его карточка:
         lp = pygame.Rect(22, 84, 542, 586)
@@ -405,10 +406,11 @@ class VladMuseumScene(BaseScene):
         draw_buttons(surf, [self.open_loud_btn, self.invite_btn, self.battle_now_btn], self.app)
 
         # Плашка сообщения внизу (под панелями свободного места нет — рисуем поверх затемнённой строки или в хедер? Рисуем аккуратной плашкой внутри lp внизу НЕТ места — рисуем тостом в нижней части lp? Проверим место: правое поле до 672, значит плашку размещаем в свободной зоне хедера при активном сообщении):
-        if self.flash_t > 0 and self.flash_msg:
-            br = pygame.Rect(178, 12, 1082, 56)
-            draw_round_panel(surf, br, fill=(20, 48, 40), border=(120, 255, 178), radius=10, width=2, shadow=True)
-            draw_text_lines(surf, fm.current(13, bold=True), self.flash_msg, (br.x + 12, br.y + 8), br.w - 24, color=(214, 255, 230), line_height=20, max_lines=2)
+        if self.flash_t > 0 and self.flash_msg and not self.confirm_modal:
+            # Рисуем аккуратно В СВОБОДНОЙ ПОЛОСЕ ХЕДЕРА (x=166..1248), заголовок там в это время не рисуется:
+            fm_head = fit_font(fm, self.flash_msg, 16, 1068, bold=True)
+            draw_text(surf, fm_head, self.flash_msg, (166, 40), (130, 255, 178), anchor="midleft")
+            draw_text(surf, fm.current(11, bold=True), "Новости от Влада:", (166, 19), (186, 232, 214))
 
         if self.confirm_modal:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
@@ -521,7 +523,7 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
             draw_text(surf, fm.current(12), st_txt, (r.centerx, r.bottom - 26), (128, 240, 156) if nm in viewed else (180, 198, 232), anchor="center")
 
         # Правая панель выбранной эмоции:
-        rp = pygame.Rect(848, 86, 412, 570)
+        rp = pygame.Rect(848, 86, 412, 556)
         draw_round_panel(surf, rp, fill=th["panel"], border=th["accent"], radius=16, width=3, shadow=True)
         nm = self.selected_key
         draw_text(surf, fm.get("pixeloid_bold", 26), nm, (rp.centerx, rp.y + 14), (255, 232, 130), anchor="midtop")
@@ -547,7 +549,7 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
                             (tips_box.x + 12, tips_box.y + 10), tips_box.w - 24, color=(228, 238, 255), line_height=20, max_lines=5)
 
         draw_buttons(surf, [self.burst_btn, self.skull_btn], self.app)
-        draw_text(surf, fm.current(12), "Музыка в галерее — меню-трек Sketchbook", (rp.centerx, rp.bottom - 28), (182, 210, 240), anchor="center")
+        draw_text(surf, fm.current(12), "Музыка в галерее — Sketchbook", (rp.centerx, rp.bottom - 16), (182, 210, 240), anchor="center")
 
         self._draw_pager(surf)
 
@@ -967,7 +969,7 @@ class EvidenceScene(BaseScene):
                 surf.blit(pygame.transform.smoothscale(s, (tw, thh)), (mini_box.centerx - tw // 2, mini_box.centery - thh // 2))
 
             tx = r.x + 256
-            draw_text(surf, fit_font(fm, f"Вещдок №{i + 1} · {item['title']}", 17, 960, bold=True),
+            draw_text(surf, fit_font(fm, f"Вещдок №{i + 1} · {item['title']}", 17, 820, bold=True),
                       f"Вещдок №{i + 1} · {item['title']}", (tx, r.y + 8), (255, 224, 124))
             draw_text(surf, fm.current(11, bold=True), item["stem"], (r.right - 12, r.y + 12), (168, 198, 240), anchor="topright")
 

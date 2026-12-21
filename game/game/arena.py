@@ -49,9 +49,9 @@ class ArenaWorld:
     # ------------------------------------------------------------------
     def _is_free(self, x: float, y: float, min_d: float, ignore_bush: bool = True) -> bool:
         p = pygame.Vector2(x, y)
-        if p.length() < 230:
+        if p.length() < 290:
             return False
-        if (p - pygame.Vector2(0, 380)).length() < 170:
+        if (p - pygame.Vector2(0, 175)).length() < 200:
             return False
         for pr in self.props:
             if ignore_bush and pr.kind == "bush":
@@ -63,8 +63,8 @@ class ArenaWorld:
     def _build_props(self) -> None:
         a = self.assets
         # 1) Опоясывающий лесной венок у кромки круга (76 деревьев):
-        for i in range(76):
-            ang = math.tau * i / 76.0 + self.rng.uniform(-0.018, 0.018)
+        for i in range(64):
+            ang = math.tau * i / 64.0 + self.rng.uniform(-0.018, 0.018)
             rr = ARENA_RADIUS - 16.0 + self.rng.uniform(-28.0, 8.0)
             px, py = math.cos(ang) * rr, math.sin(ang) * rr
             t = Prop("tree", px, py, a.tree_surf, hp=9999, solid=False, radius=22.0)
@@ -73,17 +73,17 @@ class ArenaWorld:
             self.props.append(t)
 
         # 2) Внутренние деревья для тактических укрытий (20 шт., ствол ~48px):
-        for _ in range(20):
+        for _ in range(14):
             for _try in range(60):
                 ang = self.rng.uniform(0, math.tau)
-                rr = self.rng.uniform(420.0, 1020.0)
+                rr = self.rng.uniform(480.0, 1060.0)
                 px, py = math.cos(ang) * rr, math.sin(ang) * rr
                 if self._is_free(px, py, 185.0):
                     self.props.append(Prop("tree", px, py, a.tree_surf, hp=9999, solid=True, radius=22.0))
                     break
 
         # 3) Мягкие кусты (70 шт., декор, сквозь них можно проходить):
-        for _ in range(70):
+        for _ in range(28):
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(300.0, ARENA_SAFE_RADIUS - 35)
             px, py = math.cos(ang) * rr, math.sin(ang) * rr
@@ -92,7 +92,7 @@ class ArenaWorld:
         # 4) Разбиваемые деревянные ящики (26 шт.):
         placed = 0
         for _try in range(900):
-            if placed >= 26:
+            if placed >= 22:
                 break
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(330.0, ARENA_SAFE_RADIUS - 110.0)
@@ -106,7 +106,7 @@ class ArenaWorld:
         # 5) Взрывоопасные бочки (12 шт.):
         placed_b = 0
         for _try in range(900):
-            if placed_b >= 12:
+            if placed_b >= 10:
                 break
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(350.0, ARENA_SAFE_RADIUS - 130.0)
@@ -118,13 +118,14 @@ class ArenaWorld:
                 placed_b += 1
 
     def _make_flower_sprite(self, kind: int) -> pygame.Surface:
-        sf = pygame.Surface((16, 16), pygame.SRCALPHA)
-        cols = ((255, 236, 108), (255, 146, 204), (255, 255, 255), (188, 158, 255))
+        """Маленький чистый цветочек без чёрного контура и без квадратного фона (12×12 SRCALPHA)."""
+        sf = pygame.Surface((12, 12), pygame.SRCALPHA)
+        cols = ((255, 238, 130), (255, 168, 212), (250, 252, 255), (198, 178, 255))
         col = cols[kind % len(cols)]
-        pygame.draw.line(sf, (66, 128, 52), (8, 8), (8, 15), 2)
-        for dx, dy in ((0, -3), (0, 3), (-3, 0), (3, 0)):
-            pygame.draw.circle(sf, col, (8 + dx, 6 + dy), 3)
-        pygame.draw.circle(sf, (236, 168, 40), (8, 6), 2)
+        pygame.draw.line(sf, (78, 140, 62), (6, 7), (6, 11), 1)
+        for dx, dy in ((0, -2), (0, 2), (-2, 0), (2, 0)):
+            pygame.draw.circle(sf, col, (6 + dx, 5 + dy), 2)
+        pygame.draw.circle(sf, (255, 196, 70), (6, 5), 1)
         return sf
 
     # ------------------------------------------------------------------
@@ -145,38 +146,44 @@ class ArenaWorld:
                 col = rr.choice(((56, 96, 46), (74, 122, 60), (88, 138, 68)))
                 pygame.draw.circle(ground, col, (gx, gy), rr.randint(4, 11))
 
-        # Слой травы внутри круга с ПЕРЕМЕННОЙ альфой (SRCALPHA обязателен!):
+        # Слой травы внутри круга: бесшовная чистая плитка `grass_base` (64×64, без швов и тёмных точек!).
         grass_layer = pygame.Surface((S, S), pygame.SRCALPHA)
-        tile = self.assets.grass_chunks[0] if getattr(self.assets, "grass_chunks", None) else self.assets.grass_base
+        tile = self.assets.grass_base if getattr(self.assets, "grass_base", None) is not None else self.assets.grass_chunks[0]
         tw, th = tile.get_width(), tile.get_height()
+        # Лёгкая модуляция яркости целыми плитками (+0..+3) — едва заметная живость травы, стыки 0!
+        variants = []
+        for k in range(4):
+            v = tile.copy()
+            if k:
+                v.fill((0, 0, 0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            variants.append(v)
         for ty in range(0, S, th):
             for tx in range(0, S, tw):
                 grass_layer.blit(tile, (tx, ty))
 
-        # Нежные пятна освещения/полянок на траве (полупрозрачные эллипсы, очень тонко):
+        # Очень мягкие светлые лужайки (почти незаметные, без жёстких контуров):
         light_layer = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(85):
+        for _ in range(36):
             ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 90)
+            rad = rr.uniform(0, ARENA_RADIUS - 140)
             lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(70, 180), rr.randint(50, 130)
-            col = (168, 222, 118, 22) if rr.random() < 0.5 else (86, 156, 72, 22)
-            pygame.draw.ellipse(light_layer, col, (lx - rx, ly - ry, rx * 2, ry * 2))
+            rx, ry = rr.randint(110, 220), rr.randint(90, 180)
+            pygame.draw.ellipse(light_layer, (175, 228, 120, 14), (lx - rx, ly - ry, rx * 2, ry * 2))
         grass_layer.blit(light_layer, (0, 0))
 
-        # Клеверя и цветочки в полянах и рассыпухой — сидят внутри круга, никогда не обрезаются у края:
+        # Редкие маленькие цветочные полянки (~38 пятен на всю огромную арену Ø2560 — травы 95% чистой!).
         fg = pygame.Surface((S, S), pygame.SRCALPHA)
-        flower_surfs = [self._make_flower_sprite(k) for k in range(4)] + list(self.assets.farm_flowers)
-        for _ in range(420):
+        flower_surfs = [self._make_flower_sprite(k) for k in range(4)]
+        for _ in range(38):
             ca = rr.uniform(0, math.tau)
-            cr = rr.uniform(0, ARENA_RADIUS - 85)
+            cr = rr.uniform(120, ARENA_RADIUS - 95)
             cx, cy = math.cos(ca) * cr, math.sin(ca) * cr
-            fl = rr.choice(flower_surfs)
-            for _j in range(rr.randint(4, 10)):
-                fx = cx + rr.gauss(0, 30)
-                fy = cy + rr.gauss(0, 24)
+            for _j in range(rr.randint(5, 9)):
+                fx = cx + rr.gauss(0, 26)
+                fy = cy + rr.gauss(0, 20)
                 if math.hypot(fx, fy) < ARENA_RADIUS - 62:
-                    fg.blit(fl, (int(C + fx - fl.get_width() // 2), int(C + fy - fl.get_height() // 2)))
+                    fl = rr.choice(flower_surfs)
+                    fg.blit(fl, (int(C + fx - 6), int(C + fy - 6)))
         grass_layer.blit(fg, (0, 0))
 
         # Строгая круговая альфа через BLEND_RGBA_MIN (внутри круга (255,255,255,255), снаружи (0,0,0,0)):
