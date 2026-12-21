@@ -12,8 +12,12 @@ import random
 
 import pygame
 
-from game.core.config import ARENA_RADIUS
+from game.core.config import ARENA_RADIUS, get_data_dir
 from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
+
+# Версия запечённой земли на диске: bump при любом изменении _bake_ground (иначе загрузится старая картинка):
+GROUND_CACHE_VERSION = 2
+GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
 class Prop:
@@ -44,7 +48,56 @@ class ArenaWorld:
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
         self._build_props()
-        self.ground_cache = ground_cache if ground_cache is not None else self._bake_ground()
+        if ground_cache is not None:
+            self.ground_cache = ground_cache
+        else:
+            # Сначала пробуем готовый PNG с диска (декод C-кодом ~0.05с против ~0.4с запекания):
+            self.ground_cache = self._load_ground_from_disk()
+            if self.ground_cache is None:
+                self.ground_cache = self._bake_ground()
+                self._save_ground_to_disk_async(self.ground_cache)
+
+    # ------------------------------------------------------------------
+    def _ground_cache_path(self):
+        try:
+            return get_data_dir() / GROUND_CACHE_NAME
+        except Exception:
+            return None
+
+    def _load_ground_from_disk(self) -> pygame.Surface | None:
+        p = self._ground_cache_path()
+        if p is None or not p.exists():
+            return None
+        try:
+            im = pygame.image.load(str(p))
+            if im.get_size() == (ARENA_RADIUS * 2, ARENA_RADIUS * 2):
+                return im
+        except Exception:
+            pass
+        return None
+
+    def _save_ground_to_disk_async(self, surf: pygame.Surface) -> None:
+        """Сохраняет запечённую землю в PNG ФОНОВЫМ потоком (копия поверхности в главном потоке,
+        запись файла — в отдельном): старт/рестарт боя не ждёт диск, а следующий запуск игры
+        подхватит готовый кэш. Ошибки молча игнорируем — запекание всегда работает как fallback."""
+        p = self._ground_cache_path()
+        if p is None:
+            return
+        try:
+            snapshot = surf.copy()
+        except Exception:
+            return
+        import threading
+
+        def _write() -> None:
+            try:
+                tmp = p.with_suffix(".png.tmp")
+                pygame.image.save(snapshot, str(tmp))
+                tmp.replace(p)   # атомарно: битый/недописанный кэш при крэше не достанется загрузке
+            except Exception:
+                pass
+
+        threading.Thread(target=_write, daemon=True, name="ground-cache-save").start()
 
     # ------------------------------------------------------------------
     def _is_free(self, x: float, y: float, min_d: float, ignore_bush: bool = True) -> bool:
@@ -90,12 +143,13 @@ class ArenaWorld:
                     self.props.append(Prop("tree", px, py, _tree_surf(), hp=9999, solid=True, radius=22.0))
                     break
 
-        # 3) Мягкие кусты (70 шт., декор, сквозь них можно проходить):
+        # 3) Мягкие кусты (декор, сквозь них можно проходить) — три процедурных варианта вперемешку:
+        bush_surfs = getattr(a, "bush_surfs", None) or [a.bush_surf]
         for _ in range(28):
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(300.0, ARENA_SAFE_RADIUS - 35)
             px, py = math.cos(ang) * rr, math.sin(ang) * rr
-            self.props.append(Prop("bush", px, py, a.bush_surf, hp=9999, solid=False, radius=14.0))
+            self.props.append(Prop("bush", px, py, self.rng.choice(bush_surfs), hp=9999, solid=False, radius=14.0))
 
         # 4) Разбиваемые деревянные ящики (26 шт.):
         placed = 0

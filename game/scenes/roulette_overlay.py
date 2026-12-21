@@ -56,6 +56,10 @@ class RouletteOverlay:
         self._card_top = 156
         self._card_h = 314
         self._plank_y = 340
+        # Hover-состояния (курсор над бокалом / картой греха) — для живой подсветки в draw():
+        self._hovered_glass: int | None = None
+        self._hovered_sin: dict | None = None
+        self._ice_cache: dict[int, pygame.Surface] = {}
         self._build_buttons()
 
     # ------------------------------------------------------------------
@@ -263,7 +267,7 @@ class RouletteOverlay:
         return self.closed
 
     # ------------------------------------------------------------------
-    def _draw_glass(self, surf: pygame.Surface, g: dict, cx: int, base_y: int, selected: bool) -> None:
+    def _draw_glass(self, surf: pygame.Surface, g: dict, cx: int, base_y: int, selected: bool, hovered: bool = False) -> None:
         liquid = g["liquid"]
         rim = g["rim"]
         glow = g["glow"]
@@ -272,7 +276,7 @@ class RouletteOverlay:
 
         halo = get_glow_surface(78 if g["steam"] > 0.8 else 60, glow)
         hal = halo.copy()
-        hal.set_alpha(95 if selected else 60)
+        hal.set_alpha(95 if selected else (88 if hovered else 60))
         surf.blit(hal, hal.get_rect(center=(cx, base_y - 56)))
 
         sh = pygame.Surface((112, 26), pygame.SRCALPHA)
@@ -303,9 +307,13 @@ class RouletteOverlay:
                 (cx + gw // 2 - 4, bot_y), (cx + gw // 2 + 2, top_y),
             ]
 
-        glass_bg = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-        pygame.draw.polygon(glass_bg, (205, 225, 248, 52), body_poly)
-        surf.blit(glass_bg, (0, 0))
+        # Раньше тут создавалась ПОЛНОЭКРАННАЯ поверхность на каждый бокал каждый кадр —
+        # теперь маленькая по bbox стакана (быстрее и без мусора в GC):
+        _xs = [p[0] for p in body_poly]; _ys = [p[1] for p in body_poly]
+        _x0, _y0 = int(min(_xs)) - 4, int(min(_ys)) - 4
+        glass_bg = pygame.Surface((int(max(_xs)) - _x0 + 5, int(max(_ys)) - _y0 + 5), pygame.SRCALPHA)
+        pygame.draw.polygon(glass_bg, (205, 225, 248, 52), [(x - _x0, y - _y0) for x, y in body_poly])
+        surf.blit(glass_bg, (_x0, _y0))
 
         pre_drunk = bool(g.get("pre_drunk"))
         lvl_frac = 0.0 if pre_drunk else 0.80
@@ -316,19 +324,24 @@ class RouletteOverlay:
             k = (ly - top_y) / float(gh)
             lx_half = top_half + (bot_half - top_half) * k
             lpts = [(cx - lx_half, ly), (cx + lx_half, ly), (cx + bot_half - 1, bot_y - 4), (cx - bot_half + 1, bot_y - 4)]
-            lsurf = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            # Тоже маленькая поверхность по bbox жидкости вместо полноэкранной:
+            _lx0, _ly0 = int(min(p[0] for p in lpts)) - 4, int(min(p[1] for p in lpts)) - 8
+            lsurf = pygame.Surface((int(max(p[0] for p in lpts)) - _lx0 + 5, int(max(p[1] for p in lpts)) - _ly0 + 5), pygame.SRCALPHA)
             lc = tuple(int(c) for c in liquid)
             lcol_a = (*lc, 235) if sum(lc) < 330 else (*lc, 220)
-            pygame.draw.polygon(lsurf, lcol_a, lpts)
-            pygame.draw.ellipse(lsurf, rim, (int(cx - lx_half), int(ly - 5), int(lx_half * 2), 11))
-            surf.blit(lsurf, (0, 0))
+            pygame.draw.polygon(lsurf, lcol_a, [(x - _lx0, y - _ly0) for x, y in lpts])
+            pygame.draw.ellipse(lsurf, rim, (int(cx - lx_half) - _lx0, int(ly - 5) - _ly0, int(lx_half * 2), 11))
+            surf.blit(lsurf, (_lx0, _ly0))
 
             if g.get("ice") and not pre_drunk:
                 for dx, dy, rot in ((-13, 30, -12), (12, 36, 18), (0, 58, 8)):
-                    ice = pygame.Surface((24, 24), pygame.SRCALPHA)
-                    pygame.draw.rect(ice, (238, 252, 255, 185), (2, 2, 20, 20), border_radius=5)
-                    pygame.draw.rect(ice, (255, 255, 255, 235), (2, 2, 20, 20), width=2, border_radius=5)
-                    ice = pygame.transform.rotate(ice, rot)
+                    # Кубики льда кэшируем по углу поворота (раньше создавались каждый кадр):
+                    ice = self._ice_cache.get(rot)
+                    if ice is None:
+                        ice0 = pygame.Surface((24, 24), pygame.SRCALPHA)
+                        pygame.draw.rect(ice0, (238, 252, 255, 185), (2, 2, 20, 20), border_radius=5)
+                        pygame.draw.rect(ice0, (255, 255, 255, 235), (2, 2, 20, 20), width=2, border_radius=5)
+                        ice = self._ice_cache[rot] = pygame.transform.rotate(ice0, rot)
                     surf.blit(ice, ice.get_rect(center=(cx + dx, int(ly + dy))))
 
         steam_power = float(g.get("steam", 0.0))
@@ -422,15 +435,25 @@ class RouletteOverlay:
         msg_r = pygame.Rect(counter_r.x + 14, counter_r.y + 10, counter_r.w - 28, 48)
         draw_round_panel(surf, msg_r, fill=(32, 16, 36), border=(130, 80, 130), radius=9, width=1, shadow=False)
 
-        # 1) Фоны слотов бокалов:
+        # 1) Фоны слотов бокалов (+ HOVER: бокал под курсором светится и чуть приподнимается):
+        self._hovered_glass = None
+        for i in range(3):
+            _cx0 = self._card_centers[i]
+            _box0 = pygame.Rect(_cx0 - self._card_w // 2, self._card_top, self._card_w, self._card_h)
+            if not self.round.locked and _box0.collidepoint(mx, my):
+                self._hovered_glass = i
         for i in range(3):
             cx = self._card_centers[i]
             sel = (self.round.selected == i)
+            hov = (self._hovered_glass == i)
             slot_box = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
-            draw_round_panel(surf, slot_box,
-                             fill=(66, 32, 72) if (sel and not self.round.locked) else (40, 22, 48),
-                             border=(255, 216, 96) if (sel and not self.round.locked) else (108, 72, 126),
-                             radius=14, width=3 if (sel and not self.round.locked) else 2, shadow=False)
+            if sel and not self.round.locked:
+                _fill, _border, _bw = (66, 32, 72), (255, 216, 96), 3
+            elif hov:
+                _fill, _border, _bw = (94, 50, 110), (255, 190, 230), 3
+            else:
+                _fill, _border, _bw = (40, 22, 48), (108, 72, 126), 2
+            draw_round_panel(surf, slot_box, fill=_fill, border=_border, radius=14, width=_bw, shadow=False)
 
         # 2) Деревянная столешница под бокалами (поверх фонов слотов, ПОД бокалами):
         plank_y = self._plank_y
@@ -445,8 +468,9 @@ class RouletteOverlay:
             sel = (self.round.selected == i)
             slot_box = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
 
-            tag_col = (255, 230, 120) if sel else (220, 205, 235)
-            tag = f"Рюмка №{i + 1}" + (" — ВЫБРАНА!" if sel and not self.round.locked else (" — ТВОЯ РЮМКА" if sel else "  (клик — пить)"))
+            hov_g = (self._hovered_glass == i)
+            tag_col = (255, 230, 120) if sel else ((255, 200, 240) if hov_g else (220, 205, 235))
+            tag = f"Рюмка №{i + 1}" + (" — ВЫБРАНА!" if sel and not self.round.locked else (" — ТВОЯ РЮМКА" if sel else ("  · клик — пить!" if hov_g else "  (клик — пить)")))
             draw_text(surf, self.app.fonts.current(15, bold=True), tag, (cx, slot_box.y + 7), tag_col, anchor="center")
 
             if i in self.round.revealed_abv:
@@ -455,8 +479,9 @@ class RouletteOverlay:
                 draw_round_panel(surf, (cx - 112, slot_box.y + 47, 224, 22), fill=(150, 26, 40), border=(255, 160, 140), radius=6, width=1, shadow=False)
                 draw_text(surf, self.app.fonts.current(12, bold=True), "ЗАВИСТЬ: ЗДЕСЬ САМАЯ КРЕПКАЯ!", (cx, slot_box.y + 51), (255, 255, 255), anchor="center")
 
-            base_y = plank_y + 34
-            self._draw_glass(surf, g, cx, base_y, sel)
+            # Hover-«приподнимание» бокала под курсором на 10px:
+            base_y = plank_y + 34 - (10 if hov_g else 0)
+            self._draw_glass(surf, g, cx, base_y, sel, hovered=hov_g)
 
             # Бумажная этикетка ПОД столешницей: ДО Lock In — ТОЛЬКО запах (без имени и ABV); ПОСЛЕ Lock In — ТОЛЬКО имя и ABV!
             lab_r = pygame.Rect(cx - 138, plank_y + 54, 276, 78)
@@ -509,25 +534,29 @@ class RouletteOverlay:
             if hov:
                 hovered_sin = sin
             col = sin["color"] if not used else (92, 88, 104)
-            draw_round_panel(surf, r, fill=(36, 30, 54) if not used else (24, 22, 34), border=col, radius=9, width=2 if (hov or not used) else 1, shadow=False)
-            pygame.draw.rect(surf, col, (r.x + 3, r.y + 3, r.w - 6, 22), border_radius=6)
+            # Hover: карта приподнимается на 4px и светлеет (хитбокс остаётся исходный rect!):
+            rd = r.move(0, -4) if hov else r
+            _fill = (92, 64, 132) if hov else ((36, 30, 54) if not used else (24, 22, 34))
+            draw_round_panel(surf, rd, fill=_fill, border=col, radius=9, width=3 if hov else (2 if not used else 1), shadow=hov)
+            pygame.draw.rect(surf, col, (rd.x + 3, rd.y + 3, rd.w - 6, 22), border_radius=6)
             lbl_sin = f"{sin['num']}. {sin['name']}"
-            draw_text(surf, fit_font(self.app.fonts, lbl_sin, 12, r.w - 48, bold=True), lbl_sin, (r.x + 8, r.y + 6), (22, 18, 30))
+            draw_text(surf, fit_font(self.app.fonts, lbl_sin, 12, rd.w - 48, bold=True), lbl_sin, (rd.x + 8, rd.y + 6), (22, 18, 30))
             em = self.app.assets.emote_surf(sin["emote"], 1)
             # Смайлик греха живёт на цветной шапке справа в светлой круглой подложке — НЕ в полосе текста описания!
-            ecx, ecy = r.right - 17, r.y + 14
+            ecx, ecy = rd.right - 17, rd.y + 14
             pygame.draw.circle(surf, (244, 242, 250), (ecx, ecy), 11)
             if em is not None:
                 em2 = pygame.transform.smoothscale(em, (16, 16)) if em.get_width() != 16 else em
                 surf.blit(em2, em2.get_rect(center=(ecx, ecy)))
-            draw_text_lines(surf, self.app.fonts.current(11), sin["short"], (r.x + 7, r.y + 28), r.w - 14,
-                            color=(230, 228, 245) if not used else (150, 146, 165), line_height=14, max_lines=3)
+            draw_text_lines(surf, self.app.fonts.current(11), sin["short"], (rd.x + 7, rd.y + 28), rd.w - 14,
+                            color=(255, 244, 255) if hov else ((230, 228, 245) if not used else (150, 146, 165)), line_height=14, max_lines=3)
             if used:
-                veil_c = pygame.Surface((r.w - 6, r.h - 26), pygame.SRCALPHA)
+                veil_c = pygame.Surface((rd.w - 6, rd.h - 26), pygame.SRCALPHA)
                 veil_c.fill((18, 14, 30, 182))
-                surf.blit(veil_c, (r.x + 3, r.y + 25))
-                draw_round_panel(surf, (r.centerx - 50, r.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
-                draw_text(surf, self.app.fonts.current(11, bold=True), "УЖЕ БЫЛО", (r.centerx, r.centery + 1), (255, 142, 142), anchor="center")
+                surf.blit(veil_c, (rd.x + 3, rd.y + 25))
+                draw_round_panel(surf, (rd.centerx - 50, rd.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
+                draw_text(surf, self.app.fonts.current(11, bold=True), "УЖЕ БЫЛО", (rd.centerx, rd.centery + 1), (255, 142, 142), anchor="center")
+        self._hovered_sin = hovered_sin
 
         if hovered_sin is not None and not self.round.locked:
             draw_round_panel(surf, msg_r, fill=(26, 14, 34), border=hovered_sin["color"], radius=9, width=2, shadow=False)

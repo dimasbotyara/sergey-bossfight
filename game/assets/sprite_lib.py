@@ -71,6 +71,21 @@ def scale_nearest(surf: pygame.Surface, scale_or_size) -> pygame.Surface:
     return pygame.transform.scale(surf, size)
 
 
+def ensure_srcalpha(surf: pygame.Surface) -> pygame.Surface:
+    """Гарантирует попиксельную альфу: поверхность без SRCALPHA — это непрозрачный
+    ЧЁРНЫЙ прямоугольник, и любые повороты/масштабы из неё утащат чёрный фон за собой.
+
+    Если альфа уже есть — возвращает как есть (без копии). Иначе пересоздаёт на SRCALPHA.
+    Внимание: если альфа была потеряна РАНЬШЕ (convert()/не-SRCALPHA промежуточная),
+    чёрные пиксели уже непрозрачны и этот хелпер их не воскресит — он чинит цепочку дальше.
+    """
+    if surf.get_flags() & pygame.SRCALPHA:
+        return surf
+    out = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+    out.blit(surf, (0, 0))
+    return out
+
+
 def make_heart_surface(size: int = 28, color=(255, 92, 148), rim=(255, 236, 246)) -> pygame.Surface:
     s = pygame.Surface((size, size), pygame.SRCALPHA)
     u = size / 24.0
@@ -249,6 +264,70 @@ def make_pine_surface(w: int = 76, h: int = 140) -> pygame.Surface:
     return s
 
 
+def make_bush_surface(w: int = 76, h: int = 54, seed: int = 7, variant: int = 0) -> pygame.Surface:
+    """Процедурный куст вместо квадратного тайла: комки листвы с тёмной окантовкой,
+    бликами, ягодами/цветами — по вариантам (0: красные ягоды, 1: розовые цветы, 2: светлый с жёлтыми)."""
+    import random as _random
+    rng = _random.Random(seed * 131 + variant * 17 + 5)
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    cx, base_y = w // 2, h - 4
+    # Мягкая тень:
+    pygame.draw.ellipse(s, (20, 45, 24, 70), (cx - 28, h - 10, 56, 10))
+    # Комки кроны куста (низкий широкий силуэт):
+    blobs = ((cx - 22, h - 22, 17), (cx + 22, h - 22, 17), (cx - 6, h - 32, 20), (cx + 12, h - 34, 15), (cx, h - 18, 18))
+    dark, mid, light, hi = ((30, 58, 30), (48, 98, 40), (76, 134, 54), (118, 176, 80)) if variant != 2 else \
+        ((44, 76, 36), (76, 128, 54), (116, 172, 78), (168, 216, 116))
+    for (bx, by, br) in blobs:
+        pygame.draw.circle(s, dark, (bx, by), br + 3)
+    for (bx, by, br) in blobs:
+        pygame.draw.circle(s, mid, (bx, by), br)
+        pygame.draw.circle(s, light, (bx - br // 4, by - br // 4), max(5, int(br * 0.66)))
+        pygame.draw.circle(s, hi, (bx - br // 3, by - br // 3), max(3, int(br * 0.36)))
+    # Пиксельная фактура листвы:
+    for _ in range(26):
+        bx, by, br = blobs[rng.randrange(len(blobs))]
+        px_, py_ = bx + rng.randint(-br, br), by + rng.randint(-br, br)
+        if math.hypot(px_ - bx, py_ - by) <= br:
+            pygame.draw.rect(s, rng.choice((dark, hi, light)), (px_, py_, 3, 3))
+    # Ягоды / цветы по варианту:
+    deco = ((214, 64, 64), (255, 168, 212), (255, 214, 80))[variant % 3]
+    deco_dark = ((150, 36, 44), (214, 96, 168), (232, 168, 40))[variant % 3]
+    for _ in range(11):
+        bx, by, br = blobs[rng.randrange(len(blobs))]
+        px_, py_ = bx + rng.randint(-br + 3, br - 3), by + rng.randint(-br + 2, br - 2)
+        if math.hypot(px_ - bx, py_ - by) <= br - 2:
+            pygame.draw.circle(s, deco_dark, (px_, py_), 4)
+            pygame.draw.circle(s, deco, (px_, py_ - 1), 3)
+    return s
+
+
+def make_israel_flag_surface(w: int = 110, h: int = 80) -> pygame.Surface:
+    """Настоящий флаг Израиля (предрендер 1 раз, дальше только блит):
+    белое полотнище, две синие полосы с отступами сверху и снизу и звезда Давида
+    (два наложенных треугольника) строго по центру."""
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    blue = (27, 94, 190)
+    pygame.draw.rect(s, (250, 252, 255), (0, 0, w, h), border_radius=max(2, w // 24))
+    stripe_h = max(3, int(round(h * 0.145)))
+    inset = max(2, int(round(h * 0.135)))
+    pygame.draw.rect(s, blue, (0, inset, w, stripe_h))
+    pygame.draw.rect(s, blue, (0, h - inset - stripe_h, w, stripe_h))
+    cx, cy = w / 2.0, h / 2.0
+    r_out = h * 0.24
+    lw = max(2, int(round(h * 0.038)))
+    def _tri(rot_deg: float):
+        pts = []
+        for k in range(3):
+            ang = math.radians(rot_deg + 120.0 * k)
+            pts.append((cx + r_out * math.cos(ang), cy + r_out * math.sin(ang)))
+        return pts
+    pygame.draw.lines(s, blue, True, _tri(-90.0), lw)    # треугольник вершиной вверх
+    pygame.draw.lines(s, blue, True, _tri(90.0), lw)     # треугольник вершиной вниз = звезда Давида
+    # Тонкая рамка полотнища, чтобы флаг читался на светлой траве/небе:
+    pygame.draw.rect(s, (120, 140, 170), (0, 0, w, h), width=max(1, lw // 2), border_radius=max(2, w // 24))
+    return s
+
+
 def make_crate_surface(w: int = 42, h: int = 44) -> pygame.Surface:
     s = pygame.Surface((w, h), pygame.SRCALPHA)
     body = pygame.Rect(2, 6, w - 4, h - 10)
@@ -379,6 +458,8 @@ class AssetLibrary:
         self.tree_surf: pygame.Surface | None = None
         self.tree_pine_surf: pygame.Surface | None = None
         self.bush_surf: pygame.Surface | None = None
+        self.bush_surfs: list[pygame.Surface] = []
+        self.flag_surf: pygame.Surface | None = None  # готовый флаг Израиля для атаки (предрендер)
         self.potion_surf: pygame.Surface | None = None
         self.health_potion_surf: pygame.Surface | None = None
 
@@ -432,7 +513,8 @@ class AssetLibrary:
         cell.blit(frame, (0, -y0))
         # Пиксельный NEAREST: кадр ~ (int(16*sc), int(ch*sc)) -> высота кадра ~56px, стопы на y=32 внизу!
         sc = self.BOB_FRAME_H / float(ch)
-        return pygame.transform.scale(cell, (max(8, int(round(16 * sc))), self.BOB_FRAME_H))
+        # ensure_srcalpha: цепочка масштабов не должна потерять альфу ни на одном шаге (чёрный фон!):
+        return ensure_srcalpha(pygame.transform.scale(cell, (max(8, int(round(16 * sc))), self.BOB_FRAME_H)))
 
     def _load_bob(self) -> None:
         bdir = asset("dimasbotyara")
@@ -532,7 +614,7 @@ class AssetLibrary:
                             if col.a < 220:
                                 cell.set_at((xx, yy), (0, 0, 0, 0))
                     crop = cell.subsurface(crop_box).copy()
-                    scaled = pygame.transform.scale(crop, (target_w, target_h))
+                    scaled = ensure_srcalpha(pygame.transform.scale(crop, (target_w, target_h)))
                     frames.append(scaled)
                 target_dict[dname] = frames
         self.fem_all_frames = []
@@ -595,9 +677,14 @@ class AssetLibrary:
             elif stem in self.sergey:
                 self.sergey_card[stem] = self.sergey[stem]
 
-        # Если каких-то карточек почему-то нет — богатая замена стикером
+        # Если каких-то карточек почему-то нет — богатая замена стикером.
+        # ВАЖНО: запасная поверхность обязана быть SRCALPHA, иначе это чёрный непрозрачный прямоугольник:
+        _fallback_card = pygame.Surface((120, 150), pygame.SRCALPHA)
+        _fallback_card.fill((255, 70, 120, 255))
+        pygame.draw.line(_fallback_card, (20, 20, 30), (0, 0), (119, 149), 3)
+        pygame.draw.line(_fallback_card, (20, 20, 30), (119, 0), (0, 149), 3)
         for stem in SERGEY_ALL_17_STEMS:
-            self.sergey_card.setdefault(stem, self.sergey.get(stem) or pygame.Surface((120, 150)))
+            self.sergey_card.setdefault(stem, self.sergey.get(stem) or _fallback_card)
 
         # Запасной список fallback, если processed не лежит (никогда в норме, но пусть игра стартует)
         if not self.sergey:
@@ -976,7 +1063,10 @@ class AssetLibrary:
         # верхушкой + сосна для разнообразия (процедурные, в стиле пака):
         self.tree_surf = make_tree_surface()
         self.tree_pine_surf = make_pine_surface()
-        self.bush_surf = scale_nearest(_safe_load(tdir / "tile_0039.png"), (46, 40))  # круглый куст с чистой альфой (проверено)
+        # Кусты процедурные, три варианта (вместо квадратного тайла 46×40) + флаг Израиля одним спрайтом:
+        self.bush_surfs = [make_bush_surface(76, 54, seed=11, variant=v) for v in range(3)]
+        self.bush_surf = self.bush_surfs[0]
+        self.flag_surf = make_israel_flag_surface()
         self.burger_surf = make_burger_surface(44, 34)
         self.bomb_surf = make_bomb_surface(28, 34)
         self.rocket_surf = make_rocket_surface(24, 62)

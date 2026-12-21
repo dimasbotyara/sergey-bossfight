@@ -33,7 +33,7 @@ from typing import Optional
 
 import pygame
 
-from game.assets.sprite_lib import rotate_ship_up
+from game.assets.sprite_lib import ensure_srcalpha, rotate_ship_up
 from game.core.config import (
     ARENA_RADIUS,
     ARENA_SAFE_RADIUS,
@@ -122,17 +122,22 @@ def draw_ground_ellipse(surf: pygame.Surface, sx: int, sy: int, rx: int, ry: int
 
 
 def draw_mini_flag(surf: pygame.Surface, rect: pygame.Rect) -> None:
-    """Чистый нарисованный сине-белый флажок-герб для атаки с флагами (никаких квадратов позади)."""
+    """Настоящий флаг Израиля в миниатюре: белое полотнище, две синие полосы
+    с отступами и звезда Давида (ДВА треугольника — раньше тут был просто «плюс»!)."""
     x, y, w, h = rect
-    pygame.draw.rect(surf, (248, 252, 255), (x, y, w, h), border_radius=2)
-    pygame.draw.rect(surf, (42, 128, 222), (x, y + max(2, h // 5), w, max(1, h // 5)))
-    pygame.draw.rect(surf, (42, 128, 222), (x, y + h - max(3, h // 4), w, max(1, h // 5)))
-    # Маленькая шестиконечная звезда в центре:
-    cx, cy = x + w // 2, y + h // 2
-    r_out = max(3, h // 5)
-    for off in (0.0, math.pi / 2.0):
-        dx, dy = math.cos(off) * r_out, math.sin(off) * r_out
-        pygame.draw.line(surf, (32, 108, 212), (cx - dx, cy - dy), (cx + dx, cy + dy), 1)
+    blue = (27, 94, 190)
+    pygame.draw.rect(surf, (250, 252, 255), (x, y, w, h), border_radius=2)
+    stripe_h = max(2, int(round(h * 0.145)))
+    inset = max(2, int(round(h * 0.135)))
+    pygame.draw.rect(surf, blue, (x, y + inset, w, stripe_h))
+    pygame.draw.rect(surf, blue, (x, y + h - inset - stripe_h, w, stripe_h))
+    cx, cy = x + w / 2.0, y + h / 2.0
+    r_out = max(3.0, h * 0.24)
+    for rot in (-90.0, 90.0):
+        pts = [(cx + r_out * math.cos(math.radians(rot + 120.0 * k)),
+                cy + r_out * math.sin(math.radians(rot + 120.0 * k))) for k in range(3)]
+        pygame.draw.lines(surf, blue, True, pts, 1)
+    pygame.draw.rect(surf, (120, 140, 170), (x, y, w, h), width=1, border_radius=2)
 
 
 
@@ -336,7 +341,10 @@ class BattleScene:
         self._head_spin_surf: list[pygame.Surface] = []
         hb = app.assets.famsul_head_base
         for k in range(24):
-            self._head_spin_surf.append(pygame.transform.rotate(hb, k * 15.0) if hb is not None else pygame.Surface((24, 24)))
+            # Fallback без головы обязан быть SRCALPHA (иначе — чёрный квадрат 24×24):
+            self._head_spin_surf.append(
+                ensure_srcalpha(pygame.transform.rotate(hb, k * 15.0)) if hb is not None
+                else pygame.Surface((24, 24), pygame.SRCALPHA))
 
         # Кнопки интерфейса (пауза, смерть, победа):
         self._pause_buttons: list[Button] = []
@@ -1061,13 +1069,15 @@ class BattleScene:
                 kind = "potion" if self.rng.random() < 0.72 else "heart"
                 self.pickups.append({"kind": kind, "x": pr.x, "y": pr.y, "t": 0.0})
             elif pr.kind == "barrel":
-                # Бочка взрывается: Сильно бьёт Сергея (если близко), слабее опасна для стоящего вплотную игрока!
+                # Бочка взрывается: сильно бьёт Сергея (если близко), а игрока — ТОЛЬКО если он рядом!
+                # (раньше игрок получал 10 урона всегда, даже разбив бочку с другого конца арены)
                 self.fx.explosion(pr.x, pr.y, "frag", scale=1.25)
                 self.app.sounds.play_synth("expl_tnt", volume=1.0)
                 self.emote_sys.emit("amazed", pr.x, pr.y - 20, count=5, world_space=True)
                 if self.boss_pos.distance_to(pygame.Vector2(pr.x, pr.y)) < 165.0:
                     self.damage_boss(55.0, source="barrel")
-                self._hurt_player(10.0, source="barrel")
+                if self.player_pos.distance_to(pygame.Vector2(pr.x, pr.y)) <= 130.0:
+                    self._hurt_player(10.0, source="barrel")
 
     def _update_pickups(self, dt: float) -> None:
         keep = []
@@ -3901,6 +3911,8 @@ class BattleScene:
         if im.get_height() != target_h:
             sc = target_h / float(max(1, im.get_height()))
             im = pygame.transform.scale(im, (max(1, int(round(im.get_width() * sc))), target_h))
+        # Дальше по цепочке (масштаб/поворот/фликер) альфа не должна потеряться ни на шаг:
+        im = ensure_srcalpha(im)
 
         # Призрачные копии следуют по реальным предыдущим позициям игрока.
         if self.sobriety <= 40 and self.state == "fight":
@@ -3908,7 +3920,7 @@ class BattleScene:
                 ghost = a.bob_sprite(direction, True, born, femboy=fem)
                 if ghost.get_height() != target_h:
                     ghost = pygame.transform.scale(ghost, (max(1, round(ghost.get_width() * target_h / ghost.get_height())), target_h))
-                ghost = ghost.copy()
+                ghost = ensure_srcalpha(ghost).copy()
                 alpha = max(0, min(255, int(110 * (1 - (self.time - born) / 0.65))))
                 ghost.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
                 ghost = ghost.premul_alpha()
@@ -3920,12 +3932,21 @@ class BattleScene:
             tmp = im.copy()
             tmp.set_alpha(165)
             im = tmp
-        if self.mode == MODE_FAMSUL and self.state == "fight":
-            if self.sobriety <= 90:
-                angle = 12.0 * math.sin(self.battle_time * 4.0)
-                im = pygame.transform.rotate(im, angle)
-        r = im.get_rect(midbottom=(px, py))
-        surf.blit(im, r)
+        if self.mode == MODE_FAMSUL and self.state == "fight" and self.sobriety <= 90:
+            # Пьяное покачивание вращаем в PREMULTIPLIED пространстве: обычная интерполяция
+            # к прозрачным ЧЁРНЫМ угловым пикселям даёт тёмную/чёрную кайму вокруг спрайта
+            # (тот самый «чёрный фон» при скольжении/качании). Premultiplied углы = (0,0,0,0)
+            # интерполируются корректно, и блит идёт строго с BLEND_PREMULTIPLIED:
+            angle = 12.0 * math.sin(self.battle_time * 4.0)
+            work = im.copy()
+            if work.get_alpha() < 255:
+                work.fill((255, 255, 255, work.get_alpha()), special_flags=pygame.BLEND_RGBA_MULT)
+            rot = ensure_srcalpha(pygame.transform.rotate(work.premul_alpha(), angle))
+            r = rot.get_rect(midbottom=(px, py))
+            surf.blit(rot, r, special_flags=pygame.BLEND_PREMULTIPLIED)
+        else:
+            r = im.get_rect(midbottom=(px, py))
+            surf.blit(im, r)
         self._last_player_rect = r.copy()
 
         # Кольцо парирования (`parry`) и щит (`shield`):
@@ -4051,7 +4072,15 @@ class BattleScene:
                 hs = self._spin_head_42[ang_i]
                 surf.blit(hs, hs.get_rect(center=(sx, sy)))
             elif k == "flag":
-                draw_mini_flag(surf, pygame.Rect(sx - 22, sy - 15, 44, 30))
+                # Готовый флаг Израиля из библиотеки ассетов (предрендер 110×80, тут только масштаб+блит):
+                flag_im = getattr(a, "flag_surf", None)
+                if flag_im is not None:
+                    scaled = getattr(self, "_flag_proj_surf", None)
+                    if scaled is None:
+                        scaled = self._flag_proj_surf = ensure_srcalpha(pygame.transform.scale(flag_im, (44, 32)))
+                    surf.blit(scaled, scaled.get_rect(center=(sx, sy)))
+                else:
+                    draw_mini_flag(surf, pygame.Rect(sx - 22, sy - 16, 44, 32))
             elif k == "neuro":
                 # Нейро-орб: фиолетовая сфера с вращающимся «нейро-кольцом»:
                 pygame.draw.circle(surf, (40, 18, 64), (sx, sy), r + 3)
