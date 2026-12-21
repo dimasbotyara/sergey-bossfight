@@ -404,7 +404,7 @@ class RouletteOverlay:
         draw_text(surf, self.app.fonts.current(17, bold=True), "Твоя трезвость", (left_panel.x + 14, y + 10), (130, 228, 255))
         draw_bar(surf, (left_panel.x + 14, y + 38, left_panel.w - 28, 22), (100 - self.round.player_drunk) / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
         draw_text(surf, self.app.fonts.current(16, bold=True), f"Трезвость: {math.ceil(100 - self.round.player_drunk)}%", (left_panel.centerx, y + 74), (220, 246, 255), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(12), "Самый слабый напиток — чистая ледяная Вода с кубиками льда: она снижает опьянение и лечит!", (left_panel.x + 14, y + 92), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
+        draw_text_lines(surf, self.app.fonts.current(12), "Ледяная вода лечит и восстанавливает трезвость на 9%.", (left_panel.x + 14, y + 92), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
 
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:
         fam_surf = self.app.assets.famsul_battle_surface(self.t)

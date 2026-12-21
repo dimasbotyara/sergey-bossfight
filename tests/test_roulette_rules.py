@@ -46,8 +46,9 @@ def test_three_distinct_drinks_in_round_and_player_drinks_one_famsul_rest():
     r.select(water_slot)
     res = r.lock_in()
     assert res["chosen_drink_id"] == "water"
-    assert res["player_drink_delta"] < 0, f"Вода должна СНИЖАТЬ опьянение игрока! got {res}"
-    assert r.player_drunk < pd0
+    assert res["player_drink_delta"] == -9
+    assert r.player_drunk == pd0 - 9
+    assert any(e["type"] == "player_heal" for e in r.events)
     # Фам Суль выпила 2 оставшиеся рюмки — сумма приходов ее шкалы соответствует 2 напиткам (не 1 и не 3):
     expected_sum = sum(DRINKS[r.glasses[i]["drink_id"]]["abv"] for i in other_indices)
     abvs_fam = sorted(d["abv"] for d in res["famsul_details"])

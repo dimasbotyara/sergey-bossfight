@@ -225,7 +225,7 @@ class SpriteSheetAnimation:
 
     def __init__(self, frames: list[pygame.Surface], durations_ms: list[int]):
         self.frames = frames
-        self.durations = [max(16.0, float(d) / 1000.0) for d in durations_ms] or [0.1]
+        self.durations = [max(0.016, float(d) / 1000.0) for d in durations_ms] or [0.1]
         self.total_time = sum(self.durations) or 0.1
         self.prefix: list[float] = []
         acc = 0.0

@@ -160,6 +160,10 @@ def format_clock_battle(sec):
     return f"{s // 60}:{s % 60:02d}"
 
 
+REFLECT_MIN_AGE = 1.5
+MAX_REFLECTIONS_PER_ACTION = 8
+
+
 class BattleScene:
     cursor_mode = "battle"
 
@@ -205,6 +209,7 @@ class BattleScene:
         self.slash_cd = 0.0
         self.parry_cd = 0.0
         self.parry_timer = 0.0
+        self._parry_reflections_left = 0
         self.parry_flash = 0.0
         self.parry_count = 0
         self.reflect_count = 0
@@ -683,9 +688,9 @@ class BattleScene:
             self.player_hp = 0.0
             self._enter_death()
             return
-        # Опьянение падает очень медленно со временем само по себе (трезвеем):
-        self.player_drunk = max(0.0, self.player_drunk - 1.1 * dt)
-        self.player_mana = min(self.max_player_mana, self.player_mana + PLAYER_MANA_REGEN * dt)
+        fem_dt = min(max(0.0, self.femboy_timer), max(0.0, dt))
+        mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
+        self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
 
         self.shot_cd = max(0.0, self.shot_cd - dt)
         self.slash_cd = max(0.0, self.slash_cd - dt)
@@ -761,7 +766,7 @@ class BattleScene:
         # Направление взгляда/стикера димаса:
         aim_dir = pygame.Vector2(self.mouse_world_pos()[0] - self.player_pos.x, self.mouse_world_pos()[1] - self.player_pos.y)
         face_vec = self._facing_direction()
-        if face_vec.length_squared() > 4.0:
+        if face_vec.length_squared() > 0.5:
             if abs(face_vec.x) > abs(face_vec.y) * 1.15:
                 self.player_dir = "right" if face_vec.x > 0 else "left"
             else:
@@ -870,8 +875,10 @@ class BattleScene:
         # 2) Дуга маны отражает вражеские снаряды (`reflected = True`)!
         reflected_any = 0
         for p in self.projectiles:
-            if p.get("from_player"):
+            if p.get("from_player") or not self._can_reflect(p):
                 continue
+            if reflected_any >= MAX_REFLECTIONS_PER_ACTION:
+                break
             pp = pygame.Vector2(p["x"], p["y"])
             v = pp - self.player_pos
             if v.length() <= reach and abs(self._ang_diff(math.atan2(v.y, v.x), ang)) <= half_cone + 0.2:
@@ -894,14 +901,18 @@ class BattleScene:
             return False
         self.parry_cd = 0.85
         self.parry_timer = 0.42
+        self._parry_reflections_left = MAX_REFLECTIONS_PER_ACTION
         self.parry_flash = 0.42
         self.app.sounds.play_synth("parry_ping", volume=1.0)
         self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y - 24, 90, 0.32, (150, 240, 255), 5))
 
         # Мгновенное парирование всех снарядов прямо рядом с игроком (радиус 95px) — ощущается парированием!
         for p in self.projectiles:
-            if not p.get("from_player") and math.hypot(p["x"] - self.player_pos.x, p["y"] - self.player_pos.y) <= 105.0:
-                self._reflect_projectile(p, speed_mul=1.85, bonus_dmg=28.0)
+            if self._parry_reflections_left <= 0:
+                break
+            if self._can_reflect(p) and math.hypot(p["x"] - self.player_pos.x, p["y"] - self.player_pos.y) <= 105.0:
+                if self._reflect_projectile(p, speed_mul=1.85, bonus_dmg=28.0):
+                    self._parry_reflections_left -= 1
 
         # Если в этот момент Сергей занес руку для ближнего удара (melee_smack в стадии удара) — паррируем его!
         if self.perf and self.perf.get("id") == "melee_smack" and self.perf.get("phase") == "strike" and self.boss_pos.distance_to(self.player_pos) < 210:
@@ -942,7 +953,13 @@ class BattleScene:
     def _ang_diff(a: float, b: float) -> float:
         return (a - b + math.pi) % (math.tau) - math.pi
 
-    def _reflect_projectile(self, p: dict, speed_mul: float = 1.6, bonus_dmg: float = 24.0, aim=None) -> None:
+    @staticmethod
+    def _can_reflect(p: dict) -> bool:
+        return not p.get("from_player") and p.get("age", 0.0) >= REFLECT_MIN_AGE
+
+    def _reflect_projectile(self, p: dict, speed_mul: float = 1.6, bonus_dmg: float = 24.0, aim=None) -> bool:
+        if not self._can_reflect(p):
+            return False
         p["reflected"] = True
         p["from_player"] = True
         p["dmg"] = float(p.get("dmg", 12.0)) * 2.4 + bonus_dmg
@@ -966,6 +983,7 @@ class BattleScene:
         self.reflect_count += 1
         self.app.profile.add_stat("parries_on_misses", 0, save=False)
         self.fx.hit_burst(p["x"], p["y"], color=(255, 240, 120), count=10, speed=180)
+        return True
 
     def _hurt_player(self, amount: float, source: str = "") -> bool:
         """Наносит игроку урон. Игрок в рывке (invuln) или в окне парирования урон не получает."""
@@ -2019,7 +2037,7 @@ class BattleScene:
             "kind": kind, "from_player": False, "reflected": False,
             "x": float(x), "y": float(y), "vx": vx * spd_mult, "vy": vy * spd_mult,
             "r": float(r), "dmg": float(dmg), "life": float(life), "spin": 0.0,
-            "from_famsul": bool(from_famsul), "orb_color": orb_color,
+            "from_famsul": bool(from_famsul), "orb_color": orb_color, "age": 0.0,
         }
         self.projectiles.append(p)
         return p
@@ -2030,6 +2048,8 @@ class BattleScene:
           игрок `y - 28`, Сергей `y - 72`, компаньонка `y - 60`."""
         keep = []
         for pr in list(self.projectiles):
+            if not pr.get("from_player"):
+                pr["age"] = pr.get("age", 0.0) + max(0.0, dt)
             pr["life"] -= dt
             if pr["life"] <= 0:
                 continue
@@ -2057,11 +2077,13 @@ class BattleScene:
                 d_player = math.hypot(px - self.player_pos.x, py - (self.player_pos.y - 28.0))
                 # И по земле у ног (для летящих у ног флагов):
                 d_legs = math.hypot(px - self.player_pos.x, py - self.player_pos.y)
-                if self.parry_timer > 0 and min(d_player, d_legs) <= pr["r"] + 68.0:
-                    self._reflect_projectile(pr, speed_mul=1.9, bonus_dmg=30.0)
-                    self.parry_count += 1
-                    self.app.sounds.play_synth("parry_ping", volume=1.0)
-                    continue
+                if self.parry_timer > 0 and self._parry_reflections_left > 0 and self._can_reflect(pr) and min(d_player, d_legs) <= pr["r"] + 68.0:
+                    if self._reflect_projectile(pr, speed_mul=1.9, bonus_dmg=30.0):
+                        self._parry_reflections_left -= 1
+                        self.parry_count += 1
+                        self.app.sounds.play_synth("parry_ping", volume=1.0)
+                        keep.append(pr)
+                        continue
                 if min(d_player, d_legs) <= pr["r"] + PLAYER_RADIUS:
                     hp_before = self.player_hp
                     self._hurt_player(pr.get("dmg", 12.0), source=pr.get("kind", "bullet"))
@@ -3410,14 +3432,6 @@ class BattleScene:
             draw_text(surf, self.app.fonts.current(15, bold=True), "димас ботяра (не встал)", (px, py + 22), (255, 210, 210), anchor="center", outline=3)
             return
 
-        if fem:
-            # Заметно большая розовая аура вокруг фембой-ультимативной формы (16 секунд)!
-            glow = get_glow_surface(128, (255, 96, 218))
-            gg = glow.copy()
-            gg.set_alpha(125 + int(35 * math.sin(self.femboy_aura_phase * 2)))
-            surf.blit(gg, gg.get_rect(center=(px, py - 66)))
-            draw_ground_ellipse(surf, px, py, 66, 26, (255, 140, 232), border=(255, 220, 250), bw=3)
-
         draw_ground_ellipse(surf, px, py, 34 if not fem else 44, 13, (28, 62, 32), border=None, bw=0)
 
         im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem)
@@ -3566,6 +3580,10 @@ class BattleScene:
                 pygame.draw.circle(surf, (22, 24, 40), (sx, sy), r + 2)
                 pygame.draw.circle(surf, col, (sx, sy), r)
                 pygame.draw.circle(surf, (255, 255, 255), (sx - r // 3, sy - r // 3), max(2, r // 3))
+            # Синяя обводка только после 1.5 секунд реального полёта в бою.
+            if self._can_reflect(p):
+                outline_r = max(r + 6, 27 if k == "head" else 28 if k == "flag" else r + 6)
+                pygame.draw.circle(surf, (60, 185, 255), (sx, sy), outline_r, 3)
 
     @property
     def _spin_head_42(self):
@@ -3849,7 +3867,7 @@ class BattleScene:
         draw_text(surf, fm.get("pixeloid_bold", 14), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 41), (255, 255, 255), anchor="center", outline=1)
         # Мана 100 (+3/с):
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 22), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
-        draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+3/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
+        draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+{'10' if self.femboy_timer > 0 else '3'}/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
         if self.mode == MODE_FAMSUL:
             value = self.sobriety
             draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 90, bar_panel.w - 24, 22), value / 100,
