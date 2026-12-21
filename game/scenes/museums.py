@@ -23,6 +23,39 @@ from game.core.config import MODE_FAMSUL
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
 from game.assets.sprite_lib import EMPTY_CURSOR_INDICES
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
+import pygame as _pygame_m
+
+
+def _fit_pb(fm, text: str, size: int, max_w: int):
+    """Шрифт pixeloid_bold, подобранный так, чтобы строка `text` гарантированно была шириной <= max_w."""
+    f = fm.get("pixeloid_bold", int(size))
+    while int(size) > 12 and f.size(text)[0] > max_w:
+        size = int(size) - 1
+        f = fm.get("pixeloid_bold", int(size))
+    return f
+
+
+def _museum_header_texts(surf, app, title: str, right_hint: str = "", right_col=(255, 222, 120), title_col=(210, 236, 255)) -> None:
+    """Две подписи в плашке хедера (слева заголовок, справа подсказка), которые НИКОГДА не наезжают друг на друга.
+
+    Вычисляет реальную ширину правой подсказки и подбирает размер левого заголовка под оставшееся свободное поле
+    с обязательным горизонтальным зазором не меньше 28px!
+    """
+    fm = app.fonts
+    if right_hint:
+        f_r = fit_font(fm, right_hint, 13, 450, bold=True)
+        rw = f_r.size(right_hint)[0]
+    else:
+        f_r, rw = None, 0
+    right_x = 1246
+    left_x = 166
+    # Свободная ширина слева от правой подсказки:
+    avail_left = (right_x - rw - 28 - left_x) if (f_r is not None) else (right_x - left_x)
+    avail_left = max(220, avail_left)
+    f_l = _fit_pb(fm, title, 23, avail_left)
+    draw_text(surf, f_l, title, (left_x, 40), title_col, anchor="midleft")
+    if f_r is not None:
+        draw_text(surf, f_r, right_hint, (right_x, 40), right_col, anchor="midright")
 from game.scenes.common import BaseScene, PagedButtonsMixin, draw_bg
 
 
@@ -129,8 +162,7 @@ class SergeyStickersScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Музей Сергея: 17 настоящих стикеров (вырезаны вручную)", (164, 22), th["text"])
-        draw_text(surf, fm.current(13), "← → — листать по стикерам", (1250, 28), (190, 210, 240), anchor="topright")
+        _museum_header_texts(surf, self.app, "Музей Сергея: 17 стикеров", "← → — листать по стикерам", (190, 210, 240), th["text"])
 
         self._cards = []
         for i, stem in enumerate(self.stems[:17]):
@@ -182,7 +214,8 @@ class SergeyStickersScene(BaseScene):
                             color=(232, 240, 255), line_height=20, max_lines=6)
 
         draw_buttons(surf, [self.say_btn, self.burst_btn], self.app)
-        draw_text(surf, fm.current(13), "Вырезки прозрачные (PNG) — никаких белых квадратов вокруг Сергея!", (rp.centerx, rp.bottom - 22), (165, 222, 190), anchor="center")
+        note_s = "Вырезки прозрачные (PNG) — без белых квадратов!"
+        draw_text(surf, fit_font(fm, note_s, 13, rp.w - 28), note_s, (rp.centerx, rp.bottom - 24), (165, 222, 190), anchor="midtop")
 
 
 class AnyaMuseumScene(BaseScene):
@@ -256,9 +289,9 @@ class VladMuseumScene(BaseScene):
         self._thumb: pygame.Surface | None = None
         self._load_thumb()
 
-        self.open_loud_btn = Button((592, 526, 316, 52), "Смотреть z.mp4 (ОЧЕНЬ ГРОМКО!)", self.ask_play, style="danger", font_size=16, button_id="vlad_play_loud")
-        self.invite_btn = Button((924, 526, 318, 52), "Пригласить Влада в следующий бой!", self.invite_vlad, style="primary", font_size=15, button_id="vlad_invite")
-        self.battle_now_btn = Button((592, 594, 650, 50), "Сразу в бой с Фам Суль — Влад залетит на 5-й секунде!", self.invite_and_fight, style="accent", font_size=16, button_id="vlad_fight_now")
+        self.open_loud_btn = Button((596, 520, 314, 50), "Смотреть z.mp4 (ОЧЕНЬ ГРОМКО!)", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
+        self.invite_btn = Button((924, 520, 316, 50), "Пригласить Влада в следующий бой!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
+        self.battle_now_btn = Button((596, 582, 644, 48), "Сразу в бой с Фам Суль — Влад залетит на 5-й секунде!", self.invite_and_fight, style="accent", font_size=15, button_id="vlad_fight_now")
 
         # Кнопки модалки:
         self.mod_ok = Button((344, 486, 290, 54), "Я готов — включай!", self.start_vlad_video, style="danger", font_size=17, button_id="vlad_mod_ok")
@@ -341,12 +374,13 @@ class VladMuseumScene(BaseScene):
         draw_buttons(surf, [self.back_btn], self.app)
         flash_on = self.flash_t > 0 and bool(self.flash_msg) and not self.confirm_modal
         if not flash_on:
-            draw_text(surf, fit_font(fm, "Музей Влада — стиль войс-каналов и клип z.mp4", 24, 1080, bold=True), "Музей Влада — стиль войс-каналов и клип z.mp4", (166, 20), (170, 232, 255))
+            _museum_header_texts(surf, self.app, "Музей Влада — клип z.mp4 и приход в бой", "z.mp4 — 11.9 секунды", (255, 202, 150), (170, 232, 255))
 
         # Левая часть: настоящий стикер Влада из пака и его карточка:
         lp = pygame.Rect(22, 84, 542, 586)
         draw_round_panel(surf, lp, fill=th["panel"], border=(120, 220, 255), radius=16, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 21), "Влад — человек, который скидывает z.mp4", (lp.centerx, lp.y + 16), (170, 232, 255), anchor="midtop")
+        t_lp = "Влад — человек, который скидывает z.mp4"
+        draw_text(surf, _fit_pb(fm, t_lp, 20, lp.w - 36), t_lp, (lp.centerx, lp.y + 16), (170, 232, 255), anchor="midtop")
 
         vs = a.vlad_sticker or a.vlad_card
         if vs is not None:
@@ -361,19 +395,19 @@ class VladMuseumScene(BaseScene):
             vc = pygame.transform.smoothscale(a.vlad_card, (160, 160))
             surf.blit(vc, vc.get_rect(center=(lp.right - 112, lp.y + 216)))
 
-        info_y = lp.y + 312
+        info_y = lp.y + 304
         draw_text_lines(
             surf, fm.current(14),
-            "Когда переписка в Telegram накаляется, Влад присылает клип z.mp4 и подключается в войс. "
-            "В нашей игре Влад — союзник игрока: его звук бьёт по Сергею на 120 урона и сбивает боссу дыхание!\n\n"
-            "Где искать Влада в бою: кнопка «Влад» на левом краю HUD (x≈18..254, y≈478..554), либо физическая клавиша V (по скан-коду; в русской раскладке это «М» — бой слушает скан-коды!).\n\n"
-            "Влад сам иногда заходит в войс на 38–62-й секунде, а если позвать его из этого музея — прилетит уже на 5-й секунде боя громко!",
-            (lp.x + 18, info_y), lp.w - 36, color=(234, 242, 255), line_height=19, max_lines=12)
+            "Влад присылает в Telegram клип z.mp4 и подключается в войс. В нашей игре он союзник игрока: его звук бьёт Сергея на 120 урона и сбивает боссу дыхание!\n"
+            "В бою позвать Влада можно кнопкой «Влад» на левом краю HUD или клавишей V (по скан-коду; в русской раскладке — «М»).\n"
+            "Без приглашения в бою Фам Суль Влад иногда приходит сам на 38–62-й секунде. А если пригласить его в этом музее — прилетит в ЛЮБОЙ бой на 5-й секунде и очень громко!",
+            (lp.x + 18, info_y), lp.w - 36, color=(234, 242, 255), line_height=19, max_lines=14)
 
         # Правая часть: z.mp4 — превью настоящего кадра, характеристики и кнопки:
         rp = pygame.Rect(580, 84, 678, 586)
         draw_round_panel(surf, rp, fill=th["panel"], border=(255, 136, 108), radius=16, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 21), "z.mp4 — оригинальная длительность 11.9 секунды", (rp.x + 20, rp.y + 14), (255, 192, 156))
+        t_rp_v = "z.mp4 — оригинальная длительность 11.9 секунды"
+        draw_text(surf, _fit_pb(fm, t_rp_v, 20, rp.w - 40), t_rp_v, (rp.x + 20, rp.y + 14), (255, 192, 156))
 
         prev_area = pygame.Rect(rp.x + 20, rp.y + 48, 404, 250)
         pygame.draw.rect(surf, (12, 14, 22), prev_area, border_radius=10)
@@ -392,16 +426,17 @@ class VladMuseumScene(BaseScene):
         draw_text_lines(surf, fm.current(13), "Это значит: звуковая дорожка уже от нормализована почти к самому потолку (0 дБ). Надкручивать её в коде нельзя — можно порвать уши!",
                         (sp.x + 12, sp.y + 90), sp.w - 24, color=(255, 232, 236), line_height=18, max_lines=7)
 
-        warn = pygame.Rect(rp.x + 20, rp.y + 310, rp.w - 40, 120)
+        # Блоки ниже превью (`prev_area` заканчивается на y=382): warn на y=388..480, статус на y=490..510, кнопки с y=520 — везде чистые зазоры!
+        warn = pygame.Rect(rp.x + 20, 388, rp.w - 40, 92)
         draw_round_panel(surf, warn, fill=(44, 28, 12), border=(255, 204, 86), radius=12, width=2, shadow=False)
-        draw_text_lines(surf, fm.current(14),
-                        "ПРАВИЛО ЗВУКА В ИГРЕ: все звуки берутся только из .ogg файлов пака. Во время показа z.mp4 меню-музыка Sketchbook ставится на паузу "
-                        "(строго без наложения треков!). А вот сам клип z.mp4 звучит на повышенной громкости `loud=True` — таков замысел мема.",
-                        (warn.x + 14, warn.y + 10), warn.w - 28, color=(255, 244, 214), line_height=20, max_lines=5)
+        draw_text_lines(surf, fm.current(13),
+                        "ПРАВИЛО ЗВУКА В ИГРЕ: звуки играют из .ogg пака. Пока идёт z.mp4, Sketchbook стоит на паузе (без наложения треков!), а сам клип звучит ГРОМКО.",
+                        (warn.x + 12, warn.y + 9), warn.w - 24, color=(255, 244, 214), line_height=19, max_lines=4)
 
         ready = self.app.profile.data.get("vlad_unlocked", False)
-        draw_text(surf, fm.current(14, bold=True), f"Статус Влада: {'разблокирован в бою ✓ (придёт автоматически и по клавише V)' if ready else 'ещё не приглашён — придёт, если пригласить здесь или вызвать в бою'}",
-                  (rp.x + 20, rp.y + 438), (130, 248, 168) if ready else (206, 214, 240))
+        st_msg = f"Статус Влада: {'готов! В любой бой придёт на 5-й секунде (и по клавише V)' if ready else 'ждёт приглашения — пригласи здесь или нажми V в бою'}"
+        draw_text(surf, fit_font(fm, st_msg, 13, rp.w - 40, bold=True), st_msg,
+                  (rp.x + 20, 492), (130, 248, 168) if ready else (216, 224, 246))
 
         draw_buttons(surf, [self.open_loud_btn, self.invite_btn, self.battle_now_btn], self.app)
 
@@ -636,11 +671,9 @@ class CursorsScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Музей курсоров: 220 слотов (20 × 11) — все сразу!", (164, 20), th["text"])
         mcur = int(self.app.settings.get("cursor_menu_id", 26))
         bcur = int(self.app.settings.get("cursor_crosshair_id", 122))
-        draw_text(surf, fit_font(fm, f"Меню: №{mcur} · Прицел: №{bcur}", 14, 330, bold=True), f"Меню: №{mcur} · Прицел: №{bcur}",
-                  (1244, 26), (255, 220, 120), anchor="topright")
+        _museum_header_texts(surf, self.app, "Музей курсоров: 220 слотов (20 × 11)", f"Меню: №{mcur} · Прицел: №{bcur}", (255, 220, 120), th["text"])
 
         # Рисуем полную сетку 20×11 = 220 слотов. Номер ВНИЗУ ячейки, сам курсор СВЕРХУ — они не пересекаются!
         for row in range(11):
@@ -949,8 +982,7 @@ class EvidenceScene(BaseScene):
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(120, 212, 255), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
         viewed_n = len(set(self.app.profile.data.get("viewed_evidence", [])))
-        draw_text(surf, fm.get("pixeloid_bold", 23), "Вещдоки: 5 скринов Telegram (оригиналы + цитаты)", (164, 21), (182, 234, 255))
-        draw_text(surf, fm.current(14, bold=True), f"Рассмотрено: {viewed_n} / 5 · клик по строке — открыть в 2×!", (1244, 26), (255, 222, 120), anchor="topright")
+        _museum_header_texts(surf, self.app, "Вещдоки: 5 скринов Telegram", f"Рассмотрено: {viewed_n} / 5 · клик — открыть!", (255, 222, 120), (182, 234, 255))
 
         self._row_rects = []
         for i, item in enumerate(EVIDENCE_ITEMS):
@@ -1036,6 +1068,10 @@ class CinemaScene(BaseScene):
         for vid in self.video_ids:
             self._thumbs[vid] = self._grab_thumb(vid)
         self._card_rects: list[tuple[pygame.Rect, str]] = []
+        # Клип z.mp4 в кинотеатре — ТОЛЬКО через подтверждение «ОПАСНО: ОЧЕНЬ ГРОМКО!»:
+        self.vlad_warn_modal = False
+        self.mod_ok = Button((360, 486, 290, 54), "Я готов — включай!", self.confirm_vlad_video, style="danger", font_size=17, button_id="cin_vlad_mod_ok")
+        self.mod_cancel = Button((666, 486, 286, 54), "Лучше не надо [Esc]", self.cancel_vlad_modal, style="dark", font_size=16, button_id="cin_vlad_mod_cancel")
 
     def _grab_thumb(self, vid: str) -> pygame.Surface | None:
         try:
@@ -1054,10 +1090,29 @@ class CinemaScene(BaseScene):
             return None
 
     def open_video(self, vid_id: str) -> None:
+        # z.mp4 — очень громкий клип: ни в музее, ни в кинотеатре не стартует без явного предупреждения об опасном звуке!
+        if vid_id == "vlad_z":
+            self.vlad_warn_modal = True
+            self.app.sounds.play_synth("ui_toggle", volume=0.9)
+            return
         self.app.open_video(vid_id, on_close=None, origin_scene=self)
+
+    def confirm_vlad_video(self) -> None:
+        self.vlad_warn_modal = False
+        # App.open_video -> VideoOverlay сам ставит Sketchbook на паузу и включает дорожку vlad_z с loud=True!
+        self.app.open_video("vlad_z", on_close=None, origin_scene=self)
+
+    def cancel_vlad_modal(self) -> None:
+        self.vlad_warn_modal = False
+        self.app.sounds.play_synth("ui_back", volume=0.8)
 
     def update(self, dt: float, inp) -> None:
         self.time += dt
+        if self.vlad_warn_modal:
+            handle_buttons([self.mod_ok, self.mod_cancel], self.app)
+            if inp.esc_pressed():
+                self.cancel_vlad_modal()
+            return
         handle_buttons([self.back_btn], self.app)
         if inp.mouse_pressed(1):
             mx, my = inp.mouse_pos
@@ -1076,52 +1131,69 @@ class CinemaScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(232, 140, 214), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Мем-кинотеатр: все 9 видео (клик — смотреть!)", (164, 20), (255, 214, 242))
-        draw_text(surf, fm.current(13, bold=True), "Во время просмотра музыка меню ставится на паузу", (1244, 28), (214, 232, 255), anchor="topright")
+        _museum_header_texts(surf, self.app, "Мем-кинотеатр: 9 видео из пака", "Музыка меню ставится на паузу", (214, 232, 255), (255, 214, 242))
 
         self._card_rects = []
         for i, vid in enumerate(self.video_ids):
             col, row = i % 3, i // 3
-            r = pygame.Rect(22 + col * 412, 84 + row * 198, 402, 188)
+            r = pygame.Rect(22 + col * 412, 82 + row * 198, 402, 188)
             self._card_rects.append((r, vid))
             is_homelander = vid == "homelander"
             is_vlad = vid == "vlad_z"
             bcol = (128, 255, 168) if is_homelander else ((255, 110, 110) if is_vlad else (236, 142, 214))
             draw_round_panel(surf, r, fill=th["panel"], border=bcol, radius=14, width=3 if (is_homelander or is_vlad) else 2, shadow=True)
 
-            # Большое превью слева карточки (строго в рамке `112×126`, без текста поверх кадра):
-            pv = pygame.Rect(r.x + 10, r.y + 10, 120, 126)
+            # Левая колонка карточки (ширина 116px, x=r.x+12..r.x+128): превью сверху (y+12..y+130), кнопка «▶ Смотреть» под ним (y+136..y+170):
+            pv = pygame.Rect(r.x + 12, r.y + 12, 116, 118)
             pygame.draw.rect(surf, (10, 12, 20), pv, border_radius=8)
             th_s = self._thumbs.get(vid)
             if th_s is not None:
                 sc = min((pv.w - 6) / th_s.get_width(), (pv.h - 6) / th_s.get_height())
                 tw, thh = max(1, int(th_s.get_width() * sc)), max(1, int(th_s.get_height() * sc))
-                surf.blit(pygame.transform.scale(th_s, (tw, thh)), (pv.centerx - tw // 2, pv.centery - thh // 2))
+                surf.blit(pygame.transform.smoothscale(th_s, (tw, thh)), (pv.centerx - tw // 2, pv.centery - thh // 2))
             pygame.draw.rect(surf, bcol, pv, width=1, border_radius=8)
 
-            # Кнопочная плашка «▶ Играть» под превью:
-            draw_round_panel(surf, (r.x + 10, r.y + 142, 120, 34), fill=bcol if not is_homelander else (30, 96, 54), border=bcol, radius=8, width=1, shadow=False)
-            draw_text(surf, fm.current(14, bold=True), "▶ Смотреть", (r.x + 70, r.y + 150), (20, 20, 34) if not is_homelander else (230, 255, 236), anchor="midtop")
+            br = pygame.Rect(r.x + 12, r.y + 136, 116, 34)
+            draw_round_panel(surf, br, fill=bcol if not is_homelander else (30, 96, 54), border=bcol, radius=8, width=1, shadow=False)
+            draw_text(surf, fit_font(fm, "▶ Смотреть", 13, br.w - 10, bold=True), "▶ Смотреть", br.center, (20, 20, 34) if not is_homelander else (230, 255, 236), anchor="center")
 
+            # Правая колонка карточки: строго x = r.x+140 .. r.right-10 (по ширине tw_max), кнопка слева сюда НЕ заходит!
             tx = r.x + 140
-            tw_max = r.w - 150
+            tw_max = r.w - 152
             title = VIDEO_TITLES.get(vid, vid)
-            draw_text_lines(surf, fit_font(fm, title, 14, tw_max, bold=True), title, (tx, r.y + 10), tw_max,
-                            color=(255, 234, 150) if not (is_vlad or is_homelander) else bcol, line_height=19, max_lines=3)
+            draw_text_lines(surf, fm.current(12, bold=True), title, (tx, r.y + 12), tw_max,
+                            color=(255, 234, 150) if not (is_vlad or is_homelander) else bcol, line_height=16, max_lines=3)
 
-            # Звуковой бейдж строго в фиксированной строке ниже заголовка:
             if is_homelander:
                 badge_t, badge_c = "БЕЗ ЗВУКА (ни мелодии, ничего!)", (132, 255, 170)
             elif is_vlad:
-                badge_t, badge_c = "ОЧЕНЬ ГРОМКО! (−1.6 дБ, берегите уши!)", (255, 126, 126)
+                badge_t, badge_c = "ОЧЕНЬ ГРОМКО! (берегите уши!)", (255, 126, 126)
             else:
                 badge_t, badge_c = "Со звуком (.ogg)", (164, 224, 255)
-            draw_text(surf, fit_font(fm, badge_t, 13, tw_max, bold=True), badge_t, (tx, r.y + 74), badge_c)
+            draw_text(surf, fit_font(fm, badge_t, 12, tw_max, bold=True), badge_t, (tx, r.y + 66), badge_c)
 
             info = self.manifest.get(vid, {})
             dur = float(info.get("duration", 0.0))
-            draw_text(surf, fm.current(12), f"Длительность: {format_clock(dur)} ({dur:.1f} с)", (tx, r.y + 98), (198, 212, 244))
+            dur_s = f"Длительность: {format_clock(dur)} ({dur:.1f} с)"
+            draw_text(surf, fit_font(fm, dur_s, 11, tw_max), dur_s, (tx, r.y + 88), (198, 212, 244))
 
-            # Заметка под карточкой в нижней ленте — одной строкой без переполнения:
+            # Заметка о видео — в свободном правом нижнем прямоугольнике (y+110..y+178), ПРАВЕЕ кнопки «▶ Смотреть»:
             note = VIDEO_NOTES.get(vid, "Из папки видео друзей — классика чата.")
-            draw_text(surf, fit_font(fm, note, 11, r.w - 20), note, (r.x + 10, r.bottom - 22), (210, 220, 244))
+            draw_text_lines(surf, fm.current(11), note, (tx, r.y + 112), tw_max, color=(210, 220, 244), line_height=14, max_lines=4)
+
+        # Модалка «ОПАСНО: ОЧЕНЬ ГРОМКО!» для z.mp4 в кинотеатре — поверх сетки, не пропускает клики на карточки:
+        if self.vlad_warn_modal:
+            veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            veil.fill((8, 6, 16, 216))
+            surf.blit(veil, (0, 0))
+            mr = pygame.Rect(290, 166, 700, 390)
+            draw_round_panel(surf, mr, fill=(36, 16, 28), border=(255, 110, 110), radius=20, width=4, shadow=True)
+            draw_text(surf, fm.get("pixeloid_bold", 28), "ОПАСНО: ОЧЕНЬ ГРОМКО!", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
+            draw_text_lines(
+                surf, fm.current(16),
+                "Из кинотеатра ты запускаешь оригинальный z.mp4 Влада (11.9 секунды).\n\n"
+                "1) Музыка Sketchbook на это время ставится на паузу.\n"
+                "2) Дорожка клипа идёт на максимальной громкости (−1.6 дБ RMS) — отойди от наушников и убери громкость колонок!\n\n"
+                "Запускаем?",
+                (mr.x + 32, mr.y + 78), mr.w - 64, color=(255, 238, 238), line_height=24, max_lines=11)
+            draw_buttons(surf, [self.mod_ok, self.mod_cancel], self.app)

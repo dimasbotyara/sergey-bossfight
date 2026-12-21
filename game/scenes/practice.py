@@ -11,7 +11,7 @@ import pygame
 from game.audio.music_timing import DROP_WINDOWS, PRACTICE_DROP_PRESETS
 from game.core.config import MODE_FAMSUL
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
 from game.scenes.common import BaseScene, draw_bg
 
 
@@ -73,18 +73,22 @@ class PracticeDropsScene(BaseScene):
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         draw_round_panel(surf, (14, 8, 1252, 94), fill=th["panel"], border=(236, 118, 210), radius=14, width=2, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 26), "Практика дропов «Выстрел демона»", (24, 108), (255, 200, 245))
+        title_pr = "Практика дропов — DEMON'S-SHOT"
+        draw_text(surf, fit_font(fm, title_pr, 25, 860, bold=True), title_pr, (196, 22), (255, 204, 245))
+        sub_pr = "Выбирай секунду ниже — бой Фам Суль стартует сразу с этого места трека (126 BPM, 255.28 с)!"
+        draw_text(surf, fit_font(fm, sub_pr, 14, 1030, bold=False), sub_pr, (196, 64), (228, 220, 248))
         draw_buttons(surf, self.preset_buttons + self.custom_buttons, self.app)
         draw_buttons(surf, [self.back_btn], self.app)
 
-        # Подписи внутри кастомного ряда слайдера секунд (между −5с на x=210 и +5с на x=368):
-        draw_text(surf, fm.current(17, bold=True), f"{format_clock(self.offset_sec)}", (289, 628), (255, 232, 130), anchor="center")
-        draw_text(surf, fm.current(12), f"({self.offset_sec:.0f} с)", (289, 644), (216, 200, 240), anchor="center")
+        # Подписи внутри кастомного ряда слайдера секунд (в свободном окне между кнопками x=210 и x=368, без перекрытий):
+        draw_text(surf, fm.current(17, bold=True), f"{format_clock(self.offset_sec)}", (289, 614), (255, 232, 130), anchor="midtop")
+        draw_text(surf, fm.current(12), f"({self.offset_sec:.0f} с)", (289, 636), (216, 200, 240), anchor="midtop")
 
         # Правая панель: расписание ВСЕХ дропов трека с точными секундами из DROP_WINDOWS:
         rp = pygame.Rect(862, 112, 402, 480)
         draw_round_panel(surf, rp, fill=th["panel"], border=(140, 190, 255), radius=14, width=2, shadow=True)
-        draw_text(surf, fm.current(16, bold=True), "Расписание дропов трека (126 BPM):", (rp.x + 16, rp.y + 12), (165, 224, 255))
+        t_rp = "Расписание дропов (126 BPM):"
+        draw_text(surf, fit_font(fm, t_rp, 16, rp.w - 28, bold=True), t_rp, (rp.x + 16, rp.y + 13), (165, 224, 255))
         for i, w in enumerate(DROP_WINDOWS):
             wy = rp.y + 44 + i * 70
             draw_round_panel(surf, (rp.x + 10, wy, rp.w - 20, 64), fill=(24, 20, 44), border=(88, 96, 150), radius=9, width=1, shadow=False)

@@ -384,17 +384,20 @@ class RouletteOverlay:
             base_y = plank_y + 34
             self._draw_glass(surf, g, cx, base_y, sel)
 
-            # Бумажная этикетка запаха ПОД столешницей: ТОЛЬКО запах, БЕЗ ABV и БЕЗ названия бутылки!
-            lab_r = pygame.Rect(cx - 138, plank_y + 54, 276, 72)
+            # Бумажная этикетка ПОД столешницей: ДО Lock In — ТОЛЬКО запах (без имени и ABV); ПОСЛЕ Lock In — ТОЛЬКО имя и ABV!
+            lab_r = pygame.Rect(cx - 138, plank_y + 54, 276, 78)
             draw_round_panel(surf, lab_r, fill=(244, 234, 206), border=(186, 156, 96), radius=8, width=2, shadow=True)
             if self.round.locked:
-                hdr = f"{DRINKS[g['drink_id']]['name']}: {g['abv']} ABV"
-                hdr_col = (72, 118, 44) if g["abv"] < 0 else (126, 44, 96)
+                name_real = DRINKS[g["drink_id"]]["name"]
+                col_name = (46, 96, 36) if g["abv"] < 0 else (112, 34, 82)
+                draw_text(surf, fit_font(self.app.fonts, name_real, 16, lab_r.w - 20, bold=True), name_real, (lab_r.x + 10, lab_r.y + 12), col_name)
+                abv_s = f"{g['abv']} ABV"
+                draw_text(surf, fit_font(self.app.fonts, abv_s, 18, lab_r.w - 20, bold=True), abv_s, (lab_r.x + 10, lab_r.y + 40), (36, 28, 44))
             else:
                 hdr = "ЭТИКЕТКА ЗАПАХА (подсказка):"
-                hdr_col = (110, 44, 110)
-            draw_text(surf, fit_font(self.app.fonts, hdr, 11, lab_r.w - 18, bold=True), hdr, (lab_r.x + 9, lab_r.y + 4), hdr_col)
-            draw_text_lines(surf, self.app.fonts.current(11), g["smell_text"], (lab_r.x + 9, lab_r.y + 19), lab_r.w - 18, color=(46, 32, 34), line_height=13, max_lines=4)
+                draw_text(surf, fit_font(self.app.fonts, hdr, 11, lab_r.w - 18, bold=True), hdr, (lab_r.x + 9, lab_r.y + 5), (110, 44, 110))
+                draw_text_lines(surf, self.app.fonts.current(11), g["smell_text"], (lab_r.x + 9, lab_r.y + 23), lab_r.w - 18,
+                                color=(46, 32, 34), line_height=14, max_lines=4)
 
         # Сообщение в msg_r (или всплывающая карта греха при наведении — рисуем ниже, после цикла карточек грехов):
         draw_text_lines(surf, self.app.fonts.current(14), self.info_msg, (msg_r.x + 12, msg_r.y + 6), msg_r.w - 24, color=(255, 240, 210), line_height=18, max_lines=2)
@@ -436,14 +439,23 @@ class RouletteOverlay:
             col = sin["color"] if not used else (92, 88, 104)
             draw_round_panel(surf, r, fill=(36, 30, 54) if not used else (24, 22, 34), border=col, radius=9, width=2 if (hov or not used) else 1, shadow=False)
             pygame.draw.rect(surf, col, (r.x + 3, r.y + 3, r.w - 6, 22), border_radius=6)
-            draw_text(surf, self.app.fonts.current(13, bold=True), f"{sin['num']}. {sin['name']}", (r.x + 8, r.y + 6), (22, 18, 30))
+            lbl_sin = f"{sin['num']}. {sin['name']}"
+            draw_text(surf, fit_font(self.app.fonts, lbl_sin, 12, r.w - 48, bold=True), lbl_sin, (r.x + 8, r.y + 6), (22, 18, 30))
             em = self.app.assets.emote_surf(sin["emote"], 1)
+            # Смайлик греха живёт на цветной шапке справа в светлой круглой подложке — НЕ в полосе текста описания!
+            ecx, ecy = r.right - 17, r.y + 14
+            pygame.draw.circle(surf, (244, 242, 250), (ecx, ecy), 11)
             if em is not None:
-                em2 = pygame.transform.smoothscale(em, (22, 22)) if em.get_width() != 22 else em
-                surf.blit(em2, (r.x + r.w - 27, r.y + 27))
-            draw_text_lines(surf, self.app.fonts.current(11), sin["short"], (r.x + 7, r.y + 28), r.w - 36, color=(230, 228, 245) if not used else (140, 136, 155), line_height=13, max_lines=4)
+                em2 = pygame.transform.smoothscale(em, (16, 16)) if em.get_width() != 16 else em
+                surf.blit(em2, em2.get_rect(center=(ecx, ecy)))
+            draw_text_lines(surf, self.app.fonts.current(11), sin["short"], (r.x + 7, r.y + 28), r.w - 14,
+                            color=(230, 228, 245) if not used else (150, 146, 165), line_height=14, max_lines=3)
             if used:
-                draw_text(surf, self.app.fonts.current(11, bold=True), "УЖЕ БЫЛО", (r.centerx, r.bottom - 16), (255, 110, 110), anchor="center", outline=2)
+                veil_c = pygame.Surface((r.w - 6, r.h - 26), pygame.SRCALPHA)
+                veil_c.fill((18, 14, 30, 182))
+                surf.blit(veil_c, (r.x + 3, r.y + 25))
+                draw_round_panel(surf, (r.centerx - 50, r.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
+                draw_text(surf, self.app.fonts.current(11, bold=True), "УЖЕ БЫЛО", (r.centerx, r.centery + 1), (255, 142, 142), anchor="center")
 
         if hovered_sin is not None and not self.round.locked:
             draw_round_panel(surf, msg_r, fill=(26, 14, 34), border=hovered_sin["color"], radius=9, width=2, shadow=False)

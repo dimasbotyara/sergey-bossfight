@@ -90,9 +90,10 @@ class EndingChoiceScene(BaseScene):
         a = self.app.assets
 
         draw_round_panel(surf, (14, 8, 1252, 104), fill=th["panel"], border=(255, 214, 92), radius=14, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 26), "ПОБЕДА! Сергей повержен — выбери, чем закончится история:", (640, 16), (255, 226, 112), anchor="midtop")
-        draw_text(surf, fm.current(14), "Любую из 6 концовок можно открыть прямо сейчас — каждая идёт со своей историей, стикером и ачивками за сбор (1, 3 и все 6!).",
-                  (640, 62), (232, 240, 255), anchor="midtop")
+        t_ec = "ПОБЕДА! Выбери, чем закончится история:"
+        draw_text(surf, fit_font(fm, t_ec, 26, 1150, bold=True), t_ec, (640, 18), (255, 226, 112), anchor="midtop")
+        sub_ec = "Любую из 6 концовок можно открыть прямо сейчас — у каждой своя история, стикер и ачивки за сбор (1, 3 и все 6)!"
+        draw_text(surf, fit_font(fm, sub_ec, 14, 1150), sub_ec, (640, 62), (232, 240, 255), anchor="midtop")
 
         rec = self._recommended_idx()
         for i, e in enumerate(ENDINGS):
@@ -286,4 +287,7 @@ class EndingsGalleryScene(BaseScene):
                       (br.centerx, br.y + 9), (255, 226, 130) if unlocked else (170, 184, 216), anchor="midtop")
 
         draw_round_panel(surf, (22, 632, 1236, 74), fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
-        draw_text_lines(surf, fm.current(13), self.hint, (38, 648), 1204, color=(255, 232, 164), line_height=20, max_lines=2)
+        hint_show = self.hint
+        if len(endings_done) >= 6 and hint_show.startswith("Победи любого Сергея"):
+            hint_show = "Все 6 концовок собраны в твоей коллекции! Кликни по любой карточке выше, чтобы перечитать её историю ещё раз."
+        draw_text_lines(surf, fm.current(13), hint_show, (38, 648), 1204, color=(255, 232, 164), line_height=20, max_lines=2)

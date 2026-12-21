@@ -69,8 +69,10 @@ def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app)
         step(app, 60)
     assert b.state == "dead"
     assert played["disapp"] == 1, f"звук разочарования должен прозвучать РОВНО ОДИН раз за смерть, а сыграл {played['disapp']} раз!"
-    joined = "\n".join(seen_dis)
-    assert "Ну ты и лох пузатый..." in joined, f"фраза «Ну ты и лох пузатый...» не видна на экране! Видно: {seen_dis[-15:]}"
+    from game.game.battle import DISAPPOINTED_QUOTES
+    # В каждом отрисованном кадре звучит ровно одна фраза из пула Сергея, и одна и та же на всём экране смерти (не мелькает!):
+    present_qs = {q for q in DISAPPOINTED_QUOTES if f"«{q}»" in "\n".join(seen_dis)}
+    assert len(present_qs) == 1, f"на экране смерти должна быть ровно ОДНА выбранная фраза Сергея из {DISAPPOINTED_QUOTES}, а не несколько! Рендерилось: {seen_dis[-20:]}"
     assert any("разочарован" in t for t in seen_dis)
 
     # Кнопки на экране смерти есть и видны, кнопка retry вызывает `press_retry`:
@@ -154,3 +156,17 @@ def test_corpse_sprite_is_drawn_flat_and_emotes_circle_above(app):
         b.draw(app.canvas)
     assert b.death_t <= 1.0 and b.state == "dead"
     assert any("не встал" in t for t in seen), f"на траве должна лежать тушка димаса с подписью: {seen[-10:]}"
+
+def test_disappointed_quote_is_random_from_verbatim_pool(app):
+    """Фраза разочарования выбирается случайно из пула дословных реплик Сергея (не одна захардкоженная)."""
+    from game.game.battle import BattleScene, DISAPPOINTED_QUOTES
+    seen = set()
+    for seed in range(1, 40):
+        b = BattleScene(app, mode="famsul")
+        b.rng.seed(seed)
+        q = b.rng_disappointed_quote()
+        assert q in DISAPPOINTED_QUOTES, f"фраза {q!r} не из пула дословных цитат Сергея!"
+        assert b.rng_disappointed_quote() == q, "в пределах одной смерти фраза не должна перескакивать!"
+        seen.add(q)
+    assert len(seen) >= 4, f"случайный выбор фраз работает плохо — выпали только {len(seen)} фраз из {len(DISAPPOINTED_QUOTES)}"
+    assert "А ты лох пузатый" in DISAPPOINTED_QUOTES and "окакъ" in DISAPPOINTED_QUOTES

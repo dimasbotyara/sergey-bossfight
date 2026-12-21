@@ -342,3 +342,32 @@ def test_codex_stats_help_achievements_all_open_close_and_play_only_sketchbook(a
         s.draw(app.canvas)
         app.return_to_main_menu()
         assert type(app.scene).__name__ == "MainMenuScene"
+
+def test_cinema_vlad_zmp4_also_requires_loud_warning_modal(app):
+    """Клик по карточке `z.mp4` в мем-кинотеатре обязан открывать модалку «ОПАСНО: ОЧЕНЬ ГРОМКО!», а не стартовать клип молча."""
+    cs = app.open_section("cinema")
+    cs.draw(app.canvas)
+    card_vlad = next(r for (r, vid) in cs._card_rects if vid == "vlad_z")
+    click_pos(app, card_vlad.center)
+    assert cs.vlad_warn_modal is True, "клик по карточке vlad_z в кинотеатре не открыл модалку предупреждения!"
+    assert app.video_overlay is None, "видео z.mp4 НЕ должно стартовать до подтверждения модалки!"
+    assert app.scene is cs
+
+    with capture_rendered_texts() as rendered:
+        step(app, 1)
+    assert any("ОПАСНО: ОЧЕНЬ ГРОМКО!" in t for t in rendered)
+
+    # «Лучше не надо» — закрывает модалку без воспроизведения:
+    click_button(app, cs.mod_cancel)
+    assert cs.vlad_warn_modal is False and app.video_overlay is None
+
+    # Повторный клик по карточке и подтверждение «Я готов — включай!» — запускает клип и ставит Sketchbook на паузу:
+    click_pos(app, card_vlad.center)
+    assert cs.vlad_warn_modal is True
+    click_button(app, cs.mod_ok)
+    vo = app.video_overlay
+    assert cs.vlad_warn_modal is False
+    assert vo is not None and vo.stream is not None and vo.stream.vid_id == "vlad_z"
+    assert vo.stream.loud is True
+    assert app.music.paused is True, "во время z.mp4 Sketchbook обязан стоять на паузе!"
+    vo.close()

@@ -305,14 +305,20 @@ class FXManager:
             f = font if d.crit else small
             draw_text(surf, f, d.text, (sx, sy), d.color, anchor="center", outline=2)
 
-    def draw_notices(self, surf: pygame.Surface, font_manager, y_base: int = 132) -> None:
-        big = font_manager.get("pixeloid_bold", 28)
-        sub_f = font_manager.get("pixeloid", 17)
+    def draw_notices(self, surf: pygame.Surface, font_manager, y_base: int = 132) -> int:
+        # Баннеры событий идут одним аккуратным столбиком СТРОГО по центру между боковыми HUD и тостами
+        # (ширина ≤ 570px, центр 640 => x внутри [355..925], тосты начинаются с x=928 и их не закрывают!):
+        from game.ui.widgets import fit_font
         y = y_base
-        for ft in self.floating_texts[-3:]:
-            ratio = max(0.0, min(1.0, ft["life"] / min(0.4, ft["max_life"])))
+        for ft in self.floating_texts[-2:]:
+            big = fit_font(font_manager, ft["text"], 22, 570, bold=True)
             col = ft["color"]
             rect = draw_text(surf, big, ft["text"], (surf.get_width() // 2, y), col, anchor="midtop", outline=2)
+            y = rect.bottom + 2
             if ft["sub"]:
-                draw_text(surf, sub_f, ft["sub"], (surf.get_width() // 2, rect.bottom + 4), (235, 240, 255), anchor="midtop", outline=2)
-            y = rect.bottom + (30 if ft["sub"] else 10)
+                sub_f = fit_font(font_manager, ft["sub"], 13, 570, bold=False)
+                srect = draw_text(surf, sub_f, ft["sub"], (surf.get_width() // 2, y), (238, 242, 255), anchor="midtop", outline=2)
+                y = srect.bottom + 12
+            else:
+                y = rect.bottom + 10
+        return y

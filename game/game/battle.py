@@ -143,6 +143,17 @@ def fit_font_v(fm, text, size, max_w, bold=False):
     return f
 
 
+# Фирменные дословные фразы Сергея из чата и игровых диалогов, которыми он комментирует падение игрока:
+DISAPPOINTED_QUOTES: tuple[str, ...] = (
+    "А ты лох пузатый",
+    "окакъ",
+    "Попался, пузатый!",
+    "Лох! Ахахах, Сергей — 1, димас ботяра — 0.",
+    "Вот тебе от короля нейронки... нет, стоп, я не он!",
+    "Чо за хуйня ебаня",
+)
+
+
 def format_clock_battle(sec):
     s = max(0, int(sec))
     return f"{s // 60}:{s % 60:02d}"
@@ -292,6 +303,7 @@ class BattleScene:
         self.death_t = 0.0
         self.death_variant = 0
         self.disapp_key = "disapp_mimimi"
+        self._death_quote: Optional[str] = None
         self._vhs_started = False
         self._disapp_started = False
         self.retry_tl: Optional[dict] = None
@@ -2359,6 +2371,7 @@ class BattleScene:
             return
         self.state = "dead"
         self.death_t = 0.0
+        self._death_quote = None
         self.paused = False
         self.perf = None
         self.death_variant = self.rng.randrange(3)
@@ -2658,7 +2671,7 @@ class BattleScene:
         stats_cards = [
             ("Время боя", format_clock_battle(self.battle_time), (255, 222, 128)),
             ("Получено урона", f"{int(round(self.damage_taken))}", (255, 146, 162)),
-            ("Потрачено маны", f"{int(round(self.mana_spent_total))} из 100", (128, 214, 255)),
+            ("Потрачено маны", f"{int(round(self.mana_spent_total))}", (128, 214, 255)),
             ("Сложность", diff_txt, (255, 180, 240)),
             ("Попыток в сессии", f"{self.app.profile.stat('battles_started')} боёв", (188, 244, 170)),
             ("Концовок в коллекции", f"{len(self.app.profile.data.get('endings', {}))} из 6", (255, 226, 128)),
@@ -2671,15 +2684,16 @@ class BattleScene:
             draw_text(surf, fit_font_v(fm, v, 22, cr.w - 20, bold=True), v, (cr.centerx, cr.y + 40), col, anchor="midtop")
 
         draw_text_lines(surf, fm.current(15), "Теперь можно выбрать любую из 6 концовок этой истории — даже те, что звучат совсем не так, как ты ожидал! Нажми кнопку ниже:",
-                        (panel.x + 34, panel.y + 282), panel.w - 68, color=(236, 242, 255), line_height=24, max_lines=2)
+                        (panel.x + 34, panel.y + 280), panel.w - 68, color=(236, 242, 255), line_height=23, max_lines=2)
 
-        # Раскрываем характерный стикер Сергея и компаньонку слева/справа пустой полосы — мимо текста и кнопок!
+        # В нижней свободной полосе панели: стикер Сергея слева и чёткая строка-призыв РЯДОМ с ним на одной высоте:
         si = a.sergey.get("ohhiunderstanditnow") or a.sergey.get("shocked")
         if si is not None:
-            sc = min(1.0, 118.0 / max(1, si.get_height()), 106.0 / max(1, si.get_width()))
+            sc = min(1.0, 104.0 / max(1, si.get_height()), 90.0 / max(1, si.get_width()))
             im2 = pygame.transform.smoothscale(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
-            surf.blit(im2, im2.get_rect(midbottom=(panel.x + 92, panel.bottom - 14)))
-        draw_text(surf, fm.current(13, bold=True), "Финал на выбор игрока:", (panel.centerx + 40, panel.bottom - 34), (255, 214, 130), anchor="center")
+            surf.blit(im2, im2.get_rect(midbottom=(panel.x + 78, panel.bottom - 20)))
+        f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
+        draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, panel.bottom - 62), (255, 218, 136), anchor="midleft")
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
@@ -2766,8 +2780,8 @@ class BattleScene:
 
         # 10. Эмоции мира и экрана рисует `app.draw` единым проходом (чтобы не дублировать!):
 
-        # 11. Реплики в пузырях над головами:
-        if self.state in ("fight", "victory") or (self.state == "dead" and phase_at(self.death_t) == "disappointed"):
+        # 11. Реплики в пузырях над головами — только в живом бою (при смерти цитата звучит в большой плашке, при победе — в диалоге):
+        if self.state == "fight":
             self._draw_bubbles(surf)
 
 
@@ -3438,15 +3452,19 @@ class BattleScene:
             else:
                 bx, by = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
                 center_cand = (bx - 130, by - 150)
-            lines = wrap_text(font, b["text"], 236)[:2]
-            bw = min(256, max((font.size(ln)[0] for ln in lines), default=40) + 22)
+            lines = wrap_text(font, b["text"], 248)[:3]
+            bw = min(272, max((font.size(ln)[0] for ln in lines), default=40) + 22)
             bh = len(lines) * lh + 12
             cx_b, cy_b = center_cand
             r = pygame.Rect(int(cx_b - bw // 2), int(cy_b - bh // 2), bw, bh)
             # Ограничиваем свободной зоной экрана (под плашкой HP Сергея и выше нижних панелей):
             max_bottom = surf.get_height() - 200
+            # Если сверху сейчас висят баннеры событий/дропов (draw_notices), пузыри реплик уступают им полосу сверху:
+            nf = len(self.fx.floating_texts[-2:])
+            min_by = 118 if nf == 0 else (178 + (nf - 1) * 52)
             r.x = max(12, min(surf.get_width() - bw - 12, r.x))
-            r.y = max(118, min(max_bottom - bh, r.y))
+            r.y = max(min_by, min(max_bottom - bh, r.y))
+            r.y = min(r.y, max(104, max_bottom - bh))
             # Если после ограничения пузырь наложился на предыдущий пузырь — сдвигаем его ниже предыдущего:
             for ur in used_rects:
                 if r.colliderect(ur):
@@ -3642,12 +3660,16 @@ class BattleScene:
             draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 68), (232, 228, 246), anchor="center")
             # Всегда читаемая плашка фирменной фразы Сергея строго между героем и кнопками (y=548..622, кнопки с y=632!):
             draw_round_panel(surf, (300, 548, 680, 74), fill=(26, 20, 36), border=(255, 178, 140), radius=14, width=2, shadow=True)
-            draw_text(surf, fit_font_v(fm, self.rng_disappointed_quote(), 19, 646, bold=True), self.rng_disappointed_quote(), (sw // 2, 568), (255, 218, 168), anchor="center")
+            s_q = f"«{self.rng_disappointed_quote()}»"
+            draw_text(surf, fit_font_v(fm, s_q, 18, 636, bold=True), s_q, (sw // 2, 568), (255, 218, 168), anchor="center")
             draw_text(surf, fm.get("pixeloid", 12), "Попробуй снова — вернёшься в бой с нуля!", (sw // 2, 601), (196, 212, 240), anchor="center")
             draw_buttons(surf, self._death_buttons, self.app)
 
     def rng_disappointed_quote(self) -> str:
-        return "«Ну ты и лох пузатый... я даже разминаться не успел»"
+        """Случайно выбирает одну из дословных фраз Сергея для этой смерти и хранит её до рестарта (не мелькает)."""
+        if getattr(self, "_death_quote", None) is None:
+            self._death_quote = self.rng.choice(DISAPPOINTED_QUOTES)
+        return self._death_quote
 
 
 # ---------------------------------------------------------------------------
