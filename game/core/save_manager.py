@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from .config import get_data_dir
+from game.data.codex_data import CODEX_ID_MIGRATIONS
 
 PROFILE_FILENAME = "profile.json"
 
@@ -100,7 +101,8 @@ class ProfileData:
                             for ek, ev in v.items():
                                 fresh["endings"][str(ek)] = int(ev) if isinstance(ev, (int, float)) else 0
                         elif k == "discovered_attacks" and isinstance(v, list):
-                            fresh["discovered_attacks"] = list(dict.fromkeys(str(x) for x in v))
+                            migrated = (CODEX_ID_MIGRATIONS.get(str(x), str(x)) for x in v)
+                            fresh["discovered_attacks"] = list(dict.fromkeys(migrated))
                         elif k == "viewed_emotes" and isinstance(v, list):
                             fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))
                         elif k == "viewed_evidence" and isinstance(v, list):

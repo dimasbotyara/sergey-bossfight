@@ -109,14 +109,32 @@ def test_short_tiktok_finishes_without_skip(app):
     assert v.closed
 
 
-def test_vhs_covers_all_vertical_regions(app):
+def test_vhs_covers_all_vertical_regions_with_distorted_color_frame(app):
     b = app.start_battle('anya')
     b._enter_death()
     b.death_t = 2.0
-    b._draw_death_screen(app.canvas)
+    app.draw()
     for y0, y1 in ((0, 180), (180, 360), (360, 540), (540, 720)):
         assert any(app.canvas.get_at((x, y))[:3] != (0, 0, 0)
                    for y in range(y0, y1) for x in range(0, 1280, 4))
+
+    # Проверяем полный проход отрисовки: арена остаётся видна во всех четвертях кадра.
+    samples = [tuple(app.canvas.get_at((x, y))[:3])
+               for y in range(0, 720, 12) for x in range(0, 1280, 12)]
+    nonblack = sum(color != (0, 0, 0) for color in samples)
+    assert nonblack / len(samples) > 0.65
+
+    # На ровном кадре проявляются сами цветные разрывы/зерно, а не только детали арены.
+    flat = pygame.Surface((1280, 720))
+    flat.fill((96, 116, 88))
+    before = flat.copy()
+    b._draw_vhs_glitch(flat)
+    glitch_samples = [tuple(flat.get_at((x, y))[:3])
+                      for y in range(0, 720, 8) for x in range(0, 1280, 8)]
+    changed = sum(flat.get_at((x, y))[:3] != before.get_at((x, y))[:3]
+                  for y in range(0, 720, 8) for x in range(0, 1280, 8))
+    assert changed / len(glitch_samples) > 0.95
+    assert len(set(glitch_samples)) > 150
 
 
 def test_emote_fade_keeps_transparent_corners_clean(app):
