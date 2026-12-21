@@ -44,7 +44,7 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "vortex_67",
 )
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -108,6 +108,8 @@ CODEX_LIST: list[dict] = [
     dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
     dict(id="famsul_corks", title="Пробки Пандемониума", hint="Фам Суль выстреливает пробками шампанского: они отскакивают от края круглой арены до 10 раз! Читай отскоки по кругу или отбивай пробку парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="yay"),
+    dict(id="cork_salute", title="Салют пробок по дропу", hint="Только под DEMON'S SHOT и строго по таймингу песни: на стартах дропов Фам Суль выпускает ровно ТРИ пробки шампанского веером. Каждая отскакивает от края круглой арены до 10 раз! Читай рикошеты или отбивай пробки парированием [R].", sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="yay"),
+    dict(id="lemonade_flood", title="Лимонадный потоп", hint="Под бас DEMON'S SHOT Сергей заливает поляну ОГРОМНЫМИ лужами лимонада. Внутри не бьют по HP — они забирают ТРЕЗВОСТЬ: хмель растёт, пока стоишь в луже. Видишь жёлтый круг с предупреждением — выходи!", sticker="withlemon", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="gross"),
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}

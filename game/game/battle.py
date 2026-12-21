@@ -89,6 +89,7 @@ from game.audio.music_timing import (
     DEMONS_DURATION,
     DROP_WINDOWS,
     PRACTICE_DROP_PRESETS,
+    SONG_SCRIPT_CUES,
     beat_pulse,
     drop_fx_level,
     in_drop,
@@ -300,6 +301,10 @@ class BattleScene:
         self.drop_finale_done = False
         self.drop_vortex_timer = 0.0
         self.drop_rainbow_ring_t = 0.0
+        # Скриптовые атаки по таймингу DEMON'S SHOT (только Фам Суль): позиция песни
+        # прошлого кадра + очередь cue, ждущих свободной перфомансы:
+        self._song_script_prev: float | None = None
+        self._song_script_pending: list[dict] = []
 
         # ТикТок-вторжения и шот-рулетка:
         self.tiktok_enabled = True  # прежняя настройка выключения больше не применяется
@@ -529,6 +534,8 @@ class BattleScene:
             self.app.profile.add_stat("battle_seconds", 1, save=False)
         # Время под музыкой Фам Суль до финального дропа 218.59с (после 3:38!):
         self._update_music_drops(dt)
+        # Скриптовые атаки ровно по таймингу песни (только DEMON'S SHOT):
+        self._update_song_script(dt)
 
         # Таймер ТикТок-вторжений (только в активном бою, отсчёт заморожен во время просмотра):
         self.tiktok_timer -= dt
@@ -1774,6 +1781,43 @@ class BattleScene:
             self.app.sounds.play_synth("cork", volume=0.9)
             self.say("Фам Суль" if self.mode == MODE_FAMSUL else "Сергей", "Пробки полетели! Отскакивают от краёв — лови ритм, смертный!", ["drunk", "yay"], life=3.2)
 
+        elif att_id == "cork_salute":
+            # СКРИПТ ПЕСНИ (DEMON'S SHOT): ровно ТРИ пробки шампанского веером в игрока,
+            # каждая честно отскакивает от круглого края арены до 10 раз (как в famsul_corks,
+            # но залп — одним махом и только по таймингу дропов, не в случайной ротации!):
+            self.boss_stem = "tryingnottolaugh"
+            origin = self.companion_pos if self.mode == MODE_FAMSUL else self.boss_pos
+            aim0 = math.atan2(p.y - origin.y, p.x - origin.x)
+            for off in (-0.22, 0.0, 0.22):
+                aim = aim0 + off
+                pr = self._spawn_enemy_proj(
+                    "cork", origin.x, origin.y - 62,
+                    math.cos(aim) * 360.0, math.sin(aim) * 360.0,
+                    r=12.0, dmg=13.0, life=13.0, from_famsul=(self.mode == MODE_FAMSUL))
+                pr["bounces_left"] = 10
+            self.app.sounds.play_synth("cork", volume=1.0)
+            self.app.sounds.play_synth("sonic_boom", volume=0.55, cooldown=0.4)
+            self.say("Фам Суль" if self.mode == MODE_FAMSUL else "Сергей",
+                     "Салют пробок — по дропу! Три штуки и десять отскоков!", ["drunk", "yay"], life=3.0)
+            self.perf = {"id": "cork_salute", "t": 0.0, "dur": 0.8}
+
+        elif att_id == "lemonade_flood":
+            # СКРИПТ ПЕСНИ (DEMON'S SHOT): ОГРОМНЫЕ лужи лимонада (r=175 против 92 у обычного лимона).
+            # Внутри НЕ бьют по HP — забирают ТРЕЗВОСТЬ (растёт опьянение игрока):
+            self.boss_stem = "areyouserious"
+            for i in range(3):
+                ang = (math.tau * i / 3.0) + self.rng.uniform(-0.35, 0.35) + 0.7
+                rr = self.rng.uniform(110.0, 270.0)
+                pos = clamp_to_arena(p + pygame.Vector2(math.cos(ang) * rr, math.sin(ang) * rr), margin=180.0)
+                self.hazards.append({
+                    "kind": "lemonade", "x": pos.x, "y": pos.y, "t": -i * 0.35,
+                    "warn_dur": 0.9, "dur": 11.0, "r": 175.0, "tick_t": 0.0,
+                })
+            self.app.sounds.play_synth("puddle_splat", volume=0.95)
+            self._lemon_sign_t = 5.0
+            self.say("Сергей", "Ещё по одному? Лимонадный потоп — трезвость прощай!", ["gross", "drunk"], life=3.4)
+            self.perf = {"id": "lemonade_flood", "t": 0.0, "dur": 0.5}
+
         elif att_id == "anya_tomatoes":
             # Даже если кто-то вызывает вручную в кодексе — аня кидает помидоры (в режиме Ани она на арене):
             self._anya_tomato_volley()
@@ -2490,6 +2534,24 @@ class BattleScene:
                         self.app.sounds.play_synth("hurt", volume=0.35, cooldown=0.2)
                 keep.append(hz)
 
+            elif k == "lemonade":
+                # Лимонадный потоп: предупреждение 0.9с (т<warn — только телеграф),
+                # дальше лужа забирает НЕ здоровье, а ТРЕЗВОСТЬ (растёт опьянение):
+                hz["t"] += dt
+                if hz["t"] < 0:
+                    keep.append(hz)
+                elif hz["t"] < hz["warn_dur"] + hz["dur"]:
+                    if hz["t"] >= hz["warn_dur"] and \
+                            math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                        hz["tick_t"] = hz.get("tick_t", 0.0) + dt
+                        if hz["tick_t"] >= 0.8:
+                            hz["tick_t"] = 0.0
+                            self.player_drunk = min(100.0, float(getattr(self, "player_drunk", 0.0)) + 5.0)
+                            self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52,
+                                                "−трезвость!", (255, 214, 80), crit=False)
+                            self.app.sounds.play_synth("hurt", volume=0.25, cooldown=0.4)
+                    keep.append(hz)
+
             elif k == "tomato_stain":
                 hz["t"] += dt
                 if hz["t"] < hz["dur"]:
@@ -2677,6 +2739,51 @@ class BattleScene:
         if self.mode == MODE_FAMSUL:
             return float(self.app.music.song_time) % 255.28
         return self.battle_time
+
+    def _update_song_script(self, dt: float) -> None:
+        """Скриптовые атаки по таймингу DEMON'S SHOT (`SONG_SCRIPT_CUES`, только Фам Суль).
+
+        Cue срабатывает в момент пересечения его секунды позицией песни — включая
+        переход через границу лупа (255.28 → 0). Если Сергей в этот момент занят
+        другой перфомансой/открыта рулетка/видео — атака ждёт в очереди до 6 секунд
+        и запускается при первой свободной возможности (пропущенный cue не спамит залп).
+        Старт боя с середины трека (практика) НЕ догоняет уже пройденные cue:
+        предыдущая позиция инициализируется текущим кадром.
+        """
+        if self.mode != MODE_FAMSUL:
+            return
+        pos = self._song_pos()
+        if self._song_script_prev is None:
+            self._song_script_prev = pos
+            return
+        prev = self._song_script_prev
+        self._song_script_prev = pos
+        if pos == prev:
+            return
+        wrapped = pos < prev
+        for cue in SONG_SCRIPT_CUES:
+            ct = float(cue["t"])
+            hit = (ct > prev or ct <= pos) if wrapped else (prev < ct <= pos)
+            if hit:
+                self._song_script_pending.append(
+                    {"cue": cue, "deadline": self.battle_time + 6.0})
+        # Запускаем ожидающие cue, как только сцена свободна:
+        if self._song_script_pending and self.perf is None and self.tiktok is None \
+                and self.roulette is None and not self.paused and self.state == "fight":
+            ready, self._song_script_pending = self._song_script_pending, []
+            for item in ready:
+                cue = item["cue"]
+                self.fx.notice(cue["label"], (255, 190, 90), duration=2.2,
+                               sub="Атака по скрипту песни — DEMON'S SHOT!")
+                self.trigger_attack(cue["attack"])
+                # Скриптовый залп не должен тут же дублироваться случайной ротацией:
+                self.boss_attack_cd = max(self.boss_attack_cd, 1.4)
+                break   # остальные перенесём на следующие свободные кадры (по одной за раз)
+            self._song_script_pending = ready[1:] + self._song_script_pending
+        # Просроченные ожидания молча отбрасываем:
+        if self._song_script_pending:
+            self._song_script_pending = [p for p in self._song_script_pending
+                                         if self.battle_time <= p["deadline"]]
 
     def _update_music_drops(self, dt: float) -> None:
         """Дропы «DEMON'S-SHOT» по времени `music.song_time % 255.28` и окнам `DROP_WINDOWS`.
@@ -3038,6 +3145,10 @@ class BattleScene:
         self.boss_phase = 1
         self.boss_stun = 0.0
         self.perf = None
+        # Скрипт песни на новую жизнь: очередь пустая, позицию переинициализирует следующий кадр
+        # (песня при этом продолжается — уже пройденные cue игрок не получит залпом в лицо):
+        self._song_script_pending = []
+        self._song_script_prev = None
         self.boss_attack_cd = 3.0
         self.boss_stem = "areyouserious"
         self.boss_pos.update(150.0, -5.0)
@@ -3450,6 +3561,28 @@ class BattleScene:
                     pygame.draw.circle(surf, (255, 246, 130), (sx + ox, sy + int(oy * 0.7)), 11)
                     pygame.draw.circle(surf, (255, 255, 205), (sx + ox, sy + int(oy * 0.7)), 7)
                 draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОН", (sx, sy - 8), (92, 86, 14), anchor="center")
+
+            elif k == "lemonade":
+                # Лимонадный потоп: сначала красный телеграф-предупреждение, потом огромная лужа:
+                if hz["t"] < 0:
+                    continue
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                rx = int(hz["r"])
+                ry = int(rx * 0.62)
+                if hz["t"] < hz["warn_dur"]:
+                    draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 140, 60, 80), border=(255, 190, 90), bw=3)
+                    pygame.draw.ellipse(surf, (255, 170, 90), (sx - rx, sy - ry, rx * 2, ry * 2), 2)
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОНАД!", (sx, sy - 8), (255, 214, 120), anchor="center", outline=2)
+                else:
+                    left = 1.0 - (hz["t"] - hz["warn_dur"]) / hz["dur"]
+                    col = (248, 220, 96) if left > 0.3 else (222, 198, 96)
+                    draw_ground_ellipse(surf, sx, sy, rx, ry, col, border=(255, 244, 160), bw=4)
+                    # Пузырьки газировки и дольки лимона побольше обычной лужи:
+                    for j, (ox, oy) in enumerate(((-70, -18), (64, 22), (6, -44), (-30, 30), (92, -30))):
+                        bx_, by_ = sx + int(ox * rx / 175.0), sy + int(oy * ry / 110.0)
+                        pygame.draw.circle(surf, (255, 246, 150), (bx_, by_), 13 if j % 2 else 9)
+                        pygame.draw.circle(surf, (255, 252, 210), (bx_, by_), 6 if j % 2 else 4)
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "ЛИМОНАД −ТРЕЗВОСТЬ", (sx, sy - 10), (104, 88, 10), anchor="center")
 
             elif k == "tomato_stain":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
