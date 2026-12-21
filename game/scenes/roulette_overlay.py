@@ -21,7 +21,7 @@ import pygame
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
 from game.data.drink_data import DRINKS
 from game.game.roulette import FAMSUL_DRUNK_MAX, PLAYER_DRUNK_MAX, REFERENCE_DRINKS, SIN_CARDS, RouletteRound
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+from game.ui.widgets import fit_font, Button, current_theme, draw_buttons, handle_buttons
 
 
 class RouletteOverlay:
@@ -320,17 +320,17 @@ class RouletteOverlay:
         left_panel = pygame.Rect(14, 88, 248, 486)
         draw_round_panel(surf, left_panel, fill=th["panel"], border=(186, 110, 226), radius=14, width=2, shadow=True)
         y = left_panel.y + 12
-        draw_text(surf, self.app.fonts.current(17, bold=True), "Шкала Фам Суль", (left_panel.x + 14, y), (255, 172, 226))
+        draw_text(surf, self.app.fonts.current(16, bold=True), "Шкала Фам Суль (0–40)", (left_panel.x + 14, y), (255, 172, 226))
         draw_bar(surf, (left_panel.x + 14, y + 28, left_panel.w - 28, 22), self.round.famsul_drunk / FAMSUL_DRUNK_MAX, (216, 74, 196), (44, 22, 52), border=(255, 170, 240))
-        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.famsul_drunk:.1f} / 40", (left_panel.centerx, y + 56), (255, 230, 250), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(12), "Переполнение 40/40 оглушает и бьёт ТОЛЬКО Сергея. Тебе от перегара Фам Суль ничего не будет!", (left_panel.x + 14, y + 82), left_panel.w - 28, color=(232, 210, 250), line_height=15, max_lines=4)
+        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.famsul_drunk:.1f} / 40", (left_panel.centerx, y + 64), (255, 230, 250), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(12), "Переполнение 40/40 оглушает и бьёт ТОЛЬКО Сергея. Тебе от перегара Фам Суль ничего не будет!", (left_panel.x + 14, y + 84), left_panel.w - 28, color=(232, 210, 250), line_height=15, max_lines=4)
 
         y = y + 162
         pygame.draw.line(surf, (90, 68, 120), (left_panel.x + 12, y), (left_panel.right - 12, y), 2)
-        draw_text(surf, self.app.fonts.current(17, bold=True), "Твой хмель (опьянение)", (left_panel.x + 14, y + 10), (130, 228, 255))
+        draw_text(surf, self.app.fonts.current(17, bold=True), "Твой хмель (0–100)", (left_panel.x + 14, y + 10), (130, 228, 255))
         draw_bar(surf, (left_panel.x + 14, y + 38, left_panel.w - 28, 22), self.round.player_drunk / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
-        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.player_drunk:.0f} / 100", (left_panel.centerx, y + 66), (220, 246, 255), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(12), "Самый слабый напиток — чистая ледяная Вода с кубиками льда: она снижает опьянение и лечит!", (left_panel.x + 14, y + 94), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
+        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.player_drunk:.0f} / 100", (left_panel.centerx, y + 74), (220, 246, 255), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(12), "Самый слабый напиток — чистая ледяная Вода с кубиками льда: она снижает опьянение и лечит!", (left_panel.x + 14, y + 92), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
 
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:
         fam_surf = self.app.assets.famsul_battle_surface(self.t)
@@ -388,12 +388,12 @@ class RouletteOverlay:
             lab_r = pygame.Rect(cx - 138, plank_y + 54, 276, 72)
             draw_round_panel(surf, lab_r, fill=(244, 234, 206), border=(186, 156, 96), radius=8, width=2, shadow=True)
             if self.round.locked:
-                hdr = f"В бокале был: {DRINKS[g['drink_id']]['name']} ({g['abv']} ABV)"
+                hdr = f"{DRINKS[g['drink_id']]['name']}: {g['abv']} ABV"
                 hdr_col = (72, 118, 44) if g["abv"] < 0 else (126, 44, 96)
             else:
-                hdr = "ЭТИКЕТКА ЗАПАХА (подсказка по нюху):"
+                hdr = "ЭТИКЕТКА ЗАПАХА (подсказка):"
                 hdr_col = (110, 44, 110)
-            draw_text(surf, self.app.fonts.current(11, bold=True), hdr, (lab_r.x + 9, lab_r.y + 4), hdr_col)
+            draw_text(surf, fit_font(self.app.fonts, hdr, 11, lab_r.w - 18, bold=True), hdr, (lab_r.x + 9, lab_r.y + 4), hdr_col)
             draw_text_lines(surf, self.app.fonts.current(11), g["smell_text"], (lab_r.x + 9, lab_r.y + 19), lab_r.w - 18, color=(46, 32, 34), line_height=13, max_lines=4)
 
         # Сообщение в msg_r (или всплывающая карта греха при наведении — рисуем ниже, после цикла карточек грехов):

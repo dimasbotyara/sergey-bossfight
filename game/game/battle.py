@@ -160,7 +160,7 @@ class BattleScene:
         self.boss_clock = 0.0           # ЧАСЫ БОССА — синхронны с battle_time (отдельное поле для ясности тестов)
 
         # --- Игрок: димас ботяра ---
-        self.player_pos = pygame.Vector2(0.0, 380.0)
+        self.player_pos = pygame.Vector2(0.0, 175.0)
         self.player_hp = float(PLAYER_MAX_HP)       # 140
         self.max_player_hp = float(PLAYER_MAX_HP)
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
@@ -195,7 +195,7 @@ class BattleScene:
         self.femboy_aura_phase = 0.0
 
         # --- Босс Сергей ---
-        self.boss_pos = pygame.Vector2(0.0, -240.0)
+        self.boss_pos = pygame.Vector2(150.0, -5.0)
         self.boss_hp = float(BOSS_MAX_HP)           # 4800
         self.boss_max_hp = float(BOSS_MAX_HP)
         self.boss_stem = "areyouserious"            # один из чистых 11 стикеров SERGEY_BODY_STICKERS
@@ -211,7 +211,7 @@ class BattleScene:
 
         # --- Компаньонка (Аня или Фам Суль — у них обеих НЕТ HP урона, она всегда невредима!) ---
         self.companion_name = "Аня" if self.mode == MODE_ANYA else "Фам Суль"
-        self.companion_pos = pygame.Vector2(-110.0, -235.0)
+        self.companion_pos = pygame.Vector2(55.0, -2.0)
         self.companion_hp = 100.0                   # Постоянное поле — никогда не уменьшается (она не получает урона!)
         self.companion_max_hp = 100.0
         self.companion_hiding = False
@@ -238,7 +238,7 @@ class BattleScene:
         self.arena = ArenaWorld(app.assets, ground_cache=shared_gc)
         app._shared_ground_cache = self.arena.ground_cache
         self.camera = Camera(view_radius=CAMERA_VIEW_RADIUS)
-        self.camera.center.update(self.player_pos.x, self.player_pos.y - 60.0)
+        self.camera.center.update(self.player_pos.x + 24.0, self.player_pos.y - 100.0)
         self.fx = FXManager(app.settings)
         self.emote_sys = app.emote_sys
         self.subtitles = SubtitleRenderer(app.fonts, app.settings) if self.mode == MODE_FAMSUL else None
@@ -513,6 +513,18 @@ class BattleScene:
         self._handle_direct_mouse_interactions(inp)
 
         # Слои симуляции боя:
+        # Влад залетает в войс прямо в бою: либо раньше по приглашению из музея Влада, либо раз за бой по расписанию!
+        if not getattr(self, "_vlad_timers_init", False):
+            self._vlad_timers_init = True
+            self._vlad_scheduled_at = self.rng.uniform(38.0, 62.0)
+        if not getattr(self, "_vlad_natural_done", False) and self.battle_time >= self._vlad_scheduled_at and self.roulette is None and self.tiktok is None:
+            self._vlad_natural_done = True
+            self.trigger_vlad_voice(loud=False)
+        if getattr(self.app.session, "vlad_ready_for_battle", False) and self.battle_time >= 5.0 and not getattr(self, "_vlad_invited_done", False):
+            self._vlad_invited_done = True
+            self.app.session.vlad_ready_for_battle = False
+            self.trigger_vlad_voice(loud=True)
+
         self._update_player(dt, inp)
         self._update_companion(dt)
         self._update_boss(dt)
@@ -528,7 +540,8 @@ class BattleScene:
         self._apply_world_music_freeze(False)
 
         # Камера следует за димасом с лёгким уклоном в сторону Сергея и плавает при сильном опьянении:
-        mid_target = self.player_pos * 0.76 + self.boss_pos * 0.24
+        # Лёгкий уклон к Сергею (18%) + смещение камеры на 72px вверх, чтобы оба героя и его голова не уходили под верхний HUD:
+        mid_target = self.player_pos * 0.82 + self.boss_pos * 0.18 + pygame.Vector2(0.0, -72.0)
         self.camera.follow(mid_target, dt, stiffness=5.0)
         if self.player_drunk > 8.0:
             w = self.player_drunk / 100.0
@@ -2305,10 +2318,12 @@ class BattleScene:
         manifest = load_video_manifest()
         v_entry = manifest.get("vlad_z") or {}
         # Строго соблюдаем правило: звук `vlad_z` играет с loud=True только для z.mp4 / loud режима!
-        if v_entry.get("audio"):
-            self.app.sounds.play_video_audio(v_entry.get("audio"), loud=bool(loud), volume=1.0 if loud else 0.8)
+        if loud and v_entry.get("audio"):
+            # ГРОМКИЙ режим (клавиша V или приглашённый из музея Влад): z.mp4 дорожка loud=True на CH_VIDEO!
+            self.app.sounds.play_video_audio(v_entry.get("audio"), loud=True, volume=1.0)
         else:
-            self.app.sounds.play_meme("donat-busamu-zadonatili", volume=0.85, cooldown=2.0)
+            # Обычный визит Влада: фирменный мем из банка 80 мемов, музыка боя не прерывается!
+            self.app.sounds.play_meme("donat-busamu-zadonatili", volume=0.9, cooldown=2.0)
         # Влад с разбегу даёт боссу звуковой фейл-вжух в наушник:
         self.boss_stun = max(self.boss_stun, 1.4)
         if self.boss_hp > 0:
@@ -2446,9 +2461,9 @@ class BattleScene:
         self.perf = None
         self.boss_attack_cd = 3.0
         self.boss_stem = "areyouserious"
-        self.boss_pos.update(0.0, -240.0)
-        self.player_pos.update(0.0, 380.0)
-        self.companion_pos.update(-110.0, -235.0)
+        self.boss_pos.update(150.0, -5.0)
+        self.player_pos.update(0.0, 175.0)
+        self.companion_pos.update(55.0, -2.0)
         self.companion_hiding = False
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
@@ -2472,7 +2487,10 @@ class BattleScene:
         self.planes.clear()
         self.bubbles.clear()
         self.fx.clear()
-        self.camera.center.update(self.player_pos.x, self.player_pos.y - 40.0)
+        # Возвращаем разбитые ящики и бочки на арену (запечённый кэш травы переиспользуется без пересчёта!):
+        from game.game.arena import ArenaWorld
+        self.arena = ArenaWorld(self.app.assets, ground_cache=self.arena.ground_cache)
+        self.camera.center.update(self.player_pos.x + 24.0, self.player_pos.y - 100.0)
         self.camera.drift.update(0.0, 0.0)
 
     def _update_retry(self, dt: float, inp) -> None:
@@ -2608,15 +2626,16 @@ class BattleScene:
 
     def _build_pause_buttons(self) -> None:
         btns = [
-            Button((440, 176, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=21, button_id="pause_resume"),
-            Button((440, 234, 400, 44), "Начать бой заново", self._restart_fight_from_pause, font_size=19, button_id="pause_restart"),
+            Button((440, 166, 400, 46), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=21, button_id="pause_resume"),
+            Button((440, 220, 400, 42), "Начать бой заново", self._restart_fight_from_pause, font_size=19, button_id="pause_restart"),
         ]
         if self.mode == MODE_FAMSUL:
-            btns.append(Button((440, 286, 400, 44), "Практика дропов (выбор секунды)…", self._open_practice_from_pause, font_size=18, button_id="pause_practice"))
-            y_next = 338
+            btns.append(Button((440, 270, 400, 42), "Практика дропов (выбор секунды)…", self._open_practice_from_pause, font_size=18, button_id="pause_practice"))
+            y_next = 320
         else:
-            y_next = 286
-        btns.append(Button((440, y_next, 400, 44), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=19, button_id="pause_menu"))
+            y_next = 270
+        btns.append(Button((440, y_next, 400, 44), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=18, button_id="pause_settings"))
+        btns.append(Button((440, y_next + 50, 400, 42), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=18, button_id="pause_menu"))
         self._pause_buttons = btns
 
     def _resume_from_pause(self) -> None:
@@ -2628,15 +2647,20 @@ class BattleScene:
         self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset, practice_label=self.practice_label)
 
     def _open_practice_from_pause(self) -> None:
+        self.paused = True
         self.app.open_practice_menu()
+
+    def _open_settings_from_pause(self) -> None:
+        self.paused = True
+        self.app.open_settings_overlay(origin=self)
 
     def _update_pause_buttons(self) -> None:
         if not self._pause_buttons:
             self._build_pause_buttons()
         handle_buttons(self._pause_buttons, self.app)
         if not hasattr(self, "_vol_minus_btn"):
-            self._vol_minus_btn = Button((468, 480, 76, 40), "−", self._vol_down_pause, font_size=24)
-            self._vol_plus_btn = Button((736, 480, 76, 40), "+", self._vol_up_pause, font_size=24)
+            self._vol_minus_btn = Button((468, 552, 76, 40), "−", self._vol_down_pause, font_size=24)
+            self._vol_plus_btn = Button((736, 552, 76, 40), "+", self._vol_up_pause, font_size=24)
         handle_buttons([self._vol_minus_btn, self._vol_plus_btn], self.app)
 
     # ==================================================================
@@ -2712,6 +2736,10 @@ class BattleScene:
             if self.paused:
                 self._draw_pause_overlay(surf)
 
+        # Уведомления и дропы — в свободном поле сверху, но ТОЛЬКО когда не открыты рулетка, ТикТок и пауза!
+        if self.state == "fight" and self.roulette is None and self.tiktok is None and not self.paused:
+            self.fx.draw_notices(surf, self.app.fonts, y_base=104)
+
         # Мини-игра рулетки / ТикТок — поверх всего боя, но под белой вспышкой смерти/салюта:
         if self.roulette is not None and not self.roulette.closed and self.state == "fight":
             self.roulette.draw(surf)
@@ -2735,9 +2763,7 @@ class BattleScene:
             dv.fill(col)
             surf.blit(dv, (0, 0))
 
-        # Уведомления и дропы по центру верхней части экрана (ниже полосы HP Сергея):
-        if self.state == "fight":
-            self.fx.draw_notices(surf, self.app.fonts, y_base=124)
+
 
     # ------------------------------------------------------------------
     def _draw_ground_hazards(self, surf: pygame.Surface) -> None:
@@ -3042,13 +3068,14 @@ class BattleScene:
         self._last_boss_rect = img_rect
         self._last_boss_stem = stem
 
-        # Маленькая плавающая полоска HP босса над головой (основная полная шкала — вверху HUD):
-        hp_r = pygame.Rect(sx - 62, sy - 172, 124, 12)
-        pygame.draw.rect(surf, (34, 24, 34), hp_r, border_radius=4)
-        fill_w = int(round(124 * max(0.0, self.boss_hp / max(1.0, self.boss_max_hp))))
-        if fill_w > 0:
-            pygame.draw.rect(surf, (242, 66, 92), pygame.Rect(hp_r.x, hp_r.y, fill_w, hp_r.h), border_radius=4)
-        pygame.draw.rect(surf, (255, 230, 235), hp_r, width=1, border_radius=4)
+        # Маленькая полоска HP босса строго НАД макушкой текущего стикера (и не рисуется в сцене скорби):
+        if self.state != "dead":
+            hp_r = pygame.Rect(sx - 56, img_rect.top - 16, 112, 9)
+            pygame.draw.rect(surf, (34, 24, 34), hp_r, border_radius=4)
+            fill_w = int(round(112 * max(0.0, self.boss_hp / max(1.0, self.boss_max_hp))))
+            if fill_w > 0:
+                pygame.draw.rect(surf, (242, 66, 92), pygame.Rect(hp_r.x, hp_r.y, fill_w, hp_r.h), border_radius=4)
+            pygame.draw.rect(surf, (255, 230, 235), hp_r, width=1, border_radius=4)
 
     # ------------------------------------------------------------------
     def _draw_companion(self, surf: pygame.Surface) -> None:
@@ -3068,10 +3095,11 @@ class BattleScene:
 
         # Имя компаньонки и плашка «НЕ БИТЬ!» при наведении/попытке удара — маленькая и понятная:
         lbl_col = (255, 176, 216) if self.mode == MODE_ANYA else (255, 166, 234)
-        draw_text(surf, self.app.fonts.current(13, bold=True), self.companion_name, (cx, cy - im.get_height() - 22), lbl_col, anchor="center", outline=3)
+        if self.state != "dead":
+            draw_text(surf, self.app.fonts.current(13, bold=True), self.companion_name, (cx, cy - im.get_height() - 24), lbl_col, anchor="center", outline=3)
         # Шкала её хмеля (Фам Суль) / отметка что она неуязвима для ударов игрока:
         if self.mode == MODE_FAMSUL and self.famsul_drunk > 0.5:
-            br = pygame.Rect(cx - 30, cy - im.get_height() - 10, 60, 6)
+            br = pygame.Rect(cx - 30, cy - im.get_height() - 11, 60, 6)
             pygame.draw.rect(surf, (34, 20, 42), br, border_radius=3)
             fw = int(round(60 * clamp(self.famsul_drunk / 40.0, 0.0, 1.0)))
             if fw > 0:
@@ -3327,35 +3355,51 @@ class BattleScene:
     # ------------------------------------------------------------------
     def _draw_bubbles(self, surf: pygame.Surface) -> None:
         cam = self.camera
-        pos_map = {
-            "Сергей": (self.boss_pos.x, self.boss_pos.y - 196),
-            self.companion_name: (self.companion_pos.x, self.companion_pos.y - 158),
-            "Влад": (self.player_pos.x - 135, self.player_pos.y - 175),
-        }
-        for who, b in self.bubbles.items():
+        from game.core.utils import wrap_text
+        font = self.app.fonts.current(13)
+        lh = font.get_height() + 2
+        # Сначала реплика компаньонки, потом Сергея (чтобы при двух пузырях они не наезжали друг на друга):
+        order = [k for k in (self.companion_name, "Влад", "Сергей") if k in self.bubbles]
+        for k in self.bubbles.keys():
+            if k not in order:
+                order.append(k)
+        used_rects: list[pygame.Rect] = []
+        for who in order:
+            b = self.bubbles[who]
             if who == "Сергей":
-                wx, wy = self.boss_pos.x, self.boss_pos.y - 190
+                bx, by = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
+                # Пузырь Сергея сбоку от него (на той стороне, где больше места на экране), на уровне плеч:
+                b_left = bx + 72
+                if b_left + 260 > surf.get_width() - 12:
+                    b_left = bx - 72 - 270
+                sy_base = by - 118
+                center_cand = (b_left + 130, sy_base)
             elif who == self.companion_name:
-                wx, wy = self.companion_pos.x, self.companion_pos.y - 150
-            elif who == "Влад":
-                wx, wy = self.player_pos.x - 120, self.player_pos.y - 165
+                bx, by = cam.world_to_screen_xy(self.companion_pos.x, self.companion_pos.y)
+                sy_base = by - 168
+                center_cand = (bx, sy_base)
             else:
-                wx, wy = self.player_pos.x, self.player_pos.y - 115
-            sx, sy = cam.world_to_screen_xy(wx, wy)
-            font = self.app.fonts.current(14)
-            from game.core.utils import wrap_text
-            lines = wrap_text(font, b["text"], 280)[:3]
-            lh = font.get_height() + 3
-            bw = min(300, max((font.size(ln)[0] for ln in lines), default=40) + 26)
-            bh = len(lines) * lh + 16
-            r = pygame.Rect(int(sx - bw // 2), int(sy - bh), bw, bh)
-            # Удерживаем пузырь в пределах экрана:
+                bx, by = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+                center_cand = (bx - 130, by - 150)
+            lines = wrap_text(font, b["text"], 236)[:2]
+            bw = min(256, max((font.size(ln)[0] for ln in lines), default=40) + 22)
+            bh = len(lines) * lh + 12
+            cx_b, cy_b = center_cand
+            r = pygame.Rect(int(cx_b - bw // 2), int(cy_b - bh // 2), bw, bh)
+            # Ограничиваем свободной зоной экрана (под плашкой HP Сергея и выше нижних панелей):
+            max_bottom = surf.get_height() - 200
             r.x = max(12, min(surf.get_width() - bw - 12, r.x))
-            r.y = max(116, r.y)
+            r.y = max(118, min(max_bottom - bh, r.y))
+            # Если после ограничения пузырь наложился на предыдущий пузырь — сдвигаем его ниже предыдущего:
+            for ur in used_rects:
+                if r.colliderect(ur):
+                    r.y = ur.bottom + 6
+                    r.y = min(r.y, max_bottom - bh)
+            used_rects.append(r.copy())
             col = (255, 110, 130) if who == "Сергей" else ((255, 160, 212) if who in ("Аня", "Фам Суль") else (140, 230, 255))
-            draw_round_panel(surf, r, fill=(24, 26, 44), border=col, radius=10, width=2, shadow=True)
+            draw_round_panel(surf, r, fill=(22, 24, 40), border=col, radius=10, width=2, shadow=True)
             for i, ln in enumerate(lines):
-                draw_text(surf, font, ln, (r.x + 13, r.y + 8 + i * lh), (245, 247, 255))
+                draw_text(surf, font, ln, (r.centerx, r.y + 6 + i * lh + (lh // 2 - 1)), (245, 247, 255), anchor="center")
 
     # ------------------------------------------------------------------
     def _draw_hud(self, surf: pygame.Surface) -> None:
@@ -3364,15 +3408,12 @@ class BattleScene:
         mx, my = self.app.input.mouse_pos
 
         # --- ВЕРХНЯЯ БОЛЬШАЯ ПОЛОСА HP СЕРГЕЯ (4800 HP): ---
-        draw_round_panel(surf, (300, 12, 680, 82), fill=(24, 24, 42), border=(255, 108, 138), radius=14, width=3, shadow=True)
-        title = "Сергей (Ведешкин Сергей)"
-        sub_t = f"{self.companion_name} рядом!" + (" (прячется за спиной)" if self.companion_hiding else "")
-        draw_text(surf, fm.get("pixeloid_bold", 20), title, (322, 20), (255, 156, 176))
-        draw_text(surf, fm.get("pixeloid", 15), sub_t, (956, 26), (255, 196, 220), anchor="topright")
-        draw_bar(surf, (322, 50, 636, 24), self.boss_hp / max(1.0, self.boss_max_hp), (240, 66, 98), (54, 26, 40), border=(255, 214, 222), radius=6)
-        draw_text(surf, fm.get("pixeloid_bold", 15), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 54), (255, 255, 255), anchor="center", outline=2)
-        # Фаза босса и режим боя:
-        draw_text(surf, fm.get("pixeloid", 14), f"Фаза {self.boss_phase}/3 · {self.battle_time:.0f}с", (640, 77), (210, 220, 245), anchor="center")
+        draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=(255, 108, 138), radius=14, width=3, shadow=True)
+        draw_text(surf, fm.get("pixeloid_bold", 20), "Сергей", (322, 18), (255, 156, 176))
+        st_phrase = "оглушён!" if self.boss_stun > 0 else f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
+        draw_text(surf, fm.get("pixeloid", 14), st_phrase, (958, 24), (255, 204, 218), anchor="topright")
+        draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), (240, 66, 98), (54, 26, 40), border=(255, 214, 222), radius=6)
+        draw_text(surf, fm.get("pixeloid_bold", 16), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
 
         # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: режим и подсказка управления / пауза ---
         draw_round_panel(surf, (14, 12, 276, 104), fill=(20, 32, 36), border=(120, 220, 150), radius=12, width=2, shadow=True)
@@ -3401,7 +3442,7 @@ class BattleScene:
         else:
             draw_round_panel(surf, (992, 12, 274, 76), fill=(20, 32, 48), border=(110, 195, 255), radius=12, width=2, shadow=True)
             draw_text(surf, fm.get("pixeloid_bold", 14), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
-            draw_text(surf, fm.get("pixeloid", 13), "Прятки за Сергеем: <275px", (1006, 46), (222, 238, 255))
+            draw_text(surf, fm.get("pixeloid", 13), "Аня ПРЯЧЕТСЯ!" if self.companion_hiding else "Прятки за Сергеем: <275px", (1006, 46), (255, 170, 205) if self.companion_hiding else (222, 238, 255))
             draw_text(surf, fm.get("pixeloid", 13), "Аня кидает помидоры!", (1006, 65), (255, 180, 180))
 
         # --- ПРАКТИКА ДРОПОВ подсказка сверху слева под панелью: ---
@@ -3415,10 +3456,10 @@ class BattleScene:
         draw_text(surf, fm.get("pixeloid_bold", 14), "димас ботяра" + (" (ФЕМБОЙ!)" if self.femboy_timer > 0 else ""), (bar_panel.x + 12, bar_panel.y + 7), (255, 196, 240) if self.femboy_timer > 0 else (200, 240, 255))
         # HP 140:
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 30, bar_panel.w - 24, 22), self.player_hp / max(1.0, self.max_player_hp), (92, 226, 112), (44, 34, 42), border=(210, 255, 216), radius=5)
-        draw_text(surf, fm.get("pixeloid_bold", 14), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 32), (255, 255, 255), anchor="center", outline=2)
+        draw_text(surf, fm.get("pixeloid_bold", 14), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 41), (255, 255, 255), anchor="center", outline=1)
         # Мана 100 (+3/с):
-        draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 20), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
-        draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+3/с)", (bar_panel.centerx, bar_panel.y + 62), (255, 255, 255), anchor="center", outline=2)
+        draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 22), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
+        draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+3/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
         draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
         # Маленькие кнопки мини-карт Влада и рулетки — над панелью игрока слева (кликабельны из `_handle_direct_mouse_interactions`):
@@ -3480,15 +3521,15 @@ class BattleScene:
         veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
         veil.fill((12, 14, 28, 176))
         surf.blit(veil, (0, 0))
-        draw_round_panel(surf, (410, 96, 460, 490), fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
+        draw_round_panel(surf, (400, 96, 480, 560), fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
         draw_text(surf, self.app.fonts.get("pixeloid_bold", 28), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
         draw_buttons(surf, self._pause_buttons, self.app)
         # Маленькие кнопки настройки сложности/громкости прямо в паузе:
         draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "Общая громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
-                  (640, 452), (232, 238, 255), anchor="center")
+                  (640, 564), (232, 238, 255), anchor="center")
         if hasattr(self, "_vol_minus_btn"):
             draw_buttons(surf, [self._vol_minus_btn, self._vol_plus_btn], self.app)
-        draw_text(surf, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 540), (195, 210, 245), anchor="center")
+        draw_text(surf, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
 
     def _vol_down_pause(self) -> None:
         self.app.settings.adjust("master_volume", -0.1, 0.0, 1.0)
