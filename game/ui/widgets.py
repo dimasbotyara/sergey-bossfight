@@ -78,6 +78,8 @@ class Button:
             "menu_achievements": "star", "menu_sergey": "character", "menu_cursors": "cursor",
             "menu_endings": "flag_blue", "menu_practice": "music", "menu_stats": "script_text",
             "menu_settings": "settings_gear", "menu_help": "help", "quick_diff": "shield",
+            "menu_tutorial": "book", "tutorial_yes": "accept", "tutorial_no": "delete",
+            "tutorial_exit": "arrow_left", "tutorial_resume": "arrow_play",
         }
         icon_name = icon_map.get(self.id)
         if icon_name:

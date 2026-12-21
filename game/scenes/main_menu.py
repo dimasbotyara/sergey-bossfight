@@ -51,6 +51,11 @@ class MainMenuScene(BaseScene):
         self.esc_to_back = False
         self.rng = random.Random()
         self.difficulty_overlay = None
+        self.tutorial_prompt = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
+        if self.tutorial_prompt:
+            app._tutorial_prompt_seen = True
+        self.tutorial_yes = Button((410, 415, 210, 50), "Да, начать!", self.accept_tutorial, style="primary", button_id="tutorial_yes")
+        self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
         # Кнопки старта боссов (ведут в сюжетное интро с 3 вариантами ответа на Sketchbook!):
         self.play_anya_btn = Button((30, 270, 312, 46), "Играть: Сергей + Аня!", self.start_anya_story,
@@ -68,6 +73,7 @@ class MainMenuScene(BaseScene):
             ("Статистика и рекорды", "stats"),
             ("Настройки и управление", "settings"),
             ("Как играть и правила", "help"),
+            ("Обучение с Сергеем", "tutorial"),
         ]
         self.menu_items = items
         self.grid_buttons: list[Button] = []
@@ -117,8 +123,18 @@ class MainMenuScene(BaseScene):
         """Удобный метод для тестов и кнопок — запускает сюжетный путь выбранного режима."""
         self.app.start_story(mode)
 
+    def accept_tutorial(self) -> None:
+        self.tutorial_prompt = False
+        self.app.start_tutorial()
+
+    def dismiss_tutorial(self) -> None:
+        self.tutorial_prompt = False
+
     def open_section(self, key: str) -> None:
-        self.app.open_section(key)
+        if key == "tutorial":
+            self.app.start_tutorial()
+        else:
+            self.app.open_section(key)
 
     def toggle_difficulty(self) -> None:
         self.difficulty_overlay = DifficultyOverlay(self.app)
@@ -162,6 +178,11 @@ class MainMenuScene(BaseScene):
         self.poke_flash = max(0.0, self.poke_flash - dt * 2.5)
         self.okak_banner_t = max(0.0, self.okak_banner_t - dt)
 
+        if self.tutorial_prompt:
+            handle_buttons([self.tutorial_yes, self.tutorial_no], self.app)
+            if inp.esc_pressed():
+                self.dismiss_tutorial()
+            return
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.update(inp)
             if self.difficulty_overlay.closed:
@@ -278,6 +299,18 @@ class MainMenuScene(BaseScene):
         draw_buttons(surf, self.all_buttons, self.app)
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.draw(surf)
+
+        if self.tutorial_prompt:
+            veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            veil.fill((0, 0, 0, 185))
+            surf.blit(veil, (0, 0))
+            panel = pygame.Rect(340, 230, 600, 260)
+            draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
+            draw_text(surf, fm.current(25, bold=True), "Пройти обучение?", (640, 258), th["text"], anchor="midtop")
+            draw_text_lines(surf, fm.current(17), "Сергей покажет основные приёмы. Здоровье бесконечно, а вернуться к обучению можно из главного меню.",
+                            (380, 315), 520, color=th["muted"], line_height=24, max_lines=3)
+            draw_buttons(surf, [self.tutorial_yes, self.tutorial_no], self.app)
+            return
 
         # Баннер секрета «окакъ» поверх центра (только на время празднования):
         if self.okak_banner_t > 0:

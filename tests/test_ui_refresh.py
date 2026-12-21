@@ -14,6 +14,7 @@ def click(app, pos):
 
 def test_difficulty_modal_from_menu_and_settings(app):
     menu = app.scene
+    menu.dismiss_tutorial()
     click(app, menu.difficulty_btn.rect.center)
     assert menu.difficulty_overlay is not None
     assert app.settings.get('difficulty') == 'normal'

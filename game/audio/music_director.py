@@ -31,6 +31,9 @@ class MusicDirector:
     def __init__(self, settings=None) -> None:
         self.settings = settings
         self.menu_path = asset("mainmenu", "Sketchbook 2024-08-01_EXTENDED.ogg")
+        self.tutorial_path = asset("Sketchbook 2024-02-07.ogg")
+        if not self.tutorial_path.exists():
+            self.tutorial_path = asset("mainmenu", "Sketchbook 2024-02-07.ogg")
         self.anya_path = asset("generated", "audio", "music", "fireflies.ogg")
         self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
 
@@ -49,6 +52,8 @@ class MusicDirector:
     def _track_path(self, track: str) -> Path:
         if track == "menu":
             return self.menu_path
+        if track == "tutorial":
+            return self.tutorial_path if self.tutorial_path.exists() else self.menu_path
         if track == "anya":
             return self.anya_path
         if track == "famsul":
@@ -119,6 +124,10 @@ class MusicDirector:
             self._apply_volume()
             return
         self._do_load_and_play("menu", start_offset=0.0, loops=-1)
+
+    def start_tutorial_music(self) -> None:
+        """Учебный Sketchbook; если файл отсутствует, используем музыку меню."""
+        self._do_load_and_play("tutorial", start_offset=0.0, loops=-1)
 
     def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
         """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""

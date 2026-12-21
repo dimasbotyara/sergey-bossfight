@@ -107,6 +107,7 @@ def test_return_to_main_menu_after_battle_restores_sketchbook(app):
 
 def test_menu_20_pokes_unlocks_poke_20_achievement(app):
     m = app.scene
+    m.dismiss_tutorial()
     for _ in range(20):
         click_pos(app, m.poke_rect.center)
     assert app.profile.stat("menu_sergey_pokes") == 20
@@ -114,6 +115,7 @@ def test_menu_20_pokes_unlocks_poke_20_achievement(app):
 
 
 def test_menu_okak_typing_unlocks_secret_achievement(app):
+    app.scene.dismiss_tutorial()
     seq = [(pygame.KSCAN_O, "о"), (pygame.KSCAN_K, "к"), (pygame.KSCAN_A, "а"), (pygame.KSCAN_K, "к"), (pygame.KSCAN_RIGHTBRACKET, "ъ")]
     for sc, uni in seq:
         app.input.key_presses.append((pygame.K_o, sc, uni))
