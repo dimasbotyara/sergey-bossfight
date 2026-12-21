@@ -42,6 +42,8 @@ class MusicDirector:
         self.loops_done: int = 0
         self.music_lock_until: float = 0.0      # не переключать меню-музыку внутри этого реального тика
         self._last_volume_applied: float = -1.0
+        self.use_audio_clock = False
+        self._audio_start_offset = 0.0
 
     # ------------------------------------------------------------------
     def _track_path(self, track: str) -> Path:
@@ -99,6 +101,7 @@ class MusicDirector:
             return False
         self.current_track = track
         self.song_time = float(start_offset)
+        self._audio_start_offset = float(start_offset) if start_offset >= 1.0 else 0.0
         self.elapsed_playing = 0.0
         self.loops_done = 0
         self.playing = True
@@ -170,7 +173,11 @@ class MusicDirector:
     def update(self, dt: float) -> None:
         self._apply_volume()
         if self.playing and not self.paused:
-            self.song_time += max(0.0, float(dt))
+            pos = pygame.mixer.music.get_pos() if self.use_audio_clock and pygame.mixer.get_init() else -1
+            if pos >= 0:
+                self.song_time = self._audio_start_offset + pos / 1000.0
+            else:
+                self.song_time += max(0.0, float(dt))
             self.elapsed_playing += max(0.0, float(dt))
 
     # --- Информация о дропах и битах для боёвки и тренировки ---

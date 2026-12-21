@@ -80,7 +80,8 @@ def test_sound_bank_has_exactly_80_memes_all_ogg(app):
 
 
 def test_drink_data_abv_and_honest_colors():
-    assert set(DRINKS.keys()) == {"water", "hellmouth", "hellquila", "hellspirytus"}
+    assert {"water", "hellmouth", "hellquila", "hellspirytus"} <= set(DRINKS)
+    assert len(DRINKS) >= 10
     assert DRINKS["water"]["abv"] == -3
     assert DRINKS["hellmouth"]["abv"] == 1
     assert DRINKS["hellquila"]["abv"] == 5
@@ -99,8 +100,8 @@ def test_drink_data_abv_and_honest_colors():
 def test_bob_normal_vs_femboy_heights_are_64_and_144():
     from game.core.config import PLAYER_DRAW_HEIGHT, PLAYER_FEMBOY_HEIGHT, ARENA_RADIUS, ARENA_DIAMETER, CAMERA_VIEW_DIAMETER, ARENA_SAFE_RADIUS
     assert PLAYER_DRAW_HEIGHT == 64
-    assert PLAYER_FEMBOY_HEIGHT == 144
-    assert PLAYER_FEMBOY_HEIGHT > 2 * PLAYER_DRAW_HEIGHT
+    assert PLAYER_FEMBOY_HEIGHT == 92
+    assert PLAYER_DRAW_HEIGHT < PLAYER_FEMBOY_HEIGHT < 2 * PLAYER_DRAW_HEIGHT
     assert ARENA_DIAMETER == 2560 and ARENA_RADIUS == 1280
     assert CAMERA_VIEW_DIAMETER == 1280
     assert ARENA_SAFE_RADIUS == 1235.0

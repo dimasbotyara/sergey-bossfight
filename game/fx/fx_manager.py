@@ -9,6 +9,7 @@ import random
 import pygame
 
 from game.core.utils import clamp, draw_text
+from game.core.config import asset
 
 
 class Spark:
@@ -62,6 +63,12 @@ class Crater:
 class FXManager:
     def __init__(self, settings=None) -> None:
         self.settings = settings
+        self.explosion_frames = []
+        for i in range(1, 9):
+            path = asset("Explosions pack", "explosion-1-a", "Sprites", f"explosion-{i}.png")
+            if path.exists():
+                self.explosion_frames.append(pygame.image.load(str(path)).convert_alpha())
+        self.explosion_sprites = []
         self.sparks: list[Spark] = []
         self.waves: list[Shockwave] = []
         self.dmg_nums: list[DamageNumber] = []
@@ -78,6 +85,7 @@ class FXManager:
         self.hitstop = 0.0
 
     def clear(self, clear_craters: bool = True) -> None:
+        self.explosion_sprites.clear()
         self.sparks.clear()
         self.waves.clear()
         self.dmg_nums.clear()
@@ -120,6 +128,7 @@ class FXManager:
             "mega": [(255, 250, 220), (255, 200, 80), (255, 80, 90), (90, 84, 96)],
         }
         pal = palettes.get(kind, palettes["frag"])
+        self.explosion_sprites.append({"x": x, "y": y, "scale": scale, "life": 0.48, "max_life": 0.48})
         max_r = (95 if kind != "mega" else 170) * scale
         dur = (0.45 if kind != "cluster" else 0.32) * (0.9 + 0.2 * scale)
         self.waves.append(Shockwave(x, y, max_r, dur, pal[0], width=max(3, int(8 * scale))))
@@ -213,6 +222,7 @@ class FXManager:
                 keep_c.append(c)
         self.craters = keep_c
 
+        self.explosion_sprites = [r for r in self.explosion_sprites if self._tick_dict(r, dt)]
         self.rings = [r for r in self.rings if self._tick_dict(r, dt)]
         self.tracers = [t for t in self.tracers if self._tick_dict(t, dt)]
         self.floating_texts = [f for f in self.floating_texts if self._tick_dict(f, dt)]
@@ -238,6 +248,15 @@ class FXManager:
             surf.blit(surf_patch, (int(sx - rr - 3), int(sy - int(rr * 0.65))))
 
     def draw_world(self, surf: pygame.Surface, camera, font_manager) -> None:
+        for ex in self.explosion_sprites:
+            if not self.explosion_frames:
+                break
+            frame = min(len(self.explosion_frames) - 1, int((1 - ex["life"] / ex["max_life"]) * len(self.explosion_frames)))
+            image = self.explosion_frames[frame]
+            size = max(1, int(100 * ex["scale"] * camera.zoom))
+            image = pygame.transform.scale(image, (size, size))
+            pos = camera.world_to_screen_xy(ex["x"], ex["y"])
+            surf.blit(image, image.get_rect(center=pos))
         # Кратеры на земле (под объектами — вызывать draw_ground_fx отдельно до персонажей!)
         for r in self.rings:
             p = r["life"] / r["max_life"]

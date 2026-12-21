@@ -25,6 +25,10 @@ from game.ui.widgets import fit_font, Button, current_theme, draw_buttons, handl
 
 
 class RouletteOverlay:
+    ENTER_DURATION = 0.65
+    EXIT_DURATION = 0.35
+    RESULT_DURATION = 2.0
+
     def __init__(self, app, battle, on_finish=None) -> None:
         self.app = app
         self.battle = battle
@@ -60,9 +64,7 @@ class RouletteOverlay:
                 Button((814, 484, 424, 56), "LOCK IN — ПИТЬ! [Enter]", self.do_lock_in, style="primary", font_size=22, button_id="roulette_lockin"),
             ]
         else:
-            self._buttons = [
-                Button((1024, 500, 228, 50), "Вернуться в бой! [Space]", lambda: self.close("btn"), style="primary", font_size=16, button_id="roulette_close"),
-            ]
+            self._buttons = []
 
     def _apply_live_events(self) -> None:
         evs = self.round.drain_events()
@@ -146,6 +148,9 @@ class RouletteOverlay:
             return True
         self.t += dt
         self.info_timer = max(0.0, self.info_timer - dt)
+        # Пока меню движется, его кликабельные области ещё не на месте.
+        if self.t < self.ENTER_DURATION and not self.round.locked:
+            return False
 
         # Мышь и горячие клавиши: карточки бокалов (156..470) и кнопки (492+) не пересекаются!
         handle_buttons(self._buttons, self.app)
@@ -156,7 +161,8 @@ class RouletteOverlay:
             for i, sc in enumerate((pygame.KSCAN_1, pygame.KSCAN_2, pygame.KSCAN_3)):
                 if inp.scancode_pressed(sc):
                     self.round.select(i)
-                    self.app.sounds.play_synth("ui_hover", volume=0.6, cooldown=0.05)
+                    self.do_lock_in()
+                    break
             if inp.scancode_pressed(pygame.KSCAN_LEFT):
                 self.round.select((self.round.selected - 1) % 3)
             if inp.scancode_pressed(pygame.KSCAN_RIGHT):
@@ -177,11 +183,8 @@ class RouletteOverlay:
                     cx = self._card_centers[i]
                     card_r = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
                     if card_r.collidepoint(mx, my):
-                        if self.round.selected == i:
-                            self.do_lock_in()
-                        else:
-                            self.round.select(i)
-                            self.app.sounds.play_synth("ui_hover", volume=0.65, cooldown=0.05)
+                        self.round.select(i)
+                        self.do_lock_in()
                         handled = True
                         break
                 if not handled:
@@ -200,10 +203,7 @@ class RouletteOverlay:
                     self._build_buttons()
         else:
             self.result_shown_t += dt
-            if self.result_shown_t > 0.55 and (inp.space_pressed() or inp.enter_pressed()):
-                self.close("result_done")
-                return True
-            if self.result_shown_t >= 6.0:
+            if self.result_shown_t >= self.RESULT_DURATION:
                 self.close("auto_done")
                 return True
 
@@ -298,7 +298,28 @@ class RouletteOverlay:
             draw_text(surf, self.app.fonts.current(15, bold=True), "ПУСТО!", (cx, top_y + 44), (255, 215, 110), anchor="center", outline=3)
 
     # ------------------------------------------------------------------
+    def _visual_offset(self, height: int) -> int:
+        if self.round.locked and self.result_shown_t >= self.RESULT_DURATION - self.EXIT_DURATION:
+            p = min(1.0, (self.result_shown_t - (self.RESULT_DURATION - self.EXIT_DURATION)) / self.EXIT_DURATION)
+            return -round(height * p * p)
+        if self.t < self.ENTER_DURATION:
+            p = max(0.0, self.t / self.ENTER_DURATION)
+            # Ease-out-back: лёгкий отскок ниже конечного положения.
+            q = p - 1.0
+            eased = 1.0 + 1.65 * q ** 3 + 0.65 * q ** 2
+            return round(-height * (1.0 - eased))
+        return 0
+
     def draw(self, surf: pygame.Surface) -> None:
+        offset = self._visual_offset(surf.get_height())
+        if offset == 0:
+            self._draw_content(surf)
+        else:
+            layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            self._draw_content(layer)
+            surf.blit(layer, (0, offset))
+
+    def _draw_content(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         sw, sh = surf.get_width(), surf.get_height()
         mx, my = self.app.input.mouse_pos
@@ -314,7 +335,7 @@ class RouletteOverlay:
         draw_text(surf, self.app.fonts.current(14), "Ты пьёшь ОДНУ выбранную рюмку, Фам Суль выпивает ОСТАЛЬНЫЕ ДВЕ в свою шкалу 0..40!", (bar_header.x + 24, 52), (236, 224, 255))
         t_col = (120, 245, 150) if self.round.time_left > 10 else (255, 92, 92)
         draw_text(surf, self.app.fonts.current(22, bold=True), f"Таймер: {max(0, int(math.ceil(self.round.time_left)))}с", (bar_header.right - 22, 18), t_col, anchor="topright")
-        draw_text(surf, self.app.fonts.current(13), "1/2/3 — выбрать · C — Change · Enter — Lock In · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
+        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · C — перемешать · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
 
         # Левая боковая панель шкал (без ABV — ABV только в самом низу экрана!):
         left_panel = pygame.Rect(14, 88, 248, 486)
@@ -372,7 +393,7 @@ class RouletteOverlay:
             slot_box = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
 
             tag_col = (255, 230, 120) if sel else (220, 205, 235)
-            tag = f"Рюмка №{i + 1}" + (" — ВЫБРАНА!" if sel and not self.round.locked else (" — ТВОЯ РЮМКА" if sel else "  (клик — выбрать)"))
+            tag = f"Рюмка №{i + 1}" + (" — ВЫБРАНА!" if sel and not self.round.locked else (" — ТВОЯ РЮМКА" if sel else "  (клик — пить)"))
             draw_text(surf, self.app.fonts.current(15, bold=True), tag, (cx, slot_box.y + 7), tag_col, anchor="center")
 
             if i in self.round.revealed_abv:
@@ -463,31 +484,20 @@ class RouletteOverlay:
         # ЕДИНСТВЕННАЯ справка ABV — строго В САМОМ НИЗУ оверлея, одной широкой строкой:
         ref_bar = pygame.Rect(16, 670, sw - 32, 44)
         draw_round_panel(surf, ref_bar, fill=(26, 20, 42), border=(176, 140, 220), radius=10, width=2, shadow=True)
-        ref_title = "СПРАВКА БАРА (крепость):"
-        ref_tf = self.app.fonts.current(14, bold=True)
-        draw_text(surf, ref_tf, ref_title, (ref_bar.x + 16, ref_bar.y + 13), (255, 224, 140))
-        title_w = ref_tf.size(ref_title)[0]
-        sx_font = self.app.fonts.current(16, bold=True)
-        items_info = []
-        for did in REFERENCE_DRINKS:
+        # Две строки по пять позиций: все напитки и их честные цвета видны сразу.
+        cols = 5
+        cell_w = (ref_bar.w - 20) // cols
+        for i, did in enumerate(REFERENCE_DRINKS):
             d = DRINKS[did]
-            abv_label = f"{d['abv']}"
-            lbl_txt = f"{d['name']}: {abv_label} ABV"
-            items_info.append((d, lbl_txt, 26 + sx_font.size(lbl_txt)[0]))
-        # Чистый зазор после «(крепость):» и равные интервалы между всеми 4 пунктами внутри ref_bar:
-        block_x0 = ref_bar.x + 16 + title_w + 28
-        avail_w = (ref_bar.right - 16) - block_x0
-        sum_items = sum(it[2] for it in items_info)
-        gap = max(12.0, (avail_w - sum_items) / max(1, len(items_info) - 1))
-        x_cur = block_x0 + max(0.0, (avail_w - (sum_items + gap * (len(items_info) - 1))) / 2.0)
-        for d, lbl_txt, iw in items_info:
-            cx_dot = int(round(x_cur)) + 10
-            pygame.draw.circle(surf, d["liquid"], (cx_dot, ref_bar.y + 22), 9)
-            pygame.draw.circle(surf, d["rim"], (cx_dot, ref_bar.y + 22), 9, width=2)
-            draw_text(surf, sx_font, lbl_txt, (int(round(x_cur)) + 26, ref_bar.y + 12), (240, 244, 255))
-            x_cur += iw + gap
+            x = ref_bar.x + 10 + (i % cols) * cell_w
+            y = ref_bar.y + 2 + (i // cols) * 20
+            pygame.draw.circle(surf, d["liquid"], (x + 6, y + 9), 6)
+            pygame.draw.circle(surf, d["rim"], (x + 6, y + 9), 6, 1)
+            label = f"{d['name']}: {d['abv']} ABV"
+            draw_text(surf, fit_font(self.app.fonts, label, 12, cell_w - 22, bold=True),
+                      label, (x + 17, y + 2), (240, 244, 255))
 
         draw_buttons(surf, self._buttons, self.app)
         if not self.round.locked:
-            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выбрать, повторный клик по выбранной — Lock In. Внизу экрана — памятка крепостей баров!",
+            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить. Стрелки и Enter тоже работают; внизу — памятка крепости!",
                       (counter_r.centerx, 561), (248, 240, 255), anchor="center")

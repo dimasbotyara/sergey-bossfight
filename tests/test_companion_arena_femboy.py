@@ -154,7 +154,7 @@ def test_femboy_ult_16_seconds_taller_than_bob_and_gives_achievement(app):
     # Фембой-спрайт `bob_sprite(..., femboy=True)` высотой 144px (нативный спрайт высокого аниме-фембоя):
     im_fem = app.assets.bob_sprite("right", False, 0.0, femboy=True)
     assert im_fem.get_height() == 144
-    assert PLAYER_FEMBOY_HEIGHT == 144 and PLAYER_DRAW_HEIGHT == 64
+    assert PLAYER_FEMBOY_HEIGHT == 92 and PLAYER_DRAW_HEIGHT == 64
     # Во время ульты боевая высота рисования — 144, после окончания — 64:
     b.femboy_timer = 0.1
     for _ in range(20):

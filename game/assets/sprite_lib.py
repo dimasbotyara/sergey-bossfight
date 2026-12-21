@@ -306,6 +306,7 @@ class AssetLibrary:
         self.tree_surf: pygame.Surface | None = None
         self.bush_surf: pygame.Surface | None = None
         self.potion_surf: pygame.Surface | None = None
+        self.health_potion_surf: pygame.Surface | None = None
 
         self.ships: dict[int, pygame.Surface] = {}
         self.ships_rot_cache: dict[tuple[int, int, float], pygame.Surface] = {}
@@ -325,6 +326,10 @@ class AssetLibrary:
         self._load_bob()
         self._load_femboy()
         self._load_sergey_and_friends()
+        self._sergey_cut = dict(self.sergey)
+        self._sergey_big_cut = dict(self.sergey_big)
+        self._sergey_cut_eyes = dict(self.eye_rel_in_img)
+        self._sergey_background = None
         self._load_emotes()
         self._load_cursors()
         self._load_farm()
@@ -681,6 +686,37 @@ class AssetLibrary:
         sc = max_side / max(1, max(surf.get_width(), surf.get_height()))
         return max(8, int(round(surf.get_width() * sc))), max(8, int(round(surf.get_height() * sc)))
 
+    def set_sergey_background(self, enabled: bool) -> None:
+        """Toggle the reversible experiment: full original photos or cut-out sprites."""
+        if enabled:
+            if self._sergey_background is None and getattr(AssetLibrary, "_full_photo_cache", None) is not None:
+                self._sergey_background = AssetLibrary._full_photo_cache
+            if self._sergey_background is None:
+                normal, big = {}, {}
+                for stem in SERGEY_ALL_17_STEMS:
+                    path = asset("sergey", stem + ".jpg")
+                    if not path.exists():
+                        continue
+                    src = _safe_load(path, alpha=False)
+                    for dest, height in ((normal, self.SERGEY_BATTLE_H), (big, 300)):
+                        width = max(1, round(src.get_width() * height / src.get_height()))
+                        dest[stem] = scale_smooth(src, width, height)
+                self._sergey_background = (normal, big)
+                AssetLibrary._full_photo_cache = self._sergey_background
+            normal, big = self._sergey_background
+            self.sergey = {**self._sergey_cut, **normal}
+            self.sergey_big = {**self._sergey_big_cut, **big}
+            self.eye_rel_in_img = dict(self._sergey_cut_eyes)
+            # Eye centres measured in the uncut original JPEGs, not in the cut-out.
+            self.eye_rel_in_img.update({
+                "lasers": ((310 / 672, 617 / 1536), (382 / 672, 617 / 1536)),
+                "lasers2": ((246 / 560, 468 / 1280), (310 / 560, 468 / 1280)),
+            })
+        else:
+            self.sergey = dict(self._sergey_cut)
+            self.sergey_big = dict(self._sergey_big_cut)
+            self.eye_rel_in_img = dict(self._sergey_cut_eyes)
+
     def sergey_eye_positions(self, stem: str, img_rect: pygame.Rect) -> list[tuple[float, float]]:
         """Возвращает координаты двух глаз на экране для ТОГО прямоугольника кадра, который реально рисуется!
 
@@ -750,7 +786,7 @@ class AssetLibrary:
 
     def famsul_battle_surface(self, t: float) -> pygame.Surface:
         """Стоящая чистая фигура Фам Суль на арене (дышит/покачивается, рисуется по `midbottom` ног)."""
-        base = self._make_famsul_standing_cutout()
+        base = self.famsul_sprite_frame(t)
         sc = 1.0 + 0.014 * math.sin(t * 3.2)
         w = max(1, int(round(base.get_width() * sc)))
         h = max(1, int(round(base.get_height() * sc)))
@@ -876,9 +912,25 @@ class AssetLibrary:
         pygame.draw.rect(pot, (70, 32, 22), (8, 7, 10, 3))
         pygame.draw.rect(pot, (74, 188, 255), (4, 12, 18, 18), border_radius=6)
         pygame.draw.circle(pot, (74, 188, 255), (13, 20), 10)
-        pygame.draw.circle(pot, (210, 248, 255), (10, 17), 4)
+        pygame.draw.rect(pot, (25, 112, 204), (7, 23, 12, 5), border_radius=2)
+        pygame.draw.rect(pot, (136, 229, 255), (7, 14, 3, 9), border_radius=1)
+        pygame.draw.rect(pot, (220, 250, 255), (9, 15, 3, 3))
+        pygame.draw.rect(pot, (118, 79, 48), (10, 3, 6, 2))
         pygame.draw.rect(pot, (230, 240, 255), (5, 12, 16, 17), width=2, border_radius=6)
         self.potion_surf = pot
+        health = pot.copy()
+        colors = {(74, 188, 255): (239, 76, 102), (25, 112, 204): (172, 36, 67),
+                  (136, 229, 255): (255, 166, 180)}
+        for x in range(health.get_width()):
+            for y in range(health.get_height()):
+                pixel = health.get_at((x, y))
+                rgb = colors.get((pixel.r, pixel.g, pixel.b))
+                if rgb is not None and pixel.a:
+                    health.set_at((x, y), (*rgb, pixel.a))
+        # Белый крест явно отличает лечебное зелье от маны.
+        pygame.draw.rect(health, (255, 242, 239, 255), (11, 20, 4, 7))
+        pygame.draw.rect(health, (255, 242, 239, 255), (9, 22, 8, 3))
+        self.health_potion_surf = health
 
     def decor(self, tile_id: int) -> pygame.Surface:
         return self.farm_tiles.get(tile_id) or self.grass_base

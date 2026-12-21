@@ -7,7 +7,7 @@ from typing import Callable
 
 import pygame
 
-from game.core.config import UI_THEMES
+from game.core.config import UI_THEMES, asset
 from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, wrap_text
 
 
@@ -72,8 +72,24 @@ class Button:
         border = th["border"] if hovered else (tuple(min(255, c + 26) for c in base) if self.style == "normal" else (255, 255, 255))
         draw_round_panel(surf, self.rect, fill, border=border, radius=10, width=2, shadow=True)
         text_col = (22, 24, 38) if self.style in ("primary", "accent") else th["text"]
-        f = fit_font(app.fonts, self.text, self.font_size, self.rect.w - 18, bold=self.style in ("primary", "accent"))
-        draw_text(surf, f, self.text, self.rect.center, text_col, anchor="center")
+        text_lower = self.text.lower()
+        icon_name = ("settings_gear" if "настрой" in text_lower else
+                     "heart" if "здоров" in text_lower else
+                     "sword" if "играть" in text_lower or "бой" in text_lower else
+                     "main_menu" if "меню" in text_lower else "accept")
+        if not hasattr(Button, "_icons"):
+            Button._icons = {}
+        if icon_name not in Button._icons:
+            path = asset("rpgiab_icon_pack_v1.3", "16x16", icon_name + ".png")
+            Button._icons[icon_name] = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
+        icon = Button._icons[icon_name]
+        icon_px = min(16, max(5, self.rect.h - 6), max(5, self.rect.w // 4))
+        gap = icon_px + 6
+        if icon is not None:
+            img = icon if icon_px == 16 else pygame.transform.scale(icon, (icon_px, icon_px))
+            surf.blit(img, img.get_rect(midleft=(self.rect.x + 3, self.rect.centery)))
+        f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 6), bold=self.style in ("primary", "accent"))
+        draw_text(surf, f, self.text, (self.rect.centerx + gap // 2, self.rect.centery), text_col, anchor="center")
 
 
 def draw_buttons(surf: pygame.Surface, buttons: list[Button], app) -> None:

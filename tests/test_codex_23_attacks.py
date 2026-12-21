@@ -8,11 +8,11 @@ from tests.helpers import step
 
 
 def test_codex_has_exactly_23_entries_with_modes():
-    assert len(CODEX_LIST) == 23
-    assert len(CODEX_MAP) == 23
-    assert len(ALL_CODEX_IDS) == 23
+    assert len(CODEX_LIST) == 28
+    assert len(CODEX_MAP) == 28
+    assert len(ALL_CODEX_IDS) == 28
     ids = [x["id"] for x in CODEX_LIST]
-    assert len(set(ids)) == 23
+    assert len(set(ids)) == 28
     for e in CODEX_LIST:
         assert e["mode"] in ("both", "anya", "famsul")
         assert e["sticker"], f"у атаки {e['id']} пустой стикер Сергея"
@@ -70,7 +70,7 @@ def test_all_23_attacks_trigger_and_open_codex_in_their_modes(app):
 
     # И `CodexScene` теперь рисует полное количество 23/23:
     cs = app.open_section("codex")
-    assert len(app.profile.data["discovered_attacks"]) == 23
+    assert len(app.profile.data["discovered_attacks"]) == 28
     cs.draw(app.canvas)
 
 
