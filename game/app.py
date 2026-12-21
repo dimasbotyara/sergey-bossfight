@@ -105,6 +105,7 @@ class App:
         self.scene_stack: list = []
         self.video_overlay: VideoOverlay | None = None
         self.last_battle = None
+        self._tutorial_prompt_seen = False
 
         if initial_scene is not None:
             if initial_scene == "menu":
@@ -157,6 +158,12 @@ class App:
     def return_to_main_menu(self):
         """Синоним `go_main_menu()` — этот метод вызывают `BattleScene` (пауза/победа) и `EndingScene`."""
         return self.go_main_menu()
+
+    def start_tutorial(self):
+        from game.game.tutorial import TutorialScene
+        tutorial = TutorialScene(self)
+        self.set_scene(tutorial)
+        return tutorial
 
     def start_story(self, mode: str):
         """Сюжетный путь из меню: интро на Sketchbook с выбором 1 из 3 ответов → бой выбранного босса."""
