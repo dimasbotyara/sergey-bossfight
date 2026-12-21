@@ -44,7 +44,7 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "vortex_67",
 )
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_bee_swarm", "anya_carrot_mines", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -103,6 +103,8 @@ CODEX_LIST: list[dict] = [
          sticker="chill2", mode="both", mode_label="Оба режима", emote="hug"),
     dict(id="anya_tomatoes", title="Томатный артиллерист — Аня", hint="Аня приплясывает рядом с Сергеем и швыряет помидоры наугад вокруг тебя — смотри на красные круги посадки помидоров.",
          sticker="areyouserious", mode=MODE_ANYA, mode_label="Только с Аней", emote="pissedoff"),
+    dict(id="anya_bee_swarm", title="Анин пчелиный рой", hint="Аня выпускает веер садовых пчёл, которые медленно подруливают за тобой. Не беги по прямой: резко смени направление или отбей рой парированием [R]. Только бой с Аней.", sticker="shocked", mode=MODE_ANYA, mode_label="Только с Аней", emote="smilingwithsweat"),
+    dict(id="anya_carrot_mines", title="Морковная засада", hint="На земле вспыхивают оранжевые отметки: через миг из них выскакивают морковки! Уходи с оранжевых кругов до всхода. Только бой с Аней.", sticker="areyouserious", mode=MODE_ANYA, mode_label="Только с Аней", emote="wink"),
     dict(id="famsul_heads", title="Головокружительный спин-шот", hint="Фам Суль запускает вращающиеся головы листа! Они летят цепочками и веером — их можно отбить парированием [R].",
          sticker="tryingnottolaugh", mode=MODE_FAMSUL, mode_label="Только с Фам Суль", emote="drunk"),
     dict(id="shot_roulette_drink", title="Шот-рулетка богини", hint="В бою с Фам Суль (по таймеру или по клавише [B]) вызывается барный раунд! Вода −3 снижает твой хмель, а две крепкие рюмки налетают на шкалу Фам Суль до переполнения 40/40 — и перегар бьёт ТОЛЬКО Сергея!",

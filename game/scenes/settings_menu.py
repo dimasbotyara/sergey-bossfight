@@ -25,7 +25,13 @@ ACTION_LABELS = [
     ("ult", "Фембой-ульта"),
 ]
 
-TAB_NAMES = ["Звук", "Управление (ЦФЫВ!)", "Геймплей и субтитры", "Тема и шрифт"]
+TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема и шрифт"]
+DISPLAY_MODE_LABELS = {
+    "windowed": "Оконный",
+    "fullscreen": "На весь экран",
+    "borderless": "Оконный без рамки",
+}
+FPS_OPTIONS = (30, 45, 60, 75, 90, 120, 144, 165, 240, 0)
 
 
 class SettingsScene(BaseScene):
@@ -46,7 +52,7 @@ class SettingsScene(BaseScene):
         self._vol_buttons: dict[str, list[Button]] = {}
 
         for i, nm in enumerate(TAB_NAMES):
-            btn = Button((186 + i * 268, 78, 258, 44), nm, self._make_tab_cb(i), style="normal", font_size=16,
+            btn = Button((186 + i * 211, 78, 204, 44), nm, self._make_tab_cb(i), style="normal", font_size=15,
                          button_id=f"set_tab_{i}")
             self.tab_buttons.append(btn)
         self.back_btn.rect = pygame.Rect(18, 78, 158, 44)
@@ -137,6 +143,28 @@ class SettingsScene(BaseScene):
             self.body_buttons.extend([b_sub, b_tik])
 
         elif self.tab == 3:
+            # Выбор режима окна (разрешение холста игры при этом остаётся 1280×720):
+            for i, mode in enumerate(("windowed", "fullscreen", "borderless")):
+                self.body_buttons.append(Button(
+                    (36 + i * 408, 166, 392, 56), DISPLAY_MODE_LABELS[mode],
+                    self._display_mode_cb(mode), style="normal", font_size=17,
+                    button_id=f"graphics_mode_{mode}"))
+            self.body_buttons.extend([
+                Button((824, 256, 52, 44), "◀", self._resolution_cycle_cb(-1), style="dark", font_size=20,
+                       button_id="graphics_resolution_prev"),
+                Button((1110, 256, 52, 44), "▶", self._resolution_cycle_cb(1), style="dark", font_size=20,
+                       button_id="graphics_resolution_next"),
+                Button((824, 346, 52, 44), "−", self._fps_cycle_cb(-1), style="dark", font_size=21,
+                       button_id="graphics_fps_prev"),
+                Button((1110, 346, 52, 44), "+", self._fps_cycle_cb(1), style="dark", font_size=21,
+                       button_id="graphics_fps_next"),
+                Button((842, 435, 368, 46), "", self._simple_toggle_cb("smooth_scaling"), style="normal", font_size=16,
+                       button_id="graphics_smooth_scaling"),
+                Button((842, 525, 368, 46), "", self._simple_toggle_cb("show_fps"), style="normal", font_size=16,
+                       button_id="graphics_show_fps"),
+            ])
+
+        elif self.tab == 4:
             # 4 цветовые темы интерфейса:
             for i, tid in enumerate(list(UI_THEMES.keys())):
                 b = Button((34 + i * 304, 156, 292, 54), UI_THEMES[tid]["name"], self._theme_cb(tid), style="normal",
@@ -147,13 +175,84 @@ class SettingsScene(BaseScene):
                 b = Button((34 + i * 405, 260, 390, 54), FONT_OPTIONS[fid]["name"], self._font_cb(fid), style="normal",
                            font_size=17, button_id=f"font_{fid}")
                 self.body_buttons.append(b)
-            # Дополнительные переключатели внизу:
+            # Настройки указателя мыши остаются рядом с темами:
             self.body_buttons.append(Button((34, 440, 390, 50), "", self._simple_toggle_cb("custom_cursor"), style="dark",
                                             font_size=16, button_id="tg_custom_cursor"))
-            self.body_buttons.append(Button((446, 440, 390, 50), "", self._simple_toggle_cb("show_fps"), style="dark",
-                                            font_size=16, button_id="tg_show_fps"))
-            self.body_buttons.append(Button((858, 440, 386, 50), "Масштаб курсора 1.0× → 1.5×", self._cursor_scale_cb, style="dark",
+            self.body_buttons.append(Button((446, 440, 390, 50), "Масштаб курсора 1.0× → 1.5×", self._cursor_scale_cb, style="dark",
                                             font_size=16, button_id="tg_cursor_scale"))
+
+    def _available_resolutions(self) -> list[tuple[int, int]]:
+        """Обычные размеры + разрешения монитора SDL; текущий custom size тоже не теряется."""
+        values = {(960, 540), (1280, 720), (1366, 768), (1600, 900), (1920, 1080), (2560, 1440)}
+        try:
+            sizes = pygame.display.get_desktop_sizes()
+            for w, h in sizes:
+                if 800 <= int(w) <= 7680 and 450 <= int(h) <= 4320:
+                    values.add((int(w), int(h)))
+        except (AttributeError, pygame.error, TypeError, ValueError):
+            pass
+        try:
+            modes = pygame.display.list_modes()
+            if isinstance(modes, (list, tuple)):
+                for w, h in modes:
+                    if 800 <= int(w) <= 7680 and 450 <= int(h) <= 4320:
+                        values.add((int(w), int(h)))
+        except (pygame.error, TypeError, ValueError):
+            pass
+        raw = self.app.settings.get("resolution", [1280, 720])
+        try:
+            values.add((int(raw[0]), int(raw[1])))
+        except (TypeError, ValueError, IndexError):
+            values.add((1280, 720))
+        return sorted(values, key=lambda wh: (wh[0] * wh[1], wh[0], wh[1]))
+
+    def _display_mode_cb(self, mode: str):
+        def _run():
+            self.app.settings.data["display_mode"] = mode
+            self.app.settings.data["fullscreen"] = mode == "fullscreen"
+            if self.app.apply_display_settings():
+                self.app.settings.save()
+                self._flash(f"Режим экрана: {DISPLAY_MODE_LABELS[mode]}")
+                self.app.sounds.play_synth("ui_toggle", volume=0.85)
+            else:
+                self._flash("Не получилось переключить экран — оставил прежнее окно.")
+        return _run
+
+    def _resolution_cycle_cb(self, direction: int):
+        def _run():
+            options = self._available_resolutions()
+            raw = self.app.settings.get("resolution", [1280, 720])
+            try:
+                cur = (int(raw[0]), int(raw[1]))
+            except (TypeError, ValueError, IndexError):
+                cur = (1280, 720)
+            try:
+                idx = options.index(cur)
+            except ValueError:
+                idx = 0
+            nxt = options[(idx + direction) % len(options)]
+            self.app.settings.set("resolution", list(nxt))
+            mode = self.app.settings.get("display_mode", "windowed")
+            if mode != "borderless" and not self.app.apply_display_settings():
+                self._flash("Не удалось применить разрешение — попробуй другое.")
+            else:
+                self._flash(f"Разрешение окна: {nxt[0]}×{nxt[1]}")
+            self.app.sounds.play_synth("ui_toggle", volume=0.8)
+        return _run
+
+    def _fps_cycle_cb(self, direction: int):
+        def _run():
+            cur = int(self.app.settings.get("fps_limit", 60))
+            try:
+                idx = FPS_OPTIONS.index(cur)
+            except ValueError:
+                idx = FPS_OPTIONS.index(60)
+            nxt = FPS_OPTIONS[(idx + direction) % len(FPS_OPTIONS)]
+            self.app.settings.set("fps_limit", nxt)
+            label = "без лимита" if nxt == 0 else f"{nxt} FPS"
+            self._flash(f"Ограничение частоты кадров: {label}")
+            self.app.sounds.play_synth("ui_toggle", volume=0.8)
+        return _run
 
     def _open_difficulty(self):
         self.difficulty_overlay = DifficultyOverlay(self.app)
@@ -355,6 +454,8 @@ class SettingsScene(BaseScene):
             self._draw_controls_tab(surf, th, fm)
         elif self.tab == 2:
             self._draw_gameplay_tab(surf, th, fm)
+        elif self.tab == 3:
+            self._draw_graphics_tab(surf, th, fm)
         else:
             self._draw_theme_tab(surf, th, fm)
 
@@ -366,6 +467,8 @@ class SettingsScene(BaseScene):
             # Для вкладки «Управление» плашка не перекрывает нижние действия — рисуем в справа-внизу свободном окне или сверху под табами:
             if self.tab == 1:
                 nr = pygame.Rect(786, 584, 458, 84)
+            elif self.tab == 3:
+                nr = pygame.Rect(176, 650, 1080, 52)
             draw_round_panel(surf, nr, fill=th["panel"], border=(255, 216, 110), radius=12, width=2, shadow=True)
             draw_text_lines(surf, fm.current(14), self.notice_msg, (nr.x + 12, nr.y + 10), nr.w - 24,
                             color=(255, 246, 210), line_height=20, max_lines=3)
@@ -452,6 +555,58 @@ class SettingsScene(BaseScene):
         draw_text_lines(surf, fm.current(14), "Заметь: в мега-дропе DEMON'S-SHOT с 108.57 до ~123.5 секунды субтитры ВЫКЛЮЧАЮТСЯ полностью — это канонный инструментальный проигрыш!",
                        (44, 620), 1180, color=(255, 216, 240), line_height=20, max_lines=2)
 
+    def _draw_graphics_tab(self, surf, th, fm) -> None:
+        mode = self.app.settings.get("display_mode", "windowed")
+        draw_text(surf, fm.current(17, bold=True), "Режим отображения", (36, 137), (255, 214, 124))
+        for b in self.body_buttons:
+            if b.id.startswith("graphics_mode_"):
+                b.style = "primary" if b.id == f"graphics_mode_{mode}" else "normal"
+
+        # Разрешение применяется к оконному и полноэкранному режимам; borderless всегда берёт desktop.
+        draw_round_panel(surf, (32, 236, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
+        draw_text(surf, fm.current(18, bold=True), "Разрешение окна / fullscreen", (54, 252), th["text"])
+        raw = self.app.settings.get("resolution", [1280, 720])
+        try:
+            rw, rh = int(raw[0]), int(raw[1])
+        except (TypeError, ValueError, IndexError):
+            rw, rh = 1280, 720
+        draw_text(surf, fm.current(13), "Выбранный размер сохранится и для следующего запуска.", (54, 280), th["muted"])
+        draw_text(surf, fm.current(18, bold=True), f"{rw} × {rh}", (970, 279), th["text"], anchor="center")
+        for bid in ("graphics_resolution_prev", "graphics_resolution_next"):
+            btn = next((b for b in self.body_buttons if b.id == bid), None)
+            if btn is not None:
+                btn.style = "dark"
+
+        draw_round_panel(surf, (32, 326, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
+        draw_text(surf, fm.current(18, bold=True), "Ограничение FPS", (54, 342), th["text"])
+        draw_text(surf, fm.current(13), "0 — без лимита; частота измеряется по реальному циклу кадров.", (54, 370), th["muted"])
+        cap = int(self.app.settings.get("fps_limit", 60))
+        draw_text(surf, fm.current(18, bold=True), "Без лимита" if cap == 0 else f"{cap} FPS",
+                  (970, 369), th["text"], anchor="center")
+
+        draw_round_panel(surf, (32, 416, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
+        draw_text(surf, fm.current(18, bold=True), "Фильтр масштабирования", (54, 432), th["text"])
+        draw_text(surf, fm.current(13), "Пиксельное — чётче; плавное — мягче на больших разрешениях.", (54, 460), th["muted"])
+        smooth = bool(self.app.settings.get("smooth_scaling", False))
+        for b in self.body_buttons:
+            if b.id == "graphics_smooth_scaling":
+                b.text = f"Сглаживание: {'ВКЛ' if smooth else 'ВЫКЛ'}"
+                b.style = "primary" if smooth else "normal"
+            elif b.id == "graphics_show_fps":
+                show = bool(self.app.settings.get("show_fps", False))
+                b.text = f"Счётчик FPS: {'ВКЛ' if show else 'ВЫКЛ'}"
+                b.style = "primary" if show else "normal"
+
+        draw_round_panel(surf, (32, 506, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
+        draw_text(surf, fm.current(18, bold=True), "Счётчик производительности", (54, 522), th["text"])
+        draw_text(surf, fm.current(13), "FPS рисуется поверх игры и меню; лимит кадров настраивается выше.", (54, 550), th["muted"])
+
+        desktop = self.app._desktop_size(fallback=self.app.screen.get_size())
+        note = (f"Без рамки использует размер рабочего стола: {desktop[0]}×{desktop[1]}. "
+                "F11 переключает оконный / fullscreen; кнопки применяются сразу.")
+        draw_text_lines(surf, fm.current(13), note, (44, 607), 1180, color=(200, 224, 255), line_height=19, max_lines=2)
+        draw_buttons(surf, self.body_buttons, self.app)
+
     def _draw_theme_tab(self, surf, th, fm) -> None:
         draw_text(surf, fit_font(fm, "Цветовая тема меню и панелей:", 14, 700, bold=True), "Цветовая тема меню и панелей:", (34, 130), (255, 214, 124))
         draw_text(surf, fit_font(fm, "Шрифт интерфейса (у всех есть русские буквы!):", 14, 800, bold=True), "Шрифт интерфейса (у всех есть русские буквы!):", (34, 230), (255, 214, 124))
@@ -466,7 +621,6 @@ class SettingsScene(BaseScene):
         # Сначала обновляем подписи ВСЕХ кнопок, а потом рисуем их ОДИН раз (никаких двойных наложенных текстов на кнопках!):
         labels_map = {
             "tg_custom_cursor": f"Курсор из пака (220 шт.): {'ДА' if self.app.settings.get('custom_cursor') else 'НЕТ (системный)'}",
-            "tg_show_fps": f"Показывать FPS: {'ДА' if self.app.settings.get('show_fps') else 'НЕТ'}",
             "tg_cursor_scale": f"Масштаб курсора: ×{self.app.settings.get('cursor_scale', 1.0):.2f}",
         }
         for b in self.body_buttons:

@@ -25,8 +25,12 @@ DEFAULT_SETTINGS: dict = {
     "ui_scale": 1.0,
     "show_subtitles": True,
     "subtitle_size": 1.0,
-    # Экран
-    "fullscreen": False,
+    # Экран и графика (холст остаётся 1280×720, окно масштабирует его с сохранением пропорций):
+    "display_mode": "windowed",       # windowed | fullscreen | borderless
+    "resolution": [1280, 720],        # размер окна / выбранное разрешение fullscreen
+    "fullscreen": False,              # обратная совместимость со старыми settings.json
+    "fps_limit": 60,                  # 0 — без лимита; отдельно от оверлея show_fps
+    "smooth_scaling": False,          # сглаживание при масштабировании canvas
     "show_fps": False,
     "vsync": False,
     # Доступность и эффекты
@@ -77,10 +81,12 @@ class SettingsManager:
 
     def load(self) -> None:
         merged = copy.deepcopy(DEFAULT_SETTINGS)
+        display_mode_was_saved = False
         try:
             if self.path.exists():
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
+                    display_mode_was_saved = "display_mode" in raw
                     for k, v in raw.items():
                         if k == "bindings" and isinstance(v, dict):
                             base = make_default_bindings()
@@ -116,6 +122,31 @@ class SettingsManager:
         merged["cursor_scale"] = max(0.75, min(2.0, float(merged.get("cursor_scale", 1.0))))
         merged["subtitle_size"] = max(0.75, min(1.4, float(merged.get("subtitle_size", 1.0))))
         merged["ui_scale"] = max(0.85, min(1.25, float(merged.get("ui_scale", 1.0))))
+        # Миграция старого переключателя fullscreen и проверка новых графических значений:
+        if not display_mode_was_saved:
+            merged["display_mode"] = "fullscreen" if bool(merged.get("fullscreen", False)) else "windowed"
+        if merged.get("display_mode") not in ("windowed", "fullscreen", "borderless"):
+            merged["display_mode"] = "windowed"
+        merged["fullscreen"] = merged["display_mode"] == "fullscreen"
+        raw_resolution = merged.get("resolution", [1280, 720])
+        if isinstance(raw_resolution, str):
+            try:
+                raw_resolution = [int(p.strip()) for p in raw_resolution.lower().replace("×", "x").split("x", 1)]
+            except (ValueError, TypeError):
+                raw_resolution = [1280, 720]
+        if not isinstance(raw_resolution, (list, tuple)) or len(raw_resolution) != 2:
+            raw_resolution = [1280, 720]
+        try:
+            rw, rh = int(raw_resolution[0]), int(raw_resolution[1])
+        except (TypeError, ValueError, OverflowError):
+            rw, rh = 1280, 720
+        merged["resolution"] = [max(640, min(7680, rw)), max(360, min(4320, rh))]
+        try:
+            fps_limit = int(merged.get("fps_limit", 60))
+        except (TypeError, ValueError, OverflowError):
+            fps_limit = 60
+        merged["fps_limit"] = 0 if fps_limit == 0 else max(15, min(360, fps_limit))
+        merged["smooth_scaling"] = bool(merged.get("smooth_scaling", False))
         if merged.get("font_id") not in FONT_OPTIONS:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:
@@ -172,7 +203,7 @@ class SettingsManager:
             "audio": (
                 "master_volume", "music_volume", "sfx_volume", "meme_volume", "ui_volume", "video_volume",
             ),
-            "video": ("fullscreen", "show_fps", "screen_shake", "reduce_flashes"),
+            "video": ("display_mode", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "screen_shake", "reduce_flashes"),
             "font": ("font_id", "ui_scale", "show_subtitles", "subtitle_size"),
             "cursor": ("custom_cursor", "cursor_menu_id", "cursor_crosshair_id", "cursor_scale", "cursor_trail"),
             "fx": ("drop_fx_intensity", "show_damage_numbers", "emote_density"),

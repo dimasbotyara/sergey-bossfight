@@ -66,16 +66,41 @@ class App:
             pass
         pygame.font.init()
 
-        # Окно и холст:
-        sz = screen_size or (CANVAS_W, CANVAS_H)
-        flags = 0
+        # Настройки читаем ДО создания окна, чтобы сохранённый режим/размер применялись при запуске:
+        self.settings = SettingsManager(path=self.data_dir / "settings.json" if data_dir is not None else None)
+
+        # Окно и холст: логика/интерфейс живут на фиксированном canvas 1280×720,
+        # а эта поверхность получает оконный/полноэкранный размер из графических настроек.
         icon_path = asset("icon", "game_icon.png")
         if icon_path.exists():
             try:
                 pygame.display.set_icon(pygame.image.load(str(icon_path)))
             except pygame.error:
                 pass
-        self.screen = pygame.display.set_mode(sz)
+        if screen_size is not None:
+            # Явный размер — тестовый/встроенный экран; сохраняем прежнее поведение без оконных флагов.
+            initial_size, initial_flags = tuple(screen_size), 0
+        else:
+            mode = self.settings.get("display_mode", "windowed")
+            raw_res = self.settings.get("resolution", [CANVAS_W, CANVAS_H])
+            try:
+                initial_size = (int(raw_res[0]), int(raw_res[1]))
+            except (TypeError, ValueError, IndexError):
+                initial_size = (CANVAS_W, CANVAS_H)
+            if mode == "fullscreen":
+                initial_flags = pygame.FULLSCREEN
+            elif mode == "borderless":
+                initial_flags = pygame.NOFRAME
+                initial_size = self._desktop_size(fallback=initial_size)
+            else:
+                initial_flags = pygame.RESIZABLE
+        try:
+            self.screen = pygame.display.set_mode(initial_size, initial_flags)
+        except pygame.error:
+            self.settings.data["display_mode"] = "windowed"
+            self.settings.data["fullscreen"] = False
+            self.settings.data["resolution"] = [CANVAS_W, CANVAS_H]
+            self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
         self._blit_rect = self._compute_blit_rect()
         pygame.display.set_caption("Сергей Боссфайт — димас ботяра против Сергея")
         self.canvas = pygame.Surface((CANVAS_W, CANVAS_H))
@@ -84,8 +109,7 @@ class App:
         self.time = 0.0
         self.fps_real = float(FPS)
 
-        # Менеджеры данных:
-        self.settings = SettingsManager(path=self.data_dir / "settings.json" if data_dir is not None else None)
+        # Остальные менеджеры данных:
         self.profile = ProfileData(path=self.data_dir / "profile.json")
         self.session = SessionState()
         self.fonts = FontManager(self.settings)
@@ -360,8 +384,71 @@ class App:
         return ov
 
     # ------------------------------------------------------------------
-    # Координаты мыши и кадры
+    # Графика окна / координаты мыши и кадры
     # ------------------------------------------------------------------
+    @staticmethod
+    def _desktop_size(fallback: tuple[int, int] = (CANVAS_W, CANVAS_H)) -> tuple[int, int]:
+        """Возвращает размер рабочего стола основного монитора (с безопасным fallback для SDL dummy)."""
+        try:
+            sizes = pygame.display.get_desktop_sizes()
+            if sizes:
+                w, h = int(sizes[0][0]), int(sizes[0][1])
+                if w >= 640 and h >= 360:
+                    return (w, h)
+        except (AttributeError, pygame.error, TypeError, ValueError, IndexError):
+            pass
+        try:
+            info = pygame.display.Info()
+            if info.current_w >= 640 and info.current_h >= 360:
+                return (int(info.current_w), int(info.current_h))
+        except (pygame.error, AttributeError):
+            pass
+        return (int(fallback[0]), int(fallback[1]))
+
+    def apply_display_settings(self) -> bool:
+        """Применяет сохранённые режим окна/разрешение без пересоздания сцен и холста игры."""
+        mode = self.settings.get("display_mode", "windowed")
+        if mode not in ("windowed", "fullscreen", "borderless"):
+            mode = "windowed"
+        raw_res = self.settings.get("resolution", [CANVAS_W, CANVAS_H])
+        try:
+            size = (max(640, int(raw_res[0])), max(360, int(raw_res[1])))
+        except (TypeError, ValueError, IndexError):
+            size = (CANVAS_W, CANVAS_H)
+        if mode == "fullscreen":
+            flags = pygame.FULLSCREEN
+        elif mode == "borderless":
+            flags = pygame.NOFRAME
+            size = self._desktop_size(fallback=size)
+        else:
+            flags = pygame.RESIZABLE
+
+        try:
+            self.screen = pygame.display.set_mode(size, flags)
+        except pygame.error:
+            # Не оставляем игрока с чёрным экраном при неподдержанном эксклюзивном режиме:
+            try:
+                self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
+            except pygame.error:
+                return False
+            self.settings.data["display_mode"] = "windowed"
+            self.settings.data["fullscreen"] = False
+            self.settings.data["resolution"] = [CANVAS_W, CANVAS_H]
+            self.settings.save()
+            mode = "windowed"
+
+        self._blit_rect = self._compute_blit_rect()
+        return True
+
+    def _toggle_fullscreen(self) -> None:
+        """F11 переключает fullscreen/windowed, синхронно обновляя настройки графики."""
+        old_mode = self.settings.get("display_mode", "windowed")
+        new_mode = "windowed" if old_mode == "fullscreen" else "fullscreen"
+        self.settings.data["display_mode"] = new_mode
+        self.settings.data["fullscreen"] = new_mode == "fullscreen"
+        if self.apply_display_settings():
+            self.settings.save()
+
     def _compute_blit_rect(self) -> pygame.Rect:
         sw, sh = self.screen.get_size()
         sc = min(sw / CANVAS_W, sh / CANVAS_H)
@@ -391,10 +478,15 @@ class App:
             elif ev.type == pygame.WINDOWENTER:
                 self.mouse_in_window = True
             if ev.type == pygame.VIDEORESIZE:
-                self.screen = pygame.display.set_mode(ev.size, pygame.RESIZABLE)
+                if self.settings.get("display_mode", "windowed") == "windowed":
+                    w, h = ev.size
+                    w, h = max(640, int(w)), max(360, int(h))
+                    self.screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
+                    # Запоминаем ручное изменение размера окна; запись на диск будет при выходе/следующем выборе.
+                    self.settings.data["resolution"] = [w, h]
                 self._blit_rect = self._compute_blit_rect()
             elif ev.type == pygame.KEYDOWN and getattr(ev, "key", 0) == pygame.K_F11:
-                pygame.display.toggle_fullscreen()
+                self._toggle_fullscreen()
             if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and hasattr(ev, "pos"):
                 cpos = self._screen_to_canvas(ev.pos)
                 ev = pygame.event.Event(ev.type, {**ev.dict, "pos": cpos})
@@ -518,7 +610,8 @@ class App:
         if self.screen.get_size() != (CANVAS_W, CANVAS_H):
             self._blit_rect = self._compute_blit_rect()
             self.screen.fill((0, 0, 0))
-            scaled = pygame.transform.scale(self.canvas, (self._blit_rect.w, self._blit_rect.h))
+            scaler = pygame.transform.smoothscale if self.settings.get("smooth_scaling", False) else pygame.transform.scale
+            scaled = scaler(self.canvas, (self._blit_rect.w, self._blit_rect.h))
             self.screen.blit(scaled, self._blit_rect)
         else:
             self.screen.blit(self.canvas, (0, 0))
@@ -537,17 +630,17 @@ class App:
 
     def _run_loop(self, dt: float) -> None:
         while self.running:
-            dt = self.clock.tick(FPS) / 1000.0
+            fps_cap = max(0, int(self.settings.get("fps_limit", FPS)))
+            dt = self.clock.tick(fps_cap) / 1000.0  # 0 = без ограничения
+            measured = self.clock.get_fps()
+            if measured > 0.0:
+                self.fps_real = measured
             self.handle_window_events()
             if self.input.quit_requested:
                 break
-            start_ms = pygame.time.get_ticks()
             self.step(dt, clear_input=True)
             self.draw(self.canvas)
             self.present()
-            elapsed = pygame.time.get_ticks() - start_ms
-            if elapsed > 0:
-                self.fps_real = 1000.0 / max(1, elapsed)
 
 
     def quit(self) -> None:
