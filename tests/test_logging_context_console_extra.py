@@ -19,6 +19,7 @@ from game.core import screenshots as shots_mod
 from game.core import sysinfo as sysinfo_mod
 from game.core.logger import Colors, ColorLogger, get_logger, strip_ansi
 from game.game.death_timing import retry_timeline
+from game.game.tutorial import STAGES as TUTORIAL_STAGES
 from game.ui.console import ALIASES, SETTINGS
 from game.ui.console_docs import CATEGORIES, COMMANDS_DOC, SETTING_DESCRIPTIONS
 
@@ -268,7 +269,7 @@ def test_context_and_window_titles_across_game_states(app):
     app.start_battle("anya", skip_intro=True)
     app.start_tutorial()
     app.refresh_window_context(force=True)
-    assert "Обучение:" in pygame.display.get_caption()[0] and "19" in pygame.display.get_caption()[0]
+    assert "Обучение:" in pygame.display.get_caption()[0] and str(len(TUTORIAL_STAGES)) in pygame.display.get_caption()[0]
 
     app.go_main_menu()
     app.open_section("codex")

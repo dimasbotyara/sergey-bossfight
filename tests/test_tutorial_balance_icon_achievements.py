@@ -61,6 +61,10 @@ def test_training_vlad_button_no_damage_and_health_potion(app):
     assert b.player_hp == before + 20
     app.step(.016)
     assert b.player_hp == before + 20
+    assert STAGES[b.stage][3] == 'props'
+    for pr in b._props_targets:
+        pr.alive = False
+    app.step(.016)
     assert STAGES[b.stage][3] == 'vlad'
     app.draw()
     hp, stun = b.boss_hp, b.boss_stun
@@ -77,6 +81,13 @@ def test_training_vlad_button_no_damage_and_health_potion(app):
     active, cooldown = b._vlad_active_t, b._vlad_cd
     app.step(.5)
     assert b._vlad_active_t < active and b._vlad_cd < cooldown
+    # Этап не отпускает дальше, пока Влад не договорит (blast 5 с):
+    assert STAGES[b.stage][3] == 'vlad' and b._vlad_blast_t > 0
+    for _ in range(60):
+        app.step(.1)
+        if STAGES[b.stage][3] == 'info':
+            break
+    assert b._vlad_blast_t <= 0.0
     assert STAGES[b.stage][3] == 'info'
 
 

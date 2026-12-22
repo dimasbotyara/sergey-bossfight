@@ -844,6 +844,12 @@ class BattleScene:
                 self.player_dir = "down" if face_vec.y > 0 else "up"
 
         # Действия боя:
+        # Ульта — ДО атаки: если F и ЛКМ нажаты в один кадр, выстрел должен быть
+        # уже фембой-веером, а не обычным шариком маны (иначе первый клик после формы
+        # «не работает» — игрок получает обычный снаряд вместо сердечек).
+        if inp.action_pressed(bindings, "ult"):
+            self.try_femboy_ult()
+
         if inp.action_down(bindings, "attack") and not self._mouse_hits_companion(inp.mouse_pos):
             self.try_shoot_mana()
 
@@ -870,9 +876,6 @@ class BattleScene:
                 if inp.action_released(bindings, "blink") or inp.action_pressed(bindings, "blink"):
                     self.try_blink()
                 self._blink_hold = None
-
-        if inp.action_pressed(bindings, "ult"):
-            self.try_femboy_ult()
 
         # Мягкое пассивное здоровье за пережитые окна дропов обрабатывается в `_update_music_drops`.
 
@@ -3349,7 +3352,7 @@ class BattleScene:
     # ------------------------------------------------------------------
     # ТикТок-вторжения (останавливают тик боя и `music.song_time`) и Влад
     # ------------------------------------------------------------------
-    def trigger_tiktok(self, force: bool = False) -> Optional[VideoOverlay]:
+    def trigger_tiktok(self, force: bool = False, tutorial_mode: bool = False) -> Optional[VideoOverlay]:
         if self.state != "fight":
             return None
         if self.tiktok is not None and not self.tiktok.closed:
@@ -3363,15 +3366,20 @@ class BattleScene:
             self.roulette.close("tiktok_interrupt")
             self.roulette = None
         manifest = load_video_manifest()
-        # z.mp4 остаётся в кинотеатре и музее Влада, но не прерывает бой.
-        vid_id = self.rng.choice(TIKTOK_VIDEO_IDS)
+        # z.mp4 и homelander остаются в кинотеатре, но не прерывают бой.
+        if tutorial_mode:
+            # В обучении берём самое длинное видео, чтобы игрок успел понажимать реакции.
+            vid_id = max(TIKTOK_VIDEO_IDS, key=lambda v: float((manifest.get(v) or {}).get("duration", 0.0)))
+        else:
+            vid_id = self.rng.choice(TIKTOK_VIDEO_IDS)
         entry = manifest.get(vid_id) or {}
         dur = float(entry.get("duration", 12.0))
         max_dur = dur
         tline, em = self.rng.choice(TIKTOK_LINES)
         self.say("Сергей", tline, em, life=max_dur + 1.5)
         self._spawn_boss_emotes(em, count=10)
-        self.tiktok = VideoOverlay(self.app, vid_id, mode="tiktok", max_duration=max_dur)
+        self.tiktok = VideoOverlay(self.app, vid_id, mode="tiktok", max_duration=max_dur,
+                                   tutorial_mode=bool(tutorial_mode))
         self.tiktok_shown_this_round = True
         self.tiktok_timer = self.rng.uniform(72.0, 112.0) / max(0.4, float(self.app.settings.get("tiktok_intensity", 1.0)))
         return self.tiktok

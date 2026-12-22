@@ -79,6 +79,10 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     app.input.clear_all()
     assert STAGES[b.stage][3] == 'dash'
     tap(app, pygame.K_SPACE, pygame.KSCAN_SPACE)
+    assert STAGES[b.stage][3] == 'ui_tour'
+    app.draw()
+    app.input.mouse_pos = b.next_btn.rect.center
+    mouse(app, 1)
     assert STAGES[b.stage][3] == 'attack'
     monkeypatch.setattr(b, 'mouse_world_pos', lambda: tuple(b.boss_pos))
     app.input.held_mouse.add(1)
@@ -104,17 +108,30 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     assert STAGES[b.stage][3] == 'shield'
     for _ in range(35):
         app.step(.1)
-        if STAGES[b.stage][3] == 'blink': break
-    assert STAGES[b.stage][3] == 'blink'
+        if STAGES[b.stage][3] == 'blink_tap': break
+    assert STAGES[b.stage][3] == 'blink_tap'
     # Блинк срабатывает на отпускании клавиши, поэтому нужен кадр и после него:
     tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
+    assert STAGES[b.stage][3] == 'blink_hold'
+    # Удержание E дольше 0,5 с показывает круг, затем отпускание прыгает:
+    app.input.pressed_scancodes.add(pygame.KSCAN_E)
+    app.input.held_scancodes.add(pygame.KSCAN_E)
+    for _ in range(10): app.step(.1)
+    assert b._blink_hold is not None and b._blink_hold >= 0.5
+    app.input.held_scancodes.discard(pygame.KSCAN_E)
+    app.input.pressed_scancodes.discard(pygame.KSCAN_E)
+    app.input.released_scancodes.add(pygame.KSCAN_E)
+    app.step(.016)
+    app.input.begin_frame()
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
     assert STAGES[b.stage][3] == 'ult_attack'
-    assert b.femboy_timer > 0
+    assert b.femboy_timer == pytest.approx(15.0, abs=0.2)
     mouse(app, 1)
-    assert STAGES[b.stage][3] == 'ult_attack' and b.femboy_timer > 0
-    for _ in range(12): app.step(.1)
+    assert STAGES[b.stage][3] == 'ult_attack' and 0 < b.femboy_timer <= 3.0
+    app.draw()
+    app.input.mouse_pos = b.next_btn.rect.center
+    mouse(app, 1)
     assert STAGES[b.stage][3] == 'pickup' and b.femboy_timer > 0
     b.player_pos.update(b._target_pickup['x'], b._target_pickup['y'])
     app.step(.016)
@@ -123,10 +140,17 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
     b.player_pos.update(b._target_pickup['x'], b._target_pickup['y'])
     app.step(.016)
     assert b.player_hp == before_hp + 20
+    assert STAGES[b.stage][3] == 'props'
+    for pr in b._props_targets:
+        pr.alive = False
+    app.step(.016)
     assert STAGES[b.stage][3] == 'vlad'
     hp_boss = b.boss_hp
     tap(app, pygame.K_v, pygame.KSCAN_V)
     assert b.boss_hp == hp_boss and b._vlad_active_t > 0
+    assert STAGES[b.stage][3] == 'vlad'
+    for _ in range(60): app.step(.1)
+    assert STAGES[b.stage][3] == 'info'
     while STAGES[b.stage][3] == 'info':
         app.input.mouse_pos = b.next_btn.rect.center
         mouse(app, 1)
@@ -173,7 +197,7 @@ def test_track_resolution_and_missing_file_fallback(app, tmp_path):
 
 def test_projectile_gate_wrong_action_and_boundary_pickup(app):
     b = app.start_tutorial()
-    b.stage = 4  # Parry task cannot be completed by slash.
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'parry')  # Parry task cannot be completed by slash.
     b.player_pos.update(0, 0)
     p = b._spawn_enemy_proj('orb', 70, 0, 0, 0)
     p['age'] = .49
@@ -213,34 +237,46 @@ def test_shield_stage_shoots_and_requires_a_real_block(app):
     assert STAGES[b.stage][3] == 'shield' and shield_hp > 0
     for _ in range(35):
         app.step(.1)
-        if STAGES[b.stage][3] == 'blink':
+        if STAGES[b.stage][3] == 'blink_tap':
             break
-    assert STAGES[b.stage][3] == 'blink'
+    assert STAGES[b.stage][3] == 'blink_tap'
     assert 0 < b.shield_hp < shield_hp
     assert b.player_hp == player_hp
 
 
-def test_femboy_stage_waits_indefinitely_then_has_three_second_exit(app):
+def test_femboy_stage_static_fifteen_until_shot_then_three_second_exit(app):
     b = app.start_tutorial()
-    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'ult_attack')
+    b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'ult_attack') - 1
+    b._next_stage()
+    assert STAGES[b.stage][3] == 'ult_attack'
+    assert b.femboy_timer == pytest.approx(15.0)
     b.femboy_timer = .05
     for _ in range(350):
         app.step(.1)
-    assert STAGES[b.stage][3] == 'ult_attack' and b.femboy_timer > 0
+    # До первого выстрела таймер статичен: форма не заканчивается, пока игрок читает.
+    assert STAGES[b.stage][3] == 'ult_attack'
+    assert b.femboy_timer == pytest.approx(15.0)
     mouse(app, 1)
-    assert STAGES[b.stage][3] == 'pickup'
-    assert b.femboy_timer == pytest.approx(3.0)
+    # После выстрела таймер переключается на 3 с и идёт обычным отсчётом;
+    # этап сам не уходит — игрок выбирает «Далее» или «Попробовать снова».
+    assert STAGES[b.stage][3] == 'ult_attack' and b.stage_femboy_shots > 0
+    assert 0 < b.femboy_timer <= 3.0
     for _ in range(29):
         app.step(.1)
     assert b.femboy_timer > 0
     app.step(.1)
     assert b.femboy_timer == pytest.approx(0.0, abs=1e-8)
+    app.draw()
+    app.input.mouse_pos = b.next_btn.rect.center
+    mouse(app, 1)
+    assert STAGES[b.stage][3] == 'pickup'
 
 
 def test_next_button_consumes_click_even_when_held_until_release(app):
     b = app.start_tutorial()
     b.stage = next(i for i, s in enumerate(STAGES) if s[3] == 'info')
     b.projectiles.clear()
+    b.player_mana = b.max_player_mana  # иначе регенерация от стартовых 30 замаскирует расход клика
     mana = b.player_mana
     app.input.mouse_pos = b.next_btn.rect.center
     app.input.feed_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=app.input.mouse_pos))
@@ -311,6 +347,16 @@ def test_training_tiktok_freezes_world_and_uses_real_skip_rules(app, monkeypatch
     app.input.held_scancodes.clear()
     assert b.tiktok and b.battle_time == saved_time and b.player_pos == saved_position
     app.draw()
+    # В обучении автоматический отсчёт отключён: Esc сам по себе ничего не открывает.
+    assert b.tiktok.tutorial_mode and b.tiktok.elapsed_real == 0.0
+    tap(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE)
+    assert b.tiktok is not None and STAGES[b.stage][3] == 'practice_video'
+    # Пропуск открывается только реакциями: 20 кликов по +0,5 с срезают все 10 с.
+    rect = b.tiktok._reaction_rects(*app.canvas.get_size())[0][1]
+    app.input.mouse_pos = rect.center
+    for _ in range(20):
+        mouse(app, 1)
+    assert b.tiktok.reaction_skip_bonus >= 10.0 and b.tiktok.elapsed_real == 0.0
     tap(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE)
     assert b.tiktok is None and STAGES[b.stage][3] == 'finish'
     assert not app.music.paused and app.profile.data == original

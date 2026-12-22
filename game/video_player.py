@@ -36,7 +36,9 @@ TIKTOK_SKIP_AFTER = 10.0
 TIKTOK_REACTION_SKIP_BONUS = 0.5
 
 VIDEO_IDS: tuple[str, ...] = ("5", "9", "10", "14", "15", "16", "17", "homelander", "vlad_z")
-TIKTOK_VIDEO_IDS: tuple[str, ...] = tuple(vid for vid in VIDEO_IDS if vid != "vlad_z")
+# ТикТок-вторжения в бою: `vlad_z` остаётся только в кинотеатре, а `homelander`
+# (2.1 с) слишком короткий для обязательного просмотра 10 с — он тоже только в кинотеатре.
+TIKTOK_VIDEO_IDS: tuple[str, ...] = tuple(vid for vid in VIDEO_IDS if vid not in ("vlad_z", "homelander"))
 
 VIDEO_TITLES: dict[str, str] = {
     "5": "Вставка №5 — чат улетает в космос",
@@ -134,10 +136,14 @@ class VideoOverlay:
         on_close=None,
         max_duration: float | None = None,
         start_offset: float = 0.0,
+        tutorial_mode: bool = False,
     ) -> None:
         self.app = app
         self.vid_id = str(vid_id)
         self.mode = mode
+        # Только в обучении: автоматический отсчёт обязательного просмотра выключен —
+        # пропуск открывается только кликами по реакциям (по 0.5 с каждый).
+        self.tutorial_mode = bool(tutorial_mode)
         self.on_close = on_close
         self.manifest = load_video_manifest()
         entry = self.manifest.get(self.vid_id)
@@ -215,7 +221,10 @@ class VideoOverlay:
         """Шаг времени. Возвращает True, когда плеер закрыт и его можно удалить из сцены."""
         if self.closed:
             return True
-        self.elapsed_real += dt
+        # В обучении автоматический отсчёт выключен: время не идёт само,
+        # пропуск открывается только реакциями (иначе игрок просто ждёт 10 с).
+        if not getattr(self, "tutorial_mode", False):
+            self.elapsed_real += dt
         # Всплывающие «-0.5с» живут 0.9 секунды и сами гаснут:
         if self._reaction_floaters:
             for fl in self._reaction_floaters:
@@ -353,12 +362,26 @@ class VideoOverlay:
             # Боковая колонка сердечек и кнопка паузы/закрытия (как в ТикТок!)
             for em_name, rect in self._reaction_rects(sw, sh):
                 hovered = rect.collidepoint((mx, my))
+                # В обучении реакции подсвечены: именно на них надо нажимать.
+                tut = bool(getattr(self, "tutorial_mode", False))
                 draw_round_panel(surf, rect, fill=th["panel_hover"] if hovered else th["panel"],
-                                 border=th["accent"] if hovered else th["border"], radius=14, width=2, shadow=False)
+                                 border=(255, 210, 90) if tut else (th["accent"] if hovered else th["border"]),
+                                 radius=14, width=3 if tut else 2, shadow=False)
                 es = self.app.assets.emote_surf(em_name, 2)
                 surf.blit(es, es.get_rect(center=rect.center))
                 draw_text(surf, self.app.fonts.current(18, bold=True), str(self.reaction_counts[em_name]),
                           (rect.right + 12, rect.centery), th["text"], anchor="midleft")
+            if getattr(self, "tutorial_mode", False):
+                # Прямая подсказка в интерфейсе тиктока (только обучение): время само не идёт.
+                hint_rects = self._reaction_rects(sw, sh)
+                if hint_rects:
+                    first = hint_rects[0][1]
+                    draw_text(surf, self.app.fonts.current(15, bold=True),
+                              "Нажимай на реакции справа!", (first.centerx, first.y - 30),
+                              (255, 220, 110), anchor="center", outline=2)
+                    draw_text(surf, self.app.fonts.current(13),
+                              "Каждая реакция открывает пропуск быстрее", (first.centerx, first.y - 10),
+                              (255, 240, 190), anchor="center", outline=2)
             # Никаких постоянных подсказок: «-0.5с» появляется лишь всплывающим текстом
             # ровно в момент клика по реакции — и сразу угасает:
             for fl in self._reaction_floaters:
