@@ -49,12 +49,21 @@ def test_sergey_keeps_that_many_compatible_attacks_running(app, difficulty, mode
     battle.cheat_god = True
     battle.boss_attack_cd = 0.0
     counts: list[int] = []
+    pressure_counts: list[int] = []  # база + proximity-melee: суммарное давление на игрока
     for frame in range(60 * 20):
         battle._update_boss(1 / 60)
         running = [pf["id"] for pf in battle.perfs] + [fa["id"] for fa in battle._field_attacks]
-        assert len(running) <= attacks, running
-        assert not any(attacks_clash(a, b) for i, a in enumerate(running) for b in running[i + 1:]), running
-        counts.append(len(running))
+        # Ближний удар в упор — ЗАПРОЕКТИРОВАННОЕ исключение из лимита: он идёт
+        # поверх слота и может сосуществовать с несовместимой атакой (с замахом!).
+        proximity = [pf for pf in battle.perfs if pf["id"] == "melee_smack" and pf.get("proximity")]
+        assert len(proximity) <= 1, running
+        base_running = list(running)
+        for pf in proximity:
+            base_running.remove(pf["id"])
+        assert len(base_running) <= attacks, running
+        assert not any(attacks_clash(a, b) for i, a in enumerate(base_running) for b in base_running[i + 1:]), running
+        counts.append(len(base_running))
+        pressure_counts.append(len(base_running) + len(proximity))
         if frame % 120 == 0:
             app.draw(app.canvas)                 # предупреждения нескольких атак рисуются вместе
         if frame % 600 == 599:                   # поле не обновляется, поэтому подметаем сами
@@ -62,8 +71,9 @@ def test_sergey_keeps_that_many_compatible_attacks_running(app, difficulty, mode
             battle.projectiles.clear()
             battle.planes.clear()
     assert max(counts) == attacks
-    # Освободилось место — новая атака начинается сразу: свободных мест почти не бывает.
-    assert counts.count(attacks) > len(counts) * 0.7
+    # Освободилось место — новая атака начинается сразу: давление у капа почти всегда
+    # (proximity-melee поверх лимита здесь тоже считается — он же идёт в бою наравне).
+    assert sum(1 for c in pressure_counts if c >= attacks) > len(pressure_counts) * 0.7
 
 
 def test_a_thrown_attack_holds_its_slot_until_it_lands(app):

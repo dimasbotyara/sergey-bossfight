@@ -6,9 +6,12 @@
 - Все рюмки выглядят ОДИНАКОВО — одним спрайтом `assets/drink/drink.png`
   (честная прозрачность через `convert_alpha()`, пропорции картинки сохраняются).
   Никаких цветов жидкости, форм бокалов и запахов на экране больше нет.
-- Сбоку (левая панель) перечислены РАЗНЫЕ крепости (ABV), стоящие на стойке в этом
-  раунде, — но порядок рюмок игроку не раскрывается.
+- Сбоку (левая панель) перечислены ВСЕ ТРИ крепости (ABV), стоящие на стойке в этом
+  раунде, включая дубли, — но порядок рюмок игроку не раскрывается.
 - Лимита по времени НЕТ: раунд ждёт, пока игрок сам выпьет рюмку.
+- Трюки и грехи открываются ОДНОЙ кнопкой «ТРЮКИ» снизу (или клавишей T): поверх
+  бара поднимается экран настоящих портативных карт (Проверка/Гордыня/Зависть).
+  Клик по карте играет её сразу (для «Проверки» — взводит, затем клик по рюмке).
 - Трюк «Проверка»: клик по карте трюка (или клавиша Q), затем клик по рюмке —
   рюмка поджигается розовым пламенем, и над ней пишется её крепость. Карты копятся
   между наборами; баланс боя хранится на `BattleScene.check_trick_cards` и
@@ -103,20 +106,32 @@ class RouletteOverlay:
         )
         self.t = 0.0
         self.closed = False
-        self.info_msg = ("Выбери рюмку! Слева — какие крепости вообще стоят на стойке, но порядок "
-                         "неизвестен. Трюк «Проверка» покажет крепость одной рюмки.")
+        self.info_msg = ("Выбери рюмку! Слева — все три крепости на стойке (с дублями), но порядок "
+                         "неизвестен. Кнопка «ТРЮКИ» откроет карты: «Проверка» покажет крепость одной рюмки.")
         self.info_timer = 6.0
         self.result_shown_t = 0.0
         self._buttons: list[Button] = []
+        # Одна кнопка «ТРЮКИ» + экран карт поверх бара (по ТЗ: ряд мелких кнопок убран).
+        self._tricks_open = False
+        self._tricks_open_t = 0.0
+        self._tricks_button_rect: pygame.Rect | None = None
+        self._tricks_close_rect: pygame.Rect | None = None
+        self._trick_card_rects: list[pygame.Rect] = []
         self._sin_rects: list[tuple[pygame.Rect, dict]] = []
         self._check_trick_rect: pygame.Rect | None = None
-        # Rect-ы нижнего ряда известны заранее (клик по «Проверке» работает и до первого draw):
+        self._hovered_trick_card: dict | None = None
+        # Rect-ы карт в меню трюков известны заранее (работают и до первого draw):
         _canvas_w = 1280
         try:
             _canvas_w = int(app.canvas.get_width())
         except Exception:
             pass
-        self._check_trick_rect, self._sin_rects = self._bottom_row_rects(_canvas_w)
+        self._trick_card_rects = self._trick_card_rects_for_width(_canvas_w)
+        self._tricks_close_rect = self._tricks_close_rect_for_width(_canvas_w)
+        if len(self._trick_card_rects) >= 3:
+            self._check_trick_rect = self._trick_card_rects[0]
+            self._sin_rects = [(self._trick_card_rects[1], SIN_CARDS[0]),
+                               (self._trick_card_rects[2], SIN_CARDS[1])]
         self._trick_armed = False
         # Три НЕперекрывающихся слота: ширина рамки 300, шаг между центрами 316 (зазор 16px!):
         self._card_centers = [452, 768, 1084]
@@ -145,16 +160,18 @@ class RouletteOverlay:
         self._build_buttons()
 
     @staticmethod
-    def _bottom_row_rects(canvas_w: int):
-        """Rect-ы нижнего ряда: сначала трюк «Проверка», потом 7 карт грехов."""
-        card_w, card_h, gap = 148, 84, 6
-        total_w = 8 * card_w + 7 * gap
+    def _trick_card_rects_for_width(canvas_w: int) -> list[pygame.Rect]:
+        """Три большие портретные карты меню «ТРЮКИ»: Проверка, Гордыня, Зависть."""
+        card_w, card_h, gap = 292, 428, 28
+        total_w = 3 * card_w + 2 * gap
         start_x = (int(canvas_w) - total_w) // 2
-        y0 = 580
-        trick_rect = pygame.Rect(start_x, y0, card_w, card_h)
-        sin_rects = [(pygame.Rect(start_x + (k + 1) * (card_w + gap), y0, card_w, card_h), sin)
-                     for k, sin in enumerate(SIN_CARDS)]
-        return trick_rect, sin_rects
+        y0 = 128
+        return [pygame.Rect(start_x + k * (card_w + gap), y0, card_w, card_h) for k in range(3)]
+
+    @staticmethod
+    def _tricks_close_rect_for_width(canvas_w: int) -> pygame.Rect:
+        """Кнопка закрытия экрана трюков (правый верхний угол шапки меню)."""
+        return pygame.Rect(int(canvas_w) - 184, 49, 144, 44)
 
     # ------------------------------------------------------------------
     # Спрайт рюмки: ОДИН на все напитки, с честной прозрачностью и пропорциями.
@@ -194,12 +211,15 @@ class RouletteOverlay:
         if not self.round.locked:
             ccost = self.round.change_cost()
             c_label = "Change — БЕСПЛАТНО [C]" if ccost == 0 else f"Change (+{ccost:.0f} хмеля) [C]"
+            self._tricks_button_rect = pygame.Rect(470, 584, 340, 64)
             self._buttons = [
                 Button((302, 484, 356, 56), c_label, self.do_change, font_size=20, button_id="roulette_change"),
                 Button((814, 484, 424, 56), "LOCK IN — ПИТЬ! [Enter]", self.do_lock_in, style="primary", font_size=22, button_id="roulette_lockin"),
+                Button(self._tricks_button_rect, "ТРЮКИ [T]", self.open_tricks, style="accent", font_size=24, button_id="roulette_tricks"),
             ]
         else:
             self._buttons = []
+            self._tricks_button_rect = None
 
     def _apply_live_events(self) -> None:
         evs = self.round.drain_events()
@@ -277,6 +297,7 @@ class RouletteOverlay:
         self.phase = "glass"
         self.phase_t = 0.0
         self._trick_armed = False
+        self._tricks_open = False
         self._buttons = []
 
     def _set_phase(self, phase: str) -> None:
@@ -404,6 +425,8 @@ class RouletteOverlay:
         self._famsul_after = None
         self._display_famsul = float(self.round.famsul_drunk)
         self._trick_armed = False
+        self._tricks_open = False
+        self._tricks_open_t = 0.0
         self._close_drink_video()
         self._sync_bars_to_battle()
         self.info_msg = (f"Новые напитки! Выбор {self.drinks_completed + 1} из {self.drinks_required}. "
@@ -491,14 +514,14 @@ class RouletteOverlay:
         self._sync_bars_to_battle()
         return res
 
-    def do_sin(self, sin_id: str) -> None:
+    def do_sin(self, sin_id: str) -> dict:
         if self.closed:
-            return
+            return {"ok": False, "msg": "Бар уже закрыт"}
         if self.round.locked:
             self.app.sounds.play_synth("ui_error", volume=0.6)
             self.info_msg = "Выбор уже зафиксирован — карты грехов применяются до питья!"
             self.info_timer = 3.0
-            return
+            return {"ok": False, "msg": self.info_msg}
         self._trick_armed = False
         res = self.round.use_sin(sin_id)
         if res.get("ok"):
@@ -514,6 +537,69 @@ class RouletteOverlay:
         self.info_timer = 6.0
         self._apply_live_events()
         self._sync_bars_to_battle()
+        return res
+
+    # ------------------------------------------------------------------
+    # Экран «ТРЮКИ»: одна кнопка снизу -> настоящие портретные карты поверх бара.
+    # ------------------------------------------------------------------
+    def open_tricks(self) -> bool:
+        """Открывает экран карт трюков (кнопка «ТРЮКИ» или клавиша T)."""
+        if self.closed or self.round.locked:
+            return False
+        if not self._tricks_open:
+            self._tricks_open = True
+            self._tricks_open_t = 0.0
+            self.app.sounds.play_synth("ui_toggle", volume=0.9)
+        return True
+
+    def close_tricks(self) -> None:
+        self._tricks_open = False
+        self._tricks_open_t = 0.0
+
+    def toggle_tricks(self) -> bool:
+        if self._tricks_open:
+            self.close_tricks()
+            return False
+        return self.open_tricks()
+
+    def _trick_menu_cards(self) -> list[dict]:
+        """Единый каталог карт экрана «ТРЮКИ»: сначала «Проверка», потом грехи."""
+        cards: list[dict] = []
+        trick = TRICK_CARDS[0]
+        cards.append({
+            "kind": "trick", "id": trick["id"], "name": trick["name"], "orig": trick.get("orig", ""),
+            "color": trick["color"], "emote": trick["emote"], "desc": trick["desc"], "short": trick["short"],
+        })
+        for sin in SIN_CARDS:
+            cards.append({
+                "kind": "sin", "id": sin["id"], "name": sin["name"], "orig": sin.get("orig", ""),
+                "color": sin["color"], "emote": sin["emote"], "desc": sin["desc"], "short": sin["short"],
+                "num": sin["num"],
+            })
+        for i, card in enumerate(cards):
+            card["roman"] = ("I", "II", "III")[i] if i < 3 else str(i + 1)
+        return cards
+
+    def activate_trick_card(self, card: dict) -> bool:
+        """Играет карту с экрана «ТРЮКИ» кликом по ней.
+
+        Успех закрывает экран: «Проверка» взводится (дальше клик по рюмке),
+        грех применяется сразу. Неудача (нет карт / уже сыграно) экран не закрывает.
+        """
+        if self.closed or self.round.locked:
+            return False
+        if card.get("kind") == "trick":
+            was_armed = self._trick_armed
+            ok = self.toggle_check_trick()
+            if ok or was_armed:
+                self.close_tricks()
+                return True
+            return False
+        res = self.do_sin(str(card.get("id", "")))
+        if res.get("ok"):
+            self.close_tricks()
+            return True
+        return False
 
     def close(self, reason: str = "done") -> None:
         if self.closed:
@@ -526,6 +612,7 @@ class RouletteOverlay:
         if self.battle is not None:
             self.battle.check_trick_cards = 0 if reason == "player_died" else int(self.round.check_cards)
         self._close_drink_video()
+        self._tricks_open = False
         self.closed = True
         cb = self.on_finish
         self.on_finish = None
@@ -543,6 +630,36 @@ class RouletteOverlay:
             self.info_timer = max(0.0, self.info_timer - dt)
         # Пока меню движется, его кликабельные области ещё не на месте.
         if self.t < self.ENTER_DURATION and not self.round.locked:
+            return False
+
+        # Экран «ТРЮКИ» открыт: клики только по картам/закрытию, подвал бара не реагирует.
+        if self._tricks_open and not self.round.locked:
+            self._tricks_open_t += max(0.0, float(dt))
+            cards = self._trick_menu_cards()
+            if inp.scancode_pressed(pygame.KSCAN_ESCAPE) or inp.scancode_pressed(pygame.KSCAN_T):
+                self.close_tricks()
+                return False
+            if inp.scancode_pressed(pygame.KSCAN_Q):
+                self.activate_trick_card(cards[0])
+                return False
+            for k in range(len(SIN_CARDS)):
+                sc_f = getattr(pygame, f"KSCAN_F{k + 1}", None)
+                if sc_f is not None and inp.scancode_pressed(sc_f):
+                    self.activate_trick_card(cards[k + 1])
+                    break
+            if self._tricks_open and inp.mouse_pressed(1):
+                mx, my = inp.mouse_pos
+                if self._tricks_close_rect is not None and self._tricks_close_rect.collidepoint(mx, my):
+                    self.close_tricks()
+                else:
+                    played = False
+                    for rect, card in zip(self._trick_card_rects, cards):
+                        if rect.collidepoint(mx, my):
+                            self.activate_trick_card(card)
+                            played = True
+                            break
+                    if not played:
+                        self.close_tricks()  # клик по затемнению вне карт — закрыть экран
             return False
 
         # Мышь и горячие клавиши: карточки бокалов (156..470) и кнопки (492+) не пересекаются!
@@ -567,9 +684,11 @@ class RouletteOverlay:
                 self.do_change()
             if inp.scancode_pressed(pygame.KSCAN_Q):
                 self.toggle_check_trick()
+            if inp.scancode_pressed(pygame.KSCAN_T):
+                self.toggle_tricks()
             if inp.enter_pressed() or inp.space_pressed():
                 self.do_lock_in()
-            for k in range(7):
+            for k in range(len(SIN_CARDS)):
                 sc_f = getattr(pygame, f"KSCAN_F{k + 1}", None)
                 if sc_f is not None and inp.scancode_pressed(sc_f):
                     self.do_sin(SIN_CARDS[k]["id"])
@@ -577,9 +696,6 @@ class RouletteOverlay:
             if not self.closed and inp.mouse_pressed(1):
                 mx, my = inp.mouse_pos
                 handled = False
-                if self._check_trick_rect is not None and self._check_trick_rect.collidepoint(mx, my):
-                    self.toggle_check_trick()
-                    handled = True
                 if not handled:
                     for i in range(3):
                         cx = self._card_centers[i]
@@ -591,11 +707,6 @@ class RouletteOverlay:
                             else:
                                 self.do_lock_in()
                             handled = True
-                            break
-                if not handled:
-                    for r, sin in self._sin_rects:
-                        if r.collidepoint(mx, my):
-                            self.do_sin(sin["id"])
                             break
             if not self.closed and not self.round.locked:
                 self.round.update(dt)  # таймера нет — раунд сам не лочится, просто для совместимости
@@ -650,9 +761,7 @@ class RouletteOverlay:
         w = max(8, int(round(sprite.get_width() * scale_x)))
         h = max(8, int(round(sprite.get_height() * scale_y)))
         use_alpha = int(alpha)
-        if g.get("pre_drunk") and use_alpha == 255:
-            use_alpha = 115
-        checked = bool(g.get("checked")) and not g.get("pre_drunk")
+        checked = bool(g.get("checked"))
 
         # Тень под рюмкой (остаётся на столе, пока рюмка взлетает):
         sh_w = max(24, int(112 * scale_x))
@@ -678,8 +787,6 @@ class RouletteOverlay:
 
         if checked:
             self._draw_check_flames(surf, cx, draw_base - h, w)
-        if g.get("pre_drunk"):
-            draw_text(surf, self.app.fonts.current(15, bold=True), "ПУСТО!", (cx, draw_base - h + 50), (255, 215, 110), anchor="center", outline=3)
 
     # ------------------------------------------------------------------
     def _visual_offset(self, height: int) -> int:
@@ -765,6 +872,158 @@ class RouletteOverlay:
         draw_text_lines(surf, self.app.fonts.current(12), res.get("player_effect", ""),
                         (panel.x + 28, y + 22), panel.w - 56, color=(238, 232, 255), line_height=15, max_lines=2)
 
+    # ------------------------------------------------------------------
+    def _draw_tricks_menu(self, surf: pygame.Surface) -> None:
+        """Экран «ТРЮКИ»: три настоящие портретные карты в стиле карточных игр.
+
+        Каждая карта: цветная плашка-шапка с римским номером и названием,
+        художественное окно (эмоция/рюмка с пламенем), тип карты, описание,
+        нижняя полоса эффекта и статус (карты в запасе / уже сыграно).
+        Клик по карте играет её (`activate_trick_card`), hover — подъём и свечение.
+        """
+        if not self._tricks_open or self.round.locked:
+            self._hovered_trick_card = None
+            self._hovered_sin = None
+            self._hovered_trick = None
+            return
+        sw, sh = surf.get_width(), surf.get_height()
+        mx, my = self.app.input.mouse_pos
+        rects = self._trick_card_rects_for_width(sw)
+        self._trick_card_rects = rects
+        self._tricks_close_rect = self._tricks_close_rect_for_width(sw)
+        if len(rects) >= 3:
+            self._check_trick_rect = rects[0]
+            self._sin_rects = [(rects[1], SIN_CARDS[0]), (rects[2], SIN_CARDS[1])]
+        cards = self._trick_menu_cards()
+
+        # Затемнение всего бара под меню + шапка экрана:
+        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        veil.fill((10, 5, 22, 208))
+        surf.blit(veil, (0, 0))
+        header = pygame.Rect(40, 34, sw - 80, 74)
+        draw_round_panel(surf, header, fill=(36, 18, 54), border=(255, 150, 220), radius=14, width=3, shadow=True)
+        draw_text(surf, self.app.fonts.current(28, bold=True), "ТРЮКИ", (header.x + 24, header.y + 8), (255, 214, 110))
+        draw_text(surf, self.app.fonts.current(14),
+                  "Клик по карте — сыграть её сразу. «Проверка» после клика ждёт клика по рюмке.",
+                  (header.x + 24, header.y + 44), (236, 224, 255))
+        close_r = self._tricks_close_rect
+        hov_close = close_r.collidepoint(mx, my)
+        draw_round_panel(surf, close_r, fill=(92, 64, 132) if hov_close else (54, 32, 74),
+                         border=(255, 190, 230) if hov_close else (176, 140, 220), radius=10, width=2, shadow=hov_close)
+        draw_text(surf, self.app.fonts.current(15, bold=True), "ЗАКРЫТЬ", close_r.center, (255, 244, 255), anchor="center")
+
+        hovered_card: dict | None = None
+        for idx, (card, base) in enumerate(zip(cards, rects)):
+            color = tuple(int(c) for c in card["color"])
+            is_check = card["kind"] == "trick"
+            used = (not is_check) and str(card["id"]) in self.round.used_sins
+            count = int(self.round.check_cards) if is_check else 0
+            disabled = used or (is_check and count <= 0)
+            hov = base.collidepoint(mx, my) and not disabled
+            if hov:
+                hovered_card = card
+            # Появление карт лесенкой + hover-подъём (хитбокс остаётся base-rect):
+            prog = _ease_out((self._tricks_open_t - idx * 0.07) / 0.28)
+            dy = int(round((1.0 - prog) * 26)) - (10 if hov else 0)
+            r = base.move(0, dy)
+            armed = is_check and self._trick_armed
+            fill = (24, 22, 34) if used else ((62, 44, 82) if hov else (36, 27, 52))
+            border = (92, 88, 104) if used else color
+            draw_round_panel(surf, r, fill=fill, border=border, radius=18,
+                             width=4 if (hov or armed) else 3, shadow=hov or armed)
+            # Внутренняя рамка в цвет карты — «рубашка» настоящей карты:
+            inner = pygame.Rect(r.x + 10, r.y + 10, r.w - 20, r.h - 20)
+            pygame.draw.rect(surf, tuple(int(c * 0.55) for c in color), inner, width=2, border_radius=12)
+            if hov or armed:
+                pygame.draw.rect(surf, (255, 255, 255), r.inflate(6, 6), width=2, border_radius=20)
+
+            # Шапка: римский номер в медальоне + название на цветной плашке.
+            banner = pygame.Rect(r.x + 12, r.y + 12, r.w - 24, 52)
+            draw_round_panel(surf, banner, fill=(92, 88, 104) if used else color, radius=10, width=0, shadow=False)
+            pygame.draw.circle(surf, (24, 18, 34), (r.x + 40, banner.centery), 17)
+            draw_text(surf, self.app.fonts.current(14, bold=True), str(card.get("roman", idx + 1)),
+                      (r.x + 40, banner.centery), (255, 244, 255), anchor="center")
+            draw_text(surf, fit_font(self.app.fonts, card["name"], 22, r.w - 96, bold=True), card["name"],
+                      (banner.centerx + 16, banner.centery), (24, 18, 30), anchor="center")
+            if is_check:
+                bx, by = r.right - 26, r.y + 26
+                pygame.draw.circle(surf, (244, 242, 250), (bx, by), 15)
+                draw_text(surf, self.app.fonts.current(13, bold=True), f"×{count}", (bx, by), (180, 30, 110), anchor="center")
+
+            # Художественное окно: рюмка с розовым пламенем у «Проверки», эмоция у грехов.
+            art = pygame.Rect(r.x + 18, r.y + 78, r.w - 36, 150)
+            draw_round_panel(surf, art, fill=(22, 16, 36) if not used else (18, 16, 28),
+                             border=(92, 88, 104) if used else color, radius=12, width=2, shadow=False)
+            for corner in ((art.x + 12, art.y + 12), (art.right - 12, art.y + 12),
+                           (art.x + 12, art.bottom - 12), (art.right - 12, art.bottom - 12)):
+                pygame.draw.circle(surf, color if not used else (92, 88, 104), corner, 4)
+            if is_check:
+                sprite = self._drink_sprite()
+                sprite_h = 118
+                sprite_w = max(8, int(round(sprite_h * sprite.get_width() / max(1, sprite.get_height()))))
+                img = ensure_srcalpha(pygame.transform.smoothscale(sprite, (sprite_w, sprite_h)))
+                top_y = art.bottom - 14 - sprite_h
+                surf.blit(img, (art.centerx - sprite_w // 2, top_y))
+                self._draw_check_flames(surf, art.centerx, top_y, sprite_w)
+            else:
+                em = self.app.assets.emote_surf(card["emote"], 3)
+                if em is not None:
+                    # Эмоцию — крупной в центр окна (и вверх, и вниз под ~104px по высоте):
+                    sc = min(104 / max(1, em.get_height()), 220 / max(1, em.get_width()))
+                    em = ensure_srcalpha(pygame.transform.smoothscale(
+                        em, (max(8, int(round(em.get_width() * sc))), max(8, int(round(em.get_height() * sc))))))
+                    surf.blit(em, em.get_rect(center=art.center))
+            if used:
+                veil_c = pygame.Surface((art.w - 6, art.h - 6), pygame.SRCALPHA)
+                veil_c.fill((18, 14, 30, 170))
+                surf.blit(veil_c, (art.x + 3, art.y + 3))
+
+            type_label = "ТРЮК · РАСХОДНИК" if is_check else "ГРЕХ · ОДИН РАЗ ЗА ВИЗИТ"
+            draw_text(surf, self.app.fonts.current(12, bold=True), type_label,
+                      (r.centerx, art.bottom + 12), (150, 146, 165) if used else color, anchor="center")
+            draw_text_lines(surf, self.app.fonts.current(14), card["desc"],
+                            (r.x + 22, art.bottom + 36), r.w - 44,
+                            color=(150, 146, 165) if used else (248, 244, 255), line_height=19, max_lines=4)
+
+            # Статус и нижняя полоса эффекта:
+            if is_check:
+                status = "ВЗВЕДЕНА — кликни рюмку!" if armed else f"Карт в запасе: {count}"
+                status_col = (255, 160, 225) if armed else (255, 150, 220)
+            elif used:
+                status, status_col = "УЖЕ СЫГРАНА В ЭТОМ ВИЗИТЕ", (150, 146, 165)
+            else:
+                status, status_col = "ГОТОВА К СЫГРЕ", (140, 255, 170)
+            draw_text(surf, self.app.fonts.current(13, bold=True), status,
+                      (r.centerx, r.bottom - 84), status_col, anchor="center")
+            strip = pygame.Rect(r.x + 16, r.bottom - 64, r.w - 32, 44)
+            draw_round_panel(surf, strip, fill=(30, 22, 44) if not used else (24, 22, 34),
+                             border=(92, 88, 104) if used else color, radius=10, width=2, shadow=False)
+            draw_text_lines(surf, self.app.fonts.current(12), card["short"],
+                            (strip.x + 10, strip.y + 5), strip.w - 20,
+                            color=(150, 146, 165) if used else (255, 244, 255), line_height=15, max_lines=2)
+
+            if used or (is_check and count <= 0):
+                veil_c = pygame.Surface((r.w - 20, r.h - 76), pygame.SRCALPHA)
+                veil_c.fill((18, 14, 30, 165))
+                surf.blit(veil_c, (r.x + 10, r.y + 68))
+                stamp_text = "УЖЕ БЫЛО" if used else "НЕТ КАРТ"
+                stamp = pygame.Rect(r.centerx - 62, r.centery - 14, 124, 28)
+                draw_round_panel(surf, stamp, fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
+                draw_text(surf, self.app.fonts.current(12, bold=True), stamp_text, stamp.center, (255, 142, 142), anchor="center")
+
+        self._hovered_trick_card = hovered_card
+        self._hovered_sin = hovered_card if (hovered_card is not None and hovered_card.get("kind") == "sin") else None
+        self._hovered_trick = TRICK_CARDS[0] if (hovered_card is not None and hovered_card.get("kind") == "trick") else None
+
+        cards_bottom = rects[0].bottom if rects else 556
+        _footer_text = "Клик по карте — сыграть её · Esc / T — закрыть · Q — «Проверка» без меню"
+        _footer_font = self.app.fonts.current(13)
+        _footer_w = _footer_font.size(_footer_text)[0] + 36
+        _footer_r = pygame.Rect(sw // 2 - _footer_w // 2, cards_bottom + 10, _footer_w, 28)
+        draw_round_panel(surf, _footer_r, fill=(26, 14, 40), border=(130, 90, 170), radius=9, width=1, shadow=False)
+        draw_text(surf, _footer_font, _footer_text, _footer_r.center, (210, 200, 240), anchor="center")
+
+
     def _draw_content(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         sw, sh = surf.get_width(), surf.get_height()
@@ -780,7 +1039,7 @@ class RouletteOverlay:
         draw_text(surf, self.app.fonts.current(26, bold=True), "ШОТ-РУЛЕТКА БОГИНИ ПАНДЕМОНИУМ", (bar_header.x + 22, 18), (255, 214, 110))
         draw_text(surf, self.app.fonts.current(14), f"Выбор {self.drinks_completed + 1} из {self.drinks_required} · ты пьёшь одну рюмку, Фам Суль — остальные!", (bar_header.x + 24, 52), (236, 224, 255))
         draw_text(surf, self.app.fonts.current(15, bold=True), f"Карт «Проверка»: {self.round.check_cards}", (bar_header.right - 22, 18), (255, 150, 220), anchor="topright")
-        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · Q — проверка · C — Change · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
+        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · T — трюки · Q — проверка · C — Change · F1–F2 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
 
         # Левая панель: шкалы + СПИСОК КРЕПОСТЕЙ НА СТОЙКЕ (без порядка!).
         left_panel = pygame.Rect(14, 88, 248, 486)
@@ -805,14 +1064,15 @@ class RouletteOverlay:
         pygame.draw.line(surf, (90, 68, 120), (left_panel.x + 12, y), (left_panel.right - 12, y), 2)
         y += 10
         draw_text(surf, self.app.fonts.current(16, bold=True), "На стойке сейчас:", (left_panel.x + 14, y), (255, 214, 110))
+        # ВСЕ ТРИ крепости с дублями: набор 1/1/5 обязан показать три строки.
         rows_y = y + 24
         for i, abv in enumerate(self.round.present_abvs()):
-            row = pygame.Rect(left_panel.x + 14, rows_y + i * 30, left_panel.w - 28, 26)
+            row = pygame.Rect(left_panel.x + 14, rows_y + i * 28, left_panel.w - 28, 24)
             draw_round_panel(surf, row, fill=(52, 32, 66), border=(255, 170, 236), radius=7, width=1, shadow=False)
-            draw_text(surf, self.app.fonts.current(14, bold=True), f"{abv} ABV", (row.centerx, row.y + 2), (255, 240, 255), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(11), "Порядок рюмок неизвестен! Какая где — попробуй «Проверку».",
-                        (left_panel.x + 14, rows_y + len(self.round.present_abvs()) * 30 + 4), left_panel.w - 28,
-                        color=(232, 210, 250), line_height=14, max_lines=3)
+            draw_text(surf, self.app.fonts.current(14, bold=True), f"{abv} ABV", (row.centerx, row.y + 3), (255, 240, 255), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(11), "Порядок рюмок неизвестен!",
+                        (left_panel.x + 14, rows_y + len(self.round.present_abvs()) * 28 + 4), left_panel.w - 28,
+                        color=(232, 210, 250), line_height=14, max_lines=2)
 
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:
         fam_surf = self.app.assets.famsul_battle_surface(self.t)
@@ -911,88 +1171,34 @@ class RouletteOverlay:
 
         # Нижняя часть стойки: кнопки ДО питья (итоги — в панели-разоблачении после видео):
         if not self.round.locked:
-            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить. Сначала кликни «Проверка», потом рюмку — узнаешь крепость!",
+            _hint = ("Проверка взведена — кликни рюмку, чтобы узнать её крепость!" if self._trick_armed else
+                     "Клик по рюмке — выпить. Сначала открой «ТРЮКИ» и сыграй карту, потом кликни рюмку!")
+            draw_text(surf, self.app.fonts.current(13), _hint,
                       (counter_r.centerx, 561), (248, 240, 255), anchor="center")
 
-        # Ряд внизу: трюк «Проверка» + 7 карт грехов.
-        hovered_sin = None
-        hovered_trick = None
-        trick_rect, self._sin_rects = self._bottom_row_rects(sw)
-        self._check_trick_rect = trick_rect
-        trick = TRICK_CARDS[0]
-        trick_count = int(self.round.check_cards)
-        hov_trick = trick_rect.collidepoint(mx, my) and not self.round.locked
-        if hov_trick:
-            hovered_trick = trick
-        tr_fill = (110, 42, 96) if self._trick_armed else ((92, 64, 132) if hov_trick else (44, 26, 58))
-        tr_border = (255, 255, 255) if self._trick_armed else ((255, 150, 220) if trick_count > 0 else (92, 88, 104))
-        trd = trick_rect.move(0, -5) if (hov_trick or self._trick_armed) else trick_rect
-        draw_round_panel(surf, trd, fill=tr_fill, border=tr_border, radius=9, width=4 if self._trick_armed else (3 if hov_trick else 2), shadow=hov_trick or self._trick_armed)
-        pygame.draw.rect(surf, trick["color"] if trick_count > 0 else (92, 88, 104), (trd.x + 3, trd.y + 3, trd.w - 6, 22), border_radius=6)
-        draw_text(surf, fit_font(self.app.fonts, "Проверка", 12, trd.w - 56, bold=True), "Проверка", (trd.x + 8, trd.y + 6), (22, 18, 30))
-        bx, by = trd.right - 20, trd.y + 14
-        pygame.draw.circle(surf, (244, 242, 250), (bx, by), 13)
-        draw_text(surf, self.app.fonts.current(13, bold=True), f"×{trick_count}", (bx, by), (180, 30, 110), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(11), "Кликни трюк, потом рюмку: розовое пламя покажет ABV" if trick_count > 0 else "Нет карт: новые придут с новым набором",
-                        (trd.x + 7, trd.y + 28), trd.w - 14,
-                        color=(255, 244, 255) if (hov_trick or self._trick_armed) else ((230, 228, 245) if trick_count > 0 else (150, 146, 165)), line_height=14, max_lines=3)
-        if trick_count <= 0:
-            veil_c = pygame.Surface((trd.w - 6, trd.h - 26), pygame.SRCALPHA)
-            veil_c.fill((18, 14, 30, 182))
-            surf.blit(veil_c, (trd.x + 3, trd.y + 25))
-            draw_round_panel(surf, (trd.centerx - 50, trd.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
-            draw_text(surf, self.app.fonts.current(11, bold=True), "НЕТ КАРТ", (trd.centerx, trd.centery + 1), (255, 142, 142), anchor="center")
-        if self._trick_armed and not self.round.locked:
-            draw_text(surf, self.app.fonts.current(12, bold=True), "ТРЮК ВЗВЕДЁН — кликни рюмку!", (trd.centerx, trd.y - 20), (255, 160, 225), anchor="center", outline=3)
-        self._hovered_trick = hovered_trick
-
-        for k, sin in enumerate(SIN_CARDS):
-            r = self._sin_rects[k][0]
-            used = sin["id"] in self.round.used_sins
-            hov = r.collidepoint(mx, my) and not used and not self.round.locked
-            if hov:
-                hovered_sin = sin
-            col = sin["color"] if not used else (92, 88, 104)
-            # Hover: карта приподнимается на 4px и светлеет (хитбокс остаётся исходный rect!):
-            rd = r.move(0, -4) if hov else r
-            _fill = (92, 64, 132) if hov else ((36, 30, 54) if not used else (24, 22, 34))
-            draw_round_panel(surf, rd, fill=_fill, border=col, radius=9, width=3 if hov else (2 if not used else 1), shadow=hov)
-            pygame.draw.rect(surf, col, (rd.x + 3, rd.y + 3, rd.w - 6, 22), border_radius=6)
-            lbl_sin = f"{sin['num']}. {sin['name']}"
-            draw_text(surf, fit_font(self.app.fonts, lbl_sin, 12, rd.w - 48, bold=True), lbl_sin, (rd.x + 8, rd.y + 6), (22, 18, 30))
-            em = self.app.assets.emote_surf(sin["emote"], 1)
-            # Смайлик греха живёт на цветной шапке справа в светлой круглой подложке — НЕ в полосе текста описания!
-            ecx, ecy = rd.right - 17, rd.y + 14
-            pygame.draw.circle(surf, (244, 242, 250), (ecx, ecy), 11)
-            if em is not None:
-                em2 = pygame.transform.smoothscale(em, (16, 16)) if em.get_width() != 16 else em
-                surf.blit(em2, em2.get_rect(center=(ecx, ecy)))
-            draw_text_lines(surf, self.app.fonts.current(11), sin["short"], (rd.x + 7, rd.y + 28), rd.w - 14,
-                            color=(255, 244, 255) if hov else ((230, 228, 245) if not used else (150, 146, 165)), line_height=14, max_lines=3)
-            if used:
-                veil_c = pygame.Surface((rd.w - 6, rd.h - 26), pygame.SRCALPHA)
-                veil_c.fill((18, 14, 30, 182))
-                surf.blit(veil_c, (rd.x + 3, rd.y + 25))
-                draw_round_panel(surf, (rd.centerx - 50, rd.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
-                draw_text(surf, self.app.fonts.current(11, bold=True), "УЖЕ БЫЛО", (rd.centerx, rd.centery + 1), (255, 142, 142), anchor="center")
-        self._hovered_sin = hovered_sin
-
-        if hovered_sin is not None and not self.round.locked:
-            draw_round_panel(surf, msg_r, fill=(26, 14, 34), border=hovered_sin["color"], radius=9, width=2, shadow=False)
-            draw_text(surf, self.app.fonts.current(12, bold=True), f"Грех «{hovered_sin['name']}» ([F{hovered_sin['num']}] или клик) — раз за раунд:", (msg_r.x + 10, msg_r.y + 4), hovered_sin["color"])
-            draw_text_lines(surf, self.app.fonts.current(12), hovered_sin["desc"], (msg_r.x + 10, msg_r.y + 22), msg_r.w - 20, color=(248, 244, 255), line_height=16, max_lines=2)
-        elif hovered_trick is not None and not self.round.locked:
-            draw_round_panel(surf, msg_r, fill=(44, 16, 40), border=hovered_trick["color"], radius=9, width=2, shadow=False)
-            draw_text(surf, self.app.fonts.current(12, bold=True), f"Трюк «Проверка» (Q или клик), карт: {self.round.check_cards} — кликай трюк, потом рюмку:", (msg_r.x + 10, msg_r.y + 4), hovered_trick["color"])
-            draw_text_lines(surf, self.app.fonts.current(12), hovered_trick["desc"], (msg_r.x + 10, msg_r.y + 22), msg_r.w - 20, color=(248, 244, 255), line_height=16, max_lines=2)
+        # Внизу ОДНА кнопка «ТРЮКИ» (рисует её Button из _buttons в конце кадра):
+        # ряд отдельных карт убран — карты живут на отдельном экране поверх бара.
+        self._hovered_sin = None
+        self._hovered_trick = None
+        self._hovered_trick_card = None
+        if (not self.round.locked and not self._tricks_open
+                and self._tricks_button_rect is not None
+                and self._tricks_button_rect.collidepoint(mx, my)):
+            draw_round_panel(surf, msg_r, fill=(44, 16, 40), border=(255, 150, 220), radius=9, width=2, shadow=False)
+            draw_text(surf, self.app.fonts.current(12, bold=True), "ТРЮКИ (T или клик) — открыть карты:", (msg_r.x + 10, msg_r.y + 4), (255, 150, 220))
+            draw_text_lines(surf, self.app.fonts.current(12), "Проверка, Гордыня и Зависть — настоящие карты: клик по карте играет её сразу.", (msg_r.x + 10, msg_r.y + 22), msg_r.w - 20, color=(248, 244, 255), line_height=16, max_lines=2)
 
         # Подсказка под рядом карт (панели-всех-напитков снизу больше нет — крепости сбоку):
         hint_bar = pygame.Rect(16, 670, sw - 32, 44)
         draw_round_panel(surf, hint_bar, fill=(26, 20, 42), border=(176, 140, 220), radius=10, width=2, shadow=True)
-        draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить · сначала «Проверка», потом рюмка — узнать крепость · таймера нет, думай спокойно",
+        draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить · кнопка «ТРЮКИ» — карты Проверка/Гордыня/Зависть · таймера нет, думай спокойно",
                   (sw // 2, hint_bar.y + 13), (248, 240, 255), anchor="center")
 
         draw_buttons(surf, self._buttons, self.app)
+
+        # Экран «ТРЮКИ» поверх бара (до питья; после Lock In меню уже закрыто):
+        if self._tricks_open and not self.round.locked:
+            self._draw_tricks_menu(surf)
 
         # Панель-разоблачение после видео + само видео поверх бара:
         if self.round.locked and self.phase in ("result", "result_exit"):

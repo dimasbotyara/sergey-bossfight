@@ -7,8 +7,8 @@
   Хеллкила/Сатаводка/Маммотрё/Левиавит/Вельзебурбон — по 5 ABV; Хеллспиритус — 9 ABV).
 - Никаких цветов жидкости, форм бокалов и ЗАПАХОВ больше нет: все рюмки рисуются одним
   спрайтом `assets/drink/drink.png`, поэтому угадать напиток «на глаз» нельзя.
-- Игроку сбоку показывают только МНОЖЕСТВО крепкостей на стойке (`present_abvs()`),
-  без порядка: какая рюмка слева/средняя/справа — неизвестно. Остальное — трюк
+- Игроку сбоку показывают ВСЕ ТРИ крепости на стойке (`present_abvs()`), включая
+  дубли ABV, но без порядка: какая рюмка слева/средняя/справа — неизвестно. Остальное — трюк
   «Проверка» (см. ниже), карты грехов и везение (чистый угадай ≈ 1/3).
 - Лимита времени у раунда НЕТ: `update()` никогда не фиксирует выбор сам
   (раньше было 28 секунд — убрано по ТЗ «некуда спешить»).
@@ -26,8 +26,10 @@
 - Игрок выпивает ВЫБРАННУЮ им рюмку: вода лечит и восстанавливает трезвость.
   **Фам Суль выпивает ОСТАВШИЕСЯ НЕВЫПИТЫЕ ДВЕ рюмки** в свою шкалу опьянения (диапазон **0..40**).
   Переполнение её шкалы (>= 40) **оглушает и бьёт ТОЛЬКО Сергея** (игрок от этого не страдает!).
-- Семь карт грехов (`SIN_CARDS`) имеют реальные игровые эффекты на шкалы, HP Сергея и знание игрока
-  (у «Зависти» и «Лености» смысл обновлён под мир без запахов и без таймера).
+- Две оставшиеся карты грехов (`SIN_CARDS`: «Гордыня» и «Зависть») имеют реальные
+  игровые эффекты на знание игрока. По ТЗ пользователя карты Похоть, Жадность,
+  Чревоугодие, Гнев и Леность удалены полностью — их больше нет ни в данных,
+  ни в эффектах, ни в интерфейсе.
 
 Файл полностью независим от pygame и подходит для прямого юнит-тестирования.
 """
@@ -89,28 +91,8 @@ SIN_CARDS: list[dict] = [
         "short": "Показать настоящий ABV выбранной рюмки",
     },
     {
-        "id": "lust",
-        "num": 2,
-        "name": "Похоть",
-        "orig": "Lust",
-        "color": (244, 116, 186),
-        "emote": "kiss",
-        "desc": "Фам Суль краснеет и пригубливает: её шкала опьянения растёт на +9 сразу.",
-        "short": "Фам Суль +9 к шкале опьянения сразу",
-    },
-    {
-        "id": "greed",
-        "num": 3,
-        "name": "Жадность",
-        "orig": "Greed",
-        "color": (240, 214, 66),
-        "emote": "greedy",
-        "desc": "Вода снимает вдвое больше опьянения и даёт дополнительные +14 HP.",
-        "short": "Вода ×2 и лечение +14 HP",
-    },
-    {
         "id": "envy",
-        "num": 4,
+        "num": 2,
         "name": "Зависть",
         "orig": "Envy",
         "color": (104, 224, 124),
@@ -118,37 +100,8 @@ SIN_CARDS: list[dict] = [
         "desc": "Красной рамкой отмечает самую крепкую рюмку на стойке.",
         "short": "Метка самой крепкой рюмки",
     },
-    {
-        "id": "gluttony",
-        "num": 5,
-        "name": "Чревоугодие",
-        "orig": "Gluttony",
-        "color": (232, 130, 64),
-        "emote": "gross",
-        "desc": "Фам Суль хватает случайный стакан со стойки прямо сейчас! На Lock In этот стакан уже пустой.",
-        "short": "Фам Суль залпом пьёт случайный бокал сразу",
-    },
-    {
-        "id": "wrath",
-        "num": 6,
-        "name": "Гнев",
-        "orig": "Wrath",
-        "color": (244, 74, 86),
-        "emote": "VERYangry",
-        "desc": "Наносит Сергею 40 чистого урона (событие `sergey_damage` для боя).",
-        "short": "Сергею −40 HP",
-    },
-    {
-        "id": "sloth",
-        "num": 7,
-        "name": "Леность",
-        "orig": "Sloth",
-        "color": (154, 146, 246),
-        "emote": "sleepy",
-        "desc": "Следующий Change в этом раунде снова бесплатный (таймера у раунда больше нет — спешить некуда).",
-        "short": "Следующий Change снова бесплатно",
-    },
 ]
+
 
 SIN_MAP: dict[str, dict] = {c["id"]: c for c in SIN_CARDS}
 
@@ -160,8 +113,7 @@ class RouletteRound:
       * `drink_id` — настоящий id напитка В БОКАЛЕ;
       * `abv` — настоящий `abv` (`-3`, `1`, `5` или `9`);
       * `revealed` — раскрыт ли игроку истинный ABV (трюк «Проверка» или карта «Гордыня»);
-      * `checked` — проверена ли именно трюком «Проверка» (розовое пламя над рюмкой рисует оверлей);
-      * `pre_drunk` — True, если Фам Суль уже выпила этот бокал досрочно («Чревоугодие»).
+      * `checked` — проверена ли именно трюком «Проверка» (розовое пламя над рюмкой рисует оверлей).
     Все рюмки выглядят одинаково, поэтому никаких цветов/форм/запахов в словаре нет и не будет.
 
     Карты проверки (`check_cards`): конструктор выдаёт на этот набор 1 карту (редко 2 —
@@ -200,7 +152,6 @@ class RouletteRound:
         self.used_sins: set[str] = set()
         self.envy_revealed = False
         self.marked_danger: set[int] = set()
-        self.greed_active = False
         self.events: list[dict] = []
         self.log: list[str] = []
         self._overflow_emitted = False
@@ -251,7 +202,6 @@ class RouletteRound:
                 "abv": int(d["abv"]),               # Настоящий ABV: -3, 1, 5 или 9
                 "revealed": False,
                 "checked": False,
-                "pre_drunk": False,
             })
         self.marked_danger.clear()
         self.log.append("Раздача: три одинаковые рюмки. Какая крепкость где — неизвестно.")
@@ -273,9 +223,10 @@ class RouletteRound:
         return [int(g["abv"]) for g in self.glasses]
 
     def present_abvs(self) -> list[int]:
-        """РАЗНЫЕ крепости на стойке ПРЯМО СЕЙЧАС, по возрастанию — то, что пишется сбоку.
+        """ВСЕ ТРИ крепости на стойке ПРЯМО СЕЙЧАС, по возрастанию, с дублями ABV.
 
-        Порядок НЕ раскрывается: список отсортирован, а не идёт слева направо.
+        Порядок НЕ раскрывается: список отсортирован, а не идёт слева направо,
+        но повторы не схлопываются — набор 1/1/5 даёт ровно три значения.
         """
         return abvs_present(self.drink_ids())
 
@@ -363,7 +314,7 @@ class RouletteRound:
 
     # ------------------------------------------------------------------
     def lock_in(self, slot: int | None = None) -> dict:
-        """Lock In: игрок пьёт выбранную рюмку, Фам Суль — оставшиеся (кроме уже выпитой досрочно)!"""
+        """Lock In: игрок пьёт выбранную рюмку, Фам Суль — оставшиеся две!"""
         if self.locked:
             return self.last_result or {}
         if slot is not None:
@@ -381,10 +332,10 @@ class RouletteRound:
         drank_abv = int(chosen["abv"])
         if drank_abv < 0:
             before = self.player_drunk
-            relief = abs(player_intoxication_gain(drank_abv)) * (2.0 if self.greed_active else 1.0)
+            relief = abs(player_intoxication_gain(drank_abv))
             self.player_drunk = max(0.0, before - relief)
             restored = before - self.player_drunk
-            heal = 8.0 + (14.0 if self.greed_active else 0.0)
+            heal = 8.0
             self.events.append({"type": "player_heal", "amount": heal})
             self.events.append({"type": "player_drank_water", "relief": restored})
             self.log.append(f"Вода: трезвость +{restored:.0f}%, лечение +{heal:.0f} HP.")
@@ -398,10 +349,7 @@ class RouletteRound:
         sobriety_after = max(0.0, min(PLAYER_DRUNK_MAX, PLAYER_DRUNK_MAX - float(self.player_drunk)))
 
         # --- ФАМ СУЛЬ ПЬЁТ ОСТАВШИЕСЯ НЕВЫПИТЫЕ РЮМКИ ---
-        others = [g for i, g in enumerate(self.glasses) if i != chosen_idx and not g.get("pre_drunk", False)]
-        if not others:
-            # Страховка: хотя бы одна оставшаяся рюмка у неё должна быть!
-            others = [self.glasses[i] for i in range(3) if i != chosen_idx][:1]
+        others = [g for i, g in enumerate(self.glasses) if i != chosen_idx]
         famsul_details = []
         for g in others:
             abv = int(g["abv"])
@@ -446,12 +394,18 @@ class RouletteRound:
 
     # ------------------------------------------------------------------
     def use_sin(self, sin_id: str) -> dict:
-        """Применяет одну из 7 карт грехов (каждая — один раз за раунд)."""
+        """Применяет одну из оставшихся карт грехов: «Гордыня» или «Зависть».
+
+        Каждая карта — один раз за визит в бар (`used_sins` оверлей переносит
+        между наборами). Удаленные Похоть/Жадность/Чревоугодие/Гнев/Леность
+        сюда не попадают: их id отсутствуют в `SIN_MAP`, метод вернёт отказ
+        без каких-либо эффектов на шкалы, HP или рюмки.
+        """
         sin = SIN_MAP.get(sin_id)
         if sin is None:
             return {"ok": False, "msg": "Неизвестная карта греха"}
         if sin_id in self.used_sins:
-            return {"ok": False, "msg": f"Грех «{sin['name']}» уже использован в этом раунде"}
+            return {"ok": False, "msg": f"Грех «{sin['name']}» уже использован в этом визите в бар"}
         self.used_sins.add(sin_id)
         msg = ""
 
@@ -460,46 +414,14 @@ class RouletteRound:
             abv_now = self.glasses[self.selected]["abv"]
             msg = f"Гордыня: настоящая крепость выбранной рюмки — {abv_now} ABV!"
 
-        elif sin_id == "lust":
-            self._add_famsul_drunk(9.0, source="Грех Похоти")
-            msg = f"Похоть: Фам Суль краснеет и пригубливает — её шкала {self.famsul_drunk:.0f}/40!"
-
-        elif sin_id == "greed":
-            self.greed_active = True
-            msg = f"Жадность: вода восстанавливает вдвое больше трезвости и лечит +14 HP дополнительно!"
-
         elif sin_id == "envy":
             self.envy_revealed = True
             max_abv = max(int(g["abv"]) for g in self.glasses)
             self.marked_danger = {i for i, g in enumerate(self.glasses) if int(g["abv"]) == max_abv}
             msg = f"Зависть: красной рамкой отмечена самая крепкая рюмка ({max_abv} ABV)."
 
-        elif sin_id == "gluttony":
-            # Выбираем случайный ещё не выпитый ею бокал (она не пьёт свой же уже выпитый!):
-            avail = [i for i, g in enumerate(self.glasses) if not g.get("pre_drunk", False)] or [0]
-            idx = self.rng.choice(avail)
-            g = self.glasses[idx]
-            g["pre_drunk"] = True
-            self._add_famsul_drunk(float(famsul_drink_gain(int(g["abv"]))), source="Грех Чревоугодия")
-            msg = f"Чревоугодие: Фам Суль САМА выпила «{DRINKS[g['drink_id']]['name']}» ({g['abv']} ABV)! На Lock In этот бокал уже пуст. Шкала: {self.famsul_drunk:.0f}/40."
-
-        elif sin_id == "wrath":
-            self.events.append({"type": "sergey_damage", "amount": 40.0, "reason": "sin_wrath"})
-            msg = "Гнев бьёт в стол! Сергей получает 40 чистого урона."
-
-        elif sin_id == "sloth":
-            # Таймера у раунда больше нет — Леность теперь возвращает бесплатный Change.
-            self.free_changes_left = max(1, self.free_changes_left)
-            msg = "Леность растягивает момент: следующий Change в этом раунде снова БЕСПЛАТНЫЙ!"
-
         self.log.append(msg)
         return {"ok": True, "sin_id": sin_id, "msg": msg, "overflow": self.famsul_drunk >= FAMSUL_DRUNK_MAX - 1e-6}
-
-    def _add_famsul_drunk(self, amount: float, source: str = "") -> None:
-        before = self.famsul_drunk
-        self.famsul_drunk = max(0.0, min(FAMSUL_DRUNK_MAX, self.famsul_drunk + amount))
-        self.events.append({"type": "famsul_sin_drink", "delta": self.famsul_drunk - before, "source": source})
-        self._check_overflow(source)
 
     def _check_overflow(self, source: str = "") -> None:
         if self.famsul_drunk >= FAMSUL_DRUNK_MAX - 1e-6 and not self._overflow_emitted:

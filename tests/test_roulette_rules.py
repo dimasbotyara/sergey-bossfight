@@ -12,6 +12,7 @@ from game.game.roulette import (
     FAMSUL_DRUNK_MAX,
     PLAYER_DRUNK_MAX,
     SIN_CARDS,
+    SIN_MAP,
     RouletteRound,
     simulate_blind_strategy,
     visual_color_choice,
@@ -148,17 +149,17 @@ def test_no_names_or_per_glass_abv_before_drink_and_reveal_after_video(app):
     assert f"({res['player_sobriety_delta']:+.0f}%)" in " ".join(texts2)
 
 
-def test_glasses_have_no_smell_or_color_fields_and_present_abvs_are_unordered_set():
+def test_glasses_have_no_smell_or_color_fields_and_present_abvs_list_all_three_with_duplicates():
     rng = random.Random(123)
     for _ in range(500):
         r = RouletteRound(rng=rng)
         r.deal()
         assert r.labels_shuffled is False
         assert len(set(r.drink_ids())) == 3
-        assert r.present_abvs() == sorted({g["abv"] for g in r.glasses})
+        assert r.present_abvs() == sorted(g["abv"] for g in r.glasses) and len(r.present_abvs()) == 3
         for g in r.glasses:
             # Все рюмки одинаковые: никаких запахов, цветов жидкости, форм бокалов!
-            assert set(g) == {"slot", "drink_id", "abv", "revealed", "checked", "pre_drunk"}
+            assert set(g) == {"slot", "drink_id", "abv", "revealed", "checked"}
             assert g["abv"] == DRINKS[g["drink_id"]]["abv"]
 
 
@@ -196,17 +197,32 @@ def test_blind_guess_winrate_about_one_third_and_no_timer_limit():
     assert r.locked is False
 
 
-def test_seven_sin_cards_exist_and_each_can_be_used_once_per_round():
-    assert len(SIN_CARDS) == 7
+def test_only_pride_and_envy_sins_remain_and_each_can_be_used_once():
+    # По ТЗ пользователя Похоть/Жадность/Чревоугодие/Гнев/Леность удалены полностью.
     ids = [c["id"] for c in SIN_CARDS]
-    assert len(set(ids)) == 7
+    assert ids == ["pride", "envy"]
+    for removed in ("lust", "greed", "gluttony", "wrath", "sloth"):
+        assert removed not in SIN_MAP
     r = RouletteRound(rng=random.Random(2), fixed_ids=["hellspirytus", "water", "hellmouth"])
     r.select(0)
+    # Удалённые грехи: отказ без эффектов (нет урона Сергею, опьянения, стаканов, Change).
+    famsul_before = r.famsul_drunk
+    for removed in ("lust", "greed", "gluttony", "wrath", "sloth"):
+        assert r.use_sin(removed)["ok"] is False, f"грех {removed} обязан отсутствовать"
+    assert r.famsul_drunk == famsul_before
+    assert r.free_changes_left == 1
+    assert not hasattr(r, "greed_active")
+    assert not any(e["type"] == "sergey_damage" for e in r.events)
+    assert all(not g.get("pre_drunk") for g in r.glasses)
+    # Оставшиеся работают по одному разу:
     res1 = r.use_sin("pride")
     assert res1["ok"] is True
     assert 0 in r.revealed_abv, "Гордыня должна раскрывать истинный ABV выбранной рюмки!"
     res2 = r.use_sin("pride")
-    assert res2["ok"] is False, "одну и ту же карту греха нельзя сыграть дважды за раунд!"
+    assert res2["ok"] is False, "одну и ту же карту греха нельзя сыграть дважды за визит!"
+    res3 = r.use_sin("envy")
+    assert res3["ok"] is True
+    assert r.marked_danger == {r.drink_ids().index("hellspirytus")}, "Зависть метит самую крепкую рюмку"
 
 
 def test_roulette_freezes_battle_time_and_song_time_and_keeps_famsul_music_not_sketchbook(app):
