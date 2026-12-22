@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+from game import __version__ as GAME_VERSION
+
 # ---------------------------------------------------------------------------
 # Пути и ресурсы
 # ---------------------------------------------------------------------------
@@ -206,5 +208,6 @@ UI_THEMES = {
     },
 }
 
-APP_TITLE = "Сергей: Боссфайт из чата — 67 ОКАКЪ"
+APP_TITLE = f"Сергей Боссфайт v{GAME_VERSION}"
+WINDOW_TITLE_BASE = f"Сергей Боссфайт v{GAME_VERSION}"
 SAVE_VERSION = 1

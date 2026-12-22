@@ -15,11 +15,24 @@
 from __future__ import annotations
 
 import os
+import time
+from collections import deque
 from pathlib import Path
 
 import pygame
 
-from game.core.config import CANVAS_H, CANVAS_W, FPS, MODE_ANYA, MODE_FAMSUL, get_data_dir, asset
+from game.core.config import (
+    CANVAS_H,
+    CANVAS_W,
+    FPS,
+    MODE_ANYA,
+    MODE_FAMSUL,
+    MODE_LABELS,
+    WINDOW_TITLE_BASE,
+    asset,
+    get_data_dir,
+)
+from game.core.logger import Colors, get_logger
 from game.core.fonts import FontManager
 from game.core.input_state import InputState
 from game.core.save_manager import ProfileData
@@ -43,7 +56,9 @@ class App:
         headless: bool | None = None,
         initial_scene: str | None = "menu",
         screen_size: tuple[int, int] | None = None,
+        log_boot: bool = True,
     ) -> None:
+        _boot_t0 = time.perf_counter()
         self.headless = bool(headless) if headless is not None else (os.environ.get("SDL_VIDEODRIVER") == "dummy")
         if self.headless:
             os.environ["SDL_VIDEODRIVER"] = "dummy"
@@ -102,12 +117,21 @@ class App:
             self.settings.data["resolution"] = [CANVAS_W, CANVAS_H]
             self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
         self._blit_rect = self._compute_blit_rect()
-        pygame.display.set_caption("Сергей Боссфайт — димас ботяра против Сергея")
+        self._current_window_title = f"{WINDOW_TITLE_BASE} — димас ботяра против Сергея"
+        pygame.display.set_caption(self._current_window_title)
+        self.window_title_override: str | None = None
         self.canvas = pygame.Surface((CANVAS_W, CANVAS_H))
         self.clock = pygame.time.Clock()
         self.running = True
         self.time = 0.0
         self.fps_real = float(FPS)
+        # Журнал отладочных событий (для консоли/тестов) и контроль контекста окна/переходов:
+        self.debug_events: deque[tuple[str, str, str]] = deque(maxlen=200)
+        self._last_context_key = None
+        self._last_context_log_label = ""
+        self._dbg_prev: dict = {}
+        self._shot_notice = ""
+        self._shot_notice_until = 0.0
 
         # Остальные менеджеры данных:
         self.profile = ProfileData(path=self.data_dir / "profile.json")
@@ -137,6 +161,16 @@ class App:
         self.last_battle = None
         self._tutorial_prompt_seen = False
 
+        # Цветной стартовый отчёт в терминал: CPU, GPU, ОЗУ, ОС/дистрибутив, SDL, настройки, профиль:
+        if log_boot and not (os.environ.get("SERGEY_BOSSFIGHT_QUIET", "") not in ("", "0")):
+            try:
+                from game.core.sysinfo import log_startup_report
+
+                log_startup_report(get_logger(), self)
+            except Exception as exc:
+                get_logger().debug(f"Не удалось собрать часть системной информации: {exc}", tag="BOOT")
+
+        self._suppress_context_log_once = not log_boot
         if initial_scene is not None:
             if initial_scene == "menu":
                 self.go_main_menu()
@@ -144,12 +178,170 @@ class App:
                 self.start_battle(MODE_FAMSUL, skip_intro=True)
             elif initial_scene == "anya":
                 self.start_battle(MODE_ANYA, skip_intro=True)
+        self.refresh_window_context(force=True)
+        self._suppress_context_log_once = False
+        if log_boot:
+            self._emit_debug(
+                f"Инициализация игры завершена за {time.perf_counter() - _boot_t0:.2f} с. Заголовок окна: «{self._current_window_title}»",
+            tag="BOOT",
+            level="ok",
+            tag_color=Colors.BRIGHT_GREEN,
+        )
+
+    # ------------------------------------------------------------------
+    # Цветной отладочный вывод, заголовок окна и скриншоты
+    # ------------------------------------------------------------------
+    def _emit_debug(
+        self,
+        msg: str,
+        *,
+        tag: str = "INFO",
+        level: str = "info",
+        tag_color: str = "",
+        text_color: str = "",
+    ) -> None:
+        """Пишет отладочное событие в терминал (цветно) и в кольцевой буфер `app.debug_events`."""
+        try:
+            self.debug_events.append((time.strftime("%H:%M:%S"), tag, str(msg)))
+        except Exception:
+            pass
+        try:
+            get_logger().emit(
+                msg,
+                level=level,
+                tag=tag,
+                tag_color=tag_color,
+                text_color=text_color,
+            )
+        except Exception:
+            pass
+
+    def refresh_window_context(self, *, force: bool = False) -> str:
+        """Обновляет заголовок окна под текущий экран/бой/ситуацию и пишет переходы в терминал.
+
+        Заголовок меняется только когда изменилась его строка (поэтому нет лишних вызовов SDL),
+        а лог переходов пишется только когда меняется стабильный `key` контекста (без секундомера).
+        """
+        try:
+            from game.core.context import build_window_title, describe_context
+
+            ctx = describe_context(self)
+        except Exception as exc:
+            return self._current_window_title
+
+        # Дополнительные важные события внутри текущего контекста (фаза босса и сложность):
+        try:
+            diff = self.settings.get("difficulty")
+            prev_diff = self._dbg_prev.get("difficulty", diff)
+            if diff != prev_diff:
+                from game.core.config import DIFFICULTY_LABELS
+
+                self._emit_debug(
+                    f"Сложность изменена: {DIFFICULTY_LABELS.get(prev_diff, prev_diff)} → {DIFFICULTY_LABELS.get(diff, diff)}",
+                    tag="DIFF",
+                    tag_color=Colors.BRIGHT_YELLOW,
+                    text_color=Colors.BRIGHT_YELLOW,
+                )
+            self._dbg_prev["difficulty"] = diff
+
+            from game.game.battle import BattleScene
+
+            if isinstance(self.scene, BattleScene) and ctx.get("kind") == "battle":
+                bp = int(getattr(self.scene, "boss_phase", 1) or 1)
+                prev_bp = self._dbg_prev.get("boss_phase", bp)
+                if bp != prev_bp:
+                    self._emit_debug(
+                        f"Сергей переходит в фазу {bp} (HP босса: {self.scene.boss_hp:.0f}/{self.scene.boss_max_hp:.0f})",
+                        tag="BOSS",
+                        tag_color=Colors.BRIGHT_RED,
+                        text_color=Colors.BRIGHT_WHITE,
+                    )
+                self._dbg_prev["boss_phase"] = bp
+            else:
+                self._dbg_prev.pop("boss_phase", None)
+        except Exception:
+            pass
+
+        try:
+            dynamic_on = bool(self.settings.get("dynamic_window_title", True))
+        except Exception:
+            dynamic_on = True
+        override = getattr(self, "window_title_override", None)
+        if override or dynamic_on or not self._current_window_title:
+            title = build_window_title(self, ctx)
+        else:
+            title = self._current_window_title
+
+        if force or title != self._current_window_title:
+            self._current_window_title = title
+            try:
+                pygame.display.set_caption(title)
+            except Exception:
+                pass
+
+        if ctx["key"] != self._last_context_key and not getattr(self, "_suppress_context_log_once", False):
+            prev_key = self._last_context_key
+            prev_label = self._last_context_log_label
+            self._last_context_key = ctx["key"]
+            self._last_context_log_label = ctx["log_label"]
+            k = ctx["kind"]
+            style_map = {
+                "menu": ("MENU", Colors.BRIGHT_MAGENTA, ""),
+                "settings": ("SETT", Colors.BRIGHT_CYAN, ""),
+                "museum": ("MENU", Colors.BRIGHT_MAGENTA, ""),
+                "cinema": ("MENU", Colors.BRIGHT_MAGENTA, ""),
+                "endings": ("END", Colors.BRIGHT_MAGENTA, ""),
+                "intro": ("INTRO", Colors.BRIGHT_CYAN, ""),
+                "tutorial": ("TUTOR", Colors.BRIGHT_CYAN, ""),
+                "overlay": ("MENU", Colors.BRIGHT_CYAN, ""),
+                "practice": ("PRACT", Colors.BRIGHT_CYAN, ""),
+                "battle": ("BATTLE", Colors.BRIGHT_YELLOW, Colors.BRIGHT_WHITE),
+                "pause": ("PAUSE", Colors.BRIGHT_YELLOW, Colors.BRIGHT_YELLOW),
+                "roulette": ("BAR", Colors.BRIGHT_MAGENTA, Colors.BRIGHT_WHITE),
+                "tiktok": ("TIKTOK", Colors.BRIGHT_MAGENTA, Colors.BRIGHT_WHITE),
+                "death": ("DEATH", Colors.BRIGHT_RED, Colors.BRIGHT_RED),
+                "retry": ("RE:ZERO", Colors.BRIGHT_GREEN, Colors.BRIGHT_GREEN),
+                "victory": ("WIN", Colors.BRIGHT_GREEN, Colors.BRIGHT_GREEN),
+                "video": ("VIDEO", Colors.BRIGHT_MAGENTA, Colors.BRIGHT_WHITE),
+            }
+            tag, tcol, mcol = style_map.get(k, ("SCENE", Colors.CYAN, ""))
+            if prev_key is None:
+                msg = f"Открыт экран: {ctx['log_label']}"
+            else:
+                msg = f"Переход: {prev_label} → {ctx['log_label']}"
+            self._emit_debug(msg, tag=tag, tag_color=tcol, text_color=mcol)
+        return self._current_window_title
+
+    def set_window_title_override(self, text: str | None) -> None:
+        """Задаёт свой заголовок окна (`title <текст>` в консоли) или возвращает автоматический (`None`/пусто)."""
+        s = (str(text or "").strip()) if text is not None else ""
+        self.window_title_override = s or None
+        self.refresh_window_context(force=True)
+
+    def take_screenshot(self, name: str | None = None) -> Path:
+        """Сохраняет текущий холст 1280×720 в `<папка данных>/screenshots/` и сообщает путь."""
+        from game.core.screenshots import save_screenshot
+
+        path = save_screenshot(self.canvas, data_dir=self.data_dir, name=name)
+        self._shot_notice = f"Скриншот сохранён: {path.name}"
+        self._shot_notice_until = time.monotonic() + 3.5
+        self._emit_debug(f"Скриншот сохранён: {path}", tag="SCREEN", level="ok", tag_color=Colors.BRIGHT_GREEN)
+        try:
+            self.console.log(f"Скриншот сохранён: {path}")
+        except Exception:
+            pass
+        return path
 
     # ------------------------------------------------------------------
     # Звук и ачивки
     # ------------------------------------------------------------------
     def _on_achievement_unlock(self, info: dict) -> None:
         self.toasts.push(info)
+        try:
+            title = str(info.get("title", info.get("id", "")))
+            self._emit_debug(f"Открыто достижение: «{title}»", tag="ACH", tag_color=Colors.BRIGHT_YELLOW, text_color=Colors.BRIGHT_GREEN)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Переходы сцен
@@ -176,6 +368,7 @@ class App:
             old.leave()
         self.scene = scene
         scene.enter()
+        self.refresh_window_context()
 
     def go_main_menu(self):
         """Возврат в главное меню (идёт под `Sketchbook` — меню-трек стартует в `MainMenuScene.enter`)."""
@@ -241,6 +434,16 @@ class App:
         self.last_battle = b
         # Бой стартует только по настоящему треку режима — Sketchbook здесь уже оборван.
         b.enter()
+        prev_key = self._last_context_key
+        self.refresh_window_context()
+        if prev_key == self._last_context_key:
+            # Рестарт в том же самом режиме (например «Начать заново» из паузы) — тоже отмечаем в логе:
+            track = "fireflies.ogg" if mode == MODE_ANYA else "demons_shot.ogg"
+            self._emit_debug(
+                f"Новая попытка / старт боя «{MODE_LABELS.get(mode, mode)}» (трек {track}, оффсет {start_song_offset:.2f} с, сложность {self.settings.get('difficulty')})",
+                tag="BATTLE",
+                tag_color=Colors.BRIGHT_YELLOW,
+            )
         return b
 
     def open_section(self, key: str):
@@ -309,6 +512,7 @@ class App:
             # НЕ вызываем `p.enter()`, потому что `BaseScene.enter()` запускает меню-трек Sketchbook!
             # Кнопка «Назад» работает через `go_back()` → `self.on_back` (`_close_overlay_scene`) — без `.leave()` перезапуска музыки:
             self.scene_stack.append(p)
+            self.refresh_window_context()
             return p
         s = PracticeDropsScene(self, on_back=self.go_main_menu)
         self.set_scene(s)
@@ -326,6 +530,7 @@ class App:
             s = SettingsScene(self, on_back=self._close_overlay_scene, from_battle=True)
             s.enter()   # при `from_battle=True` `enter()` НЕ запускает меню-трек — проверено в `SettingsScene`!
             self.scene_stack.append(s)
+            self.refresh_window_context()
             return s
         s = SettingsScene(self, on_back=None, from_battle=False)
         self.set_scene(s)
@@ -344,6 +549,7 @@ class App:
             b = self.scene
             b.paused = True
             b._apply_world_music_freeze(True)
+        self.refresh_window_context()
 
     def open_ending_choice(self, source_battle=None, mode: str | None = None):
         """Вызывается из `BattleScene._open_endings_from_win` — открывает выбор одной из 6 концовок после победы."""
@@ -381,6 +587,7 @@ class App:
             self.video_overlay = None
         ov = VideoOverlay(self, vid_id, mode="cinema", on_close=on_close)
         self.video_overlay = ov
+        self.refresh_window_context()
         return ov
 
     # ------------------------------------------------------------------
@@ -438,6 +645,13 @@ class App:
             mode = "windowed"
 
         self._blit_rect = self._compute_blit_rect()
+        self._emit_debug(
+            f"Применены настройки экрана: режим {mode}, размер окна {size[0]}x{size[1]} (холст игры 1280x720)",
+            tag="VIDEO",
+            tag_color=Colors.CYAN,
+            text_color=Colors.BRIGHT_WHITE,
+        )
+        self.refresh_window_context(force=True)
         return True
 
     def _toggle_fullscreen(self) -> None:
@@ -471,6 +685,10 @@ class App:
                 self.input.quit_requested = True
                 self.running = False
                 continue
+            if getattr(ev, "key", None) == pygame.K_F12 and ev.type in (pygame.KEYDOWN, pygame.KEYUP):
+                if ev.type == pygame.KEYDOWN:
+                    self.take_screenshot()
+                continue
             if self.console.handle_event(ev):
                 continue
             if ev.type == pygame.WINDOWLEAVE:
@@ -485,6 +703,7 @@ class App:
                     # Запоминаем ручное изменение размера окна; запись на диск будет при выходе/следующем выборе.
                     self.settings.data["resolution"] = [w, h]
                 self._blit_rect = self._compute_blit_rect()
+                self.refresh_window_context(force=True)
             elif ev.type == pygame.KEYDOWN and getattr(ev, "key", 0) == pygame.K_F11:
                 self._toggle_fullscreen()
             if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and hasattr(ev, "pos"):
@@ -511,6 +730,7 @@ class App:
         """
         from game.game.battle import BattleScene
         if self.console.is_open:
+            self.refresh_window_context()
             if clear_input:
                 self.input.begin_frame()
             return
@@ -550,6 +770,7 @@ class App:
         self.cursor_ctrl.last_mouse = mpos
         self.cursor_ctrl.update(dt, mpos)
 
+        self.refresh_window_context()
         if clear_input:
             self.input.begin_frame()
 
@@ -604,6 +825,17 @@ class App:
 
         if self.console.is_open:
             self.console.draw(target)
+        # Плашка подтверждения сохранения скриншота (F12 или команда `screenshot`):
+        if self._shot_notice and time.monotonic() < self._shot_notice_until:
+            from game.core.utils import draw_round_panel, draw_text
+
+            f_nt = self.fonts.current(13)
+            label = self._shot_notice[:90]
+            tw, th_h = f_nt.size(label)
+            box = pygame.Rect(16, CANVAS_H - th_h - 26, tw + 26, th_h + 14)
+            draw_round_panel(target, box, fill=(16, 28, 22), border=(90, 230, 130), radius=10, width=2, shadow=True)
+            draw_text(target, f_nt, label, (box.x + 13, box.y + 7), (170, 255, 190))
+
         # Курсор виден и поверх консоли.
         if (not hidden_fx or self.console.is_open) and getattr(self, "mouse_in_window", True):
             self.cursor_ctrl.draw(target)
@@ -648,10 +880,18 @@ class App:
 
 
     def quit(self) -> None:
-        """Аккуратное закрытие: сохраняем профиль и настройки, глушим звуки и музыку."""
+        """Аккуратное закрытие: сохраняем профиль и настройки, глушим звуки и музыку (выполняется один раз)."""
+        if getattr(self, "_quitted", False):
+            return
+        self._quitted = True
         try:
             self.profile.save()
             self.settings.save()
+            self._emit_debug("Профиль и настройки сохранены на диск. Завершение работы игры.", tag="QUIT", tag_color=Colors.GRAY, text_color=Colors.GRAY)
+        except Exception:
+            pass
+        try:
+            self.console.save_history()
         except Exception:
             pass
         self._cleanup_overlays_now()
