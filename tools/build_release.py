@@ -57,10 +57,9 @@ def _emit_github_errors(lines: list[str], title: str) -> None:
     """В GitHub Actions дублируем важные строки в ::error:: — они видны в annotations API."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
-    safe_title = title.replace("%", "%25").replace(":", " ").replace("\r", " ").replace("\n", " ")
     for line in lines[-25:]:
-        msg = line.replace("%", "%25").replace("\r", "")
-        print(f"::error title={safe_title}::{msg}", flush=True)
+        msg = line.replace("%", "%25").replace("\r", "").replace("\n", " ")
+        print(f"::error::{msg}", flush=True)
 
 
 def _run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -140,8 +139,9 @@ def build(version: str, smoke_seconds: float) -> Path:
         cmd.append("--windowed")
         icon_png = ROOT / "assets" / "icon" / "game_icon.png"
         if icon_png.exists():
-            work_dir.mkdir(parents=True, exist_ok=True)
-            ico = _make_windows_icon(icon_png, work_dir / "game_icon.ico")
+            # НЕ в work_dir: PyInstaller --clean снесёт build/ до окна EXE с иконкой.
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            ico = _make_windows_icon(icon_png, dist_dir / "game_icon.ico")
             if ico is not None:
                 cmd += ["--icon", str(ico)]
     cmd.append(str(ROOT / "main.py"))
