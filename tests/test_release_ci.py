@@ -23,6 +23,10 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
     assert 'tags: ["v*"]' in text
     assert "workflow_dispatch" in text
     assert "python -m pytest -q" in text
+    # Диагностика падений Windows-билда: отдельный smoke-шаг и лог артефактом.
+    assert "--smoke-only" in text
+    assert "build-log" in text
+    assert "if: always()" in text
 
 
 def test_release_build_script_bundles_assets_for_windows_or_linux():
