@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 import pygame
+import pytest
 
 from game.core.config import ARENA_SAFE_RADIUS, MODE_ANYA, MODE_FAMSUL
 from game.data.codex_data import COMMON_CODEX_IDS, CODEX_MAP
@@ -24,7 +25,7 @@ def _battle(app, mode=MODE_ANYA):
 
 
 # --------------------------------------------------------------- лазер-фикс
-def test_nerd_beam_red_telegraph_pursues_then_slow_tracking(app):
+def test_nerd_beam_red_sight_turns_as_slowly_as_the_beam(app):
     b = _battle(app)
     b.boss_pos = pygame.Vector2(0, 0)
     b.player_pos = pygame.Vector2(300, 0)
@@ -33,11 +34,13 @@ def test_nerd_beam_red_telegraph_pursues_then_slow_tracking(app):
     pf = b.perf
     assert pf["windup"] == 1.0 and pf["telegraph"] == "red_tracking"
     assert pf["track_speed"] <= 0.40, "луч больше не должен догонять со скоростью 0.95 рад/с!"
-    # Красная линия-прицел во время предупреждения КАЖДЫЙ кадр смотрит на игрока:
+    # Красная линия-прицел ведёт игрока, но поворачивается не быстрее самого луча:
     b.player_pos = pygame.Vector2(120, 340)
-    step(app, 5, draw=False)
+    start = pf["angle"]
+    step(app, 30, draw=False)          # полсекунды замаха
     want = math.atan2(b.player_pos.y - (b.boss_pos.y - 98.0), b.player_pos.x - b.boss_pos.x)
-    assert abs(b._ang_diff(want, pf["angle"])) < 0.02, "красная линия обязана преследовать игрока в warn-фазе"
+    assert abs(b._ang_diff(pf["angle"], start)) == pytest.approx(pf["track_speed"] * 0.5, abs=0.01)
+    assert abs(b._ang_diff(want, pf["angle"])) < abs(b._ang_diff(want, start)), "но всё же ведёт игрока"
     assert b.player_hp == 140.0, "во время предупреждения урона быть не должно"
 
 

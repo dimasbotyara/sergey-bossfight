@@ -459,16 +459,16 @@ COMMANDS_DOC: dict[str, dict] = {
     "bosshealth": {
         "cat": "cheats",
         "usage": ("bosshealth <0..max>", "bosshealth <0..max>"),
-        "short": ("Установить HP босса Сергея (максимум 4800)", "Set boss Sergey's HP (maximum 4800)"),
+        "short": ("Установить HP босса Сергея (максимум зависит от сложности)", "Set boss Sergey's HP (maximum depends on difficulty)"),
         "desc": (
-            "Присваивает `boss_hp` значение от `0` до `boss_max_hp` (базовый максимум Сергея — 4800 HP). "
+            "Присваивает `boss_hp` значение от `0` до `boss_max_hp` (зависит от сложности: от 2400 на «Прогулке» до 21600 на «Кошмаре»). "
             "При `0` победа над Сергеем наступит автоматически на следующем кадре боя (проверка `boss_hp <= 0` в цикле боя). "
             "Для мгновенной постановки `0` в одно слово есть команда `killboss`.",
-            "Sets `boss_hp` from `0` up to `boss_max_hp` (base max is 4800 HP). At `0`, victory triggers on the next battle frame. "
+            "Sets `boss_hp` from `0` up to `boss_max_hp` (depends on difficulty: 2400 on Story to 21600 on Nightmare). At `0`, victory triggers on the next battle frame. "
             "Use `killboss` as a zero-argument shortcut.",
         ),
-        "args": [("<число>", "Здоровье босса от 0 до максимума (4800)", "Boss HP from 0 to max (4800)")],
-        "examples": [("bosshp 1000", "Оставить Сергею 1000 HP", "Leave Sergey at 1000 HP"), ("боссхп 4800", "Полностью здоровый босс", "Full boss HP")],
+        "args": [("<число>", "Здоровье босса от 0 до максимума (максимум смотрите в `status`)", "Boss HP from 0 to max (see max in `status`)")],
+        "examples": [("bosshp 1000", "Оставить Сергею 1000 HP", "Leave Sergey at 1000 HP"), ("боссхп 2400", "Поставить Сергею 2400 HP", "Set Sergey to 2400 HP")],
     },
     "mana": {
         "cat": "cheats",

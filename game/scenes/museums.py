@@ -336,7 +336,7 @@ class VladMuseumScene(BaseScene):
         self.app.session.vlad_ready_for_battle = True
         self.app.profile.data["vlad_unlocked"] = True
         self.app.profile.save()
-        self._say("Влад готов! В бою нажми физическую клавишу V (в русской Цфыв это «М») или кнопку «Влад» — и z.mp4 ударит Сергея!")
+        self._say("Влад готов! В бою нажми физическую клавишу V (в русской Цфыв это «М») — и z.mp4 ударит Сергея!")
         self.flash_t = 9.0
 
     def invite_vlad(self) -> None:
@@ -344,7 +344,7 @@ class VladMuseumScene(BaseScene):
         self.app.profile.data["vlad_unlocked"] = True
         self.app.profile.save()
         self.app.sounds.play_synth("ui_toggle", volume=0.9)
-        self._say("Влад готов! В бою вызови его клавишей V или кнопкой на экране.")
+        self._say("Влад готов! В бою вызови его клавишей V.")
 
     def invite_and_fight(self) -> None:
         self.app.session.vlad_ready_for_battle = True
@@ -398,9 +398,9 @@ class VladMuseumScene(BaseScene):
         info_y = lp.y + 304
         draw_text_lines(
             surf, fm.current(14),
-            "Влад присылает в Telegram клип z.mp4 и подключается в войс. В нашей игре он союзник игрока: его звук бьёт Сергея на 120 урона и сбивает боссу дыхание!\n"
-            "В бою позвать Влада можно кнопкой «Влад» на левом краю HUD или клавишей V (по скан-коду; в русской раскладке — «М»).\n"
-            "Влад не приходит сам: позови его клавишей V или кнопкой в интерфейсе боя.",
+            "Влад присылает в Telegram клип z.mp4 и подключается в войс. В нашей игре он союзник игрока: 5 секунд орёт Сергею в уши — тот оглушён и теряет 240 здоровья!\n"
+            "Позвать Влада в бою можно только клавишей V (по скан-коду; в русской раскладке — «М»). Плашка слева показывает, готов ли он.\n"
+            "Сам Влад не приходит.",
             (lp.x + 18, info_y), lp.w - 36, color=(234, 242, 255), line_height=19, max_lines=14)
 
         # Правая часть: z.mp4 — превью настоящего кадра, характеристики и кнопки:
@@ -435,7 +435,7 @@ class VladMuseumScene(BaseScene):
                         (warn.x + 12, warn.y + 9), warn.w - 24, color=(255, 244, 214), line_height=19, max_lines=4)
 
         ready = self.app.profile.data.get("vlad_unlocked", False)
-        st_msg = f"Статус Влада: {'готов! Вызови клавишей V или кнопкой в бою' if ready else 'ждёт приглашения — пригласи здесь или нажми V в бою'}"
+        st_msg = f"Статус Влада: {'готов! Вызови клавишей V в бою' if ready else 'ждёт приглашения — пригласи здесь или нажми V в бою'}"
         draw_text(surf, fit_font(fm, st_msg, 13, rp.w - 40, bold=True), st_msg,
                   (rp.x + 20, 492), (130, 248, 168) if ready else (216, 224, 246))
 

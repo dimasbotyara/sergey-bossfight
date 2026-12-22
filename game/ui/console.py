@@ -18,6 +18,7 @@ from pathlib import Path
 import pygame
 
 from game import __version__
+from game.core.config import difficulty_preset
 from game.core.logger import Colors, get_logger
 from game.core.utils import format_clock
 from game.ui.console_docs import CATEGORIES, CAT_TITLES, COMMANDS_DOC, SETTING_DESCRIPTIONS
@@ -539,7 +540,8 @@ class GameConsole:
                 mx = int(getattr(b, "max_player_hp", 140)) if b is not None else 140
                 opts = [str(x) for x in sorted({1, 25, 50, mx})]
             else:
-                mx = int(getattr(b, "boss_max_hp", 4800)) if b is not None else 4800
+                hp = difficulty_preset(self.app.settings.get("difficulty", "normal"))["boss_hp"]
+                mx = int(getattr(b, "boss_max_hp", hp)) if b is not None else hp
                 opts = [str(x) for x in sorted({0, 500, 1200, mx})]
             return build(opts) if arg_index == 0 else []
         if cmd == "teleport":

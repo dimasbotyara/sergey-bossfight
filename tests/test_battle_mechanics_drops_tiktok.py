@@ -264,6 +264,9 @@ def test_vlad_never_arrives_automatically_and_can_be_called(app):
         hp = b.boss_hp
         app.input.pressed_scancodes.add(pygame.KSCAN_V)
         app.step(.016)
-        assert b._vlad_arrived and b.boss_hp == pytest.approx(hp - 120)
-        assert b._vlad_cd > 27
+        assert b._vlad_arrived and b._vlad_cd > 27
+        assert hp - 2 < b.boss_hp < hp, "урон идёт постепенно, а не одним ударом"
         assert not b.trigger_vlad_voice()
+        for _ in range(60):
+            app.step(.1)
+        assert b.boss_hp == pytest.approx(hp - 240)

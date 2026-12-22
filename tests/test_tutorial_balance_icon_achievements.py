@@ -64,8 +64,13 @@ def test_training_vlad_button_no_damage_and_health_potion(app):
     assert STAGES[b.stage][3] == 'vlad'
     app.draw()
     hp, stun = b.boss_hp, b.boss_stun
+    # Клик по плашке — это выстрел в ту же сторону, а не вызов: зовут только клавишей V.
     app.input.mouse_pos = b.vlad_badge_rect.center
     app.input.pressed_mouse.add(1); app.input.held_mouse.add(1)
+    app.step(.016)
+    app.input.held_mouse.discard(1)
+    assert b._vlad_active_t == 0 and b._vlad_cd == 0 and STAGES[b.stage][3] == 'vlad'
+    app.input.pressed_scancodes.add(pygame.KSCAN_V)
     app.step(.016)
     assert b.boss_hp == hp and b.boss_stun == stun
     assert b._vlad_active_t > 0 and b._vlad_cd > 27

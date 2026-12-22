@@ -8,10 +8,12 @@ from game.app import App
 from game.game.tutorial import TutorialScene, STAGES
 
 
-def tap(app, key, sc):
+def tap(app, key, sc, release_frame=False):
     app.input.feed_event(pygame.event.Event(pygame.KEYDOWN, key=key, scancode=sc, unicode=''))
     app.step(.016)
     app.input.feed_event(pygame.event.Event(pygame.KEYUP, key=key, scancode=sc))
+    if release_frame:
+        app.step(.016)
     app.input.begin_frame()
 
 
@@ -104,7 +106,8 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
         app.step(.1)
         if STAGES[b.stage][3] == 'blink': break
     assert STAGES[b.stage][3] == 'blink'
-    tap(app, pygame.K_e, pygame.KSCAN_E)
+    # Блинк срабатывает на отпускании клавиши, поэтому нужен кадр и после него:
+    tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
     assert STAGES[b.stage][3] == 'ult_attack'
