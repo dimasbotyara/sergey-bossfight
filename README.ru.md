@@ -198,6 +198,8 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SERGEY_BOSSFIGHT_QUIET=1   python -m
 echo "PYTEST_EXIT:$?"
 ```
 
+> **Про скорость (актуально):** набор по-прежнему честные 385 тестов, но сетап переиспользует один загруженный `AssetLibrary` и одну запечённую землю на процесс (`tests/conftest.py`), а CI гоняет pytest параллельно (`python -m pytest -q -n auto`, pytest-xdist). Локально: `pip install -r requirements-dev.txt`, затем `python -m pytest -q -n auto` — в разы быстрее на многоядерной машине. `--durations=15` в `pytest.ini` всегда печатает самые медленные тесты.
+
 Полный фактический содержимый `/tmp/full_pytest.log` этого прогона (6 строк прогресса, потому что в `pytest.ini` стоит `addopts = -q` — «quiet»):
 
 ```text

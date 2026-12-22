@@ -1,0 +1,5 @@
+# Только для локального запуска тестов (в релизные сборки не входят):
+#   pip install -r requirements-dev.txt
+#   python -m pytest -q -n auto        # параллельно по всем ядрам CPU
+pytest>=7
+pytest-xdist>=3

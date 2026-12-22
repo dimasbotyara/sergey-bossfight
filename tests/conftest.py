@@ -21,6 +21,35 @@ import pytest
 pygame.init()
 pygame.display.set_mode((1280, 720))
 
+# ---------------------------------------------------------------------------
+# Ускорение сетапа: `AssetLibrary.load_all()` — ~0,7 с (декод всех PNG/спрайтов),
+# т.е. почти весь boot каждого тестового `App`. Библиотека в игре только читается
+# (ленивые кэши спрайтов — аддитивны), плюс `test_assets_cursors_sounds` и так
+# кэшировал её сам. Поэтому один раз загружаем и переиспользуем экземпляр на процесс:
+# `load_all()` у кэшированной библиотеки возвращает тот же (уже загруженный) объект.
+# Это чистая тестовая оптимизация — игрового кода не трогаем.
+from game.assets.sprite_lib import AssetLibrary as _AssetLibrary
+
+_CACHED_ASSET_LIBRARY: _AssetLibrary | None = None
+_ORIGINAL_LOAD_ALL = _AssetLibrary.load_all
+
+
+def _load_all_cached(self):  # noqa: ANN001 — подменяем метод класса только в тестах
+    global _CACHED_ASSET_LIBRARY
+    if _CACHED_ASSET_LIBRARY is None:
+        _ORIGINAL_LOAD_ALL(self)
+        _CACHED_ASSET_LIBRARY = self
+    return _CACHED_ASSET_LIBRARY
+
+
+_AssetLibrary.load_all = _load_all_cached  # type: ignore[method-assign]
+
+# Запечённая земля арены (2560×2560) — ещё ~0,35 с на каждый тест с боем: каждый тест
+# получает свежую папку данных, дисковый кэш земли всегда промахивается. Печём один раз
+# на процесс и предзаполняем `app._shared_ground_cache` — штатный механизм игры для
+# переиспользования земли между попытками. Поверхность только читается (blit), не мутируется.
+_SHARED_GROUND_CACHE = None
+
 
 @pytest.fixture(autouse=True)
 def isolated_save_dir(tmp_path, monkeypatch):
@@ -37,7 +66,13 @@ def make_app(isolated_save_dir):
     made: list[App] = []
 
     def _factory(initial_scene: str | None = "menu"):
+        global _SHARED_GROUND_CACHE
         a = App(data_dir=isolated_save_dir / f"run_{len(made)}", headless=True, initial_scene=initial_scene)
+        if _SHARED_GROUND_CACHE is None:
+            from game.game.arena import ArenaWorld
+
+            _SHARED_GROUND_CACHE = ArenaWorld(a.assets).ground_cache
+        a._shared_ground_cache = _SHARED_GROUND_CACHE
         made.append(a)
         return a
 

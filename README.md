@@ -199,6 +199,8 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SERGEY_BOSSFIGHT_QUIET=1 \
 echo "PYTEST_EXIT:$?"
 ```
 
+> **Speed tip (current):** the suite is still 385 honest tests, but test setup reuses one loaded `AssetLibrary` and one baked ground per process (`tests/conftest.py`), and CI runs pytest in parallel (`python -m pytest -q -n auto`, pytest-xdist). Locally: `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — several times faster on a multi-core machine. `--durations=15` in `pytest.ini` always prints the slowest tests.
+
 The full actual contents of that run's `/tmp/full_pytest.log` (6 progress lines, because `pytest.ini` sets `addopts = -q` — “quiet”):
 
 ```text
