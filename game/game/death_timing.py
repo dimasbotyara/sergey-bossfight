@@ -114,8 +114,8 @@ def retry_timeline(first_in_session: bool) -> dict:
         # Управление возвращается С УХОДОМ БЕЛОГО (с момента начала его ухода):
         "respawn_at": rezero_at + ws,
         "music_restart_at": rezero_at + we,           # трек босса возвращается к оркестру на 3.4 с
-        "ui_reveal_end": rezero_at + we + 0.42,       # HUD мягко возвращает обычные цвета после белого блика
-        "done_at": rezero_at + we + 0.42,
+        "ui_reveal_end": rezero_at + we + 0.42,       # мягкая подсветка HUD догорает до 3.82 с (функция retry_ui_glow_at)
+        "done_at": rezero_at + we,                    # сразу после конца ухода белого (3.4 с) бой полностью активен
     }
 
 

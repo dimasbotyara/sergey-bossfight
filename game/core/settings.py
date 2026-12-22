@@ -32,6 +32,7 @@ DEFAULT_SETTINGS: dict = {
     "fps_limit": 60,                  # 0 — без лимита; отдельно от оверлея show_fps
     "smooth_scaling": False,          # сглаживание при масштабировании canvas
     "show_fps": False,
+    "dynamic_window_title": True,     # менять заголовок окна под текущий экран / бой / настройки / смерть
     "vsync": False,
     # Доступность и эффекты
     "screen_shake": 1.0,
@@ -203,7 +204,7 @@ class SettingsManager:
             "audio": (
                 "master_volume", "music_volume", "sfx_volume", "meme_volume", "ui_volume", "video_volume",
             ),
-            "video": ("display_mode", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "screen_shake", "reduce_flashes"),
+            "video": ("display_mode", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
             "font": ("font_id", "ui_scale", "show_subtitles", "subtitle_size"),
             "cursor": ("custom_cursor", "cursor_menu_id", "cursor_crosshair_id", "cursor_scale", "cursor_trail"),
             "fx": ("drop_fx_intensity", "show_damage_numbers", "emote_density"),
