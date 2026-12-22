@@ -19,7 +19,6 @@ import os
 import platform
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -81,25 +80,6 @@ def _run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> Non
         raise SystemExit(f"Команда завершилась с кодом {completed.returncode}: {' '.join(cmd)}")
 
 
-def _make_windows_icon(png_path: Path, ico_path: Path) -> Path | None:
-    """Сделать .ico с PNG-в payload (современный Windows/PyInstaller это понимает)."""
-    try:
-        data = png_path.read_bytes()
-    except OSError:
-        return None
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return None
-    width_byte = height_byte = 0
-    if len(data) >= 24 and data[12:16] == b"IHDR":
-        width, height = struct.unpack(">II", data[16:24])
-        width_byte = 0 if width >= 256 else int(width)
-        height_byte = 0 if height >= 256 else int(height)
-    header = struct.pack("<HHH", 0, 1, 1)
-    entry = struct.pack("<BBBBHHII", width_byte, height_byte, 0, 0, 1, 32, len(data), len(header) + 16)
-    ico_path.write_bytes(header + entry + data)
-    return ico_path
-
-
 def build(version: str, smoke_seconds: float) -> Path:
     platform_label()  # не-поддерживаемая платформа падает сразу, до долгой сборки
     if not VERSION_RE.match(version):
@@ -127,6 +107,7 @@ def build(version: str, smoke_seconds: float) -> Path:
         "--noconfirm",
         "--clean",
         "--onedir",
+        "--noupx",
         "--name", APP_NAME,
         "--distpath", str(dist_dir),
         "--workpath", str(work_dir),
@@ -135,15 +116,6 @@ def build(version: str, smoke_seconds: float) -> Path:
         "--collect-all", "pygame",
         "--collect-submodules", "game",
     ]
-    if sys.platform.startswith("win"):
-        cmd.append("--windowed")
-        icon_png = ROOT / "assets" / "icon" / "game_icon.png"
-        if icon_png.exists():
-            # НЕ в work_dir: PyInstaller --clean снесёт build/ до окна EXE с иконкой.
-            dist_dir.mkdir(parents=True, exist_ok=True)
-            ico = _make_windows_icon(icon_png, dist_dir / "game_icon.ico")
-            if ico is not None:
-                cmd += ["--icon", str(ico)]
     cmd.append(str(ROOT / "main.py"))
 
     _run(cmd, cwd=ROOT)
