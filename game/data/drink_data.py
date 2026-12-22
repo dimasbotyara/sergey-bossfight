@@ -97,17 +97,13 @@ ALL_ABVS: tuple[int, ...] = tuple(sorted({int(d["abv"]) for d in DRINKS.values()
 
 
 def abvs_present(drink_ids) -> list[int]:
-    """Отсортированный список РАЗНЫХ крепостей среди переданных id напитков.
+    """Крепости ВСЕХ переданных напитков по возрастанию, БЕЗ схлопывания дублей.
 
-    Именно этот список показывается игроку сбоку: какие ABV стоят на стойке,
+    Именно этот список показывается игроку сбоку («На стойке сейчас»): все три
+    стоящие крепости, по ТЗ включая повторы (набор 1/1/5 показывает три строки),
     но БЕЗ порядка — какая рюмка какая, игрок не знает.
     """
-    seen: list[int] = []
-    for did in drink_ids:
-        abv = int(DRINKS[did]["abv"])
-        if abv not in seen:
-            seen.append(abv)
-    return sorted(seen)
+    return sorted(int(DRINKS[did]["abv"]) for did in drink_ids)
 
 
 # Как ABV превращается в единицы игрового опьянения и HP:

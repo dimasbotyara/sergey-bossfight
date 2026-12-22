@@ -184,6 +184,11 @@ MOVING_ATTACKS = frozenset({"melee_smack", "charge_dash", "boss_landing", "compa
 ANCHORED_ATTACKS = frozenset(BEAM_ATTACKS) | {"selfie_flash", "turn_right_wave"}
 # Пауза между стартами двух атак, чтобы предупреждения читались по очереди.
 ATTACK_GAP = 0.5
+# Ближний бой Сергея поверх лимита: подошёл вплотную — он замахивается ладошкой
+# даже при занятом слоте/идущей атаке, но только после честного замаха (windup),
+# чтобы из красного сектора можно было уйти. Кулдаун — против спама в упор.
+MELEE_PROXIMITY_RANGE = 205.0
+MELEE_PROXIMITY_COOLDOWN = 2.4
 
 # Пробки после рикошета подруливают к игроку: доворот не больше `CORK_MAX_TURN` радиан,
 # промах вбок — до `CORK_AIM_SPREAD` радиусов попадания (иногда мимо, но рядом). Если край
@@ -315,6 +320,7 @@ class BattleScene:
         self.perfs: list[dict] = []                 # идущие сейчас атаки-представления Сергея
         self.last_attacks: list[str] = []           # последние 4 атаки — не повторять подряд
         self.perf_cooldowns: dict[str, float] = {}  # у каждой атаки свой короткий кулдаун, чтобы все 23 выпадали в бою
+        self._melee_proximity_cd = 0.0  # кулдаун ближнего удара «в упор» поверх лимита атак
         self.miss_banners_cd = 0.0
 
         # --- Компаньонка (Аня или Фам Суль — у них обеих НЕТ HP урона, она всегда невредима!) ---
@@ -1558,6 +1564,24 @@ class BattleScene:
         self.trigger_attack(self._pick_next_attack(exclude=busy))
         self.boss_attack_cd = ATTACK_GAP
 
+    def _try_proximity_melee(self, dt: float) -> bool:
+        """Ближний удар в упор ПОВЕРХ лимита одновременных атак.
+
+        Если игрок подошёл вплотную (`MELEE_PROXIMITY_RANGE`), Сергей замахивается
+        `melee_smack` даже при занятом слоте и даже посреди другой атаки: удар
+        идёт с обычным замахом 0.72 с и красным сектором-телеграфом, поэтому из
+        него можно спокойно уйти. Кулдаун и запрет второго одновременного
+        `melee_smack` не дают спамить в упор.
+        """
+        self._melee_proximity_cd = max(0.0, self._melee_proximity_cd - dt)
+        if self._melee_proximity_cd > 0.0 or self.boss_stun > 0.0 or self._boss_z > 1.0:
+            return False
+        if self._attack("melee_smack") is not None:
+            return False
+        if self.boss_pos.distance_to(self.player_pos) > MELEE_PROXIMITY_RANGE:
+            return False
+        return self.trigger_attack("melee_smack", proximity_melee=True)
+
     def _interrupt_boss(self) -> None:
         """Оглушённый Сергей бросает свои приёмы (скриптовые идут по музыке и остаются)."""
         self.perfs = [pf for pf in self.perfs if pf.get("scripted")]
@@ -1628,6 +1652,10 @@ class BattleScene:
 
         self.boss_pos = clamp_to_arena(self.boss_pos, margin=70.0)
 
+        # Вплотную подошли — Сергей бьёт ладошкой поверх лимита (с замахом!).
+        if self._try_proximity_melee(dt):
+            self.boss_attack_cd = max(self.boss_attack_cd, ATTACK_GAP)
+
         # Мест для атак столько, сколько задаёт сложность: освободилось — сразу начинается новая.
         self.boss_attack_cd -= dt
         if self.boss_attack_cd <= 0.0 and len(self.perfs) + len(self._field_attacks) < self._preset()["attacks"]:
@@ -1671,8 +1699,13 @@ class BattleScene:
         pts_w = self.app.assets.sergey_eye_positions(stem, img_rect)
         return [(float(px), float(py)) for (px, py) in pts_w]
 
-    def trigger_attack(self, att_id: str) -> bool:
-        """Запускает атаку Сергея/компаньона по id кодекса поверх уже идущих."""
+    def trigger_attack(self, att_id: str, *, proximity_melee: bool = False) -> bool:
+        """Запускает атаку Сергея/компаньона по id кодекса поверх уже идущих.
+
+        `proximity_melee=True` — особый ближний удар в упор: он НЕ занимает слот
+        лимита сложности и НЕ вытесняет уже идущую атаку (та продолжается сама
+        по себе), а просто добавляется поверх неё со своим замахом-телеграфом.
+        """
         if att_id not in ALL_CODEX_IDS:
             return False
         # Скриптовые ивенты DEMON'S SHOT никогда не запускаются против Ани:
@@ -1682,6 +1715,11 @@ class BattleScene:
         if att_id in ("anya_tomatoes", "anya_rush", "anya_zone_control") \
                 and self.mode != MODE_ANYA:
             return False
+
+        if proximity_melee:
+            if att_id != "melee_smack" or self._attack("melee_smack") is not None or self._boss_z > 1.0:
+                return False
+            self._melee_proximity_cd = MELEE_PROXIMITY_COOLDOWN
 
         # Отметка в кодексе при РЕАЛЬНОМ применении (перехват `companion_intercept` тоже отмечается в момент перехвата):
         self.discover(att_id)
@@ -1699,9 +1737,15 @@ class BattleScene:
                 dirv.normalize_ip()
             # Приближается рывком к игроку перед ударом (если далеко — подскакивает на 280px, но не в лоб насквозь):
             windup = 0.72
+            # Поверх идущей якорной/движущейся атаки Сергей не бежит за игроком:
+            # иначе он утащит прицел лучей/точку чужого телеграфа. Сектор при этом
+            # остаётся на месте босса — игрок честно видит зону и уходит из неё.
+            _busy_conflict = any(pf["id"] in MOVING_ATTACKS or pf["id"] in ANCHORED_ATTACKS for pf in self.perfs)
             started = {
                 "id": "melee_smack", "t": 0.0, "dur": windup + 0.34, "phase": "windup", "windup": windup,
                 "dir": dirv, "hit_done": False, "done_missed": False, "reach": 165.0, "half_cone": 1.2,
+                "proximity": bool(proximity_melee),
+                "no_chase": bool(proximity_melee and _busy_conflict),
             }
             self.app.sounds.play_synth("voice_low", volume=0.7)
 
@@ -2137,9 +2181,15 @@ class BattleScene:
             self.start_roulette(by_player=True)
 
         if started is not None:
-            # Ротация несовместимые не выбирает; при прямом вызове новая атака заменяет те,
-            # с которыми не уживается, остальные идут дальше.
-            self.perfs = [pf for pf in self.perfs if not attacks_clash(pf["id"], att_id)] + [started]
+            if proximity_melee and att_id == "melee_smack":
+                # Поверх лимита и БЕЗ вытеснения: текущая атака продолжает идти,
+                # ближний удар лишь добавляется рядом со своим телеграфом.
+                if self._attack("melee_smack") is None:
+                    self.perfs.append(started)
+            else:
+                # Ротация несовместимые не выбирает; при прямом вызове новая атака заменяет те,
+                # с которыми не уживается, остальные идут дальше.
+                self.perfs = [pf for pf in self.perfs if not attacks_clash(pf["id"], att_id)] + [started]
         if att_id in FIELD_ATTACK_SECONDS:
             self._field_attacks = [fa for fa in self._field_attacks if fa["id"] != att_id]
             self._field_attacks.append({"id": att_id, "left": FIELD_ATTACK_SECONDS[att_id]})
@@ -2162,9 +2212,14 @@ class BattleScene:
         if pid == "melee_smack":
             if pf["t"] < pf["windup"]:
                 pf["phase"] = "windup"
-                # Подтягивается к игроку в лоб бегом во время размаха (замедленно):
+                # Подтягивается к игроку в лоб бегом во время размаха (замедленно),
+                # ЕСЛИ не конфликтует с уже идущей атакой: при лучах/таране босс
+                # стоит на месте и телеграф сектора честно остаётся на его позиции.
+                _conflict = pf.get("no_chase") or any(
+                    other is not pf and (other["id"] in MOVING_ATTACKS or other["id"] in ANCHORED_ATTACKS)
+                    for other in self.perfs)
                 to_p = pygame.Vector2(p.x - b.x, p.y - b.y)
-                if to_p.length() > 85.0:
+                if not _conflict and to_p.length() > 85.0:
                     to_p.normalize_ip()
                     self.boss_pos += to_p * (285.0 * dt)
             else:
@@ -2172,7 +2227,7 @@ class BattleScene:
                     pf["phase"] = "strike"
                     # Звук свинга:
                     self.app.sounds.play_synth("slash", volume=1.0)
-                    self.fx.slash_arc_fx(b.x, b.y - 55, math.atan2(pf["dir"].y, pf["dir"].x), 175.0, color=(255, 90, 90))
+                    self.fx.slash_arc_fx(b.x, b.y - 55, math.atan2(pf["dir"].y, pf["dir"].x), pf["reach"], color=(255, 90, 90))
                 # Проверяем удар на линии между боссом и игроком:
                 hit_player = False
                 pb = pygame.Vector2(p.x - b.x, p.y - b.y)
@@ -2309,7 +2364,9 @@ class BattleScene:
                 # Сбивает бочки/ящики на пути:
                 self._damage_props_at(b.x, b.y, 55.0, 40.0)
                 # Удар по игроку, если задел:
-                if not pf["hit_done"] and math.hypot(p.x - b.x, p.y - (b.y - 40)) <= BOSS_RADIUS + PLAYER_RADIUS + 10:
+                # Хитбокс ровно по показанному коридору: центр игрока (p.y-28)
+                # против центра босса (b.y-40) на сумму радиусов тел — не шире.
+                if not pf["hit_done"] and math.hypot(p.x - b.x, (p.y - 28.0) - (b.y - 40.0)) <= BOSS_RADIUS + PLAYER_RADIUS:
                     if self.parry_timer > 0 or self.invuln_timer > 0:
                         pf["done_missed"] = True
                     else:
@@ -2354,7 +2411,9 @@ class BattleScene:
                 self.app.sounds.play_synth("laser_blue", volume=0.9)
                 self.app.sounds.play_meme("social-credit-music", volume=0.4, cooldown=2.0)
                 self.fx.waves.append(_make_wave(b.x, b.y - 60, pf["radius"], 0.5, (180, 240, 255), 14))
-                if self.player_pos.distance_to(b) <= pf["radius"]:
+                # Круг телеграфа центрирован в (boss.x, boss.y-50): меряем от
+                # центра игрока (player.y-28), а не от его ног — без вертикальной асимметрии.
+                if math.hypot(p.x - b.x, (p.y - 28.0) - (b.y - 50.0)) <= pf["radius"]:
                     if not self._hurt_player(16.0, source="selfie_flash"):
                         # Если щитом отбил — всё равно лёгкий эффект:
                         pass
@@ -2499,7 +2558,10 @@ class BattleScene:
                 self.fx.shake(15, 0.4)
                 self.fx.explosion(tgt.x, tgt.y, "frag", scale=1.1)
                 self.fx.waves.append(_make_wave(tgt.x, tgt.y - 20, pf["land_r"] + 60, 0.45, (255, 170, 90), 10))
-                if math.hypot(p.x - tgt.x, p.y - tgt.y) <= pf["land_r"]:
+                # Телеграф — земной ЭЛЛИПС (вертикальная полуось 0.58r): хит ровно
+                # по нему, а не круг радиуса r, который бил выше/ниже нарисованного.
+                _lr = pf["land_r"]
+                if ((p.x - tgt.x) / _lr) ** 2 + ((p.y - tgt.y) / (_lr * 0.58)) ** 2 <= 1.0:
                     self._hurt_player(24.0, source="boss_landing")
                 self._damage_props_at(tgt.x, tgt.y, pf["land_r"] * 0.7, 45.0)
                 # Ударная волна кольцом медленных орбов (с фазы 2 — плотнее):
@@ -2527,7 +2589,8 @@ class BattleScene:
                 cp = cp + pf["dir"] * step_d
                 pf["clone_pos"] = clamp_to_arena(cp, margin=60.0)
                 pf["dashed"] = pf.get("dashed", 0.0) + step_d
-                if not pf["hit_done"] and math.hypot(p.x - pf["clone_pos"].x, p.y - 28 - (pf["clone_pos"].y - 40)) <= BOSS_RADIUS + PLAYER_RADIUS + 18:
+                # Порог — сумма радиусов тел и ровно ширина розового коридора (112):
+                if not pf["hit_done"] and math.hypot(p.x - pf["clone_pos"].x, (p.y - 28.0) - (pf["clone_pos"].y - 40.0)) <= BOSS_RADIUS + PLAYER_RADIUS:
                     pf["hit_done"] = True
                     if self.parry_timer > 0:
                         # Фантом развеивается от парирования — как промах ближней атаки Сергея:
@@ -2885,6 +2948,20 @@ class BattleScene:
             self.player_pos.x += dx / dist * step
             self.player_pos.y += dy / dist * step
 
+    def _player_in_ground_ellipse(self, cx: float, cy: float, radius: float, ry_factor: float, extra: float = 0.0) -> bool:
+        """Игрок внутри НАРИСОВАННОГО земного эллипса опасности (ноги игрока).
+
+        Телеграфы наземных зон рисуются сплющенными эллипсами (полуось Y = ry_factor*r),
+        поэтому и хит должен быть эллипсом, а не кругом: раньше круг радиуса r
+        бил ВЫШЕ и НИЖЕ красной зоны — ощущалось как «бьёт шире, чем показано».
+        `extra` расширяет обе полуоси (например, на радиус игрока).
+        """
+        rx = max(1.0, float(radius) + float(extra))
+        ry = max(1.0, float(radius) * float(ry_factor) + float(extra))
+        dx = (self.player_pos.x - float(cx)) / rx
+        dy = (self.player_pos.y - float(cy)) / ry
+        return dx * dx + dy * dy <= 1.0
+
     def _update_hazards(self, dt: float) -> None:
         new_spawned: list[dict] = []
         keep: list[dict] = []
@@ -2901,7 +2978,7 @@ class BattleScene:
                     if not hz["sound_played"]:
                         hz["sound_played"] = True
                         self.app.sounds.play_meme(self.rng.choice(("bark-fart_XRsy1HE", "perdezh-dlia-prankov-memnyi", "perdezh_YQ5l54B", "wet-fart_1")), volume=0.8, cooldown=0.2)
-                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.5, PLAYER_RADIUS):
                         hz["tick"] += dt
                         if hz["tick"] >= 0.7:
                             hz["tick"] = 0.0
@@ -2912,7 +2989,7 @@ class BattleScene:
                 hz["t"] += dt
                 if hz["t"] >= hz["dur"]:
                     continue
-                if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62):
                     in_lemon_this_frame = True
                     hz["tick_dmg_t"] = hz.get("tick_dmg_t", 0.0) + dt
                     if hz["tick_dmg_t"] >= 0.55:
@@ -2929,7 +3006,7 @@ class BattleScene:
                     keep.append(hz)
                 elif hz["t"] < hz["warn_dur"] + hz["dur"]:
                     if hz["t"] >= hz["warn_dur"] and \
-                            math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                            self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62):
                         hz["tick_t"] = hz.get("tick_t", 0.0) + dt
                         if hz["tick_t"] >= 0.8:
                             hz["tick_t"] = 0.0
@@ -2949,7 +3026,7 @@ class BattleScene:
                                                     0.32, (255, 190, 72), 8))
                     self.camera.add_shake(3.2, 0.18)
                     self.app.sounds.play_synth("sonic_boom", volume=0.68, cooldown=0.12)
-                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"] + PLAYER_RADIUS:
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62, PLAYER_RADIUS):
                         self._hurt_player(hz["dmg"], source="countdown_slams")
                 if hz["t"] < hz["warn_dur"] + 0.22:
                     keep.append(hz)
@@ -2991,7 +3068,7 @@ class BattleScene:
                         self.app.sounds.play_synth("puddle_splat", volume=0.85, cooldown=0.06)
                         self.fx.hit_burst(hz["x"], hz["y"] - 10, color=(232, 52, 54), count=12, speed=170)
                         new_spawned.append({"kind": "tomato_stain", "x": hz["x"], "y": hz["y"], "t": 0.0, "dur": 10.0, "r": hz["r"] * 0.68})
-                        if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                        if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.58):
                             self._hurt_player(hz["dmg"], source="anya_tomatoes")
                 else:
                     keep.append(hz)
@@ -3007,7 +3084,7 @@ class BattleScene:
                     self.fx.hit_burst(hz["x"], hz["y"] - 10, color=(236, 176, 88), count=12, speed=190)
                     self.app.sounds.play_synth("puddle_splat", volume=0.8, cooldown=0.08)
                     d = math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"])
-                    if d <= hz["r"]:
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.56):
                         self._hurt_player(hz["dmg"], source="burgers_rain")
                     elif d <= 260.0:
                         self.app.profile.add_stat("burgers_dodged", 1, save=False)
@@ -3022,7 +3099,7 @@ class BattleScene:
                     snd_key = {"frag": "expl_frag", "cluster": "expl_cluster", "tnt": "expl_tnt", "phosphor": "expl_phosphor"}.get(exp_kind, "expl_frag")
                     self.fx.explosion(hz["x"], hz["y"], exp_kind, scale=0.95 if exp_kind != "cluster" else 1.05)
                     self.app.sounds.play_synth(snd_key, volume=0.88, cooldown=0.05)
-                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.55):
                         self._hurt_player(hz.get("dmg", 20.0), source="bomb")
                     self._damage_props_at(hz["x"], hz["y"], hz["r"] * 0.8, 35.0)
                     if hz.get("cluster") and not hz.get("is_sub"):
@@ -3051,7 +3128,7 @@ class BattleScene:
                 hz["t"] += dt
                 if hz["t"] >= hz["dur"]:
                     continue
-                if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.55):
                     hz["tick"] += dt
                     if hz["tick"] >= 0.6:
                         hz["tick"] = 0.0
@@ -3078,9 +3155,16 @@ class BattleScene:
                     hz["exploded"] = True
                     self.app.sounds.play_synth("puddle_splat", volume=0.85, cooldown=0.06)
                     self.fx.hit_burst(hz["x"], hz["y"] - 12, color=(120, 200, 255), count=12, speed=180)
-                    # Прямоугольная зона (не круг!): углы карточки безопасны
-                    if abs(self.player_pos.x - hz["x"]) <= hz["hw"] + PLAYER_RADIUS * 0.6 and \
-                            abs(self.player_pos.y - hz["y"]) <= hz["hh"] + PLAYER_RADIUS * 0.6:
+                    # Зона — НАРИСОВАННЫЙ повёрнутый прямоугольник карточки: переводим
+                    # позицию игрока в локальные оси карты (hh на экране сжат 0.62),
+                    # а не бьём полным невращающимся прямоугольником выше рисунка.
+                    _dx = self.player_pos.x - hz["x"]
+                    _dy = self.player_pos.y - hz["y"]
+                    _rot = float(hz.get("rot", 0.0))
+                    _lx = _dx * math.cos(_rot) + _dy * math.sin(_rot)
+                    _ly = -_dx * math.sin(_rot) + _dy * math.cos(_rot)
+                    if abs(_lx) <= hz["hw"] + PLAYER_RADIUS * 0.6 and \
+                            abs(_ly) <= hz["hh"] * 0.62 + PLAYER_RADIUS * 0.6:
                         self._hurt_player(hz.get("dmg", 19.0), source="telegram_cards")
 
             elif k == "vortex":
@@ -3119,7 +3203,7 @@ class BattleScene:
                         hz["exploded"] = True
                         self.fx.explosion(hz["x"], hz["y"], "tnt", scale=1.2)
                         self.app.sounds.play_synth("expl_tnt", volume=0.95, cooldown=0.06)
-                        if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
+                        if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.6):
                             self._hurt_player(hz.get("dmg", 24.0), source="rocket")
                         self._damage_props_at(hz["x"], hz["y"], hz["r"], 40.0)
                 if not hz.get("exploded"):
@@ -3607,6 +3691,7 @@ class BattleScene:
         # (песня при этом продолжается — уже пройденные cue игрок не получит залпом в лицо):
         self._song_script_prev = None
         self.boss_attack_cd = 3.0
+        self._melee_proximity_cd = 0.0
         self.boss_stem = "areyouserious"
         self.boss_pos.update(150.0, -5.0)
         self.player_pos.update(0.0, 175.0)
@@ -4012,7 +4097,7 @@ class BattleScene:
                 start, end = rush["start"], rush["end"]
                 x1, y1 = cam.world_to_screen_xy(start.x, start.y - 24.0)
                 x2, y2 = cam.world_to_screen_xy(end.x, end.y - 24.0)
-                pygame.draw.line(trail, (255, 62, 142, 46), (x1, y1), (x2, y2), max(8, int(62 * cam.zoom)))
+                pygame.draw.line(trail, (255, 62, 142, 46), (x1, y1), (x2, y2), max(8, int(112 * cam.zoom)))
                 pygame.draw.line(trail, (255, 104, 174, 225), (x1, y1), (x2, y2), max(2, int(4 * cam.zoom)))
                 direction = pygame.Vector2(end) - pygame.Vector2(start)
                 if direction.length_squared() > 1.0:
@@ -4243,8 +4328,10 @@ class BattleScene:
             d = pf["dir"]
             b = self.boss_pos
             c0 = cam.world_to_screen_xy(b.x, b.y - 30)
-            c1 = cam.world_to_screen_xy(b.x + d.x * 520, b.y - 30 + d.y * 520)
-            pygame.draw.line(surf, (255, 72, 80), c0, c1, 66)
+            # Коридор рисуем на ВЕСЬ путь тарана (820px/s * 1.1s ≈ 902) и честной
+            # шириной тел (2*(44+12)=112) — хитбокс не шире и не длиннее рисунка.
+            c1 = cam.world_to_screen_xy(b.x + d.x * 902, b.y - 30 + d.y * 902)
+            pygame.draw.line(surf, (255, 72, 80), c0, c1, max(8, int(112 * cam.zoom)))
             pygame.draw.line(surf, (255, 195, 150), c0, c1, 4)
 
         # Точка приземления Сергея (`boss_landing`): тень растёт к моменту удара:
@@ -4269,7 +4356,7 @@ class BattleScene:
             d = pf["dir"]
             c0 = cam.world_to_screen_xy(cp.x, cp.y - 30)
             c1 = cam.world_to_screen_xy(cp.x + d.x * 640, cp.y - 30 + d.y * 640)
-            pygame.draw.line(surf, (230, 70, 190), c0, c1, 62)
+            pygame.draw.line(surf, (230, 70, 190), c0, c1, max(8, int(112 * cam.zoom)))
             pygame.draw.line(surf, (255, 210, 245), c0, c1, 4)
 
         # Красный сектор размаха ближнего удара (`melee_smack`):
@@ -4303,7 +4390,8 @@ class BattleScene:
             a1 = cam.world_to_screen_xy(c1.x, c1.y)
             # Полоса рисуется полупрозрачно, чтобы трава сквозь неё читалась:
             tmp = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-            pygame.draw.line(tmp, (230, 70, 110, 110 if not pf.get("triggered") else 190), a0, a1, int(pf["half_w"] * 1.5))
+            # Ширина полосы — ровно 2*half_w: раньше рисовали *1.5, а били на все 210px от оси.
+            pygame.draw.line(tmp, (230, 70, 110, 110 if not pf.get("triggered") else 190), a0, a1, int(pf["half_w"] * 2.0))
             surf.blit(tmp, (0, 0))
             pygame.draw.line(surf, (255, 230, 250), a0, a1, 4)
 
@@ -4758,7 +4846,9 @@ class BattleScene:
                     pygame.draw.line(surf, (255, 255, 255), (ex, ey), (e2x, e2y), 6)
                     pygame.draw.circle(surf, (255, 255, 255), (int(ex), int(ey)), 10)
                 else:
-                    # Прицельная линия предупреждения из точного зрачка перед выстрелом:
+                    # Широкая приглушённая полоса будущего луча + пунктир из точного зрачка:
+                    # игрок заранее видит честную ширину, а не только тонкую нить прицела.
+                    pygame.draw.line(surf, tuple(int(c * 0.32) for c in col), (ex, ey), (e2x, e2y), int(pf["half_w"] * 2.6))
                     for step in range(0, 2400, 48):
                         x_a = ex + math.cos(ang) * step
                         y_a = ey + math.sin(ang) * step
@@ -4779,6 +4869,8 @@ class BattleScene:
                 pygame.draw.line(surf, (215, 120, 255), (ox, oy), (ex, ey), 22)
                 pygame.draw.line(surf, (255, 235, 255), (ox, oy), (ex, ey), 7)
             else:
+                # Тёмно-красная полоса честной ширины будущего луча (40px) под пунктиром-прицелом:
+                pygame.draw.line(surf, (96, 22, 26), (ox, oy), (ex, ey), 40)
                 # КРАСНАЯ пунктирная линия-прицел на всю секунду предупреждения — она преследует
                 # игрока (угол обновляется в тике), поэтому с неё надо сойти до выстрела:
                 for step in range(0, 2400, 56):

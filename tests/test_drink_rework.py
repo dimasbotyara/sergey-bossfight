@@ -64,7 +64,7 @@ def test_every_drink_draws_the_identical_glass(app):
         surf = pygame.Surface((240, 260), pygame.SRCALPHA)
         surf.fill((10, 20, 30, 255))
         glass = {"slot": 0, "drink_id": did, "abv": DRINKS[did]["abv"],
-                 "revealed": False, "checked": False, "pre_drunk": False}
+                 "revealed": False, "checked": False}
         ro._draw_glass(surf, glass, 120, 240, selected=False)
         samples.append(surf)
     # Любой напиток рисуется ровно той же картинкой, что и остальные:
@@ -78,7 +78,7 @@ def test_every_drink_draws_the_identical_glass(app):
 # ---------------------------------------------------------------------------
 def test_present_abvs_and_side_panel_listing(app):
     r = RouletteRound(rng=random.Random(5), fixed_ids=["hellmouth", "lucifabsinthe", "water"])
-    assert r.present_abvs() == [-3, 1]  # разные крепости, отсортированы, дубль ABV=1 схлопнут
+    assert r.present_abvs() == [-3, 1, 1]  # все ТРИ крепости с дублями, отсортированы, дубль ABV=1 НЕ схлопнут
 
     b, ro = start_bar(app)
     ro.round = RouletteRound(rng=random.Random(5), fixed_ids=["hellmouth", "lucifabsinthe", "water"])
@@ -88,7 +88,7 @@ def test_present_abvs_and_side_panel_listing(app):
         ro.draw(app.canvas)
     import re
     side_abvs = [txt for (txt, (px, _py)) in calls if px < 262 and re.fullmatch(r"-?\d+ ABV", txt)]
-    assert side_abvs == ["-3 ABV", "1 ABV"]
+    assert side_abvs == ["-3 ABV", "1 ABV", "1 ABV"]
     # Внутри стойки (правее левой панели и выше ряда карт) крепость отдельной рюмки НЕ написана:
     counter_texts = [txt for (txt, (px, py)) in calls if px >= 262 and py < 560]
     assert not any("ABV" in txt for txt in counter_texts), counter_texts
@@ -146,9 +146,13 @@ def test_check_trick_ui_click_card_then_glass_with_pink_flame(app):
                              check_cards=1, grant_check_cards=False)
     ro._sync_bars_to_battle()
     ro.draw(app.canvas)
+    # Одна кнопка «ТРЮКИ» открывает экран карт; клик по карте «Проверка» взводит трюк:
+    assert ro._tricks_button_rect is not None
+    click_pos(app, ro._tricks_button_rect.center)
+    assert ro._tricks_open is True
     assert ro._check_trick_rect is not None
-    # Клик по карте трюка — взводится, рюмка НЕ пьётся:
     click_pos(app, ro._check_trick_rect.center)
+    assert ro._tricks_open is False, "сыгранная карта закрывает экран трюков"
     assert ro._trick_armed is True
     assert ro.round.locked is False
     # Клик по рюмке — проверка, всё ещё не пьём:
@@ -313,3 +317,43 @@ def test_original_game_drink_ids_exist():
             "mammotreau", "leviavit", "beelzebourbon"} <= set(DRINKS)
     assert DRINKS["water"]["orig"] == "Water"
     assert DRINKS["beelzebourbon"]["orig"] == "Beelzebourbon"
+
+
+def test_tricks_button_opens_real_cards_and_pride_plays_once(app):
+    from tests.helpers import capture_draw_calls as _cap
+    b, ro = start_bar(app)
+    ro.round = RouletteRound(rng=random.Random(11), fixed_ids=["hellspirytus", "water", "hellmouth"],
+                             check_cards=1, grant_check_cards=False)
+    water_slot = ro.round.drink_ids().index("water")
+    ro.round.select(water_slot)
+    ro._sync_bars_to_battle()
+    ro.draw(app.canvas)
+    # Подвал бара: ровно одна кнопка «ТРЮКИ», а не ряд отдельных кнопок:
+    tricks_buttons = [btn for btn in ro._buttons if btn.id == "roulette_tricks"]
+    assert len(tricks_buttons) == 1
+    assert ro._tricks_button_rect == tricks_buttons[0].rect
+    click_pos(app, ro._tricks_button_rect.center)
+    assert ro._tricks_open is True
+    cards = ro._trick_menu_cards()
+    assert [c["id"] for c in cards] == ["check", "pride", "envy"]
+    ro.draw(app.canvas)
+    with _cap() as calls:
+        ro.draw(app.canvas)
+    texts = [txt for (txt, _pos) in calls]
+    for expected in ("ТРЮКИ", "Проверка", "Гордыня", "Зависть"):
+        assert expected in texts, f"на экране карт нет «{expected}»: {texts}"
+    # Клик по карте «Гордыня» играет её сразу и закрывает экран:
+    pride_rect = ro._sin_rects[0][0]
+    assert ro._sin_rects[0][1]["id"] == "pride"
+    click_pos(app, pride_rect.center)
+    assert ro._tricks_open is False
+    assert "pride" in ro.round.used_sins
+    assert ro.round.glasses[water_slot]["revealed"] is True
+    # Повторно та же карта в этом визите сыграна быть не может:
+    click_pos(app, ro._tricks_button_rect.center)
+    assert ro._tricks_open is True
+    click_pos(app, pride_rect.center)
+    assert ro._tricks_open is True, "уже сыгранная карта не закрывает экран и не играет повторно"
+    assert ro.round.used_sins == {"pride"}
+    click_pos(app, ro._tricks_close_rect.center)
+    assert ro._tricks_open is False

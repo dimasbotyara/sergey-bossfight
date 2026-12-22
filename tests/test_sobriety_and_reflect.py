@@ -259,7 +259,7 @@ def test_sobriety_persists_without_passive_recovery_and_water_restores(app):
 
     overlay = b.start_roulette()
     overlay.round.deal(fixed_ids=['water', 'hellmouth', 'hellquila'])
-    overlay.do_sin('wrath')
+    assert overlay.do_sin('wrath')['ok'] is False  # Гнев удалён по ТЗ: без эффекта
     assert b.sobriety == 70
     overlay.round.select(overlay.round.drink_ids().index('water'))
     b.player_hp = 100
@@ -273,11 +273,12 @@ def test_sobriety_persists_without_passive_recovery_and_water_restores(app):
     assert b.sobriety == 100
 
 
-def test_greed_water_heals_extra_and_restores_twice_as_much_sobriety():
+def test_removed_greed_does_not_buff_water():
+    # Жадность удалена по ТЗ: вода работает базово (+9 трезвости, +8 HP).
     r = RouletteRound(rng=random.Random(1), player_drunk=40,
                       fixed_ids=['water', 'hellmouth', 'hellquila'])
-    r.use_sin('greed')
+    assert r.use_sin('greed')['ok'] is False
     result = r.lock_in(r.drink_ids().index('water'))
-    assert r.player_drunk == 22
-    assert result['player_drink_delta'] == -18
-    assert any(e['type'] == 'player_heal' and e['amount'] == 22 for e in r.events)
+    assert r.player_drunk == 31
+    assert result['player_drink_delta'] == -9
+    assert any(e['type'] == 'player_heal' and e['amount'] == 8 for e in r.events)

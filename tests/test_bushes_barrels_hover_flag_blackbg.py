@@ -86,7 +86,8 @@ def test_roulette_hover_glass_and_sin_card(app):
     app.input.mouse_pos = (ov._card_centers[1], ov._card_top + 60)
     ov.draw(app.canvas)
     assert ov._hovered_glass == 1
-    # Курсор над первой картой греха:
+    # Экран «ТРЮКИ» открыт — курсор над первой картой греха (Гордыня):
+    assert ov.open_tricks() is True
     r0 = ov._sin_rects[0][0]
     app.input.mouse_pos = r0.center
     ov.draw(app.canvas)
