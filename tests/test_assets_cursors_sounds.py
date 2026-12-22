@@ -79,22 +79,19 @@ def test_sound_bank_has_exactly_80_memes_all_ogg(app):
         assert str(p).endswith(".ogg"), f"мем-звук не в формате .ogg: {p}"
 
 
-def test_drink_data_abv_and_honest_colors():
-    assert {"water", "hellmouth", "hellquila", "hellspirytus"} <= set(DRINKS)
-    assert len(DRINKS) >= 10
+def test_drink_data_abv_and_no_distinguishing_colors():
+    # Ровно напитки оригинальной игры — и никаких цветов/запахов: все рюмки одинаковые.
+    assert len(DRINKS) == 11
+    assert {d["name"] for d in DRINKS.values()} == {
+        "Хеллмаут", "Хеллкила", "Вода", "Хеллспиритус", "Люцифабсент", "Бельфемед",
+        "Асморетто", "Сатаводка", "Маммотрё", "Левиавит", "Вельзебурбон",
+    }
     assert DRINKS["water"]["abv"] == -3
     assert DRINKS["hellmouth"]["abv"] == 1
     assert DRINKS["hellquila"]["abv"] == 5
     assert DRINKS["hellspirytus"]["abv"] == 9
-    # Цвета жидкости соответствуют описанию из ТЗ:
-    lw = DRINKS["water"]["liquid"]
-    assert lw[2] >= lw[0] and DRINKS["water"]["ice"] is True
-    lg = DRINKS["hellmouth"]["liquid"]
-    assert lg[1] > lg[0] and lg[1] > lg[2], f"Хеллмаут должен быть зелёным: {lg}"
-    ly = DRINKS["hellquila"]["liquid"]
-    assert ly[0] > ly[2] and ly[1] > ly[2], f"Хеллкила должна быть жёлто-янтарной: {ly}"
-    lp = DRINKS["hellspirytus"]["liquid"]
-    assert lp[0] > lp[1] or lp[2] > lp[1], f"Хеллспиритус должен быть фиолетовым: {lp}"
+    for d in DRINKS.values():
+        assert not ({"liquid", "rim", "glow", "ice", "smell_honest", "smell_alt"} & set(d))
 
 
 def test_bob_normal_vs_femboy_heights_are_64_and_144():

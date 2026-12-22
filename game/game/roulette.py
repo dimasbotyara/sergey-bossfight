@@ -1,45 +1,81 @@
 # -*- coding: utf-8 -*-
-"""Шот-рулетка по мотивам Drunken Goddess Reflux — ЧИСТАЯ ЛОГИКА без pygame!
+"""Шот-рулетка по мотивам Drunken Goddess Reflux — ЧИСТАЯ ЛОГИКА без pygame.
 
-Правила по ТЗ:
-- В баре 4 вида напитков с разными степенями крепости (`abv` из `game/data/drink_data.py`):
-    * Вода (`water`)         — ABV = -3 (снижает опьянение игрока и охлаждает шкалу Фам Суль!)
-    * Хеллмаут (`hellmouth`) — ABV = 1
-    * Хеллкила (`hellquila`) — ABV = 5
-    * Хеллспиритус (`hellspirytus`) — ABV = 9
-- В каждом раунде на стойке стоят ТРИ РАЗНЫХ напитка.
-- В 50% раундов этикетки запахов висят на своих настоящих напитках; в другие 50% раундов
-  **перемешаны ТОЛЬКО этикетки запахов** (равномерная случайная перестановка 3 этикеток между бокалами),
-  а **цвет жидкости (`liquid`/`glow`) и форма стакана всегда честные** — от настоящего напитка!
-  Благодаря этому стратегия «выпить рюмку, на этикетке которой запах с наименьшим ABV» выигрывает
-  ровно в `0.5 * 1 + 0.5 * (1/3) = 2/3 ≈ 0.6667` случаев (лежит в [0.60, 0.75]), а стратегия
-  «смотреть на честный цвет жидкости» выигрывает всегда (1.0).
+Переработка по ТЗ пользователя (все рюмки теперь одинаковые, как в оригинальной игре):
+- На стойке стоят ТРИ РАЗНЫХ напитка из набора оригинальной игры (`game/data/drink_data.py`,
+  11 напитков: Вода −3 ABV; Хеллмаут/Люцифабсент/Бельфемед/Асморетто — по 1 ABV;
+  Хеллкила/Сатаводка/Маммотрё/Левиавит/Вельзебурбон — по 5 ABV; Хеллспиритус — 9 ABV).
+- Никаких цветов жидкости, форм бокалов и ЗАПАХОВ больше нет: все рюмки рисуются одним
+  спрайтом `assets/drink/drink.png`, поэтому угадать напиток «на глаз» нельзя.
+- Игроку сбоку показывают только МНОЖЕСТВО крепкостей на стойке (`present_abvs()`),
+  без порядка: какая рюмка слева/средняя/справа — неизвестно. Остальное — трюк
+  «Проверка» (см. ниже), карты грехов и везение (чистый угадай ≈ 1/3).
+- Лимита времени у раунда НЕТ: `update()` никогда не фиксирует выбор сам
+  (раньше было 28 секунд — убрано по ТЗ «некуда спешить»).
+- Трюк «Проверка» (`check`): как в оригинальной игре. На каждый новый набор рюмок
+  игрок получает 1 карту проверки, а в редких случаях — сразу 2
+  (`CHECK_DOUBLE_CHANCE`). Непотраченные карты КОПЯТСЯ между наборами внутри одного
+  визита в бар (и между визитами в одном бою — баланс лежит на `BattleScene`,
+  сброс — при смерти в бою). Суть: игрок кликает трюк, потом кликает рюмку —
+  рюмка поджигается розовым пламенем и над ней показывается её крепкость
+  (`use_check_trick(slot)`, флаг `checked` и `revealed` на бокале).
 - Кнопка **Change** в раунде: первый раз перемешивает положение рюмок на стойке **БЕСПЛАТНО**
-  (пометки и предварительно выпитые стаканы едут вместе со своими стаканами!), следующие Change стоят
-  +4 единицы опьянения игроку за лишнюю суету. **Lock In** подтверждает выбор выбранной рюмки.
+  (пометки/проверки и предварительно выпитые стаканы едут вместе со своими стаканами!),
+  следующие Change стоят +4 единицы опьянения игроку за лишнюю суету. **Lock In** подтверждает
+  выбор выбранной рюмки.
 - Игрок выпивает ВЫБРАННУЮ им рюмку: вода лечит и восстанавливает трезвость.
   **Фам Суль выпивает ОСТАВШИЕСЯ НЕВЫПИТЫЕ ДВЕ рюмки** в свою шкалу опьянения (диапазон **0..40**).
   Переполнение её шкалы (>= 40) **оглушает и бьёт ТОЛЬКО Сергея** (игрок от этого не страдает!).
-- Семь карт грехов (`SIN_CARDS`) имеют реальные игровые эффекты на шкалы, HP Сергея, таймер и знание игрока.
+- Семь карт грехов (`SIN_CARDS`) имеют реальные игровые эффекты на шкалы, HP Сергея и знание игрока
+  (у «Зависти» и «Лености» смысл обновлён под мир без запахов и без таймера).
 
 Файл полностью независим от pygame и подходит для прямого юнит-тестирования.
 """
 from __future__ import annotations
 
+import math
 import random
 
 from game.data.drink_data import (
     DRINKS,
     DRINK_IDS,
+    abvs_present,
     famsul_drink_gain,
     player_intoxication_gain,
 )
 
 FAMSUL_DRUNK_MAX = 40.0
 PLAYER_DRUNK_MAX = 100.0
-DEFAULT_ROUND_SECONDS = 28.0
+# Лимита времени больше НЕТ (по ТЗ): раунд ждёт, пока игрок сам выпьет рюмку.
+DEFAULT_ROUND_SECONDS: float | None = None
 CHANGE_EXTRA_COST_DRUNK = 4.0
 REFERENCE_DRINKS: tuple[str, ...] = tuple(DRINK_IDS)
+
+# ---------------------------------------------------------------------------
+# Трюк «Проверка» (Check) — как в оригинальной игре, пока только один трюк.
+# ---------------------------------------------------------------------------
+CHECK_TRICK_ID = "check"
+# Редкий шанс получить сразу ДВЕ карты проверки вместо одной на новый набор рюмок:
+CHECK_DOUBLE_CHANCE = 0.15
+
+TRICK_CARDS: list[dict] = [
+    {
+        "id": CHECK_TRICK_ID,
+        "name": "Проверка",
+        "orig": "Check",
+        "color": (255, 110, 199),  # розовое пламя проверки
+        "emote": "judging",
+        "desc": "Кликни трюк, потом кликни рюмку: она вспыхнет розовым пламенем и покажет свою крепость (ABV).",
+        "short": "Розовое пламя покажет крепость выбранной рюмки",
+    },
+]
+TRICK_MAP: dict[str, dict] = {c["id"]: c for c in TRICK_CARDS}
+
+
+def roll_check_cards_granted(rng: random.Random) -> int:
+    """Сколько карт «Проверка» выдаётся на новый набор рюмок: обычно 1, редко (15%) — 2."""
+    return 2 if rng.random() < CHECK_DOUBLE_CHANCE else 1
+
 
 SIN_CARDS: list[dict] = [
     {
@@ -79,8 +115,8 @@ SIN_CARDS: list[dict] = [
         "orig": "Envy",
         "color": (104, 224, 124),
         "emote": "judging",
-        "desc": "Узнаёшь, перемешаны ли этикетки, и видишь красную рамку на самом крепком напитке.",
-        "short": "Правда об этикетках + метка сильнейшего",
+        "desc": "Красной рамкой отмечает самую крепкую рюмку на стойке.",
+        "short": "Метка самой крепкой рюмки",
     },
     {
         "id": "gluttony",
@@ -109,8 +145,8 @@ SIN_CARDS: list[dict] = [
         "orig": "Sloth",
         "color": (154, 146, 246),
         "emote": "sleepy",
-        "desc": "Таймер раунда снова полные 28 секунд, а следующий Change в этом раунде снова бесплатный.",
-        "short": "Полный таймер + следующий Change бесплатно",
+        "desc": "Следующий Change в этом раунде снова бесплатный (таймера у раунда больше нет — спешить некуда).",
+        "short": "Следующий Change снова бесплатно",
     },
 ]
 
@@ -118,16 +154,19 @@ SIN_MAP: dict[str, dict] = {c["id"]: c for c in SIN_CARDS}
 
 
 class RouletteRound:
-    """Один раунд шот-рулетки. Чистая логика, никаких графических зависимостей.
+    """Один набор из трёх рюмок шот-рулетки. Чистая логика, никаких графических зависимостей.
 
     `glasses` — список из 3 словарей (слева направо, позиции `slot` = 0, 1, 2). У каждого:
       * `drink_id` — настоящий id напитка В БОКАЛЕ;
       * `abv` — настоящий `abv` (`-3`, `1`, `5` или `9`);
-      * `liquid`, `glow`, `rim`, `glass`, `ice`, `steam` — ЧЕСТНЫЕ цвет и форма бокала (никогда не подделываются!);
-      * `smell_label` — id напитка, чей запах указан на этикетке (в 50% раундов не совпадает с `drink_id`);
-      * `smell_text` — читаемое описание запаха с этикетки;
-      * `revealed` — раскрыт ли игроку истинный ABV (через карту «Гордыня»);
+      * `revealed` — раскрыт ли игроку истинный ABV (трюк «Проверка» или карта «Гордыня»);
+      * `checked` — проверена ли именно трюком «Проверка» (розовое пламя над рюмкой рисует оверлей);
       * `pre_drunk` — True, если Фам Суль уже выпила этот бокал досрочно («Чревоугодие»).
+    Все рюмки выглядят одинаково, поэтому никаких цветов/форм/запахов в словаре нет и не будет.
+
+    Карты проверки (`check_cards`): конструктор выдаёт на этот набор 1 карту (редко 2 —
+    `CHECK_DOUBLE_CHANCE`) ПЛЮС переносимый остаток `check_cards=...`; `deal()`
+    баланс НЕ трогает (перераздача того же набора внутри раунда карты не печатает).
     """
 
     def __init__(
@@ -135,17 +174,20 @@ class RouletteRound:
         rng: random.Random | None = None,
         player_drunk: float = 0.0,
         famsul_drunk: float = 0.0,
-        duration: float = DEFAULT_ROUND_SECONDS,
+        duration: float | None = DEFAULT_ROUND_SECONDS,
         forced_shuffled: bool | None = None,
         fixed_ids: tuple[str, str, str] | list[str] | None = None,
         strong_bias: bool = False,
+        check_cards: int = 0,
+        grant_check_cards: bool = True,
     ) -> None:
         self.rng = rng if rng is not None else random.Random()
         self.strong_bias = strong_bias
         self.player_drunk = float(max(0.0, min(PLAYER_DRUNK_MAX, player_drunk)))
         self.famsul_drunk = float(max(0.0, min(FAMSUL_DRUNK_MAX, famsul_drunk)))
-        self.duration = float(duration)
-        self.time_left = float(duration)
+        # Лимита времени нет: duration=None -> бесконечность, update() выбор сам не фиксирует.
+        self.duration = math.inf if duration is None else float(duration)
+        self.time_left = self.duration
         self.selected = 1
 
         self.changes_used = 0
@@ -163,12 +205,26 @@ class RouletteRound:
         self.log: list[str] = []
         self._overflow_emitted = False
 
+        # Совместимость со старым API: этикеток запахов больше нет, всегда False.
         self.labels_shuffled = False
+        # Карты трюка «Проверка»: переносимый остаток + выдача за этот набор.
+        self.check_cards = max(0, int(check_cards)) + (roll_check_cards_granted(self.rng) if grant_check_cards else 0)
         self.glasses: list[dict] = []
         self.deal(forced_shuffled=forced_shuffled, fixed_ids=fixed_ids)
 
+    # Алиас баланса карт проверки (тот же счётчик, удобное второе имя).
+    @property
+    def check_trick_cards(self) -> int:
+        return self.check_cards
+
+    @check_trick_cards.setter
+    def check_trick_cards(self, value: int) -> None:
+        self.check_cards = max(0, int(value))
+
     # ------------------------------------------------------------------
     def deal(self, forced_shuffled: bool | None = None, fixed_ids=None) -> None:
+        """Раздаёт 3 РАЗНЫХ напитка. `forced_shuffled` принят для совместимости и игнорируется:
+        запахов/этикеток больше нет, перепутывать нечего."""
         if fixed_ids is not None:
             ids = list(fixed_ids)
             if len(ids) != 3 or len(set(ids)) != 3 or any(i not in DRINKS for i in ids):
@@ -185,48 +241,43 @@ class RouletteRound:
             ids = self.rng.sample(DRINK_IDS, 3)
         self.rng.shuffle(ids)
 
-        is_shuf = (self.rng.random() < 0.5) if forced_shuffled is None else bool(forced_shuffled)
-        if is_shuf:
-            labels = list(ids)
-            self.rng.shuffle(labels)
-        else:
-            labels = list(ids)
-
-        self.labels_shuffled = is_shuf
+        self.labels_shuffled = False
         self.glasses = []
-        for slot, (real_id, lab_id) in enumerate(zip(ids, labels)):
+        for slot, real_id in enumerate(ids):
             d = DRINKS[real_id]
-            lab_d = DRINKS[lab_id]
             self.glasses.append({
                 "slot": slot,
                 "drink_id": real_id,                # Настоящее содержимое бокала
                 "abv": int(d["abv"]),               # Настоящий ABV: -3, 1, 5 или 9
-                "liquid": d["liquid"],              # ЧЕСТНЫЙ цвет жидкости!
-                "rim": d["rim"],
-                "glow": d["glow"],
-                "glass": d["glass"],
-                "ice": bool(d.get("ice", False)),
-                "steam": float(d.get("steam", 0.0)),
-                "smell_label": lab_id,              # Что написано на этикетке запаха
-                "smell_abv": int(lab_d["abv"]),     # Какой ABV намекает запах
-                "smell_text": lab_d["smell_honest"],
-                "label_is_honest": real_id == lab_id,
                 "revealed": False,
+                "checked": False,
                 "pre_drunk": False,
             })
         self.marked_danger.clear()
-        self.log.append(f"Раздача: этикетки {'перепутаны (только запахи, цвет честный!)' if is_shuf else 'честные'}.")
+        self.log.append("Раздача: три одинаковые рюмки. Какая крепкость где — неизвестно.")
 
     @property
     def revealed_abv(self) -> set[int]:
         """Множество ТЕКУЩИХ слотов, чей истинный ABV раскрыт игроку."""
         return {int(i) for i, g in enumerate(self.glasses) if g.get("revealed")}
 
+    @property
+    def checked_slots(self) -> set[int]:
+        """Слоты, проверенные трюком «Проверка» (на них оверлей рисует розовое пламя)."""
+        return {int(i) for i, g in enumerate(self.glasses) if g.get("checked")}
+
     def drink_ids(self) -> list[str]:
         return [g["drink_id"] for g in self.glasses]
 
     def abvs(self) -> list[int]:
         return [int(g["abv"]) for g in self.glasses]
+
+    def present_abvs(self) -> list[int]:
+        """РАЗНЫЕ крепости на стойке ПРЯМО СЕЙЧАС, по возрастанию — то, что пишется сбоку.
+
+        Порядок НЕ раскрывается: список отсортирован, а не идёт слева направо.
+        """
+        return abvs_present(self.drink_ids())
 
     # ------------------------------------------------------------------
     def select(self, slot: int) -> int:
@@ -235,13 +286,8 @@ class RouletteRound:
             self.selected = slot
         return self.selected
 
-    def min_label_slot(self) -> int:
-        """Стратегия «верить запаху»: слот, чья этикетка запаха обещает минимальный ABV."""
-        best = min(self.glasses, key=lambda g: (int(g["smell_abv"]), int(g["slot"])))
-        return int(best["slot"])
-
     def min_real_slot(self) -> int:
-        """Стратегия «смотреть на честный цвет»: слот с минимальным настоящим ABV."""
+        """Слот с минимальным настоящим ABV (то, что игрок надеется угадать)."""
         best = min(self.glasses, key=lambda g: (int(g["abv"]), int(g["slot"])))
         return int(best["slot"])
 
@@ -261,7 +307,7 @@ class RouletteRound:
         if order == [0, 1, 2]:
             order = [1, 2, 0]
         old = list(self.glasses)
-        self.glasses = [dict(old[i]) for i in order]  # словарь самого бокала со всеми его флагами едет вместе с ним!
+        self.glasses = [dict(old[i]) for i in order]  # словарь бокала со всеми флагами едет вместе с ним!
         for idx, g in enumerate(self.glasses):
             g["slot"] = idx
         self.changes_used += 1
@@ -270,6 +316,50 @@ class RouletteRound:
         self.player_drunk = float(max(0.0, min(PLAYER_DRUNK_MAX, self.player_drunk + cost)))
         self.log.append(f"Change #{self.changes_used}: рюмки перемешаны, цена {cost:.0f} опьянения.")
         return {"ok": True, "cost": cost, "free": cost == 0.0}
+
+    # ------------------------------------------------------------------
+    # Трюк «Проверка»
+    # ------------------------------------------------------------------
+    def grant_check_cards(self, count: int = 1) -> int:
+        """Докидывает карты проверки в баланс (накопление между наборами). Возвращает новый баланс."""
+        self.check_cards = max(0, int(self.check_cards) + int(count))
+        return self.check_cards
+
+    def use_check_trick(self, slot: int) -> dict:
+        """Трюк «Проверка»: потратить 1 карту на рюмку `slot` и раскрыть её крепость.
+
+        Успех: рюмка помечается `checked`+`revealed` (оверлей поджигает её розовым
+        пламенем и пишет ABV над ней), карта списывается, событие `check_trick`
+        уходит в `events`. Уже раскрытую рюмку повторно проверять нельзя — карта
+        при этом НЕ списывается.
+        """
+        slot = int(slot)
+        if self.locked:
+            return {"ok": False, "msg": "Раунд уже выпит — трюки больше не работают", "remaining": self.check_cards}
+        if not (0 <= slot < 3):
+            return {"ok": False, "msg": "Такой рюмки на стойке нет", "remaining": self.check_cards}
+        if self.check_cards <= 0:
+            return {"ok": False, "msg": "Нет карт проверки! Новые выдаются на каждый набор рюмок.", "remaining": 0}
+        glass = self.glasses[slot]
+        if glass.get("revealed"):
+            return {"ok": False, "msg": "Эта рюмка уже проверена — крепость видна над ней.", "remaining": self.check_cards}
+        self.check_cards -= 1
+        glass["revealed"] = True
+        glass["checked"] = True
+        abv_now = int(glass["abv"])
+        msg = f"Проверка: рюмка вспыхнула розовым пламенем — её крепость {abv_now} ABV!"
+        self.events.append({"type": "check_trick", "slot": slot, "abv": abv_now,
+                            "drink_id": glass["drink_id"], "remaining": self.check_cards})
+        self.log.append(msg)
+        return {"ok": True, "trick_id": CHECK_TRICK_ID, "slot": slot, "abv": abv_now,
+                "drink_id": glass["drink_id"], "remaining": self.check_cards,
+                "msg": msg, "overflow": self.famsul_drunk >= FAMSUL_DRUNK_MAX - 1e-6}
+
+    def use_trick(self, trick_id: str, slot: int | None = None) -> dict:
+        """Общий вход в трюки: пока существует только «Проверка» (`check`)."""
+        if trick_id == CHECK_TRICK_ID:
+            return self.use_check_trick(self.selected if slot is None else slot)
+        return {"ok": False, "msg": f"Неизвестный трюк: {trick_id}", "remaining": self.check_cards}
 
     # ------------------------------------------------------------------
     def lock_in(self, slot: int | None = None) -> dict:
@@ -283,6 +373,9 @@ class RouletteRound:
         chosen_idx = int(self.selected)
         self.chosen_slot = chosen_idx
         chosen = self.glasses[chosen_idx]
+
+        drunk_before = float(self.player_drunk)
+        sobriety_before = max(0.0, min(PLAYER_DRUNK_MAX, PLAYER_DRUNK_MAX - drunk_before))
 
         # --- ИГРОК ПЬЁТ ВЫБРАННУЮ ---
         drank_abv = int(chosen["abv"])
@@ -302,6 +395,7 @@ class RouletteRound:
             self.player_drunk = min(PLAYER_DRUNK_MAX, self.player_drunk + gain)
             player_effect = f"Ты осушил стакан крепостью {drank_abv} ABV (+{gain:.0f} к опьянению)!"
             player_drink_delta = gain
+        sobriety_after = max(0.0, min(PLAYER_DRUNK_MAX, PLAYER_DRUNK_MAX - float(self.player_drunk)))
 
         # --- ФАМ СУЛЬ ПЬЁТ ОСТАВШИЕСЯ НЕВЫПИТЫЕ РЮМКИ ---
         others = [g for i, g in enumerate(self.glasses) if i != chosen_idx and not g.get("pre_drunk", False)]
@@ -315,7 +409,8 @@ class RouletteRound:
             before_f = self.famsul_drunk
             self.famsul_drunk = max(0.0, min(FAMSUL_DRUNK_MAX, self.famsul_drunk + gain_f))
             real_delta = self.famsul_drunk - before_f
-            famsul_details.append({"drink_id": g["drink_id"], "abv": abv, "gain": gain_f, "applied": real_delta})
+            famsul_details.append({"drink_id": g["drink_id"], "name": DRINKS[g["drink_id"]]["name"],
+                                   "abv": abv, "gain": gain_f, "applied": real_delta})
             self.log.append(f"Фам Суль допивает «{DRINKS[g['drink_id']]['name']}» (ABV {abv}): шкала +{real_delta:.1f} -> {self.famsul_drunk:.1f}/40.")
 
         self._check_overflow(source="Шот-рулетка: оставшиеся напитки")
@@ -329,9 +424,15 @@ class RouletteRound:
         res = {
             "slot": chosen_idx,
             "chosen_drink_id": chosen["drink_id"],
+            "chosen_name": DRINKS[chosen["drink_id"]]["name"],
             "chosen_abv": drank_abv,
             "player_drink_delta": player_drink_delta,
+            "player_drunk_before": drunk_before,
             "player_drunk": self.player_drunk,
+            # Реальное изменение ТРЕЗВОСТИ в процентах (с учётом обрезки шкалы 0..100):
+            "player_sobriety_before": sobriety_before,
+            "player_sobriety_after": sobriety_after,
+            "player_sobriety_delta": sobriety_after - sobriety_before,
             "famsul_details": famsul_details,
             "famsul_drunk": self.famsul_drunk,
             "overflow": overflow,
@@ -365,14 +466,13 @@ class RouletteRound:
 
         elif sin_id == "greed":
             self.greed_active = True
-            msg = "Жадность: вода восстанавливает вдвое больше трезвости и лечит +14 HP дополнительно!"
+            msg = f"Жадность: вода восстанавливает вдвое больше трезвости и лечит +14 HP дополнительно!"
 
         elif sin_id == "envy":
             self.envy_revealed = True
             max_abv = max(int(g["abv"]) for g in self.glasses)
             self.marked_danger = {i for i, g in enumerate(self.glasses) if int(g["abv"]) == max_abv}
-            truth = "этикетки ЗАПУТАНЫ!" if self.labels_shuffled else "этикетки ЧЕСТНЫЕ!"
-            msg = f"Зависть открыла глаза: {truth} Красной рамкой отмечена самая крепкая ({max_abv} ABV)."
+            msg = f"Зависть: красной рамкой отмечена самая крепкая рюмка ({max_abv} ABV)."
 
         elif sin_id == "gluttony":
             # Выбираем случайный ещё не выпитый ею бокал (она не пьёт свой же уже выпитый!):
@@ -388,9 +488,9 @@ class RouletteRound:
             msg = "Гнев бьёт в стол! Сергей получает 40 чистого урона."
 
         elif sin_id == "sloth":
-            self.time_left = self.duration
+            # Таймера у раунда больше нет — Леность теперь возвращает бесплатный Change.
             self.free_changes_left = max(1, self.free_changes_left)
-            msg = "Леность растягивает секунды: таймер снова полные 28 с, следующий Change БЕСПЛАТНЫЙ!"
+            msg = "Леность растягивает момент: следующий Change в этом раунде снова БЕСПЛАТНЫЙ!"
 
         self.log.append(msg)
         return {"ok": True, "sin_id": sin_id, "msg": msg, "overflow": self.famsul_drunk >= FAMSUL_DRUNK_MAX - 1e-6}
@@ -414,13 +514,8 @@ class RouletteRound:
             self.log.append("ШКАЛА ФАМ СУЛЬ ПЕРЕПОЛНЕНА (40/40)! Хмельный мега-перегар ОГЛУШАЕТ И БЁТ ТОЛЬКО СЕРГЕЯ!")
 
     def update(self, dt: float) -> bool:
-        if self.locked:
-            return True
-        self.time_left = max(0.0, self.time_left - float(dt))
-        if self.time_left <= 0.0:
-            self.lock_in(self.selected)
-            return True
-        return False
+        """Шагает логика раунда. Лимита времени НЕТ: сам по себе раунд никогда не лочится."""
+        return bool(self.locked)
 
     def drain_events(self) -> list[dict]:
         ev = self.events[:]
@@ -429,25 +524,18 @@ class RouletteRound:
 
 
 # ---------------------------------------------------------------------------
-def smell_only_choice(round_obj: RouletteRound) -> int:
-    """Стратегия «верить запаху»: выбрать рюмку, этикетка которой обещает наименьший ABV."""
-    return round_obj.min_label_slot()
+def blind_choice(round_obj: RouletteRound, rng: random.Random | None = None) -> int:
+    """Чистое угадывание без информации: случайная рюмка (шанс слабейшей ≈ 1/3)."""
+    return int((rng or round_obj.rng).randrange(3))
 
 
 def visual_color_choice(round_obj: RouletteRound) -> int:
-    """Стратегия «смотреть на честный цвет»: выбрать настоящий минимум ABV."""
+    """Совместимость со старым именем: выбрать настоящий минимум ABV."""
     return round_obj.min_real_slot()
 
 
-def simulate_smell_strategy(n: int = 20000, seed: int | None = 12345) -> float:
-    """Симулирует `n` раундов и считает долю, в которой «стратегия верить запаху» угадывает
-    рюмку с НАИМЕНЬШИМ НАСТОЯЩИМ ABV (например Воду -3 ABV вместо Хеллспиритуса 9 ABV).
-
-    Ожидание — ровно `2/3 ≈ 0.66667` (внутри [0.60, 0.75]):
-      - 50% раундов — честные этикетки (угадывание 100%);
-      - 50% раундов — этикетки запахов равномерно переставлены между 3 разными напитками
-        (этикетка наименьшего ABV попадает на настоящий наименьший напиток в 1/3 случаев).
-    """
+def simulate_blind_strategy(n: int = 20000, seed: int | None = 12345) -> float:
+    """Доля раундов, где случайный выбор попадает в рюмку с НАИМЕНЬШИМ настоящим ABV (≈1/3)."""
     rng = random.Random(seed)
     wins = 0
     total = int(n)
@@ -455,7 +543,7 @@ def simulate_smell_strategy(n: int = 20000, seed: int | None = 12345) -> float:
         return 0.0
     for _ in range(total):
         r = RouletteRound(rng=rng, player_drunk=0.0, famsul_drunk=0.0)
-        chosen = smell_only_choice(r)
+        chosen = blind_choice(r, rng)
         if int(r.glasses[chosen]["abv"]) == min(r.abvs()):
             wins += 1
     return wins / total
@@ -467,13 +555,19 @@ __all__ = [
     "REFERENCE_DRINKS",
     "FAMSUL_DRUNK_MAX",
     "PLAYER_DRUNK_MAX",
+    "DEFAULT_ROUND_SECONDS",
     "CHANGE_EXTRA_COST_DRUNK",
+    "CHECK_TRICK_ID",
+    "CHECK_DOUBLE_CHANCE",
+    "TRICK_CARDS",
+    "TRICK_MAP",
+    "roll_check_cards_granted",
     "SIN_CARDS",
     "SIN_MAP",
     "RouletteRound",
-    "smell_only_choice",
+    "blind_choice",
     "visual_color_choice",
-    "simulate_smell_strategy",
+    "simulate_blind_strategy",
     "famsul_drink_gain",
     "player_intoxication_gain",
 ]

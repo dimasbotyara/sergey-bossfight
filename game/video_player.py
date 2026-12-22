@@ -65,6 +65,22 @@ def load_video_manifest() -> dict[str, dict]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+# Анимация «выпил рюмку» из бара (`assets/drink/drink-cheers-and-drink-but-kinda-faster.webm`):
+# заранее нарезанные PNG-кадры С ПРОЗРАЧНОСТЬЮ (рука игрока справа внизу, без фона!).
+# ВНИМАНИЕ про исходник: сам .webm (VP9, alpha_mode=1) декодируется ffmpeg в yuv420p
+# БЕЗ альфа-плоскости — фон там сплющен в белый, поэтому кадры честно нарезаны из
+# одноимённого .gif той же анимации, где прозрачность настоящая (см. tools/prepare_assets.py).
+DRINK_CHEERS_VIDEO_ID = "drink_cheers"
+
+
+def open_drink_cheers_stream() -> VideoStream | None:
+    """Открывает поток анимации питья из бара; None, если подготовленного файла нет."""
+    entry = load_video_manifest().get(DRINK_CHEERS_VIDEO_ID)
+    if not entry:
+        return None
+    return VideoStream(DRINK_CHEERS_VIDEO_ID, entry)
+
+
 class VideoStream:
     """Читает кадры заданного видео из готового `.bin` файла по смещениям из манифеста."""
 
@@ -80,6 +96,9 @@ class VideoStream:
         self.duration = float(entry.get("duration", 0.0)) or (self.count / self.fps)
         self.audio_rel = entry.get("audio")      # None для homelander! Строка 'audio/<id>.ogg' для остальных (кроме если None).
         self.has_audio = bool(self.audio_rel) and self.audio_rel is not None
+        # Кадры с настоящей прозрачностью (PNG, формат "png" / флаг alpha): их НЕЛЬЗЯ
+        # грузить через convert() — тот гасит альфу в непрозрачный чёрный прямоугольник.
+        self.alpha = bool(entry.get("alpha")) or str(entry.get("frame_format", "")).lower() in ("png", "png_alpha", "rgba")
         self.loud = bool(entry.get("loud", False))
         self.file_path = self.base_dir / str(entry["file"])
         self._fh = open(self.file_path, "rb") if self.file_path.exists() else None
@@ -103,7 +122,12 @@ class VideoStream:
             self._fh.seek(int(off))
             data = self._fh.read(int(ln))
             if len(data) == ln and ln > 4:
-                surf = pygame.image.load(io.BytesIO(data), "frame.jpg").convert()
+                if getattr(self, "alpha", False):
+                    # Прозрачный кадр: convert_alpha() СОХРАНЯЕТ альфу (SRCALPHA).
+                    # Обычный convert() здесь дал бы чёрный фон вместо прозрачного!
+                    surf = pygame.image.load(io.BytesIO(data), "frame.png").convert_alpha()
+                else:
+                    surf = pygame.image.load(io.BytesIO(data), "frame.jpg").convert()
                 self.last_frame = surf
                 self.last_index = idx
         return self.last_frame
