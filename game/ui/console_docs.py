@@ -147,9 +147,9 @@ COMMANDS_DOC: dict[str, dict] = {
         "usage": ("version", "version"),
         "short": ("Показать версию игры и Python", "Print game version and Python version"),
         "desc": (
-            "Выводит точную версию «Сергей Боссфайт» (сейчас 0.1.0) вместе с версией интерпретатора Python. "
+            "Выводит точную версию «Сергей Боссфайт» (сейчас 0.1.1) вместе с версией интерпретатора Python. "
             "Версия игры также отображается в заголовке окна, на стартовом баннере в терминале, в команде `python main.py --version` и в README.",
-            "Prints the exact Sergey Bossfight version (currently 0.1.0) together with the Python interpreter version. "
+            "Prints the exact Sergey Bossfight version (currently 0.1.1) together with the Python interpreter version. "
             "The game version also appears in the window title, terminal startup banner, `python main.py --version` and READMEs.",
         ),
         "args": [],

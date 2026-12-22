@@ -1,14 +1,14 @@
 [🇷🇺 **Читать на русском — русская версия README**](README.ru.md)
 
-# 👹🍸🌻 Sergey Bossfight (`sergey-bossfight`) — v0.1.0
+# 👹🍸🌻 Sergey Bossfight (`sergey-bossfight`) — v0.1.1
 
-![Version](https://img.shields.io/badge/version-0.1.0-ff4f9a?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-0.1.1-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/pytest-362%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
-**«Сергей Боссфайт» v0.1.0** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
+**«Сергей Боссфайт» v0.1.1** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
 
 This is a game where:
 
@@ -55,7 +55,9 @@ This is a game where:
 <a id="sec-new"></a>
 ## ✨ What is new and polished in v0.1.0
 
-The version in code is **`0.1.0`** (`game/__init__.py` → `__version__ = "0.1.0"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.0`**.
+The version in code is **`0.1.1`** (`game/__init__.py` → `__version__ = "0.1.1"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.1`**.
+
+**v0.1.1 highlights:** the «Пандемониум» bar now plays real drink animations with **trick cards** («Проверка»/Гордыня/Зависть — the other sins are gone), Sergey charges a **proximity melee** when you stand close (over the attack limit, fair 0.72 s windup), **hitboxes exactly match the drawn telegraphs**, and the arena grass is finally **lively**: richer baked meadows with tone patches, tall tufts and flowers — the disk ground cache moved to **v3**, so a stale flat-color cache from older builds is discarded automatically. All 23 reference screenshots were re-shot for this release.
 
 What appeared or was tidied in this release (verified against module code and a live launch):
 
@@ -126,10 +128,10 @@ Local build (for your current OS):
 ```bash
 pip install pyinstaller
 python tools/build_release.py --smoke-seconds 3
-# Result: dist/sergey-bossfight-0.1.0-windows-x64.zip or ...-linux-x64.zip
+# Result: dist/sergey-bossfight-0.1.1-windows-x64.zip or ...-linux-x64.zip
 ```
 
-To cut `v0.1.0`: `git tag v0.1.0 && git push origin v0.1.0`, or run the workflow manually from the Actions tab.
+To cut `v0.1.1`: `git tag v0.1.1 && git push origin v0.1.1`, or run the workflow manually from the Actions tab.
 
 On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 

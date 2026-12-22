@@ -155,7 +155,8 @@ def test_ensure_srcalpha_and_no_black_box_around_player(app):
 
 def test_ground_disk_cache_roundtrip(app):
     from game.core.config import get_data_dir
-    p = get_data_dir() / "ground_cache_v2.png"
+    from game.game.arena import GROUND_CACHE_NAME
+    p = get_data_dir() / GROUND_CACHE_NAME
     w1 = ArenaWorld(app.assets)
     assert w1.ground_cache.get_size() == (ARENA_RADIUS * 2, ARENA_RADIUS * 2)
     # Фоновый поток дописывает PNG — подождём файл (атомарный rename после полной записи):

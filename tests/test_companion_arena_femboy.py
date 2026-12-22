@@ -138,6 +138,44 @@ def test_round_grass_arena_geometry_and_props(app):
     mid_col = gc.get_at((gc.get_width() // 2, gc.get_height() // 2))
     assert mid_col.g > mid_col.r and mid_col.g > mid_col.b, f"центр арены должен быть зелёной травой, а не {mid_col}"
 
+
+def test_baked_ground_is_varied_meadow_not_flat_color(app):
+    # v0.1.1: запечённая земля обязана быть пёстрой живой травой (пятна тона,
+    # тёмные/светлые пучки, цветочные акценты), а не одним статичным цветом.
+    # Регрессия: у игроков со старым дисковым кэшем (v2) трава выглядела плоской —
+    # кэш поднят до v3, а запекание усилено; этот тест стережёт контраст земли.
+    from game.game.arena import GROUND_CACHE_VERSION
+
+    assert GROUND_CACHE_VERSION >= 3
+    b = app.start_battle(MODE_ANYA, skip_intro=True)
+    gc = b.arena.ground_cache
+    assert gc is not None
+    cx = cy = gc.get_width() // 2
+    colors = set()
+    greens = []
+    flowerish = total = 0
+    for y in range(40, gc.get_height() - 40, 23):
+        for x in range(40, gc.get_width() - 40, 23):
+            if (x - cx) ** 2 + (y - cy) ** 2 > 1200 ** 2:
+                continue
+            px = gc.get_at((x, y))
+            total += 1
+            greens.append(px.g)
+            colors.add((px.r >> 4, px.g >> 4, px.b >> 4))
+            if px.r > 180 and px.g > 150:
+                flowerish += 1  # жёлтые/белые цветочки-акценты
+    assert total > 1000, total
+    # Плоская «один цвет» земля дала бы 1–3 бакета и σ≈0; у живой запеканки —
+    # десятки тонов, широкий разброс зелёного и цветочные вкрапления (замер v3:
+    # 36 бакетов, разброс 146, σ≈15, ~75 цветочных точек на выборке).
+    assert len(colors) >= 30, f"земля слишком однообразная: всего {len(colors)} оттенков"
+    assert max(greens) - min(greens) >= 70, "зелёный канал почти без разброса — земля плоская"
+    mean_g = sum(greens) / len(greens)
+    var_g = sum((g - mean_g) ** 2 for g in greens) / len(greens)
+    assert var_g ** 0.5 >= 10.0, f"σ зелёного слишком мала: {var_g ** 0.5:.1f}"
+    assert flowerish >= 10, "нет цветочных акцентов на лугу"
+
+
     # Отодвигание за пределы безопасного круга:
     outside = pygame.Vector2(ARENA_RADIUS * 1.5, 0)
     safe = clamp_to_arena(outside, margin=30)

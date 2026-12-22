@@ -31,7 +31,7 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
 
 def test_release_build_script_bundles_assets_for_windows_or_linux():
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.1.1"
     assert '"--onedir"' in text
     assert "os.pathsep" in text
     assert '"assets"' in text or "'assets'" in text

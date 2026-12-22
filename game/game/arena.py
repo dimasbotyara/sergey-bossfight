@@ -16,7 +16,10 @@ from game.core.config import ARENA_RADIUS, get_data_dir
 from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 
 # Версия запечённой земли на диске: bump при любом изменении _bake_ground (иначе загрузится старая картинка):
-GROUND_CACHE_VERSION = 2
+# v3 (0.1.1): запекание земли усилено (контрастнее лужайки/пятна/пучки/цветочки),
+# поэтому старый дисковый кэш намеренно инвалидируем — иначе у игроков навсегда
+# останется плоская «статичная» трава старой запеканки v2.
+GROUND_CACHE_VERSION = 3
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
@@ -218,31 +221,31 @@ class ArenaWorld:
 
         # Очень мягкие светлые лужайки (почти незаметные, без жёстких контуров):
         light_layer = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(36):
+        for _ in range(52):
             ang = rr.uniform(0, math.tau)
             rad = rr.uniform(0, ARENA_RADIUS - 140)
             lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(110, 220), rr.randint(90, 180)
-            pygame.draw.ellipse(light_layer, (175, 228, 120, 14), (lx - rx, ly - ry, rx * 2, ry * 2))
+            rx, ry = rr.randint(110, 260), rr.randint(90, 200)
+            pygame.draw.ellipse(light_layer, (186, 236, 128, 22), (lx - rx, ly - ry, rx * 2, ry * 2))
         grass_layer.blit(light_layer, (0, 0))
 
         # Неброские пучки травы разного оттенка и размера, запечённые без швов.
         blades = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(4800):
+        for _ in range(6800):
             x, y = rr.randrange(S), rr.randrange(S)
-            color = rr.choice(((45, 103, 47, 72), (173, 218, 102, 85), (77, 139, 58, 95)))
-            h = rr.randint(3, 9)
+            color = rr.choice(((38, 92, 40, 105), (188, 232, 116, 120), (66, 128, 50, 125)))
+            h = rr.randint(4, 12)
             pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
         grass_layer.blit(blades, (0, 0))
 
         # Разнообразие тона травы: заметные мягкие лужайки/тени (режутся круговой маской ниже):
         patches = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(90):
+        for _ in range(110):
             ang = rr.uniform(0, math.tau)
             rad = rr.uniform(0, ARENA_RADIUS - 120)
             lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(70, 240), rr.randint(55, 170)
-            col = rr.choice(((52, 96, 44, 42), (150, 200, 105, 34), (88, 140, 66, 30), (64, 118, 52, 38)))
+            rx, ry = rr.randint(70, 260), rr.randint(55, 190)
+            col = rr.choice(((46, 88, 38, 72), (162, 210, 112, 58), (80, 132, 60, 52), (56, 108, 46, 64)))
             pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
         # Редкие земляные прогалины — тоже часть живой травы:
         for _ in range(14):
@@ -250,38 +253,38 @@ class ArenaWorld:
             rad = rr.uniform(0, ARENA_RADIUS - 160)
             lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
             rx, ry = rr.randint(36, 90), rr.randint(24, 60)
-            pygame.draw.ellipse(patches, (150, 124, 78, 30), (lx - rx, ly - ry, rx * 2, ry * 2))
+            pygame.draw.ellipse(patches, (150, 124, 78, 48), (lx - rx, ly - ry, rx * 2, ry * 2))
         grass_layer.blit(patches, (0, 0))
 
         # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков:
         tufts = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(650):
+        for _ in range(950):
             ang = rr.uniform(0, math.tau)
             rad = rr.uniform(0, ARENA_RADIUS - 40)
             tx_, ty_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
             if not (8 <= tx_ < S - 8 and 14 <= ty_ < S - 4):
                 continue
             for _b in range(rr.randint(3, 5)):
-                col = rr.choice(((58, 122, 52, 150), (140, 196, 88, 140), (80, 150, 66, 160)))
-                h = rr.randint(8, 15)
+                col = rr.choice(((50, 114, 44, 215), (154, 210, 98, 205), (70, 140, 58, 230)))
+                h = rr.randint(10, 18)
                 pygame.draw.line(tufts, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
         grass_layer.blit(tufts, (0, 0))
 
         # Мелкие крапинки разного оттенка — трава перестаёт быть «solid»:
         dots = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(2200):
+        for _ in range(3400):
             ang = rr.uniform(0, math.tau)
             rad = rr.uniform(0, ARENA_RADIUS - 20)
             dx_, dy_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
             if 0 <= dx_ < S - 3 and 0 <= dy_ < S - 3:
-                col = rr.choice(((46, 100, 46, 90), (166, 212, 110, 80), (96, 150, 70, 90), (210, 226, 140, 60)))
+                col = rr.choice(((38, 90, 38, 135), (180, 226, 120, 120), (86, 140, 62, 135), (222, 240, 152, 95)))
                 pygame.draw.rect(dots, col, (dx_, dy_, rr.randint(2, 4), rr.randint(2, 3)))
         grass_layer.blit(dots, (0, 0))
 
-        # Цветочные полянки (~64 пятна на всю огромную арену Ø2560).
+        # Цветочные полянки (~92 пятна на всю огромную арену Ø2560).
         fg = pygame.Surface((S, S), pygame.SRCALPHA)
         flower_surfs = [self._make_flower_sprite(k) for k in range(4)]
-        for _ in range(64):
+        for _ in range(92):
             ca = rr.uniform(0, math.tau)
             cr = rr.uniform(120, ARENA_RADIUS - 95)
             cx, cy = math.cos(ca) * cr, math.sin(ca) * cr
@@ -292,6 +295,20 @@ class ArenaWorld:
                     fl = rr.choice(flower_surfs)
                     fg.blit(fl, (int(C + fx - 6), int(C + fy - 6)))
         grass_layer.blit(fg, (0, 0))
+
+        # Одиночные луговые цветочки по всей траве — мелкие яркие акценты,
+        # которые издалека читаются как живая «пестрота» луга (а не голый цвет):
+        singles = pygame.Surface((S, S), pygame.SRCALPHA)
+        _flower_cols = ((252, 228, 112, 240), (252, 162, 202, 240), (192, 172, 252, 240), (255, 255, 255, 240))
+        for _ in range(1100):
+            ang = rr.uniform(0, math.tau)
+            rad = rr.uniform(30, ARENA_RADIUS - 40)
+            sx_, sy_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
+            if 3 <= sx_ < S - 3 and 3 <= sy_ < S - 3:
+                col = rr.choice(_flower_cols)
+                pygame.draw.rect(singles, col, (sx_ - 2, sy_, 5, 2))
+                pygame.draw.rect(singles, col, (sx_, sy_ - 2, 2, 5))
+        grass_layer.blit(singles, (0, 0))
 
         # Строгая круговая альфа через BLEND_RGBA_MIN (внутри круга (255,255,255,255), снаружи (0,0,0,0)):
         mask = pygame.Surface((S, S), pygame.SRCALPHA)

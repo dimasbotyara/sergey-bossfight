@@ -161,7 +161,7 @@ def test_sysinfo_startup_report_logs_real_lines(app):
     log = ColorLogger(stream=buf, color=False, timestamps=True)
     sysinfo_mod.log_startup_report(log, app=app)
     out = strip_ansi(buf.getvalue())
-    assert "0.1.0" in out
+    assert __version__ in out
     assert "[GPU]" in out or "GPU" in out or "Видеокарта" in out
     assert "Кодекс" in out and ("ачивки" in out or "Достижения" in out or "/50" in out)
     # Честный headless fallback: при драйвере dummy видеокарта не выдумывается:
@@ -576,7 +576,7 @@ def test_version_command_and_main_py_flag(app):
     c.lines.clear()
     c.execute("version")
     out = "\n".join(c.lines)
-    assert "0.1.0" in out
+    assert __version__ in out
 
     res = subprocess.run(
         [sys.executable, str(ROOT / "main.py"), "--version"],
@@ -587,8 +587,8 @@ def test_version_command_and_main_py_flag(app):
         env={**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"},
     )
     assert res.returncode == 0
-    assert "0.1.0" in (res.stdout + res.stderr)
-    assert __version__ == "0.1.0"
+    assert __version__ in (res.stdout + res.stderr)
+    assert __version__ and __version__[0].isdigit()
 
 
 def test_sysinfo_and_status_console_commands(app):
