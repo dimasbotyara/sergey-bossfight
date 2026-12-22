@@ -36,5 +36,8 @@ def test_release_build_script_bundles_assets_for_windows_or_linux():
     assert "os.pathsep" in text
     assert '"assets"' in text or "'assets'" in text
     assert '"--collect-all", "pygame"' in text
+    # Windows cp1252 stdout ронял финальные кириллические print после сборки.
+    assert "reconfigure" in text
+    assert "PYTHONUTF8" in text
     assert "windows" in text and "linux" in text
     assert "macos" not in text.lower() and "darwin" not in text.lower()
