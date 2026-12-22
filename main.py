@@ -56,7 +56,9 @@ def main() -> int:
     import pygame
     from game.app import App
 
-    app = App(initial_scene=args.mode, log_boot=True)
+    # Обычный запуск начинается с заставки; smoke-прогон идёт сразу в меню, как раньше.
+    initial_scene = "splash" if args.mode == "menu" and args.smoke_seconds <= 0 else args.mode
+    app = App(initial_scene=initial_scene, log_boot=True)
     try:
         if args.smoke_seconds > 0:
             target = float(args.smoke_seconds)

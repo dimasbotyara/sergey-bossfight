@@ -333,6 +333,7 @@ class BattleScene:
         self._death_quote: Optional[str] = None
         self._vhs_started = False
         self._disapp_started = False
+        self._death_hush = False
         self.retry_tl: Optional[dict] = None
         self.retry_t = 0.0
         self.retry_rezero_started = False
@@ -417,10 +418,6 @@ class BattleScene:
 
     def leave(self) -> None:
         self.app.sounds.echo_enabled = False
-        self.app.sounds.clear_echoes()
-        self.app.sounds.stop_vhs_noise()
-        self.app.sounds.stop_air_raid_hymn()
-        self.app.sounds.stop_video_audio()
         if self.tiktok is not None:
             try:
                 self.tiktok.close("scene_leave")
@@ -429,7 +426,8 @@ class BattleScene:
             self.tiktok = None
         self.roulette = None
         self.emote_sys.clear()
-        self.app.sounds.stop_rezero()
+        # Смерть, Re:Zero, салют, VHS, гимн, видео, мемы, эхо — ничего из боя не должно доигрывать в меню:
+        self.app.sounds.stop_battle_audio()
         self.app.music.stop()
 
     # ------------------------------------------------------------------
@@ -3278,6 +3276,7 @@ class BattleScene:
         self._vhs_started = False
         self._disapp_started = False
         self._death_emote_t = 0.0
+        self._death_hush = True
 
         # Закрываем все мини-игры/видео и глушим посторонние каналы — смерть идёт чисто по фазам:
         if self.roulette is not None:
@@ -3312,6 +3311,11 @@ class BattleScene:
         self._make_death_buttons()
 
     def _update_death(self, dt: float, inp) -> None:
+        if self._death_hush:
+            # Взрывы и мемы, стартовавшие в том же кадре уже после смертельного удара, тоже глушим:
+            # пул эффектов молчит, клип смерти играет на своём канале.
+            self._death_hush = False
+            self.app.sounds.stop_all_effects()
         self.death_t += dt
         ph = phase_at(self.death_t)
 
@@ -3344,6 +3348,8 @@ class BattleScene:
 
         # Управление: кнопки видны и кликабельны с фазы разочарования (3.5с+), но публичный `press_retry()` работает всегда:
         handle_buttons(self._death_buttons, self.app)
+        if self.app.scene is not self:          # кнопкой ушли в меню — ничего нового не запускаем
+            return
         if self.state == "dead" and ph == "disappointed":
             if inp.space_pressed() or inp.enter_pressed() or inp.scancode_pressed(pygame.KSCAN_R):
                 self.press_retry()

@@ -37,6 +37,9 @@ RESERVED_COUNT = 8  # каналы 0..7 зарезервированы (0..6 у 
 POOL_FIRST = 8
 POOL_LAST = 63  # с set_num_channels(64) доступны индексы 0..63
 
+# Короткие звуки интерфейса из пула: клик по кнопке «В главное меню» не должен обрываться уходом из боя
+UI_SYNTH_KEYS = ("ui_click", "ui_hover", "ui_back", "ui_toggle", "ui_tab", "ui_error", "achievement")
+
 # Алиасы имён, которые вызывают диалоги и старые модули
 SYNTH_ALIASES = {
     "blip_low": "voice_low",
@@ -438,6 +441,22 @@ class SoundBank:
     def stop_video_audio(self) -> None:
         if self.available:
             self._chan(CH_VIDEO).stop()
+
+    def stop_battle_audio(self) -> None:
+        """Полная тишина при уходе из боя: смерть, Re:Zero, салют, VHS, гимн, видео, мемы и эхо.
+
+        Не трогает только звуки интерфейса из пула (клик по кнопке меню, сигнал достижения).
+        """
+        self.clear_echoes()
+        if not self.available:
+            return
+        keep = [self._load_rel(self._synth_rel[k]) for k in UI_SYNTH_KEYS if k in self._synth_rel]
+        for idx, ch in self._channels.items():
+            if idx >= POOL_FIRST and ch.get_busy() and ch.get_sound() in keep:
+                continue
+            ch.stop()
+        self._active_memes.clear()
+        self._sfx_chans = [c for c in self._sfx_chans if c.get_busy()]
 
     def stop_all_effects(self) -> None:
         """Останавливает мемы/SFX, не трогая особые (vhs/rezero стопаются при уходе со сцены)."""

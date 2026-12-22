@@ -174,6 +174,8 @@ class App:
         if initial_scene is not None:
             if initial_scene == "menu":
                 self.go_main_menu()
+            elif initial_scene == "splash":
+                self.show_splash()
             elif initial_scene == "famsul":
                 self.start_battle(MODE_FAMSUL, skip_intro=True)
             elif initial_scene == "anya":
@@ -369,6 +371,13 @@ class App:
         self.scene = scene
         scene.enter()
         self.refresh_window_context()
+
+    def show_splash(self, variant: str | None = None):
+        """Заставка с анимированным ником «dimasbotyara»; после трека или любой кнопки — главное меню."""
+        from game.scenes.splash import SplashScene
+        s = SplashScene(self, variant=variant)
+        self.set_scene(s)
+        return s
 
     def go_main_menu(self):
         """Возврат в главное меню (идёт под `Sketchbook` — меню-трек стартует в `MainMenuScene.enter`)."""
@@ -836,8 +845,10 @@ class App:
             draw_round_panel(target, box, fill=(16, 28, 22), border=(90, 230, 130), radius=10, width=2, shadow=True)
             draw_text(target, f_nt, label, (box.x + 13, box.y + 7), (170, 255, 190))
 
-        # Курсор виден и поверх консоли.
-        if (not hidden_fx or self.console.is_open) and getattr(self, "mouse_in_window", True):
+        # Курсор виден и поверх консоли. На заставке его прячем, чтобы не мешал анимации.
+        if getattr(self.scene, "hide_cursor", False) and not self.console.is_open:
+            pygame.mouse.set_visible(False)
+        elif (not hidden_fx or self.console.is_open) and getattr(self, "mouse_in_window", True):
             self.cursor_ctrl.draw(target)
         return target
 
