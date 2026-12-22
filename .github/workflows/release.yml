@@ -98,8 +98,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt "pyinstaller>=6,<7"
 
-      - name: Собрать PyInstaller-билд и smoke-проверить exe
-        run: python tools/build_release.py --version ${{ env.RELEASE_VERSION }} --smoke-seconds 3
+      - name: Собрать PyInstaller-билд
+        run: python tools/build_release.py --version ${{ env.RELEASE_VERSION }} --smoke-seconds 0
+
+      - name: Smoke-прогон exe
+        run: python tools/build_release.py --smoke-only --smoke-seconds 3
 
       - name: Загрузить архив билда
         uses: actions/upload-artifact@v4
@@ -107,6 +110,15 @@ jobs:
           name: sergey-bossfight-${{ env.RELEASE_VERSION }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: dist/*.zip
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Лог сборки (диагностика)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.platform }}
+          path: dist/build-log.txt
+          if-no-files-found: ignore
           retention-days: 7
 
   release:
