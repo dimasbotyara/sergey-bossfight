@@ -776,6 +776,7 @@
   "bomb_tick": "synth/bomb_tick.ogg",
   "warn_beep": "synth/warn_beep.ogg",
   "parry_ping": "synth/parry_ping.ogg",
-  "puddle_splat": "synth/puddle_splat.ogg"
+  "puddle_splat": "synth/puddle_splat.ogg",
+  "intro_thud": "synth/intro_thud.ogg"
  }
 }

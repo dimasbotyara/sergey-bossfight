@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.0-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-270%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-289%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.0** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (4800 HP, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
@@ -27,7 +27,8 @@ This is a game where:
 
 - [✨ What is new and polished in v0.1.0](#sec-new)
 - [📦 Installation, launch and main.py flags](#sec-install)
-- [🧪 Automated tests (270 passed) and the screenshot generator](#sec-tests)
+- [🎬 Nickname intro animations before the menu](#sec-splash)
+- [🧪 Automated tests (289 passed) and the screenshot generator](#sec-tests)
 - [📊 Colored boot logs, ANSI, honest GPU and context tags](#sec-logs)
 - [🪟 Dynamic window title (and manual title)](#sec-title)
 - [💻 In-game console v0.1.0 (Ё / grave key)](#sec-console)
@@ -83,6 +84,8 @@ What appeared or was tidied in this release (verified against module code and a 
    - it calls `collect_system_info(self.app)` and prints a compact 7-line summary straight in the console: CPU, GPU (`gpu_summary_text`) + SDL video driver, RAM (`format_bytes` with available memory), OS (no empty `[]` when `session_type` is empty!), Python/pygame/SDL/numpy versions, window and canvas sizes plus the current window title, and the data dir;
    - **what was fixed:** `collect_system_info` already returns the SDL version as the string `'2.28.4'`, while the old output tried to “join” it with `'.'.join(...)`, producing character garbage like `2.2.8...`, and printed stray `[]` for an empty `session_type`. The fixed `_cmd_sysinfo` handles both a plain string and (defensively) a `(major, minor, patch)` tuple/list, and simply omits the suffix when `session_type` is empty. After this fix (and a tightened `sysinfo` test) the full suite was re-run: **`270 passed`, exit code `0`**.
 8. **📈 Built-in FPS counter** (`show_fps` on the `Графика` settings tab or `set show_fps on` in the console): drawn over the game and menus, measuring the real frame loop (`self.fps_real`).
+9. **🎬 Nickname intros before the menu** (`game/scenes/splash/`): 7 variants set to the meme sound — see [the intro section](#sec-splash).
+10. **🔇 Battle sounds no longer carry on after leaving a battle** (`SoundBank.stop_battle_audio` in `BattleScene.leave`): quitting to the menu, restarting or going to the endings silences the death clip, disappointed Sergey, the salute, Re:Zero, VHS, the hymn, videos and memes (the menu button click still plays). On the first death-screen frame, anything started in the same frame as the killing blow is silenced too.
 
 ---
 
@@ -120,7 +123,7 @@ In `main.py`, `build_parser()` adds exactly **5 of its own flags** (plus the sta
 | Flag | Parameter / type | Default | What it really does in `main.py` |
 |---|---|---|---|
 | `--version` | none (standard `action="version"`) | — | Immediately prints `Сергей Боссфайт v0.1.0` (`f"Сергей Боссфайт v{__version__}"`) and exits **before** creating a window or importing `pygame`/`App`. |
-| `--mode {menu,anya,famsul}` | `choices=("menu", "anya", "famsul")` | `"menu"` | Sets the initial screen `App(initial_scene=args.mode, log_boot=True)`. `menu` opens the main menu; `anya` and `famsul` start that mode's battle right away with `skip_intro=True` (no intro shown!). |
+| `--mode {menu,anya,famsul}` | `choices=("menu", "anya", "famsul")` | `"menu"` | Sets the initial screen `App(initial_scene=..., log_boot=True)`. `menu` plays a [nickname intro](#sec-splash) and then opens the main menu (smoke runs go straight to the menu); `anya` and `famsul` start that mode's battle right away with `skip_intro=True` (no intro shown!). |
 | `--smoke-seconds N` | `float` (fractional allowed, e.g. `1.5`) | `0.0` | If `N > 0` — enables a headless smoke run: **before** importing `pygame` it sets `SDL_VIDEODRIVER=dummy` and `SDL_AUDIODRIVER=dummy` (via `os.environ.setdefault(...)`, so values you already set are not overwritten!), then spins a manual loop `app.handle_window_events()` → `app.step(1.0 / 60.0)` → `app.draw(app.canvas)` → `app.present()` until `app.time < N` (or `app.running` flips / a quit is requested). Logs `Smoke-прогон завершён успешно (<time> с игрового времени).` with tag `SMOKE` and exits `0` through `finally` (`app.quit()` + `pygame.quit()`). If `N <= 0`, the game runs the normal `app.run()` loop. |
 | `--no-color` | boolean (`action="store_true"`) | off | Sets the color preference to `False`: disables ANSI codes in logger output. In `main.py` the choice is `color_pref = False if args.no_color else (True if args.force_color else None)` — **if you pass both `--no-color` and `--force-color`, `--no-color` wins!** |
 | `--force-color` | boolean (`action="store_true"`) | off | Sets the color preference to `True` — forces ANSI colors in the terminal even when redirected to a pipe/file (`log.txt`) and even if `NO_COLOR` is set (`colors_enabled()` checks the explicit `_color_pref` first!). |
@@ -137,14 +140,37 @@ What `main.py` does **not** have (do not confuse real flags with Python-API sett
 
 ---
 
+<a id="sec-splash"></a>
+## 🎬 Nickname intro animations before the menu
+
+A regular `python main.py` launch now opens with one of **7 short intros** animating the nickname **`dimasbotyara`** to the `sasha-tania-smeshnoi-zvuk` meme sound (**5.69 s** long, the melody drops at **4.34 s**), then the main menu appears.
+
+| # | Key | What happens |
+|---|---|---|
+| 1 | `crusher` | The nickname types itself smoothly; on the drop Sergey belly-flops from above, knocks out half of the letters and keeps falling |
+| 2 | `pixels` | The screen breaks into pixels that fly together into the nickname on the drop |
+| 3 | `glitch` | The nickname keeps appearing and vanishing with red/green shifts and VHS noise, then the screen collapses like an old TV |
+| 4 | `chase` | Letters on little legs run away from a giant laser-eyed Sergey, scatter on the drop and regroup |
+| 5 | `zoom` | A tiny nickname grows with the beat until the camera dives into the letter “o” |
+| 6 | `typewriter` | Letters drop one by one with a dull thud; on the drop the nickname flashes and glitches |
+| 7 | `symmetry` | Sergey's photo mirrors every 0.2 s above the caption `symmetry.`, which turns into the nickname for 0.3 s every 1.5 s |
+
+- **Order:** random, but every variant not yet seen is shown first (remembered in `splash_seen` / `splash_last` in `profile.json`); then a new round starts without repeating the last one.
+- **Skip:** any key or mouse button goes straight to the menu. `F11` (fullscreen), `F12` (screenshot), the console key and the mouse wheel don't count.
+- **No intro:** `--mode anya`, `--mode famsul` and `--smoke-seconds` start as before.
+- **Code:** `game/scenes/splash/`. A specific variant can be shown from Python: `app.show_splash("zoom")`.
+- The thud in variant 6 is the `intro_thud` synth effect (`make_thud` in `tools/synth_sources.py`).
+
+---
+
 <a id="sec-tests"></a>
-## 🧪 Tests (270 passed) and screenshot generator
+## 🧪 Tests (289 passed) and screenshot generator
 
-### The honest counter: 270 tests in 27 files, verified `270 passed` and exit code `0`
+### The honest counter: 289 tests in 28 files, verified `289 passed` and exit code `0`
 
-The figure **`270`** here is not made up — it was verified two ways:
-1. `pytest --collect-only` on the current tree collects exactly **270** tests (sum over all `tests/test_*.py` = `270`), spread across **27** test modules `test_*.py` (list below). Of those, **244** tests live in the **26** original test files (all tracked in `HEAD`), and the new file `tests/test_logging_context_console_extra.py` adds another **26** checks for the new `logger`, `context`, `sysinfo`, `screenshots` modules and the reworked console (26 + 244 = 270!).
-2. A full real `pytest` run **without** any filters (`-k`), skips or `| tail` pipes was performed after fixing `_cmd_sysinfo` in `game/ui/console.py`. Full output was written wholesale to `/tmp/full_pytest.log` (`pytest > /tmp/full_pytest.log 2>&1`), and the real process exit code was recorded separately in `/tmp/full_pytest_meta.txt` as `PYTEST_EXIT:0`.
+The figure **`289`** here is not made up — it was verified two ways:
+1. `pytest --collect-only` on the current tree collects exactly **289** tests (sum over all `tests/test_*.py` = `289`), spread across **28** test modules `test_*.py` (list below). Of those, **270** are the earlier tests, and the new file `tests/test_splash.py` adds **19** checks for the intros and the silence after leaving a battle (270 + 19 = 289).
+2. A full real `pytest` run **without** any filters (`-k`), skips or `| tail` pipes was performed after adding the intros and fixing the battle sounds. Full output was written wholesale to `/tmp/full_pytest.log` (`pytest > /tmp/full_pytest.log 2>&1`), and the real process exit code was `PYTEST_EXIT:0` (printed by the command below).
 
 How it was run in an isolated virtualenv:
 
@@ -157,21 +183,22 @@ echo "PYTEST_EXIT:$?"
 The full actual contents of that run's `/tmp/full_pytest.log` (4 progress lines, because `pytest.ini` sets `addopts = -q` — “quiet”):
 
 ```text
-........................................................................ [ 26%]
-........................................................................ [ 53%]
-........................................................................ [ 80%]
-......................................................                   [100%]
-270 passed in 230.57s (0:03:50)
+........................................................................ [ 24%]
+........................................................................ [ 49%]
+........................................................................ [ 74%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+289 passed in 212.53s (0:03:32)
 ```
 
-- **Real result:** **`270 passed in 230.57s (0:03:50)`**, **exit code — `0`**.
-- **Run time:** per pytest's own measurement — **`230.57` seconds** (in brackets `0:03:50`, i.e. **about 3 minutes 50 seconds**). This is copied straight from the real log's final line, not estimated.
+- **Real result:** **`289 passed in 212.53s (0:03:32)`**, **exit code — `0`**.
+- **Run time:** per pytest's own measurement — **`212.53` seconds** (in brackets `0:03:32`, i.e. **about three and a half minutes**). This is copied straight from the real log's final line, not estimated.
 - The repo's `pytest.ini` sets:
   - `testpaths = tests` and `python_files = test_*.py`;
   - `addopts = -q` (laconic dot output);
   - an `ignore::DeprecationWarning` filter (so third-party deprecation noise from `pygame`/packages does not clutter output).
 
-All 27 test files in the current suite:
+All 28 test files in the current suite:
 
 ```text
 tests/test_assets_cursors_sounds.py      tests/test_new_drinks_gas.py
@@ -187,12 +214,14 @@ tests/test_graphics_anya_attacks.py      tests/test_tutorial_balance_icon_achiev
 tests/test_logging_context_console_extra.py tests/test_tutorial_drunk_vlad_subtitles.py
 tests/test_museums_cinema_cursors.py     tests/test_ui_refresh.py
 tests/test_music_menu_intro.py           tests/test_user_regressions.py
-tests/test_new_attacks_67.py
+tests/test_new_attacks_67.py             tests/test_splash.py
 ```
 
-Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verified by searching test sources), and `README.md` also carries the `270` counter in its description.
+Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verified by searching test sources), and `README.md` also carries the `289` counter in its description.
 
-### What the 27 test files check (by code area)
+### What the 28 test files check (by code area)
+
+- **Intros and silence after battle (`test_splash.py`):** the no-repeat queue remembered in the profile, skipping with a key or the mouse, returning to the menu when the track ends, drawing the whole timeline of all 7 variants, 12 typewriter thuds, the photo mirroring every 0.2 s; after leaving a battle every channel is silent except the button click.
 
 - **Logger, window context, hardware, screenshots, console (`test_logging_context_console_extra.py`, `test_console.py`):**
   - the ANSI palette, `[...m` + `RESET` wrapping and `strip_ansi` cleanup;
@@ -1068,6 +1097,7 @@ The music director works exclusively with pre-made `.ogg` files (`game/audio/mus
 | Screen | Real `.ogg` path (`asset(...)`) | How the music behaves |
 |---|---|---|
 | **Main menu**, museums/galleries (when opened from the menu, not over a battle pause), **intro scene** | **`assets/mainmenu/Sketchbook 2024-08-01_EXTENDED.ogg`** (`self.menu_path = asset("mainmenu", "Sketchbook 2024-08-01_EXTENDED.ogg")`) | Started via `start_menu_music()`. It is written both in the main menu's own top line on frame `01` (`Музыка меню/музеев/интро: Sketchbook`) and in the settings screen's top-right corner (`Звучит Sketchbook из пака (только .ogg)`), and in the `museums.py` docstring (“Во всех музеях ... играет ТОЛЬКО `Sketchbook` (.ogg)”). The same `start_menu_music()` is called in the `enter` methods of the ending screens (`EndingChoiceScene` and `EndingScene` — the code comment there says calm Sketchbook plays in the endings after the victory music stops!). |
+| **Intro before the menu** (`SplashScene`) | **`assets/generated/audio/memes/sasha-tania-smeshnoi-zvuk.ogg`** (`self.splash_path`) | Plays once without looping (`start_splash_jingle`), at music volume × 1.3 because the meme track is quieter than the menu theme. |
 | **Tutorial with Sergey** (`TutorialScene`) | **`assets/Sketchbook 2024-02-07.ogg`** (`self.tutorial_path = asset("Sketchbook 2024-02-07.ogg")`, and that file sits right in the `assets/` root per `ls assets/`! The code has a fallback path `asset("mainmenu", "Sketchbook 2024-02-07.ogg")` if the first is missing) | Plays the `Sketchbook 2024-02-07` track via the tutorial start method (`start_tutorial_music`, launched in tutorial `enter`). During the tutorial pause (`Esc` — `self.paused`) the song is paused (`app.music.pause()`), and after unpausing it continues (`app.music.resume()`). |
 | **Battle «Сергей + Аня»** (`mode = "anya"`) | **`assets/generated/audio/music/fireflies.ogg`** (`self.anya_path = asset("generated", "audio", "music", "fireflies.ogg")`) | A ready `.ogg` loop “Светлячки в небе” (the pre-made `.ogg` sits in `assets/generated/audio/music/`, unlike the source `fireflies_all_over_the_sky.wav` in the `assets/` root — Anya's battle loads the special `.ogg` `fireflies.ogg`!). In the battle HUD top-right panel on frames `10` and `14` you see this song's name **`«Светлячки в небе»`** and Anya's two status lines (`Аня ПРЯЧЕТСЯ!`, `Аня кидает помидоры!`), but no DEMON'S-SHOT second timer there! |
 | **Battle «Сергей + Фам Суль»** (`mode = "famsul"`) | **`assets/generated/audio/music/demons_shot.ogg`** (`self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")`) | The **DEMON'S-SHOT** song (`126 BPM`, track length `255.28` s ≈ `4:15` — on frames `11` and `12` the music panel on the right reads `DEMON'S-SHOT`, `Песня: 0:20 / 4:15`!). For drop/script/subtitle game logic the song position is taken looped as `music.song_time % 255.28` (the `_song_pos()` function in `battle.py` — the song loops at `255.28` s!). Next to the song the right panel shows: the countdown to the next drop `Дроп через X.X с:` (or in-drop the yellow `ДРОП ИДЁТ! Держись!` line and the drop name, as on frames `11`/`12`!) and drunkenness `Хмель: N/100 · Фам Суль X.X/40`. |
@@ -2354,13 +2384,14 @@ sergey-bossfight/
 │   │                        # subtitles.py (102 LRC cues, hidden intervals), death_timing.py (death phases/Re:Zero),
 │   │                        # tutorial.py (19 STAGES stages, PRACTICE_ATTACKS demo attacks)
 │   ├── scenes/              # main_menu.py (10 grid buttons + poke/okak hint), intro.py (CHOICE_REACTIONS),
+│   │                        # splash/ — 7 dimasbotyara intros before the menu (scene.py picks one and plays the track)
 │   │                        # codex_stats.py (Codex/achievements/statistics/help), endings.py (choice/view/gallery),
 │   │                        # practice.py (practice launcher), roulette_overlay.py (roulette window 0.65/2.0/0.35),
 │   │                        # settings_menu.py (5 tabs), museums.py (Sergey/Anya/Vlad/emotes/cursors/sounds/evidence/cinema),
 │   │                        # common.py (BaseScene, PagedButtonsMixin ◀ Назад/Вперёд ▶)
 │   └── ui/                  # console.py (41 commands/25 settings/search/Tab), console_docs.py (CATEGORIES/COMMANDS_DOC/SETTING_DESCRIPTIONS),
 │                            # widgets.py (buttons, ДОСТИЖЕНИЕ ОТКРЫТО! toasts, CursorController), difficulty.py (difficulty modal)
-└── tests/                   # 27 test_*.py files = 270 tests (26 original + test_logging_context_console_extra.py)
+└── tests/                   # 28 test_*.py files = 289 tests
 ```
 
 Note two often-confused structure details:
@@ -2369,7 +2400,7 @@ Note two often-confused structure details:
 
 ### What the tests check (briefly — full details in `sec-tests`)
 
-A set of **270** tests in **27** files: logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds, endings and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `270` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`270 passed in 230.57s`, code `0`).
+A set of **289** tests in **28** files: intros and silence after battle (`test_splash.py`), logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds, endings and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `270` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`270 passed in 230.57s`, code `0`).
 
 ---
 

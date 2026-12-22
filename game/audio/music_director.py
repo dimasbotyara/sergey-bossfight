@@ -36,8 +36,9 @@ class MusicDirector:
             self.tutorial_path = asset("mainmenu", "Sketchbook 2024-02-07.ogg")
         self.anya_path = asset("generated", "audio", "music", "fireflies.ogg")
         self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
+        self.splash_path = asset("generated", "audio", "memes", "sasha-tania-smeshnoi-zvuk.ogg")
 
-        self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | None
+        self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
         self.paused: bool = False
         self.song_time: float = 0.0             # время внутри текущей песни (секунды файла)
@@ -58,12 +59,18 @@ class MusicDirector:
             return self.anya_path
         if track == "famsul":
             return self.famsul_path
+        if track == "splash":
+            return self.splash_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
-    def effective_music_volume(self) -> float:
+    def effective_music_volume(self, track: str | None = None) -> float:
         if self.settings is None:
-            return 0.62
-        return max(0.0, min(1.0, float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("music_volume", 0.62))))
+            base = 0.62
+        else:
+            base = float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("music_volume", 0.62))
+        # Трек заставки на ~2.5 LUFS тише Sketchbook — выравниваем, чтобы переход в меню не «прыгал».
+        gain = 1.3 if (track or self.current_track) == "splash" else 1.0
+        return max(0.0, min(1.0, base * gain))
 
     def _apply_volume(self) -> None:
         if not pygame.mixer.get_init():
@@ -87,8 +94,8 @@ class MusicDirector:
         try:
             pygame.mixer.music.stop()
             pygame.mixer.music.load(str(path))
-            pygame.mixer.music.set_volume(self.effective_music_volume())
-            self._last_volume_applied = self.effective_music_volume()
+            pygame.mixer.music.set_volume(self.effective_music_volume(track))
+            self._last_volume_applied = self.effective_music_volume(track)
             start_s = max(0.0, float(start_offset))
             # В режиме Фам Суль песня может идти дальше длительности при loops=-1, и старт должен быть строго < DEMONS_DURATION
             if start_s >= 1.0:
@@ -124,6 +131,10 @@ class MusicDirector:
             self._apply_volume()
             return
         self._do_load_and_play("menu", start_offset=0.0, loops=-1)
+
+    def start_splash_jingle(self) -> None:
+        """Трек заставки — один раз, без лупа; меню потом само включит Sketchbook."""
+        self._do_load_and_play("splash", start_offset=0.0, loops=0)
 
     def start_tutorial_music(self) -> None:
         """Учебный Sketchbook; если файл отсутствует, используем музыку меню."""

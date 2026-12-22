@@ -310,6 +310,7 @@ def _synth_table() -> dict[str, callable]:
         "warn_beep": lambda: sy.make_tone_blip(980, 980, 0.14, 0.30, "square_soft"),
         "parry_ping": lambda: sy.make_tone_blip(1450, 2300, 0.19, 0.36, "triangle"),
         "puddle_splat": lambda: sy.make_tone_blip(420, 120, 0.18, 0.30, "triangle"),
+        "intro_thud": sy.make_thud,
     }
     return table
 

@@ -321,6 +321,19 @@ def make_hurt() -> np.ndarray:
     return to_stereo(thump + hit * 0.3, 0.58)
 
 
+def make_thud() -> np.ndarray:
+    """Тупой стук: буква шлёпается на бумагу (заставка «Печатная машинка»)."""
+    n = int(0.28 * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    body = np.sin(_sweep_phase(165.0, 48.0, n, curve=0.35)) * np.exp(-t * 19)
+    knock = np.sin(2 * np.pi * 210.0 * t) * np.exp(-t * 55) * 0.45
+    slap = _lowpass(np.random.default_rng(12).standard_normal(n).astype(np.float32), 28) * np.exp(-t * 90) * 2.2
+    sig = np.tanh(1.5 * (body + knock + slap)).astype(np.float32)
+    ramp = int(0.002 * SR)
+    sig[:ramp] *= np.linspace(0.0, 1.0, ramp, dtype=np.float32)
+    return to_stereo(sig, 0.9)
+
+
 def make_voice_blip(pitch: float = 300.0, variant: int = 0) -> np.ndarray:
     """Коротенький мультяшный буп для печатающегося диалога (очень тихий!)."""
     f = pitch * (1.0 + 0.07 * variant)

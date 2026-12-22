@@ -62,6 +62,8 @@ def _default_profile() -> dict:
         "discovered_attacks": [],    # id атак, которые игрок видел в деле
         "viewed_emotes": [],
         "viewed_evidence": [],          # какие скрины «Вещдоков» игрок открыл полностью
+        "splash_seen": [],              # заставки, уже показанные в текущем круге
+        "splash_last": "",              # последняя показанная (не повторяем подряд)
         "first_launch_completed": False,
     }
 
