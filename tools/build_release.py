@@ -36,6 +36,15 @@ if str(ROOT) not in sys.path:
 
 from game import __version__ as GAME_VERSION  # noqa: E402
 
+# Windows: stdout/stderr в пайпе часто имеют кодировку cp1252 — кириллический
+# print роняет скрипт с UnicodeEncodeError УЖЕ ПОСЛЕ успешной сборки и zip.
+# Принудительно переводим потоки в UTF-8 (на Linux это поведение не меняет).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")  # type: ignore[attr-defined]
+    except Exception:
+        pass
+
 APP_NAME = "SergeyBossfight"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
@@ -86,10 +95,13 @@ def arch_label() -> str:
 
 
 def _emit_github_errors(lines: list[str], title: str) -> None:
-    """В GitHub Actions дублируем важные строки в ::error:: — они видны в annotations API."""
+    """В GitHub Actions дублируем важные строки в ::error:: — они видны в annotations API.
+
+    GitHub показывает лишь первые несколько аннотаций шага, поэтому держим
+    выдачу короткой: вызывающий код кладёт сводку первой строкой."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
-    for line in lines[-25:]:
+    for line in lines[-10:]:
         msg = line.replace("%", "%25").replace("\r", "").replace("\n", " ")
         print(f"::error::{msg}", flush=True)
 
@@ -129,6 +141,8 @@ def _run_smoke(exe: Path, smoke_seconds: float) -> None:
     env = dict(os.environ)
     env.setdefault("SDL_VIDEODRIVER", "dummy")
     env.setdefault("SDL_AUDIODRIVER", "dummy")
+    # Замороженной игре на Windows тоже нужен UTF-8 stdout (иначе кириллица в логе — UnicodeEncodeError).
+    env.setdefault("PYTHONUTF8", "1")
     env.setdefault(
         "SERGEY_BOSSFIGHT_DATA_DIR",
         tempfile.mkdtemp(prefix="sergey-bossfight-smoke-"),
@@ -250,10 +264,11 @@ def main() -> int:
         elif isinstance(exc.code, int) and exc.code != 0:
             _emit_github_errors([f"BUILD_FAILED: exit code {exc.code}"], "failed")
         raise
-    except Exception:
+    except Exception as exc:
         tb_text = traceback.format_exc()
         _log_line("BUILD_FAILED unhandled exception:\n" + tb_text)
-        _emit_github_errors(tb_text.splitlines(), "failed")
+        summary = f"BUILD_EXCEPTION: {type(exc).__name__}: {exc}"
+        _emit_github_errors([summary, *tb_text.splitlines()[-5:]], "failed")
         print(tb_text, flush=True)
         return 1
     return 0
