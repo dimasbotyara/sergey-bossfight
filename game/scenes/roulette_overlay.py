@@ -2,12 +2,28 @@
 """Экранный оверлей шот-рулетки «Бар Пандемониум» поверх боя с Фам Суль.
 
 Пока открыт оверлей, часы боя, Сергей и `music.song_time` стоят.
-Гарантии правил:
-- В бокалах ровно 3 РАЗНЫХ напитка из набора (`water` −3, `hellmouth` 1, `hellquila` 5, `hellspirytus` 9).
-- Цвет жидкости, бокал, лёд и дым ВСЕГДА честные (`g['liquid']`); только этикетки запахов
-  в 50% раундов перепутаны (поэтому стратегия «верить запаху» даёт ~0.667, а по цвету — 1.0).
-- На этикетке запаха НЕ пишется ABV и НЕ пишется название настоящего напитка!
-- Справка ABV напитков дана ВНИЗУ оверлея.
+Гарантии правил (переработка по ТЗ пользователя):
+- Все рюмки выглядят ОДИНАКОВО — одним спрайтом `assets/drink/drink.png`
+  (честная прозрачность через `convert_alpha()`, пропорции картинки сохраняются).
+  Никаких цветов жидкости, форм бокалов и запахов на экране больше нет.
+- Сбоку (левая панель) перечислены РАЗНЫЕ крепости (ABV), стоящие на стойке в этом
+  раунде, — но порядок рюмок игроку не раскрывается.
+- Лимита по времени НЕТ: раунд ждёт, пока игрок сам выпьет рюмку.
+- Трюк «Проверка»: клик по карте трюка (или клавиша Q), затем клик по рюмке —
+  рюмка поджигается розовым пламенем, и над ней пишется её крепость. Карты копятся
+  между наборами; баланс боя хранится на `BattleScene.check_trick_cards` и
+  сгорает при смерти в бою.
+- Анимация питья после выбора (фазы `phase`):
+    `glass` (0.6 с: рюмка взлетает, сужается, вытягивается и пропадает)
+    -> `gap` (0.4 с) -> `video` (анимация
+    `drink-cheers-and-drink-but-kinda-faster` на весь экран с прозрачным фоном,
+    рука игрока справа внизу; без чёрного/белого прямоугольника под ней)
+    -> `wait` (0.5 с) -> `result` (панель-разоблачение: напиток, крепость,
+    плавно ползущий бар трезвости; висит 2 с)
+    -> `result_exit` (панель плавно убирается, 0.5 с) -> `done` (ещё 0.5 с,
+    сам бар уезжает вверх) -> следующий набор или закрытие.
+  Игровая логика раунда применяется в момент выбора (как раньше), но ПОКАЗ
+  результатов (имя/ABV/шкала трезвости) задержан ровно до фазы `result`.
 - Эффекты применяются РОВНО ОДИН РАЗ — через поток событий `round.drain_events()` ->
   `battle.handle_roulette_events(...)`.
 """
@@ -18,17 +34,57 @@ import random
 
 import pygame
 
+from game.assets.sprite_lib import ensure_srcalpha
+from game.core.config import asset
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
 from game.data.drink_data import DRINKS
 from game.game.sobriety import required_drinks
-from game.game.roulette import FAMSUL_DRUNK_MAX, PLAYER_DRUNK_MAX, REFERENCE_DRINKS, SIN_CARDS, RouletteRound
+from game.game.roulette import (
+    FAMSUL_DRUNK_MAX,
+    PLAYER_DRUNK_MAX,
+    SIN_CARDS,
+    TRICK_CARDS,
+    RouletteRound,
+)
 from game.ui.widgets import fit_font, Button, current_theme, draw_buttons, handle_buttons
+from game.video_player import open_drink_cheers_stream
+
+# Высота спрайта рюмки на стойке в пикселях холста (ширина считается из пропорций
+# исходной картинки 1053x1493 — картинка никогда не растягивается с искажением).
+DRINK_GLASS_H = 196
+DRINK_SPRITE_W = 1053
+DRINK_SPRITE_H = 1493
+
+
+def _clamp01(x: float) -> float:
+    return max(0.0, min(1.0, float(x)))
+
+
+def _ease_out(x: float) -> float:
+    x = _clamp01(x)
+    return 1.0 - (1.0 - x) ** 3
+
+
+def _smoothstep(x: float) -> float:
+    x = _clamp01(x)
+    return x * x * (3.0 - 2.0 * x)
 
 
 class RouletteOverlay:
     ENTER_DURATION = 0.65
-    EXIT_DURATION = 0.35
-    RESULT_DURATION = 2.0
+    EXIT_DURATION = 0.5           # сам бар уезжает вверх в последней фазе `done`
+    RESULT_DURATION = 2.0         # панель-разоблачение висит 2 секунды (фаза `result`)
+    # --- Фазы анимации питья (см. шапку модуля) ---
+    GLASS_ANIM_DURATION = 0.6     # взлёт + сужение/вытягивание + исчезновение рюмки
+    GLASS_TO_VIDEO_DELAY = 0.4    # пауза после анимации рюмки, до видео
+    VIDEO_FALLBACK_DURATION = 2.2  # длительность webm-анимации, если кадр не загрузился
+    AFTER_VIDEO_DELAY = 0.5       # пауза после видео, до панели результатов
+    RESULT_BAR_ANIM_DURATION = 1.2  # плавная анимация бара трезвости внутри панели
+    RESULT_HOLD_DURATION = RESULT_DURATION
+    RESULT_EXIT_DURATION = 0.5    # панель плавно убирается
+    DONE_DELAY = 0.5              # ещё 0.5 с — и сам бар уезжает, геймплей продолжается
+
+    _drink_sprite_cache: dict = {}
 
     def __init__(self, app, battle, on_finish=None) -> None:
         self.app = app
@@ -37,30 +93,101 @@ class RouletteOverlay:
         self.rng = random.Random()
         self.drinks_required = required_drinks(battle.sobriety) if battle is not None else 1
         self.drinks_completed = 0
+        carried_checks = int(getattr(battle, "check_trick_cards", 0) or 0) if battle is not None else 0
         self.round = RouletteRound(
             strong_bias=battle is not None and battle.sobriety <= 35,
             rng=self.rng,
             player_drunk=battle.player_drunk if battle is not None else 0.0,
             famsul_drunk=battle.famsul_drunk if battle is not None else 0.0,
+            check_cards=carried_checks,
         )
         self.t = 0.0
         self.closed = False
-        self.info_msg = "Выбери рюмку! Цвет жидкости — ВСЕГДА честный. А вот запаху верь только наполовину!"
+        self.info_msg = ("Выбери рюмку! Слева — какие крепости вообще стоят на стойке, но порядок "
+                         "неизвестен. Трюк «Проверка» покажет крепость одной рюмки.")
         self.info_timer = 6.0
         self.result_shown_t = 0.0
         self._buttons: list[Button] = []
         self._sin_rects: list[tuple[pygame.Rect, dict]] = []
+        self._check_trick_rect: pygame.Rect | None = None
+        # Rect-ы нижнего ряда известны заранее (клик по «Проверке» работает и до первого draw):
+        _canvas_w = 1280
+        try:
+            _canvas_w = int(app.canvas.get_width())
+        except Exception:
+            pass
+        self._check_trick_rect, self._sin_rects = self._bottom_row_rects(_canvas_w)
+        self._trick_armed = False
         # Три НЕперекрывающихся слота: ширина рамки 300, шаг между центрами 316 (зазор 16px!):
         self._card_centers = [452, 768, 1084]
         self._card_w = 300
         self._card_top = 156
         self._card_h = 314
-        self._plank_y = 340
-        # Hover-состояния (курсор над бокалом / картой греха) — для живой подсветки в draw():
+        self._plank_y = 396
+        # Hover-состояния (курсор над бокалом / картой греха / трюком):
         self._hovered_glass: int | None = None
         self._hovered_sin: dict | None = None
-        self._ice_cache: dict[int, pygame.Surface] = {}
+        self._hovered_trick: dict | None = None
+        # Состояние анимации питья:
+        self.phase = "idle"  # idle | glass | gap | video | wait | result | result_exit | done
+        self.phase_t = 0.0
+        self._chosen_slot: int | None = None
+        self._sobriety_before: float | None = None
+        self._sobriety_after: float | None = None
+        self._display_sobriety = max(0.0, min(100.0, 100.0 - self.round.player_drunk))
+        self._famsul_before: float | None = None
+        self._famsul_after: float | None = None
+        self._display_famsul = float(self.round.famsul_drunk)
+        self._drink_video = None
+        self._video_t = 0.0
+        # Спрайт рюмки подгружаем сразу (и кэшируем на класс — открытие бара в тестах частое):
+        self._drink_sprite()
         self._build_buttons()
+
+    @staticmethod
+    def _bottom_row_rects(canvas_w: int):
+        """Rect-ы нижнего ряда: сначала трюк «Проверка», потом 7 карт грехов."""
+        card_w, card_h, gap = 148, 84, 6
+        total_w = 8 * card_w + 7 * gap
+        start_x = (int(canvas_w) - total_w) // 2
+        y0 = 580
+        trick_rect = pygame.Rect(start_x, y0, card_w, card_h)
+        sin_rects = [(pygame.Rect(start_x + (k + 1) * (card_w + gap), y0, card_w, card_h), sin)
+                     for k, sin in enumerate(SIN_CARDS)]
+        return trick_rect, sin_rects
+
+    # ------------------------------------------------------------------
+    # Спрайт рюмки: ОДИН на все напитки, с честной прозрачностью и пропорциями.
+    # ------------------------------------------------------------------
+    @classmethod
+    def _drink_sprite(cls) -> pygame.Surface:
+        bits = 32
+        try:
+            disp = pygame.display.get_surface()
+            if disp is not None:
+                bits = int(disp.get_bitsize())
+        except Exception:
+            bits = 32
+        key = (DRINK_GLASS_H, bits)
+        cached = cls._drink_sprite_cache.get(key)
+        if cached is not None:
+            return cached
+        path = asset("drink", "drink.png")
+        if path.exists():
+            # convert_alpha() ОБЯЗАТЕЛЬНО: обычный convert() превращает прозрачный
+            # фон в непрозрачный чёрный прямоугольник (классический pygame-баг).
+            raw = ensure_srcalpha(pygame.image.load(str(path)).convert_alpha())
+        else:  # запасной путь, если файл потерян: та же геометрия, розовая рюмка
+            raw = pygame.Surface((DRINK_SPRITE_W, DRINK_SPRITE_H), pygame.SRCALPHA)
+            pygame.draw.polygon(raw, (250, 110, 190, 255),
+                                [(80, 60), (973, 60), (860, 1400), (193, 1400)])
+            pygame.draw.ellipse(raw, (255, 170, 220, 255), (80, 20, 893, 110))
+        target_h = DRINK_GLASS_H
+        target_w = max(8, int(round(target_h * raw.get_width() / max(1, raw.get_height()))))
+        scaled = pygame.transform.smoothscale(raw, (target_w, target_h))
+        scaled = ensure_srcalpha(scaled)
+        cls._drink_sprite_cache[key] = scaled
+        return scaled
 
     # ------------------------------------------------------------------
     def _build_buttons(self) -> None:
@@ -83,6 +210,7 @@ class RouletteOverlay:
         if self.battle is not None:
             self.battle.player_drunk = max(0.0, min(100.0, self.round.player_drunk))
             self.battle.famsul_drunk = max(0.0, min(FAMSUL_DRUNK_MAX, self.round.famsul_drunk))
+            self.battle.check_trick_cards = int(self.round.check_cards)
 
     def _check_drunk_death(self) -> bool:
         if self.battle is not None and self.battle.mode == "famsul" and self.round.player_drunk >= 100:
@@ -94,11 +222,164 @@ class RouletteOverlay:
             return True
         return False
 
+    # ------------------------------------------------------------------
+    # Анимация питья: запуск и фазы
+    # ------------------------------------------------------------------
+    def _video_duration(self) -> float:
+        stream = self._drink_video
+        if stream is not None:
+            try:
+                return max(0.05, float(stream.effective_end))
+            except Exception:
+                pass
+        return self.VIDEO_FALLBACK_DURATION
+
+    def total_locked_duration(self) -> float:
+        """Сколько секунд от выбора рюмки до возврата к геймплею (все фазы подряд)."""
+        return (self.GLASS_ANIM_DURATION + self.GLASS_TO_VIDEO_DELAY + self._video_duration()
+                + self.AFTER_VIDEO_DELAY + self.RESULT_HOLD_DURATION
+                + self.RESULT_EXIT_DURATION + self.DONE_DELAY)
+
+    @staticmethod
+    def _glass_anim_transform(progress: float) -> tuple[float, float, float, int]:
+        """(подъём px, масштаб X, масштаб Y, альфа) для фазы `glass`.
+
+        0..0.4 — рюмка немного взлетает; 0.35..0.85 — сужается по бокам и вытягивается
+        вверх; 0.8..1 — пропадает (тает), как будто игрок её взял.
+        """
+        p = _clamp01(progress)
+        lift = 26.0 * _ease_out(p / 0.4) if p < 0.4 else 26.0 + 8.0 * _smoothstep((p - 0.4) / 0.45) + 10.0 * _smoothstep((p - 0.85) / 0.15)
+        squeeze = _smoothstep((p - 0.35) / 0.5)
+        scale_x = 1.0 - 0.45 * squeeze
+        scale_y = 1.0 + 0.5 * squeeze
+        alpha = int(round(255 * (1.0 - _smoothstep((p - 0.8) / 0.2))))
+        return lift, scale_x, scale_y, max(0, min(255, alpha))
+
+    def _begin_lock_animation(self) -> None:
+        """Стартует цепочку анимаций питья после Lock In (логика уже применена)."""
+        if self.phase != "idle" or not self.round.locked:
+            return
+        res = self.round.last_result or {}
+        self._chosen_slot = self.round.chosen_slot
+        if "player_sobriety_before" in res:
+            self._sobriety_before = float(res["player_sobriety_before"])
+            self._sobriety_after = float(res["player_sobriety_after"])
+        else:
+            self._sobriety_after = max(0.0, min(100.0, 100.0 - float(self.round.player_drunk)))
+            self._sobriety_before = self._sobriety_after
+        self._display_sobriety = float(self._sobriety_before)
+        self._famsul_after = float(self.round.famsul_drunk)
+        # «До» шкалы Фам Суль восстанавливаем обратным ходом из деталей результата:
+        self._famsul_before = max(0.0, self._famsul_after - sum(float(d.get("applied", 0.0)) for d in res.get("famsul_details", [])))
+        if self._famsul_before > self._famsul_after:
+            self._famsul_before = self._famsul_after
+        self._display_famsul = float(self._famsul_before)
+        self.phase = "glass"
+        self.phase_t = 0.0
+        self._trick_armed = False
+        self._buttons = []
+
+    def _set_phase(self, phase: str) -> None:
+        self.phase = phase
+        self.phase_t = 0.0
+        if phase == "video":
+            self._video_t = 0.0
+            if self._drink_video is None:
+                try:
+                    self._drink_video = open_drink_cheers_stream()
+                except Exception:
+                    self._drink_video = None
+        elif phase == "result":
+            # Панель разоблачения: бар стартует со старого значения и плывёт к новому.
+            self._display_sobriety = float(self._sobriety_before if self._sobriety_before is not None else self._display_sobriety)
+            self._display_famsul = float(self._famsul_before if self._famsul_before is not None else self._display_famsul)
+
+    def _close_drink_video(self) -> None:
+        stream = self._drink_video
+        self._drink_video = None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    def _phase_duration(self, phase: str) -> float:
+        return {
+            "glass": self.GLASS_ANIM_DURATION,
+            "gap": self.GLASS_TO_VIDEO_DELAY,
+            "video": self._video_duration(),
+            "wait": self.AFTER_VIDEO_DELAY,
+            "result": self.RESULT_HOLD_DURATION,
+            "result_exit": self.RESULT_EXIT_DURATION,
+            "done": self.DONE_DELAY,
+        }.get(phase, 0.0)
+
+    def _sync_result_displays(self) -> None:
+        p = _ease_out(self.phase_t / self.RESULT_BAR_ANIM_DURATION)
+        if self._sobriety_before is not None and self._sobriety_after is not None:
+            self._display_sobriety = self._sobriety_before + (self._sobriety_after - self._sobriety_before) * p
+        if self._famsul_before is not None and self._famsul_after is not None:
+            self._display_famsul = self._famsul_before + (self._famsul_after - self._famsul_before) * p
+
+    def _update_locked_phase(self, dt: float) -> None:
+        # Если раунд залочили напрямую (мимо do_lock_in), анимацию всё равно запускаем:
+        if self.phase == "idle":
+            self._begin_lock_animation()
+            if self.phase == "idle":
+                return
+        # dt может быть большим (тесты шагают по 2-5 секунд за кадр): остаток
+        # времени НЕ теряем, а переносим через все фазы по очереди.
+        remaining = max(0.0, float(dt))
+        for _guard in range(24):
+            if remaining <= 0.0 or self.phase == "idle":
+                break
+            needed = self._phase_duration(self.phase)
+            left_in_phase = max(0.0, needed - self.phase_t)
+            if remaining < left_in_phase:
+                self.phase_t += remaining
+                remaining = 0.0
+                if self.phase == "video":
+                    self._video_t = self.phase_t
+                elif self.phase == "result":
+                    self._sync_result_displays()
+                break
+            remaining -= left_in_phase
+            if self.phase == "glass":
+                self._set_phase("gap")
+            elif self.phase == "gap":
+                self._set_phase("video")
+            elif self.phase == "video":
+                self._close_drink_video()
+                self._set_phase("wait")
+            elif self.phase == "wait":
+                self._set_phase("result")
+            elif self.phase == "result":
+                self._display_sobriety = float(self._sobriety_after if self._sobriety_after is not None else self._display_sobriety)
+                self._display_famsul = float(self._famsul_after if self._famsul_after is not None else self._display_famsul)
+                self._set_phase("result_exit")
+            elif self.phase == "result_exit":
+                self._set_phase("done")
+            elif self.phase == "done":
+                self._finish_current_round()
+                return
+            else:
+                break
+
+    def _finish_current_round(self) -> None:
+        self.drinks_completed += 1
+        if self.battle is not None:
+            self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
+        if self.drinks_completed < self.drinks_required and self.battle is not None and self.battle.state == "fight":
+            self._next_round()
+        else:
+            self.close("auto_done")
+
     def _next_round(self) -> None:
         old = self.round
         self.round = RouletteRound(rng=self.rng, player_drunk=old.player_drunk,
                                    famsul_drunk=old.famsul_drunk,
-                                   strong_bias=self.battle is not None and self.battle.sobriety <= 35)
+                                   strong_bias=self.battle is not None and self.battle.sobriety <= 35,
+                                   check_cards=int(old.check_cards))
         # Новая стойка должна отличаться от предыдущей, а не просто перемешать её.
         previous = set(old.drink_ids())
         for _ in range(8):
@@ -113,10 +394,26 @@ class RouletteOverlay:
         self.round.used_sins = set(old.used_sins)
         self.t = 0.0
         self.result_shown_t = 0.0
-        self.info_msg = f"Новые напитки! Выбор {self.drinks_completed + 1} из {self.drinks_required}."
+        self.phase = "idle"
+        self.phase_t = 0.0
+        self._chosen_slot = None
+        self._sobriety_before = None
+        self._sobriety_after = None
+        self._display_sobriety = max(0.0, min(100.0, 100.0 - self.round.player_drunk))
+        self._famsul_before = None
+        self._famsul_after = None
+        self._display_famsul = float(self.round.famsul_drunk)
+        self._trick_armed = False
+        self._close_drink_video()
+        self._sync_bars_to_battle()
+        self.info_msg = (f"Новые напитки! Выбор {self.drinks_completed + 1} из {self.drinks_required}. "
+                         f"Карт «Проверка»: {self.round.check_cards}.")
         self.info_timer = 6.0
         self._build_buttons()
 
+    # ------------------------------------------------------------------
+    # Действия игрока
+    # ------------------------------------------------------------------
     def do_change(self) -> None:
         if self.closed or self.round.locked:
             return
@@ -124,7 +421,7 @@ class RouletteOverlay:
         if res.get("ok"):
             self.app.sounds.play_synth("potion", volume=0.9)
             if res.get("free"):
-                self.info_msg = "БЕСПЛАТНЫЙ Change! Рюмки переставлены местами (цвет и бокал едут вместе с напитком!)."
+                self.info_msg = "БЕСПЛАТНЫЙ Change! Рюмки переставлены местами (проверки едут вместе с рюмками!)."
             else:
                 self.info_msg = f"Платный Change: Фам Суль дунула тебе в лицо перегаром! Опьянение: {self.round.player_drunk:.0f}/100."
         else:
@@ -140,7 +437,6 @@ class RouletteOverlay:
         if self.closed or self.round.locked:
             return
         self.round.lock_in(self.round.selected)
-        self.result_shown_t = 0.0
         if self._check_drunk_death():
             return
         self._apply_live_events()
@@ -148,20 +444,62 @@ class RouletteOverlay:
         if self.battle is not None:
             self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
         self.app.sounds.play_synth("clink", volume=0.95)
-        self._build_buttons()
-        if self.battle is not None:
-            res = self.round.last_result or {}
-            self.info_msg = res.get("player_effect", "")
+        # Запускаем анимацию питья; разоблачение напитка покажется только в фазе `result`:
+        self._begin_lock_animation()
+        self.info_msg = "Пьём выбранную рюмку..."
         self.info_timer = 8.0
+
+    def toggle_check_trick(self) -> bool:
+        """Взводит/снимает трюк «Проверка» (клик по карте или клавиша Q)."""
+        if self.closed or self.round.locked:
+            self._trick_armed = False
+            return False
+        if self._trick_armed:
+            self._trick_armed = False
+            self.info_msg = "Проверка отменена. Кликни рюмку, чтобы выпить её."
+            self.info_timer = 3.0
+            return False
+        if self.round.check_cards <= 0:
+            self.app.sounds.play_synth("ui_error", volume=0.7)
+            self.info_msg = "Нет карт проверки! Они выдаются на каждый набор рюмок и копятся, если не тратить."
+            self.info_timer = 4.0
+            return False
+        self._trick_armed = True
+        self.app.sounds.play_synth("ui_toggle", volume=0.9)
+        self.info_msg = "Проверка взведена! Теперь кликни рюмку — она вспыхнет розовым пламенем и покажет крепость."
+        self.info_timer = 4.0
+        return True
+
+    def do_check_trick(self, slot: int) -> dict:
+        """Применяет взведённый трюк «Проверка» к рюмке `slot` (пить её при этом НЕ надо)."""
+        if self.closed or self.round.locked:
+            return {"ok": False, "msg": "Выбор уже сделан — трюки работают только до питья"}
+        res = self.round.use_check_trick(int(slot))
+        if res.get("ok"):
+            self._trick_armed = False
+            self.round.select(int(slot))
+            self.app.sounds.play_synth("potion", volume=0.9)
+            cx = self._card_centers[int(slot)]
+            self.app.emote_sys.emit(["judging"], cx + 92, self._card_top + 120,
+                                    count=6, speed=130, up_bias=-150, life=1.4, scale=1.0, world_space=False)
+            self.info_msg = f"{res['msg']} Осталось карт проверки: {res['remaining']}."
+        else:
+            self.app.sounds.play_synth("ui_error", volume=0.7)
+            self.info_msg = res.get("msg", "Проверка не удалась")
+        self.info_timer = 5.0
+        self._apply_live_events()
+        self._sync_bars_to_battle()
+        return res
 
     def do_sin(self, sin_id: str) -> None:
         if self.closed:
             return
         if self.round.locked:
             self.app.sounds.play_synth("ui_error", volume=0.6)
-            self.info_msg = "Выбор уже зафиксирован — карты грехов применяются до Lock In!"
+            self.info_msg = "Выбор уже зафиксирован — карты грехов применяются до питья!"
             self.info_timer = 3.0
             return
+        self._trick_armed = False
         res = self.round.use_sin(sin_id)
         if res.get("ok"):
             self.app.sounds.play_synth("ui_toggle", volume=0.95)
@@ -183,6 +521,11 @@ class RouletteOverlay:
         # Доливаем все незакрытые события раунда перед выходом:
         self._apply_live_events()
         self._sync_bars_to_battle()
+        # Непотраченные карты «Проверка» остаются на боевом балансе, КРОМЕ смерти в бою:
+        # (_sync_bars_to_battle выше уже мог переписать баланс — при смерти гасим его обратно в ноль.)
+        if self.battle is not None:
+            self.battle.check_trick_cards = 0 if reason == "player_died" else int(self.round.check_cards)
+        self._close_drink_video()
         self.closed = True
         cb = self.on_finish
         self.on_finish = None
@@ -194,7 +537,10 @@ class RouletteOverlay:
         if self.closed:
             return True
         self.t += dt
-        self.info_timer = max(0.0, self.info_timer - dt)
+        if self.round.locked:
+            self.result_shown_t += dt
+        else:
+            self.info_timer = max(0.0, self.info_timer - dt)
         # Пока меню движется, его кликабельные области ещё не на месте.
         if self.t < self.ENTER_DURATION and not self.round.locked:
             return False
@@ -208,7 +554,10 @@ class RouletteOverlay:
             for i, sc in enumerate((pygame.KSCAN_1, pygame.KSCAN_2, pygame.KSCAN_3)):
                 if inp.scancode_pressed(sc):
                     self.round.select(i)
-                    self.do_lock_in()
+                    if self._trick_armed:
+                        self.do_check_trick(i)
+                    else:
+                        self.do_lock_in()
                     break
             if inp.scancode_pressed(pygame.KSCAN_LEFT):
                 self.round.select((self.round.selected - 1) % 3)
@@ -216,6 +565,8 @@ class RouletteOverlay:
                 self.round.select((self.round.selected + 1) % 3)
             if inp.scancode_pressed(pygame.KSCAN_C):
                 self.do_change()
+            if inp.scancode_pressed(pygame.KSCAN_Q):
+                self.toggle_check_trick()
             if inp.enter_pressed() or inp.space_pressed():
                 self.do_lock_in()
             for k in range(7):
@@ -226,147 +577,115 @@ class RouletteOverlay:
             if not self.closed and inp.mouse_pressed(1):
                 mx, my = inp.mouse_pos
                 handled = False
-                for i in range(3):
-                    cx = self._card_centers[i]
-                    card_r = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
-                    if card_r.collidepoint(mx, my):
-                        self.round.select(i)
-                        self.do_lock_in()
-                        handled = True
-                        break
+                if self._check_trick_rect is not None and self._check_trick_rect.collidepoint(mx, my):
+                    self.toggle_check_trick()
+                    handled = True
+                if not handled:
+                    for i in range(3):
+                        cx = self._card_centers[i]
+                        card_r = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
+                        if card_r.collidepoint(mx, my):
+                            self.round.select(i)
+                            if self._trick_armed:
+                                self.do_check_trick(i)
+                            else:
+                                self.do_lock_in()
+                            handled = True
+                            break
                 if not handled:
                     for r, sin in self._sin_rects:
                         if r.collidepoint(mx, my):
                             self.do_sin(sin["id"])
                             break
-
             if not self.closed and not self.round.locked:
-                self.round.update(dt)
+                self.round.update(dt)  # таймера нет — раунд сам не лочится, просто для совместимости
                 if self._check_drunk_death():
                     return True
                 self._apply_live_events()
                 self._sync_bars_to_battle()
-                if self.round.locked:
-                    self.result_shown_t = 0.0
-                    if self.battle is not None:
-                        self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
-                    self.app.sounds.play_synth("clink", volume=0.95)
-                    self._build_buttons()
         else:
-            self.result_shown_t += dt
-            if self.result_shown_t >= self.RESULT_DURATION:
-                self.drinks_completed += 1
-                if self.battle is not None:
-                    self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
-                if self.drinks_completed < self.drinks_required and self.battle is not None and self.battle.state == "fight":
-                    self._next_round()
-                else:
-                    self.close("auto_done")
-                    return True
+            self._update_locked_phase(dt)
 
         return self.closed
 
     # ------------------------------------------------------------------
-    def _draw_glass(self, surf: pygame.Surface, g: dict, cx: int, base_y: int, selected: bool, hovered: bool = False) -> None:
-        liquid = g["liquid"]
-        rim = g["rim"]
-        glow = g["glow"]
-        shape = g["glass"]
+    def _draw_check_flames(self, surf: pygame.Surface, cx: int, top_y: int, glass_w: int) -> None:
+        """Розовое пламя проверки: язычки бегут ВВЕРХ по верхнему краю рюмки и по бокам."""
         t = self.t
 
-        halo = get_glow_surface(78 if g["steam"] > 0.8 else 60, glow)
-        hal = halo.copy()
-        hal.set_alpha(95 if selected else (88 if hovered else 60))
-        surf.blit(hal, hal.get_rect(center=(cx, base_y - 56)))
+        def tongue(fx: float, base_y: float, height: float, width: float, sway: float) -> None:
+            tip_x = fx + sway
+            # Внешний язычок (насыщенный розовый):
+            pygame.draw.polygon(surf, (255, 80, 180), [
+                (fx - width / 2, base_y), (fx - width * 0.30, base_y - height * 0.55),
+                (tip_x, base_y - height),
+                (fx + width * 0.30, base_y - height * 0.55), (fx + width / 2, base_y)])
+            # Средний слой:
+            h2, w2 = height * 0.62, width * 0.55
+            pygame.draw.polygon(surf, (255, 150, 215), [
+                (fx - w2 / 2, base_y), (fx - w2 * 0.3, base_y - h2 * 0.55),
+                (tip_x, base_y - h2),
+                (fx + w2 * 0.3, base_y - h2 * 0.55), (fx + w2 / 2, base_y)])
+            # Светлое ядро у основания:
+            h3, w3 = height * 0.34, width * 0.28
+            pygame.draw.polygon(surf, (255, 225, 245), [
+                (fx - w3 / 2, base_y), (fx, base_y - h3), (fx + w3 / 2, base_y)])
 
-        sh = pygame.Surface((112, 26), pygame.SRCALPHA)
-        pygame.draw.ellipse(sh, (10, 6, 18, 135), (0, 0, 112, 26))
-        surf.blit(sh, (cx - 56, base_y - 7))
+        for i in range(7):
+            fx = cx + (i - 3) * (glass_w * 0.13)
+            flick = 0.78 + 0.22 * math.sin(t * 11.0 + i * 1.7) + 0.10 * math.sin(t * 23.0 + i * 3.1)
+            height = 40.0 * flick + 8.0
+            sway = 4.0 * math.sin(t * 7.0 + i * 2.2)
+            tongue(fx, top_y + 12, height, 17.0, sway)
+        for side in (-1, 1):
+            fx = cx + side * glass_w * 0.44
+            flick = 0.75 + 0.25 * math.sin(t * 13.0 + side * 2.0)
+            tongue(fx, top_y + 52, 30.0 * flick + 6.0, 13.0, 3.0 * math.sin(t * 9.0 + side))
 
-        if shape == "tumbler":
-            gw, gh, topr = 86, 112, 38
-        elif shape == "shot":
-            gw, gh, topr = 74, 96, 33
-        elif shape == "glencairn":
-            gw, gh, topr = 80, 116, 28
-        else:  # flask_shot
-            gw, gh, topr = 64, 134, 28
+    def _draw_glass(self, surf: pygame.Surface, g: dict, cx: int, base_y: int, selected: bool, hovered: bool = False,
+                    lift: float = 0.0, scale_x: float = 1.0, scale_y: float = 1.0, alpha: int = 255) -> None:
+        """Рисует ОДИН И ТОТ ЖЕ спрайт рюмки для любого напитка (drink.png, с альфой)."""
+        sprite = self._drink_sprite()
+        draw_base = int(round(base_y - lift))
+        w = max(8, int(round(sprite.get_width() * scale_x)))
+        h = max(8, int(round(sprite.get_height() * scale_y)))
+        use_alpha = int(alpha)
+        if g.get("pre_drunk") and use_alpha == 255:
+            use_alpha = 115
+        checked = bool(g.get("checked")) and not g.get("pre_drunk")
 
-        bot_y = base_y
-        top_y = bot_y - gh
-        if shape == "glencairn":
-            body_poly = [
-                (cx - topr - 4, top_y), (cx - gw // 2 - 6, top_y + 30),
-                (cx - gw // 2, bot_y - 22), (cx - gw // 2 + 8, bot_y),
-                (cx + gw // 2 - 8, bot_y), (cx + gw // 2, bot_y - 22),
-                (cx + gw // 2 + 6, top_y + 30), (cx + topr + 4, top_y),
-            ]
+        # Тень под рюмкой (остаётся на столе, пока рюмка взлетает):
+        sh_w = max(24, int(112 * scale_x))
+        sh = pygame.Surface((sh_w, 24), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh, (10, 6, 18, max(0, min(160, int(135 * use_alpha / 255)))), (0, 0, sh_w, 24))
+        surf.blit(sh, (cx - sh_w // 2, base_y - 7))
+
+        # Розоватая аура выбранной/проверенной рюмки:
+        if selected or hovered or checked:
+            halo = get_glow_surface(78, (255, 110, 199))
+            hal = halo.copy()
+            hal.set_alpha(max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
+            surf.blit(hal, hal.get_rect(center=(cx, draw_base - h // 2)))
+
+        if (w, h) == sprite.get_size() and use_alpha == 255:
+            img = sprite
         else:
-            body_poly = [
-                (cx - gw // 2 - 2, top_y), (cx - gw // 2 + 4, bot_y),
-                (cx + gw // 2 - 4, bot_y), (cx + gw // 2 + 2, top_y),
-            ]
+            img = pygame.transform.smoothscale(sprite, (w, h)) if (w, h) != sprite.get_size() else sprite.copy()
+            img = ensure_srcalpha(img)
+            if use_alpha < 255:
+                img.set_alpha(max(0, min(255, use_alpha)))
+        surf.blit(img, (cx - w // 2, draw_base - h))
 
-        # Раньше тут создавалась ПОЛНОЭКРАННАЯ поверхность на каждый бокал каждый кадр —
-        # теперь маленькая по bbox стакана (быстрее и без мусора в GC):
-        _xs = [p[0] for p in body_poly]; _ys = [p[1] for p in body_poly]
-        _x0, _y0 = int(min(_xs)) - 4, int(min(_ys)) - 4
-        glass_bg = pygame.Surface((int(max(_xs)) - _x0 + 5, int(max(_ys)) - _y0 + 5), pygame.SRCALPHA)
-        pygame.draw.polygon(glass_bg, (205, 225, 248, 52), [(x - _x0, y - _y0) for x, y in body_poly])
-        surf.blit(glass_bg, (_x0, _y0))
-
-        pre_drunk = bool(g.get("pre_drunk"))
-        lvl_frac = 0.0 if pre_drunk else 0.80
-        if lvl_frac > 0:
-            ly = top_y + gh * (1.0 - lvl_frac)
-            top_half = (gw // 2 + 2) * 0.92
-            bot_half = (gw // 2) - 5
-            k = (ly - top_y) / float(gh)
-            lx_half = top_half + (bot_half - top_half) * k
-            lpts = [(cx - lx_half, ly), (cx + lx_half, ly), (cx + bot_half - 1, bot_y - 4), (cx - bot_half + 1, bot_y - 4)]
-            # Тоже маленькая поверхность по bbox жидкости вместо полноэкранной:
-            _lx0, _ly0 = int(min(p[0] for p in lpts)) - 4, int(min(p[1] for p in lpts)) - 8
-            lsurf = pygame.Surface((int(max(p[0] for p in lpts)) - _lx0 + 5, int(max(p[1] for p in lpts)) - _ly0 + 5), pygame.SRCALPHA)
-            lc = tuple(int(c) for c in liquid)
-            lcol_a = (*lc, 235) if sum(lc) < 330 else (*lc, 220)
-            pygame.draw.polygon(lsurf, lcol_a, [(x - _lx0, y - _ly0) for x, y in lpts])
-            pygame.draw.ellipse(lsurf, rim, (int(cx - lx_half) - _lx0, int(ly - 5) - _ly0, int(lx_half * 2), 11))
-            surf.blit(lsurf, (_lx0, _ly0))
-
-            if g.get("ice") and not pre_drunk:
-                for dx, dy, rot in ((-13, 30, -12), (12, 36, 18), (0, 58, 8)):
-                    # Кубики льда кэшируем по углу поворота (раньше создавались каждый кадр):
-                    ice = self._ice_cache.get(rot)
-                    if ice is None:
-                        ice0 = pygame.Surface((24, 24), pygame.SRCALPHA)
-                        pygame.draw.rect(ice0, (238, 252, 255, 185), (2, 2, 20, 20), border_radius=5)
-                        pygame.draw.rect(ice0, (255, 255, 255, 235), (2, 2, 20, 20), width=2, border_radius=5)
-                        ice = self._ice_cache[rot] = pygame.transform.rotate(ice0, rot)
-                    surf.blit(ice, ice.get_rect(center=(cx + dx, int(ly + dy))))
-
-        steam_power = float(g.get("steam", 0.0))
-        if steam_power > 0.3 and not pre_drunk:
-            for i in range(5):
-                phase = (t * 0.55 + i * 0.21) % 1.0
-                sy = top_y - 8 - phase * 54
-                sx = cx + math.sin(phase * 7.0 + i * 2.3) * (8 + phase * 16)
-                rr = int(6 + phase * 10)
-                p = pygame.Surface((rr * 4, rr * 4), pygame.SRCALPHA)
-                pygame.draw.circle(p, (176, 92, 255, int(95 * (1.0 - phase))), (rr * 2, rr * 2), rr)
-                surf.blit(p, p.get_rect(center=(int(sx), int(sy))))
-
-        pygame.draw.polygon(surf, (222, 238, 255), body_poly, width=3)
-        pygame.draw.ellipse(surf, (245, 252, 255), (cx - gw // 2 - 3, top_y - 5, gw + 6, 12), width=3)
-        pygame.draw.line(surf, (255, 255, 255), (cx - gw // 2 + 10, top_y + 14), (cx - gw // 2 + 13, bot_y - 16), 3)
-        pygame.draw.line(surf, (160, 185, 220), (cx - gw // 2 + 8, bot_y - 3), (cx + gw // 2 - 8, bot_y - 3), 3)
-
-        if pre_drunk:
-            draw_text(surf, self.app.fonts.current(15, bold=True), "ПУСТО!", (cx, top_y + 44), (255, 215, 110), anchor="center", outline=3)
+        if checked:
+            self._draw_check_flames(surf, cx, draw_base - h, w)
+        if g.get("pre_drunk"):
+            draw_text(surf, self.app.fonts.current(15, bold=True), "ПУСТО!", (cx, draw_base - h + 50), (255, 215, 110), anchor="center", outline=3)
 
     # ------------------------------------------------------------------
     def _visual_offset(self, height: int) -> int:
-        if self.round.locked and self.result_shown_t >= self.RESULT_DURATION - self.EXIT_DURATION:
-            p = min(1.0, (self.result_shown_t - (self.RESULT_DURATION - self.EXIT_DURATION)) / self.EXIT_DURATION)
+        if self.round.locked and self.phase == "done":
+            # Сам бар плавно уезжает вверх после того, как панель результатов уже убралась:
+            p = _clamp01(self.phase_t / self.DONE_DELAY)
             return -round(height * p * p)
         if self.t < self.ENTER_DURATION:
             p = max(0.0, self.t / self.ENTER_DURATION)
@@ -385,6 +704,67 @@ class RouletteOverlay:
             self._draw_content(layer)
             surf.blit(layer, (0, offset))
 
+    def _draw_drink_video(self, surf: pygame.Surface) -> None:
+        """Анимация питья на весь экран поверх бара — БЕЗ подложки-прямоугольника под кадром."""
+        stream = self._drink_video
+        if stream is None:
+            return
+        frame = stream.frame_at(self._video_t)
+        if frame is None:
+            return
+        frame = ensure_srcalpha(frame)
+        sw, sh = surf.get_width(), surf.get_height()
+        sc = min(sw / max(1, frame.get_width()), sh / max(1, frame.get_height()))
+        if sc < 0.999 or sc > 1.001:
+            dw = max(8, int(round(frame.get_width() * sc)))
+            dh = max(8, int(round(frame.get_height() * sc)))
+            frame = ensure_srcalpha(pygame.transform.smoothscale(frame, (dw, dh)))
+        surf.blit(frame, frame.get_rect(center=(sw // 2, sh // 2)))
+
+    def _draw_result_panel(self, surf: pygame.Surface) -> None:
+        """Панель-разоблачение фазы `result`: напиток + крепость сверху, бар трезвости ниже."""
+        res = self.round.last_result or {}
+        if not res:
+            return
+        sw = surf.get_width()
+        slide = 0.0
+        if self.phase == "result":
+            slide = -26.0 * (1.0 - _ease_out(self.phase_t / 0.35))
+        elif self.phase == "result_exit":
+            slide = -30.0 * _smoothstep(self.phase_t / self.RESULT_EXIT_DURATION)
+        panel = pygame.Rect(sw // 2 - 320, int(142 + slide), 640, 258)
+        draw_round_panel(surf, panel, fill=(38, 20, 54), border=(255, 150, 220), radius=16, width=3, shadow=True)
+        y = panel.y + 16
+        draw_text(surf, self.app.fonts.current(13, bold=True), "ТЫ ВЫПИЛ:", (panel.centerx, y), (255, 150, 220), anchor="center")
+        name = res.get("chosen_name") or DRINKS[res.get("chosen_drink_id", "")]["name"]
+        draw_text(surf, fit_font(self.app.fonts, name, 32, panel.w - 40, bold=True), name,
+                  (panel.centerx, y + 22), (255, 255, 255), anchor="center", outline=2)
+        draw_text(surf, self.app.fonts.current(20, bold=True), f"Крепкость: {res.get('chosen_abv')} ABV",
+                  (panel.centerx, y + 64), (255, 214, 110), anchor="center")
+
+        before = float(self._sobriety_before if self._sobriety_before is not None else res.get("player_sobriety_before", self._display_sobriety))
+        after = float(self._sobriety_after if self._sobriety_after is not None else res.get("player_sobriety_after", self._display_sobriety))
+        delta = after - before
+        y_bar = panel.y + 108
+        draw_text(surf, self.app.fonts.current(16, bold=True), "Твоя трезвость", (panel.x + 28, y_bar), (130, 228, 255))
+        dcol = (120, 255, 150) if delta > 0 else ((255, 140, 120) if delta < 0 else (220, 220, 230))
+        draw_text(surf, self.app.fonts.current(16, bold=True), f"{before:.0f}% -> {after:.0f}%  ({delta:+.0f}%)",
+                  (panel.right - 28, y_bar), dcol, anchor="topright")
+        bar_r = pygame.Rect(panel.x + 28, y_bar + 26, panel.w - 56, 28)
+        draw_bar(surf, bar_r, self._display_sobriety / 100.0, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"Трезвость: {math.ceil(self._display_sobriety)}%",
+                  (panel.centerx, y_bar + 62), (220, 246, 255), anchor="center")
+
+        y = panel.y + 196
+        if res.get("overflow"):
+            draw_text(surf, self.app.fonts.current(14, bold=True), "ПЕРЕПОЛНЕНИЕ ФАМ СУЛЬ (40/40)! Сергею — урон и оглушение!",
+                      (panel.centerx, y), (255, 132, 224), anchor="center")
+        elif res.get("good_for_player"):
+            draw_text(surf, self.app.fonts.current(14, bold=True), "Минимальная крепость на стойке — отличный выбор!",
+                      (panel.centerx, y), (130, 255, 155), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(12), res.get("player_effect", ""),
+                        (panel.x + 28, y + 22), panel.w - 56, color=(238, 232, 255), line_height=15, max_lines=2)
+
     def _draw_content(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         sw, sh = surf.get_width(), surf.get_height()
@@ -394,37 +774,52 @@ class RouletteOverlay:
         veil.fill((24, 10, 38, 222))
         surf.blit(veil, (0, 0))
 
-        # Шапка:
+        # Шапка (таймера больше НЕТ — спешить некуда):
         bar_header = pygame.Rect(16, 10, sw - 32, 70)
         draw_round_panel(surf, bar_header, fill=(44, 20, 66), border=(236, 110, 186), radius=14, width=3, shadow=True)
         draw_text(surf, self.app.fonts.current(26, bold=True), "ШОТ-РУЛЕТКА БОГИНИ ПАНДЕМОНИУМ", (bar_header.x + 22, 18), (255, 214, 110))
         draw_text(surf, self.app.fonts.current(14), f"Выбор {self.drinks_completed + 1} из {self.drinks_required} · ты пьёшь одну рюмку, Фам Суль — остальные!", (bar_header.x + 24, 52), (236, 224, 255))
-        t_col = (120, 245, 150) if self.round.time_left > 10 else (255, 92, 92)
-        draw_text(surf, self.app.fonts.current(22, bold=True), f"Таймер: {max(0, int(math.ceil(self.round.time_left)))}с", (bar_header.right - 22, 18), t_col, anchor="topright")
-        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · C — перемешать · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"Карт «Проверка»: {self.round.check_cards}", (bar_header.right - 22, 18), (255, 150, 220), anchor="topright")
+        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · Q — проверка · C — Change · F1–F7 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
 
-        # Левая боковая панель шкал (без ABV — ABV только в самом низу экрана!):
+        # Левая панель: шкалы + СПИСОК КРЕПОСТЕЙ НА СТОЙКЕ (без порядка!).
         left_panel = pygame.Rect(14, 88, 248, 486)
         draw_round_panel(surf, left_panel, fill=th["panel"], border=(186, 110, 226), radius=14, width=2, shadow=True)
+        disp_sobriety = self._display_sobriety if self.round.locked else max(0.0, min(100.0, 100.0 - self.round.player_drunk))
+        disp_famsul = self._display_famsul if self.round.locked else float(self.round.famsul_drunk)
         y = left_panel.y + 12
         draw_text(surf, self.app.fonts.current(16, bold=True), "Шкала Фам Суль (0–40)", (left_panel.x + 14, y), (255, 172, 226))
-        draw_bar(surf, (left_panel.x + 14, y + 28, left_panel.w - 28, 22), self.round.famsul_drunk / FAMSUL_DRUNK_MAX, (216, 74, 196), (44, 22, 52), border=(255, 170, 240))
-        draw_text(surf, self.app.fonts.current(16, bold=True), f"{self.round.famsul_drunk:.1f} / 40", (left_panel.centerx, y + 64), (255, 230, 250), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(12), "Переполнение 40/40 оглушает и бьёт ТОЛЬКО Сергея. Тебе от перегара Фам Суль ничего не будет!", (left_panel.x + 14, y + 84), left_panel.w - 28, color=(232, 210, 250), line_height=15, max_lines=4)
+        draw_bar(surf, (left_panel.x + 14, y + 24, left_panel.w - 28, 20), disp_famsul / FAMSUL_DRUNK_MAX, (216, 74, 196), (44, 22, 52), border=(255, 170, 240))
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"{disp_famsul:.1f} / 40", (left_panel.centerx, y + 50), (255, 230, 250), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(11), "Переполнение 40/40 оглушает и бьёт ТОЛЬКО Сергея!", (left_panel.x + 14, y + 70), left_panel.w - 28, color=(232, 210, 250), line_height=14, max_lines=2)
 
-        y = y + 162
+        y += 112
         pygame.draw.line(surf, (90, 68, 120), (left_panel.x + 12, y), (left_panel.right - 12, y), 2)
-        draw_text(surf, self.app.fonts.current(17, bold=True), "Твоя трезвость", (left_panel.x + 14, y + 10), (130, 228, 255))
-        draw_bar(surf, (left_panel.x + 14, y + 38, left_panel.w - 28, 22), (100 - self.round.player_drunk) / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
-        draw_text(surf, self.app.fonts.current(16, bold=True), f"Трезвость: {math.ceil(100 - self.round.player_drunk)}%", (left_panel.centerx, y + 74), (220, 246, 255), anchor="center")
-        draw_text_lines(surf, self.app.fonts.current(12), "Ледяная вода лечит и восстанавливает трезвость на 9%.", (left_panel.x + 14, y + 92), left_panel.w - 28, color=(210, 228, 246), line_height=15, max_lines=4)
+        y += 10
+        draw_text(surf, self.app.fonts.current(17, bold=True), "Твоя трезвость", (left_panel.x + 14, y), (130, 228, 255))
+        draw_bar(surf, (left_panel.x + 14, y + 24, left_panel.w - 28, 20), disp_sobriety / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"Трезвость: {math.ceil(disp_sobriety)}%", (left_panel.centerx, y + 50), (220, 246, 255), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(11), "Вода лечит и восстанавливает трезвость.", (left_panel.x + 14, y + 70), left_panel.w - 28, color=(210, 228, 246), line_height=14, max_lines=2)
+
+        y += 112
+        pygame.draw.line(surf, (90, 68, 120), (left_panel.x + 12, y), (left_panel.right - 12, y), 2)
+        y += 10
+        draw_text(surf, self.app.fonts.current(16, bold=True), "На стойке сейчас:", (left_panel.x + 14, y), (255, 214, 110))
+        rows_y = y + 24
+        for i, abv in enumerate(self.round.present_abvs()):
+            row = pygame.Rect(left_panel.x + 14, rows_y + i * 30, left_panel.w - 28, 26)
+            draw_round_panel(surf, row, fill=(52, 32, 66), border=(255, 170, 236), radius=7, width=1, shadow=False)
+            draw_text(surf, self.app.fonts.current(14, bold=True), f"{abv} ABV", (row.centerx, row.y + 2), (255, 240, 255), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(11), "Порядок рюмок неизвестен! Какая где — попробуй «Проверку».",
+                        (left_panel.x + 14, rows_y + len(self.round.present_abvs()) * 30 + 4), left_panel.w - 28,
+                        color=(232, 210, 250), line_height=14, max_lines=3)
 
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:
         fam_surf = self.app.assets.famsul_battle_surface(self.t)
         if fam_surf is not None:
-            fs = pygame.transform.smoothscale(fam_surf, (82, int(82 * fam_surf.get_height() / fam_surf.get_width())))
+            fs = pygame.transform.smoothscale(fam_surf, (62, int(62 * fam_surf.get_height() / fam_surf.get_width())))
             surf.blit(fs, fs.get_rect(midbottom=(left_panel.centerx - 36, left_panel.bottom - 8)))
-        em_name = "SOshocked" if self.round.famsul_drunk >= 32 else ("kiss" if self.round.famsul_drunk >= 20 else "drunk")
+        em_name = "SOshocked" if disp_famsul >= 32 else ("kiss" if disp_famsul >= 20 else "drunk")
         em = self.app.assets.emote_surf(em_name, 2)
         surf.blit(em, em.get_rect(midbottom=(left_panel.centerx + 40, left_panel.bottom - 46)))
 
@@ -447,12 +842,15 @@ class RouletteOverlay:
             sel = (self.round.selected == i)
             hov = (self._hovered_glass == i)
             slot_box = pygame.Rect(cx - self._card_w // 2, self._card_top, self._card_w, self._card_h)
+            danger = i in self.round.marked_danger
             if sel and not self.round.locked:
                 _fill, _border, _bw = (66, 32, 72), (255, 216, 96), 3
             elif hov:
                 _fill, _border, _bw = (94, 50, 110), (255, 190, 230), 3
             else:
                 _fill, _border, _bw = (40, 22, 48), (108, 72, 126), 2
+            if danger:
+                _border, _bw = (255, 90, 90), 4
             draw_round_panel(surf, slot_box, fill=_fill, border=_border, radius=14, width=_bw, shadow=False)
 
         # 2) Деревянная столешница под бокалами (поверх фонов слотов, ПОД бокалами):
@@ -462,7 +860,10 @@ class RouletteOverlay:
         for py in (plank_y + 18, plank_y + 32):
             pygame.draw.line(surf, (76, 42, 26), (counter_r.x + 16, py), (counter_r.right - 16, py), 2)
 
-        # 3) Бокалы, подписи и этикетки запахов:
+        # 3) Одинаковые рюмки (спрайт drink.png) + подписи. Никаких запахов/цветов/имён ДО питья:
+        chosen = self._chosen_slot if self.round.locked else None
+        if chosen is None and self.round.locked:
+            chosen = self.round.chosen_slot
         for i, g in enumerate(self.round.glasses):
             cx = self._card_centers[i]
             sel = (self.round.selected == i)
@@ -470,65 +871,83 @@ class RouletteOverlay:
 
             hov_g = (self._hovered_glass == i)
             tag_col = (255, 230, 120) if sel else ((255, 200, 240) if hov_g else (220, 205, 235))
-            tag = f"Рюмка №{i + 1}" + (" — ВЫБРАНА!" if sel and not self.round.locked else (" — ТВОЯ РЮМКА" if sel else ("  · клик — пить!" if hov_g else "  (клик — пить)")))
+            if self.round.locked and i == chosen:
+                tag = "Рюмка №{} — ТВОЯ РЮМКА".format(i + 1)
+            elif sel and not self.round.locked:
+                tag = f"Рюмка №{i + 1} — ВЫБРАНА!"
+            elif hov_g:
+                tag = f"Рюмка №{i + 1}  · клик — пить!"
+            elif self._trick_armed:
+                tag = f"Рюмка №{i + 1}  · клик — проверить!"
+            else:
+                tag = f"Рюмка №{i + 1}  (клик — пить)"
             draw_text(surf, self.app.fonts.current(15, bold=True), tag, (cx, slot_box.y + 7), tag_col, anchor="center")
 
-            if i in self.round.revealed_abv:
-                draw_text(surf, self.app.fonts.current(14, bold=True), f"ГОРДЫНЯ: ABV = {g['abv']}", (cx, slot_box.y + 28), (120, 255, 150), anchor="center", outline=2)
-            if i in self.round.marked_danger:
-                draw_round_panel(surf, (cx - 112, slot_box.y + 47, 224, 22), fill=(150, 26, 40), border=(255, 160, 140), radius=6, width=1, shadow=False)
-                draw_text(surf, self.app.fonts.current(12, bold=True), "ЗАВИСТЬ: ЗДЕСЬ САМАЯ КРЕПКАЯ!", (cx, slot_box.y + 51), (255, 255, 255), anchor="center")
-
-            # Hover-«приподнимание» бокала под курсором на 10px:
+            # Hover-«приподнимание» бокала под курсором на 10px; выбранная взлетает в фазе `glass`:
             base_y = plank_y + 34 - (10 if hov_g else 0)
-            self._draw_glass(surf, g, cx, base_y, sel, hovered=hov_g)
-
-            # Бумажная этикетка ПОД столешницей: ДО Lock In — ТОЛЬКО запах (без имени и ABV); ПОСЛЕ Lock In — ТОЛЬКО имя и ABV!
-            lab_r = pygame.Rect(cx - 138, plank_y + 54, 276, 78)
-            draw_round_panel(surf, lab_r, fill=(244, 234, 206), border=(186, 156, 96), radius=8, width=2, shadow=True)
-            if self.round.locked:
-                name_real = DRINKS[g["drink_id"]]["name"]
-                col_name = (46, 96, 36) if g["abv"] < 0 else (112, 34, 82)
-                draw_text(surf, fit_font(self.app.fonts, name_real, 16, lab_r.w - 20, bold=True), name_real, (lab_r.x + 10, lab_r.y + 12), col_name)
-                abv_s = f"{g['abv']} ABV"
-                draw_text(surf, fit_font(self.app.fonts, abv_s, 18, lab_r.w - 20, bold=True), abv_s, (lab_r.x + 10, lab_r.y + 40), (36, 28, 44))
+            if self.round.locked and i == chosen:
+                if self.phase == "glass":
+                    lift, sx, sy, alpha = self._glass_anim_transform(self.phase_t / self.GLASS_ANIM_DURATION)
+                    if alpha > 0:
+                        self._draw_glass(surf, g, cx, base_y, sel, hovered=False, lift=lift, scale_x=sx, scale_y=sy, alpha=alpha)
+                elif self.phase == "idle":
+                    self._draw_glass(surf, g, cx, base_y, sel, hovered=False)
+                # В фазах gap/video/wait/result/result_exit/done рюмка уже «взята» — её нет.
             else:
-                hdr = "ЭТИКЕТКА ЗАПАХА (подсказка):"
-                draw_text(surf, fit_font(self.app.fonts, hdr, 11, lab_r.w - 18, bold=True), hdr, (lab_r.x + 9, lab_r.y + 5), (110, 44, 110))
-                draw_text_lines(surf, self.app.fonts.current(11), g["smell_text"], (lab_r.x + 9, lab_r.y + 23), lab_r.w - 18,
-                                color=(46, 32, 34), line_height=14, max_lines=4)
+                self._draw_glass(surf, g, cx, base_y, sel, hovered=hov_g)
 
-        # Сообщение в msg_r (или всплывающая карта греха при наведении — рисуем ниже, после цикла карточек грехов):
+            # Над проверенной рюмкой — розовая плашка с крепостью (само пламя рисует _draw_glass):
+            if g.get("checked"):
+                pill = pygame.Rect(cx - 72, slot_box.y + 30, 144, 30)
+                draw_round_panel(surf, pill, fill=(92, 24, 78), border=(255, 120, 210), radius=9, width=2, shadow=True)
+                draw_text(surf, self.app.fonts.current(17, bold=True), f"{g['abv']} ABV", (cx, pill.y + 5), (255, 245, 255), anchor="center")
+            elif i in self.round.revealed_abv:
+                draw_text(surf, self.app.fonts.current(14, bold=True), f"ГОРДЫНЯ: ABV = {g['abv']}", (cx, slot_box.y + 32), (120, 255, 150), anchor="center", outline=2)
+            if i in self.round.marked_danger:
+                draw_text(surf, self.app.fonts.current(12, bold=True), "ЗАВИСТЬ: ЗДЕСЬ САМАЯ КРЕПКАЯ!", (cx, slot_box.bottom - 26), (255, 140, 140), anchor="center", outline=2)
+
+        # Сообщение в msg_r (или всплывающая подсказка при наведении на карту/трюк — ниже):
         draw_text_lines(surf, self.app.fonts.current(14), self.info_msg, (msg_r.x + 12, msg_r.y + 6), msg_r.w - 24, color=(255, 240, 210), line_height=18, max_lines=2)
 
-        # Нижняя часть стойки: кнопки ДО Lock In, итоги ПОСЛЕ Lock In (не перекрывают бокалы!):
-        if self.round.locked:
-            res = self.round.last_result or {}
-            rr_box = pygame.Rect(counter_r.x + 16, 480, counter_r.w - 32, 86)
-            draw_round_panel(surf, rr_box, fill=(30, 18, 44), border=(255, 180, 90), radius=12, width=2, shadow=True)
-            if res.get("overflow"):
-                title, col = "ПЕРЕПОЛНЕНИЕ ФАМ СУЛЬ (40/40)! СЕРГЕЮ ХАНА!", (255, 132, 224)
-            elif res.get("good_for_player"):
-                title, col = "Отличный выбор — минимальная крепость!", (130, 255, 155)
-            else:
-                title, col = "Попался на крепком! Хмель стучит в висках.", (255, 156, 120)
-            draw_text(surf, self.app.fonts.current(18, bold=True), title, (rr_box.x + 16, rr_box.y + 8), col)
-            draw_text(surf, self.app.fonts.current(13), res.get("player_effect", ""), (rr_box.x + 16, rr_box.y + 33), (238, 232, 255))
-            fd = res.get("famsul_details", [])
-            ftxt = "Фам Суль допила: " + ", ".join(f"{DRINKS[f['drink_id']]['name']} ({f['abv']})" for f in fd) if fd else "Фам Суль уже всё допила раньше!"
-            draw_text(surf, self.app.fonts.current(12), ftxt[:86], (rr_box.x + 16, rr_box.y + 56), (255, 190, 238))
+        # Нижняя часть стойки: кнопки ДО питья (итоги — в панели-разоблачении после видео):
+        if not self.round.locked:
+            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить. Сначала кликни «Проверка», потом рюмку — узнаешь крепость!",
+                      (counter_r.centerx, 561), (248, 240, 255), anchor="center")
 
-
-        # Панель 7 карт грехов (внизу над справкой ABV):
+        # Ряд внизу: трюк «Проверка» + 7 карт грехов.
         hovered_sin = None
-        self._sin_rects = []
-        card_w, card_h, gap = 172, 84, 6
-        total_w = 7 * card_w + 6 * gap
-        start_x = (sw - total_w) // 2
-        y0 = 580
+        hovered_trick = None
+        trick_rect, self._sin_rects = self._bottom_row_rects(sw)
+        self._check_trick_rect = trick_rect
+        trick = TRICK_CARDS[0]
+        trick_count = int(self.round.check_cards)
+        hov_trick = trick_rect.collidepoint(mx, my) and not self.round.locked
+        if hov_trick:
+            hovered_trick = trick
+        tr_fill = (110, 42, 96) if self._trick_armed else ((92, 64, 132) if hov_trick else (44, 26, 58))
+        tr_border = (255, 255, 255) if self._trick_armed else ((255, 150, 220) if trick_count > 0 else (92, 88, 104))
+        trd = trick_rect.move(0, -5) if (hov_trick or self._trick_armed) else trick_rect
+        draw_round_panel(surf, trd, fill=tr_fill, border=tr_border, radius=9, width=4 if self._trick_armed else (3 if hov_trick else 2), shadow=hov_trick or self._trick_armed)
+        pygame.draw.rect(surf, trick["color"] if trick_count > 0 else (92, 88, 104), (trd.x + 3, trd.y + 3, trd.w - 6, 22), border_radius=6)
+        draw_text(surf, fit_font(self.app.fonts, "Проверка", 12, trd.w - 56, bold=True), "Проверка", (trd.x + 8, trd.y + 6), (22, 18, 30))
+        bx, by = trd.right - 20, trd.y + 14
+        pygame.draw.circle(surf, (244, 242, 250), (bx, by), 13)
+        draw_text(surf, self.app.fonts.current(13, bold=True), f"×{trick_count}", (bx, by), (180, 30, 110), anchor="center")
+        draw_text_lines(surf, self.app.fonts.current(11), "Кликни трюк, потом рюмку: розовое пламя покажет ABV" if trick_count > 0 else "Нет карт: новые придут с новым набором",
+                        (trd.x + 7, trd.y + 28), trd.w - 14,
+                        color=(255, 244, 255) if (hov_trick or self._trick_armed) else ((230, 228, 245) if trick_count > 0 else (150, 146, 165)), line_height=14, max_lines=3)
+        if trick_count <= 0:
+            veil_c = pygame.Surface((trd.w - 6, trd.h - 26), pygame.SRCALPHA)
+            veil_c.fill((18, 14, 30, 182))
+            surf.blit(veil_c, (trd.x + 3, trd.y + 25))
+            draw_round_panel(surf, (trd.centerx - 50, trd.centery - 11, 100, 24), fill=(54, 24, 40), border=(255, 110, 110), radius=8, width=1, shadow=False)
+            draw_text(surf, self.app.fonts.current(11, bold=True), "НЕТ КАРТ", (trd.centerx, trd.centery + 1), (255, 142, 142), anchor="center")
+        if self._trick_armed and not self.round.locked:
+            draw_text(surf, self.app.fonts.current(12, bold=True), "ТРЮК ВЗВЕДЁН — кликни рюмку!", (trd.centerx, trd.y - 20), (255, 160, 225), anchor="center", outline=3)
+        self._hovered_trick = hovered_trick
+
         for k, sin in enumerate(SIN_CARDS):
-            r = pygame.Rect(start_x + k * (card_w + gap), y0, card_w, card_h)
-            self._sin_rects.append((r, sin))
+            r = self._sin_rects[k][0]
             used = sin["id"] in self.round.used_sins
             hov = r.collidepoint(mx, my) and not used and not self.round.locked
             if hov:
@@ -562,24 +981,21 @@ class RouletteOverlay:
             draw_round_panel(surf, msg_r, fill=(26, 14, 34), border=hovered_sin["color"], radius=9, width=2, shadow=False)
             draw_text(surf, self.app.fonts.current(12, bold=True), f"Грех «{hovered_sin['name']}» ([F{hovered_sin['num']}] или клик) — раз за раунд:", (msg_r.x + 10, msg_r.y + 4), hovered_sin["color"])
             draw_text_lines(surf, self.app.fonts.current(12), hovered_sin["desc"], (msg_r.x + 10, msg_r.y + 22), msg_r.w - 20, color=(248, 244, 255), line_height=16, max_lines=2)
+        elif hovered_trick is not None and not self.round.locked:
+            draw_round_panel(surf, msg_r, fill=(44, 16, 40), border=hovered_trick["color"], radius=9, width=2, shadow=False)
+            draw_text(surf, self.app.fonts.current(12, bold=True), f"Трюк «Проверка» (Q или клик), карт: {self.round.check_cards} — кликай трюк, потом рюмку:", (msg_r.x + 10, msg_r.y + 4), hovered_trick["color"])
+            draw_text_lines(surf, self.app.fonts.current(12), hovered_trick["desc"], (msg_r.x + 10, msg_r.y + 22), msg_r.w - 20, color=(248, 244, 255), line_height=16, max_lines=2)
 
-        # ЕДИНСТВЕННАЯ справка ABV — строго В САМОМ НИЗУ оверлея, одной широкой строкой:
-        ref_bar = pygame.Rect(16, 670, sw - 32, 44)
-        draw_round_panel(surf, ref_bar, fill=(26, 20, 42), border=(176, 140, 220), radius=10, width=2, shadow=True)
-        # Две строки по пять позиций: все напитки и их честные цвета видны сразу.
-        cols = 5
-        cell_w = (ref_bar.w - 20) // cols
-        for i, did in enumerate(REFERENCE_DRINKS):
-            d = DRINKS[did]
-            x = ref_bar.x + 10 + (i % cols) * cell_w
-            y = ref_bar.y + 2 + (i // cols) * 20
-            pygame.draw.circle(surf, d["liquid"], (x + 6, y + 9), 6)
-            pygame.draw.circle(surf, d["rim"], (x + 6, y + 9), 6, 1)
-            label = f"{d['name']}: {d['abv']} ABV"
-            draw_text(surf, fit_font(self.app.fonts, label, 12, cell_w - 22, bold=True),
-                      label, (x + 17, y + 2), (240, 244, 255))
+        # Подсказка под рядом карт (панели-всех-напитков снизу больше нет — крепости сбоку):
+        hint_bar = pygame.Rect(16, 670, sw - 32, 44)
+        draw_round_panel(surf, hint_bar, fill=(26, 20, 42), border=(176, 140, 220), radius=10, width=2, shadow=True)
+        draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить · сначала «Проверка», потом рюмка — узнать крепость · таймера нет, думай спокойно",
+                  (sw // 2, hint_bar.y + 13), (248, 240, 255), anchor="center")
 
         draw_buttons(surf, self._buttons, self.app)
-        if not self.round.locked:
-            draw_text(surf, self.app.fonts.current(13), "Клик по рюмке — выпить. Стрелки и Enter тоже работают; внизу — памятка крепости!",
-                      (counter_r.centerx, 561), (248, 240, 255), anchor="center")
+
+        # Панель-разоблачение после видео + само видео поверх бара:
+        if self.round.locked and self.phase in ("result", "result_exit"):
+            self._draw_result_panel(surf)
+        if self.phase == "video":
+            self._draw_drink_video(surf)

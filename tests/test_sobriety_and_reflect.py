@@ -10,6 +10,15 @@ from game.game.roulette import RouletteRound
 from game.game.sobriety import required_drinks, mana_surcharge
 
 
+def finish_subround(app, o):
+    """Прокручивает всю цепочку анимаций питья до следующего набора или закрытия бара."""
+    for _ in range(400):
+        if o.closed or not o.round.locked:
+            return
+        app.step(0.1)
+        app.draw(app.canvas)
+
+
 def projectile(b):
     return {'x': b.player_pos.x + 50, 'y': b.player_pos.y,
             'vx': -200, 'vy': 0, 'life': 2, 'r': 8, 'dmg': 5, 'from_player': False, 'age': 1.5}
@@ -52,14 +61,14 @@ def test_multi_rounds_new_drinks_persist_and_do_not_unpause(app):
     o.round.select(water); o.do_lock_in()
     assert o.round.locked
     before_time = b.battle_time
-    app.step(2.1)
+    finish_subround(app, o)
     assert b.roulette is o and not o.closed and o.drinks_completed == 1
     assert not o.round.locked and len(set(o.round.drink_ids())) == 3
     assert b.battle_time == before_time
     assert o.drinks_required == 2  # вода не отменяет уже начатое обязательство
     o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
     o.round.select(o.round.drink_ids().index('water')); o.do_lock_in()
-    app.step(2.1)
+    finish_subround(app, o)
     assert o.closed and b.roulette is None
 
 
@@ -71,7 +80,7 @@ def test_crossing_threshold_during_bar_requires_another_glass(app):
     o.round.select(o.round.drink_ids().index('hellquila')); o.do_lock_in()
     assert b.sobriety == 55
     assert o.drinks_required == 2
-    app.step(2.1)
+    finish_subround(app, o)
     assert o.drinks_completed == 1 and not o.closed
 
 
@@ -211,7 +220,7 @@ def test_exact_number_of_sequential_bar_choices(app, drunk, count):
         o.round.deal(fixed_ids=['water','hellmouth','hellquila'])
         o.round.select(o.round.drink_ids().index('water'))
         o.do_lock_in()
-        app.step(2.01)
+        finish_subround(app, o)
         assert o.drinks_completed == i + 1
         if i + 1 < count:
             assert b.roulette is o and not o.round.locked

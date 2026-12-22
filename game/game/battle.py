@@ -381,6 +381,8 @@ class BattleScene:
         self.roulette = None
         self.roulette_key_cd = 0.0
         self.roulette_auto_timer = 32.0  # Первая шот-рулетка Фам Суль приходит ~через 32 с боя!
+        # Карты трюка «Проверка» копятся внутри ОДНОГО боя; при смерти сгорают (см. _enter_death/_respawn_fight_state).
+        self.check_trick_cards = 0
         self._music_paused_by_world = False
         self._music_started_once = False
 
@@ -3468,6 +3470,8 @@ class BattleScene:
         self._vlad_active_t = self._vlad_blast_t = self._vlad_dmg_left = 0.0
 
         # Закрываем все мини-игры/видео и глушим посторонние каналы — смерть идёт чисто по фазам:
+        # Умер в бою — накопленные карты «Проверка» НЕ сохраняются:
+        self.check_trick_cards = 0
         if self.roulette is not None:
             self.roulette.close("player_died")
             self.roulette = None
@@ -3612,6 +3616,7 @@ class BattleScene:
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
         self.player_drunk = 0.0
+        self.check_trick_cards = 0  # новая жизнь — карты «Проверка» сгорели вместе со смертью
         self._drunk_velocity = pygame.Vector2()
         self._ghost_trail = []
         self._ghost_timer = 0.0

@@ -22,18 +22,34 @@ def test_original_sergey_photos_are_default_and_switchable(app):
     assert a.sergey['lasers'] is image
 
 
-def test_new_drinks_appear_and_have_distinct_colors_and_strengths():
-    assert len(DRINKS) == 10
-    assert len({d['liquid'] for d in DRINKS.values()}) == len(DRINKS)
-    assert len({d['abv'] for d in DRINKS.values()}) == len(DRINKS)
+def test_original_game_drinks_are_the_full_set_without_smells_or_colors():
+    from collections import Counter
+    expected = {
+        "hellmouth": ("Хеллмаут", "Hellmouth", 1),
+        "hellquila": ("Хеллкила", "Hellquila", 5),
+        "water": ("Вода", "Water", -3),
+        "hellspirytus": ("Хеллспиритус", "Hellspirytus", 9),
+        "lucifabsinthe": ("Люцифабсент", "Lucifabsinthe", 1),
+        "belphemead": ("Бельфемед", "Belphemead", 1),
+        "asmoretto": ("Асморетто", "Asmoretto", 1),
+        "satavodka": ("Сатаводка", "Satavodka", 5),
+        "mammotreau": ("Маммотрё", "Mammotreau", 5),
+        "leviavit": ("Левиавит", "Leviavit", 5),
+        "beelzebourbon": ("Вельзебурбон", "Beelzebourbon", 5),
+    }
+    assert set(DRINKS) == set(expected)
+    for did, (ru, en, abv) in expected.items():
+        d = DRINKS[did]
+        assert (d["name"], d["orig"], d["abv"]) == (ru, en, abv), did
+        # Никаких запахов и цветов-различителей: все рюмки одинаковые!
+        assert not ({"smell_honest", "smell_alt", "liquid", "rim", "glow", "glass", "ice", "steam"} & set(d)), did
+    assert Counter(d["abv"] for d in DRINKS.values()) == {-3: 1, 1: 4, 5: 5, 9: 1}
     seen = set()
     rng = random.Random(13)
-    for _ in range(100):
+    for _ in range(200):
         r = RouletteRound(rng=rng)
         assert len(set(r.drink_ids())) == 3
         seen.update(r.drink_ids())
-        for glass in r.glasses:
-            assert glass['liquid'] == DRINKS[glass['drink_id']]['liquid']
     assert seen == set(DRINKS)
 
 
@@ -69,7 +85,7 @@ def test_gas_trail_and_zigzag_are_registered_and_different(app):
     assert len(b.projectiles) == 12
 
 
-def test_drink_menu_animates_and_auto_closes_two_seconds_after_choice(app):
+def test_drink_menu_animates_and_auto_closes_after_full_drink_animation(app):
     b = app.start_battle(MODE_FAMSUL)
     b.invuln_timer = 100
     overlay = b.start_roulette(by_player=True)
@@ -80,7 +96,7 @@ def test_drink_menu_animates_and_auto_closes_two_seconds_after_choice(app):
     assert overlay._visual_offset(720) != 0
     app.step(0.36)
     assert overlay._visual_offset(720) == 0
-    # One click chooses and confirms the glass.
+    # One click chooses and confirms the glass; the long drink animation starts.
     app.input.mouse_pos = (overlay._card_centers[0], overlay._card_top + 30)
     app.input.pressed_mouse.add(1)
     app.step(1 / 60)
@@ -88,10 +104,15 @@ def test_drink_menu_animates_and_auto_closes_two_seconds_after_choice(app):
     assert overlay.round.chosen_slot == 0
     assert not overlay._buttons
     assert not overlay.closed
-    app.step(1.8)
+    assert overlay.phase == "glass"
+    # До самого конца цепочки (рюмка -> видео -> панель -> уход бара) не закрываемся:
+    total = overlay.total_locked_duration()
+    app.step(total - 1.0)
+    assert not overlay.closed
+    app.step(0.6)  # фаза done: бар уезжает вверх (offset < 0)
     assert not overlay.closed
     assert overlay._visual_offset(720) < 0
-    app.step(0.25)
+    app.step(1.0)
     assert overlay.closed and b.roulette is None
     assert not app.music.paused
 
@@ -114,7 +135,8 @@ def test_number_key_selects_drink_and_waits_for_auto_close(app):
     app.input.pressed_scancodes.add(pygame.KSCAN_3)
     app.step(1 / 60)
     assert overlay.round.locked and overlay.round.chosen_slot == 2
-    app.step(1.9)
-    assert not overlay.closed
-    app.step(0.11)
+    for _ in range(400):
+        if overlay.closed:
+            break
+        app.step(0.1)
     assert overlay.closed

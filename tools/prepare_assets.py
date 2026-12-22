@@ -37,6 +37,7 @@ import math
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -360,6 +361,76 @@ VIDEO_SPECS = [
 FPS = 12.0
 FRAME_H = 256
 
+# Анимация питья из шот-рулетки: исходный .webm (VP9, в метаданных alpha_mode=1)
+# при декодировании ffmpeg отдаёт yuv420p БЕЗ альфа-плоскости (проверено:
+# alphaextract недоступен, декодированная альфа — сплошные 255, фон сплющен в белый).
+# Кадры с ЧЕСТНОЙ прозрачностью в репозитории лежат в одноимённом .gif той же
+# aseprite-анимации (22 кадра по 100 мс = те же 2.2 с / 10 fps), поэтому режем GIF
+# в PNG-кадры 1280x720 (размер холста игры) и проверяем, что углы кадра прозрачны.
+DRINK_CHEERS_ID = "drink_cheers"
+DRINK_CHEERS_WEBM = "assets/drink/drink-cheers-and-drink-but-kinda-faster.webm"
+DRINK_CHEERS_GIF = "assets/drink/drink-cheers-and-drink-but-kinda-faster.gif"
+DRINK_CHEERS_FPS = 10.0
+DRINK_CHEERS_SIZE = (1280, 720)
+
+
+def _process_drink_cheers_video() -> tuple[str, dict]:
+    from PIL import Image
+
+    src = ROOT / DRINK_CHEERS_GIF
+    if not src.exists():
+        raise FileNotFoundError(f"Не найден исходник анимации питья: {src}")
+    dst_bin = OUT_VFRAMES / f"{DRINK_CHEERS_ID}.bin"
+    dst_bin.parent.mkdir(parents=True, exist_ok=True)
+    w, h = DRINK_CHEERS_SIZE
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [
+            FFMPEG, "-hide_banner", "-loglevel", "error",
+            "-i", str(src),
+            "-vf", f"fps={int(DRINK_CHEERS_FPS)},scale={w}:{h}:flags=lanczos",
+            "-c:v", "png", str(Path(tmp) / "f%03d.png"),
+        ]
+        _run(cmd, timeout=300)
+        frame_files = sorted(Path(tmp).glob("f*.png"))
+        if not frame_files:
+            raise RuntimeError("ffmpeg не нарезал кадры анимации питья")
+        offsets: list[list[int]] = []
+        with open(dst_bin, "wb") as fb:
+            off = 0
+            for fp in frame_files:
+                with Image.open(fp) as im0:
+                    rgba = im0.convert("RGBA")
+                    if rgba.size != (w, h):
+                        raise RuntimeError(f"Кадр анимации питья не {w}x{h}: {rgba.size}")
+                    # Нижний правый угол в части кадров занимает рука игрока — он может быть непрозрачным.
+                    # Настоящая потеря альфы = непрозрачны ВЕРХНИЕ углы и левый нижний, а также мало прозрачных пикселей.
+                    corners = [rgba.getpixel((0, 0))[3], rgba.getpixel((w - 1, 0))[3],
+                               rgba.getpixel((0, h - 1))[3], rgba.getpixel((w - 1, h - 1))[3]]
+                    transparent_frac = rgba.getchannel("A").histogram()[0] / float(w * h)
+                    if max(corners[:3]) > 0 or transparent_frac < 0.5:
+                        raise RuntimeError(f"У кадра анимации питья потеряна альфа: углы {corners}, прозрачно {transparent_frac:.2f}")
+                chunk = fp.read_bytes()
+                fb.write(chunk)
+                offsets.append([off, len(chunk)])
+                off += len(chunk)
+    count = len(offsets)
+    duration = round(count / DRINK_CHEERS_FPS, 3) if count else 0.0
+    return DRINK_CHEERS_ID, {
+        "file": f"frames/{DRINK_CHEERS_ID}.bin",
+        "fps": DRINK_CHEERS_FPS,
+        "frame_w": w,
+        "frame_h": h,
+        "count": count,
+        "frames": offsets,
+        "audio": None,
+        "duration": duration,
+        "loud": False,
+        "src": DRINK_CHEERS_WEBM,
+        "alpha_source": DRINK_CHEERS_GIF,
+        "alpha": True,
+        "frame_format": "png",
+    }
+
 
 def _process_one_video(spec: tuple[str, str, bool, bool]) -> tuple[str, dict]:
     from PIL import Image
@@ -479,7 +550,19 @@ def process_videos() -> dict[str, dict]:
         print(f"  [video {vid}] кадров={entry['count']}, размер кадра={entry['frame_w']}x{entry['frame_h']}, "
               f"{sz} KB, audio={entry['audio']}, loud={entry['loud']} ({time.time() - t0:.1f}s)")
 
+    # Отдельно — прозрачная анимация питья для бара (PNG-кадры, не JPEG!):
+    drink_bin = OUT_VFRAMES / f"{DRINK_CHEERS_ID}.bin"
+    drink_entry = manifest.get(DRINK_CHEERS_ID)
+    if not (drink_entry and drink_bin.exists()
+            and drink_bin.stat().st_size == sum(ln for (_, ln) in drink_entry.get("frames", []))):
+        _, drink_entry = _process_drink_cheers_video()
+        manifest[DRINK_CHEERS_ID] = drink_entry
+        print(f"  [video {DRINK_CHEERS_ID}] кадров={drink_entry['count']}, "
+              f"размер кадра={drink_entry['frame_w']}x{drink_entry['frame_h']}, альфа=True")
+
     ordered = {spec[0]: manifest[spec[0]] for spec in VIDEO_SPECS if spec[0] in manifest}
+    if DRINK_CHEERS_ID in manifest:
+        ordered[DRINK_CHEERS_ID] = manifest[DRINK_CHEERS_ID]
     manifest_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
     return ordered
 
@@ -536,6 +619,16 @@ def main() -> None:
         elif part == "all":
             process_all_audio()
             process_videos()
+        elif part == DRINK_CHEERS_ID:
+            mp = OUT_VIDEO / "manifest.json"
+            manifest = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            _, entry = _process_drink_cheers_video()
+            manifest[DRINK_CHEERS_ID] = entry
+            ordered = {spec[0]: manifest[spec[0]] for spec in VIDEO_SPECS if spec[0] in manifest}
+            ordered[DRINK_CHEERS_ID] = entry
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"  [video {DRINK_CHEERS_ID}] кадров={entry['count']}, duration={entry['duration']}s, альфа=True")
         else:
             # Ключи отдельных видео ("5", "9", ..., "homelander", "vlad_z")
             specs = [s for s in VIDEO_SPECS if s[0] == part]

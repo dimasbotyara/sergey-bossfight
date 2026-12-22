@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Шот-рулетка: шкалы 0..40 и 0..100, переполнение 40/40 бьёт ТОЛЬКО Сергея, этикетки только запахи до Lock In, 50% перепутаны."""
+"""Шот-рулетка: шкалы 0..40 и 0..100, переполнение 40/40 бьёт ТОЛЬКО Сергея, все рюмки одинаковые (без запахов/цветов), слева — крепости на стойке без порядка, таймера нет."""
 from __future__ import annotations
 
 import random
@@ -13,8 +13,7 @@ from game.game.roulette import (
     PLAYER_DRUNK_MAX,
     SIN_CARDS,
     RouletteRound,
-    simulate_smell_strategy,
-    smell_only_choice,
+    simulate_blind_strategy,
     visual_color_choice,
 )
 from tests.helpers import step, capture_rendered_texts
@@ -111,100 +110,77 @@ def test_overflow_40_of_40_deals_240_damage_and_stun_to_sergey_only_and_zero_to_
     assert app.profile.stat("famsul_drunk_out") >= 1
 
 
-def test_labels_before_lock_in_are_only_smell_without_abv_or_bottle_names(app):
+def test_no_names_or_per_glass_abv_before_drink_and_reveal_after_video(app):
     from tests.helpers import capture_draw_calls
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     b.invuln_timer = 999.0
     ro = b.start_roulette(by_player=True)
-    ro.round = RouletteRound(rng=random.Random(11), famsul_drunk=0.0, fixed_ids=["water", "hellquila", "hellspirytus"], forced_shuffled=True)
-    ro.round.labels_shuffled = True
+    ro.round = RouletteRound(rng=random.Random(11), famsul_drunk=0.0, fixed_ids=["water", "hellquila", "hellspirytus"])
     ro._build_buttons()
     step(app, 1)
 
-    # Координаты бумажных этикеток рюмок (plank_y=340, lab_r.y=plank_y+54=394, заголовок на y=398, текст на y=413..):
-    # Проверяем КАЖДЫЙ из 3 бокалов по его колонке (cx из `ro._card_centers` = [452, 768, 1084]):
+    # ДО питья на экране нет НИ ОДНОГО названия напитка и нет этикеток запаха;
+    # крепости вообще на стойке видны только списком сбоку (левая панель x<262):
     with capture_draw_calls() as calls:
         ro.draw(app.canvas)
+    all_texts = [txt for (txt, (_px, _py)) in calls]
+    for d in DRINKS.values():
+        assert d["name"] not in all_texts, f"до питья раскрыто имя напитка {d['name']}"
+    assert not any("ЭТИКЕТКА" in txt or "запах" in txt.lower() for txt in all_texts)
+    side_texts = [txt for (txt, (px, _py)) in calls if px < 262]
+    for abv in ro.round.present_abvs():
+        assert f"{abv} ABV" in side_texts, f"сбоку должна быть крепость {abv} ABV, видно: {side_texts}"
 
-    all_names = [d["name"] for d in DRINKS.values()]
-    for i, cx in enumerate(ro._card_centers):
-        on_this_label = [t for (t, (px, py)) in calls if (cx - 145) <= px <= (cx - 100) and 393 <= py <= 468]
-        label_joined = " ".join(on_this_label)
-        g = ro.round.glasses[i]
-        assert "ЭТИКЕТКА ЗАПАХА" in label_joined, f"на бокале {i} не показана этикетка запаха! Строки в её области: {on_this_label}"
-        # Текст запаха допечатан целиком на карточке (собираем все куски `wrap_text` этого запаха и проверяем их наличие):
-        from game.core.utils import wrap_text
-        lab_wrapped = wrap_text(app.fonts.current(11), g["smell_text"], 258)
-        for piece in lab_wrapped:
-            assert piece in on_this_label, f"часть запаха {piece!r} не видна на этикетке бокала {i}! Видно: {on_this_label}"
-        # Ни названия настоящего напитка, ни цифры его ABV, ни слова ABV на этикетке ДО Lock In НЕТ!
-        for nm in all_names:
-            assert nm not in label_joined, f"до Lock In на этикетке {i} раскрыто название напитка {nm}!"
-        assert "ABV" not in label_joined, f"до Lock In на этикетке {i} раскрыт ABV! {label_joined}"
-
-    # А ПОСЛЕ Lock In на тех же самых этикетках открываются названия напитков и ABV:
-    ro.round.lock_in(0)
-    ro._build_buttons()
+    # ПОСЛЕ питья и видео (фаза result) панель разоблачает напиток, его крепость и дельту трезвости:
+    ro.round.select(0)
+    ro.do_lock_in()
+    for _ in range(200):
+        if ro.phase == "result":
+            break
+        app.step(0.1)
+    assert ro.phase == "result"
+    res = ro.round.last_result
     with capture_draw_calls() as calls2:
         ro.draw(app.canvas)
-    for i, cx in enumerate(ro._card_centers):
-        on_lbl = [t for (t, (px, py)) in calls2 if (cx - 145) <= px <= (cx - 100) and 393 <= py <= 468]
-        j2 = " ".join(on_lbl)
-        g = ro.round.glasses[i]
-        assert DRINKS[g["drink_id"]]["name"] in j2, f"после Lock In на бокале {i} не показано имя напитка: {on_lbl}"
-        assert f"{g['abv']} ABV" in j2, f"после Lock In на бокале {i} не показан ABV: {on_lbl}"
+    texts2 = [txt for (txt, (_px, _py)) in calls2]
+    assert res["chosen_name"] in texts2
+    assert any(str(res["chosen_abv"]) in txt and "Крепкость" in txt for txt in texts2), texts2
+    assert f"({res['player_sobriety_delta']:+.0f}%)" in " ".join(texts2)
 
 
-def test_50_percent_rounds_shuffle_only_smell_labels_and_liquid_color_is_always_honest():
+def test_glasses_have_no_smell_or_color_fields_and_present_abvs_are_unordered_set():
     rng = random.Random(123)
-    honest_count = 0
-    shuffled_count = 0
-    for _ in range(2000):
+    for _ in range(500):
         r = RouletteRound(rng=rng)
         r.deal()
-        is_sh = r.labels_shuffled
-        if is_sh:
-            shuffled_count += 1
-        else:
-            honest_count += 1
-        labels_seen = set()
+        assert r.labels_shuffled is False
+        assert len(set(r.drink_ids())) == 3
+        assert r.present_abvs() == sorted({g["abv"] for g in r.glasses})
         for g in r.glasses:
-            real = g["drink_id"]
-            # Цвет жидкости, форма бокала и лёд — ВСЕГДА от НАСТОЯЩЕГО напитка:
-            assert g["liquid"] == DRINKS[real]["liquid"]
-            assert g["glass"] == DRINKS[real]["glass"]
-            assert g["ice"] == bool(DRINKS[real]["ice"])
-            assert g["abv"] == DRINKS[real]["abv"]
-            # А этикетка запаха — соответствует `smell_label`:
-            assert g["smell_text"] == DRINKS[g["smell_label"]]["smell_honest"]
-            labels_seen.add(g["smell_label"])
-            if is_sh:
-                # При перемешивании 3 разных этикеток между 3 разными бокалами (дерangement/перестановка):
-                pass
-        # Все 3 этикетки запахов — перестановка 3 напитков на стойке (никаких дублей!):
-        assert len(labels_seen) == 3
-        # Статистически ~50% шаффлов:
-    ratio = shuffled_count / (honest_count + shuffled_count)
-    assert 0.45 <= ratio <= 0.55, f"доля перемешанных раундов должна быть около 50%, получили {ratio:.3f}"
+            # Все рюмки одинаковые: никаких запахов, цветов жидкости, форм бокалов!
+            assert set(g) == {"slot", "drink_id", "abv", "revealed", "checked", "pre_drunk"}
+            assert g["abv"] == DRINKS[g["drink_id"]]["abv"]
 
 
-def test_smell_strategy_winrate_is_between_60_and_75_and_visual_is_100():
-    wr = simulate_smell_strategy(n=10000, seed=42)
-    assert 0.60 <= wr <= 0.75, f"ожидался винрейт запаха ~67% (0.60..0.75), получено {wr}"
+def test_blind_guess_winrate_about_one_third_and_no_timer_limit():
+    wr = simulate_blind_strategy(n=10000, seed=42)
+    # Случайная рюмка: 1/3 плюс поправки на ничьи — в раунде нередко ДВЕ рюмки делят
+    # минимальную крепость (например, обе по 1 ABV), и любая из них — верный выбор:
+    assert 0.42 <= wr <= 0.53, f"слепой угадай с учётом ничьих ≈ 0.48, получено {wr}"
 
-    # А смотреть на честный цвет/стакан работает 100% вручную (через min_real_slot), а Change первый бесплатный:
+    # min_real_slot по-прежнему находит слабейшую, а Change первый бесплатный:
     rng = random.Random(99)
     for _ in range(200):
         r = RouletteRound(rng=rng)
         r.deal()
-        best_by_color = r.min_real_slot()
-        assert r.glasses[best_by_color]["abv"] == min(g["abv"] for g in r.glasses)
+        best = r.min_real_slot()
+        assert r.glasses[best]["abv"] == min(g["abv"] for g in r.glasses)
         assert r.change_cost() == 0.0 and r.free_changes_left == 1
-        # Связываем пары (slot, drink_id) до и после Change — переставлены вместе с напитком!
-        before_map = {g["drink_id"]: g["liquid"] for g in r.glasses}
+        # Пары (drink_id, checked) едут вместе с рюмкой при перемешивании:
+        before_map = {g["drink_id"]: g["checked"] for g in r.glasses}
         ch = r.change()
         assert ch["ok"] and ch["free"]
-        after_map = {g["drink_id"]: g["liquid"] for g in r.glasses}
+        after_map = {g["drink_id"]: g["checked"] for g in r.glasses}
         assert before_map == after_map
         # Второй Change уже платный (+4 к опьянению игрока):
         assert r.change_cost() == 4.0
@@ -212,6 +188,12 @@ def test_smell_strategy_winrate_is_between_60_and_75_and_visual_is_100():
         ch2 = r.change()
         assert ch2["ok"] and not ch2["free"]
         assert r.player_drunk == pytest.approx(min(100.0, pd0 + 4.0), abs=1e-3)
+
+    # Таймера нет: хоть час думай — раунд сам не лочится:
+    r = RouletteRound(rng=random.Random(3), fixed_ids=["water", "hellmouth", "hellquila"])
+    assert r.time_left == float("inf")
+    assert r.update(99999.0) is False
+    assert r.locked is False
 
 
 def test_seven_sin_cards_exist_and_each_can_be_used_once_per_round():
