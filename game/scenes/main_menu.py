@@ -14,7 +14,7 @@ import random
 
 import pygame
 
-from game.core.config import MODE_ANYA, MODE_FAMSUL, DIFFICULTIES, DIFFICULTY_LABELS
+from game.core.config import MODE_ANYA, MODE_FAMSUL, DIFFICULTIES, DIFFICULTY_LABELS, difficulty_preset
 from game.data.codex_data import CODEX_LIST
 from game.data.achievements import ACHIEVEMENT_DEFS
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
@@ -220,7 +220,8 @@ class MainMenuScene(BaseScene):
         draw_text(surf, fm.current(14), "Ты — димас ботяра (140 HP, 100 маны). Два босса в одном — Сергей! Бей маной, отражай снаряды, не трогай компаньонок.",
                   (46, 76), (218, 232, 255))
         draw_text(surf, fm.current(13, bold=True), "Музыка меню/музеев/интро: Sketchbook", (1244, 24), (255, 176, 226), anchor="topright")
-        draw_text(surf, fm.current(13), "Босс на арене: HP Сергея 4800! Выбери свой режим:", (1244, 54), (195, 214, 245), anchor="topright")
+        boss_hp = difficulty_preset(self.app.settings.get("difficulty", "normal"))["boss_hp"]
+        draw_text(surf, fm.current(13), f"Босс на арене: HP Сергея {boss_hp}! Выбери свой режим:", (1244, 54), (195, 214, 245), anchor="topright")
 
         # Сначала ВСЕ панели (сетка слева x=14..700, правая панель Сергея x=710..1268), потом тексты/спрайты и в конце кнопки!
         left_panel = pygame.Rect(14, 112, 686, 580)
@@ -295,6 +296,9 @@ class MainMenuScene(BaseScene):
 
         # Подсказка «окакъ» — ВНИЗУ правой панели ПОД кнопкой сложности (difficulty_btn y=606..648, подсказка y=662):
         draw_text(surf, fm.current(12), "Секрет: набери «окакъ» на клавиатуре прямо в меню!", (rp.centerx, 664), (215, 196, 245), anchor="center")
+
+        # Свободная полоса под кнопками разделов:
+        draw_text(surf, fm.get("pixeloid_bold", 40), "кликаешь=лох", (left_panel.centerx, 646), (255, 230, 112), shadow=True, anchor="center")
 
         # КНОПКИ — строго ПОСЛЕ всех фонов и панелей, чтобы ни одна кнопка не была закрашена панелью!
         draw_buttons(surf, self.all_buttons, self.app)

@@ -321,7 +321,7 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("14_tiktok_invasion.png", tiktok_invasion))
 
-    # 15 — Смерть, стадия 1: «Не встал» (лежит тушка, вокруг эмоции)
+    # 15 — Смерть, стадия 1: «Не встал» (лежит тушка)
     def death_corpse(app, out_dir, fn):
         random.seed(SEED + 51)
         reset_to_menu(app)
@@ -332,7 +332,7 @@ def build_shots() -> list[tuple[str, object]]:
         b.player_hp = 0.0
         b._enter_death()
         step_game(app, 0.55)
-        snap(app, out_dir, fn)  # эмоции вокруг тушки — часть сцены смерти, оставляем их!
+        snap(app, out_dir, fn)
 
     shots.append(("15_death_corpse.png", death_corpse))
 
@@ -364,8 +364,8 @@ def build_shots() -> list[tuple[str, object]]:
         step_game(app, 0.6)
         b.player_hp = 0.0
         b._enter_death()
-        # Дожидаемся входа в стадию разочарования (3.5 с), убираем старую пачку эмоций из первых секунд
-        # и даём свежим эмоциям красиво полететь вокруг Сергея 1.3 с:
+        # Дожидаемся входа в стадию разочарования (3.5 с), убираем всплывшие плашки достижений
+        # и ждём ещё 1.3 с:
         for _ in range(500):
             if b.state != "dead" or b.death_t >= 3.55:
                 break

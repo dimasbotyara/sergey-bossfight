@@ -14,7 +14,7 @@
 - Арена травяная круглая Ø2560 (`ARENA_RADIUS = 1280`), камера с обзором Ø1280 (`CAMERA_VIEW_RADIUS = 640`).
 - Игрок — «димас ботяра» (всегда строчными), 140 HP, 100 маны, пассивный реген маны 3/с,
   ульта фембоя на 16 с (спрайт ~142px против ~46px у Боба — в разы больше и сильнее, розовая аура).
-- Босс Сергей: 4800 HP, ходит по арене и атакует стикерами Сергея. Лазеры берутся строго из точек глаз
+- Босс Сергей: HP и число атак разом зависят от сложности (`DIFFICULTY_PRESETS`), ходит по арене и атакует стикерами Сергея. Лазеры берутся строго из точек глаз
   стикеров `lasers` / `lasers2` через `assets.sergey_eye_positions(stem, img.get_rect(midbottom=...))`.
 - 25 уникальных атак кодекса (`profile.discover_attack(id)` при реальном применении).
 - Парирование (`parry`, по умолчанию клавиша `R`) отражает снаряды (`reflected=True` — добивание
@@ -37,12 +37,14 @@ from game.assets.sprite_lib import ensure_srcalpha, rotate_ship_up
 from game.core.config import (
     ARENA_RADIUS,
     ARENA_SAFE_RADIUS,
-    BOSS_MAX_HP,
+    BLINK_RANGE,
+    BLINK_RING_DELAY,
     BOSS_RADIUS,
     CAMERA_VIEW_RADIUS,
     COMPANION_FOLLOW_OFFSET,
     COMPANION_HIDE_DISTANCE,
     COMPANION_SAFE_DISTANCE,
+    DIFFICULTY_LABELS,
     FEMBOY_DURATION,
     MODE_ANYA,
     MODE_FAMSUL,
@@ -51,6 +53,7 @@ from game.core.config import (
     PLAYER_MAX_MANA,
     PLAYER_RADIUS,
     PLAYER_SPEED,
+    difficulty_preset,
 )
 from game.core.utils import (
     clamp,
@@ -172,6 +175,61 @@ REFLECT_MIN_AGE = 0.5
 MAX_REFLECTIONS_PER_ACTION = 8
 
 
+# Атаки, идущие разом, не должны мешать друг другу. Эти бьют лучами из глаз Сергея:
+EYE_BEAM_ATTACKS = ("eye_lasers", "laser_sweep", "triple_charge")
+BEAM_ATTACKS = EYE_BEAM_ATTACKS + ("nerd_beam",)
+# эти двигают его самого:
+MOVING_ATTACKS = frozenset({"melee_smack", "charge_dash", "boss_landing", "companion_intercept"})
+# а у этих предупреждение привязано к месту, где он стоит:
+ANCHORED_ATTACKS = frozenset(BEAM_ATTACKS) | {"selfie_flash", "turn_right_wave"}
+# Пауза между стартами двух атак, чтобы предупреждения читались по очереди.
+ATTACK_GAP = 0.5
+
+# Пробки после рикошета подруливают к игроку: доворот не больше `CORK_MAX_TURN` радиан,
+# промах вбок — до `CORK_AIM_SPREAD` радиусов попадания (иногда мимо, но рядом). Если край
+# арены ближе `CORK_AIM_MIN_DIST` к игроку, отскок обычный: увернуться всё равно не успеть.
+CORK_MAX_TURN = 1.6
+CORK_AIM_SPREAD = 2.2
+CORK_AIM_MIN_DIST = 220.0
+
+# Влад: пока он орёт в войс, из его стикера в Сергея летят красные звуковые волны, а урон
+# снимается равномерно всё время оглушения, а не одним ударом.
+VLAD_STUN = 5.0
+VLAD_DAMAGE = 240.0
+VLAD_WAVE_SPEED = 560.0      # px/с
+VLAD_WAVE_GAP = 62.0         # px между гребнями
+
+# Вихрь «67»: предупреждение, потом активная воронка и взрыв всех, кто остался в круге.
+# Тянет сильнее, чем игрок бегает (270): выйти можно только рывком и блинком вместе.
+VORTEX_WARN = 1.0
+VORTEX_ACTIVE = 2.8
+VORTEX_RADIUS = 340.0
+VORTEX_PULL_EDGE = 290.0     # тяга у края круга, px/с
+VORTEX_PULL_CORE = 360.0     # и у самого центра
+VORTEX_PULL_RAMP = 0.35      # за столько секунд воронка набирает силу
+VORTEX_OUTER = 140.0         # сразу за кругом тяга слабая и гаснет
+VORTEX_OUTER_PULL = 150.0
+
+# Эти атаки разом расставляют всё на поле и дальше идут сами. Пока расставленное летит
+# и взрывается, атака занимает своё место так же, как и обычная (секунды).
+FIELD_ATTACK_SECONDS = {
+    "burgers_rain": 2.4, "lemon_puddles": 1.2, "sky_bombs_frag": 1.8, "cluster_bombs": 2.2,
+    "phosphor_carpet": 2.0, "air_raid_hymn": 4.0, "rocket_warning": 2.6, "tnt_chain": 2.4,
+    "gas_cloud": 2.0, "gas_trail": 2.2, "telegram_cards": 2.0, "vortex_67": VORTEX_WARN + VORTEX_ACTIVE,
+}
+
+
+def attacks_clash(a: str, b: str) -> bool:
+    """Нельзя ли двум атакам идти одновременно."""
+    if a == b:
+        return True
+    if a in MOVING_ATTACKS:
+        return b in MOVING_ATTACKS or b in ANCHORED_ATTACKS
+    if b in MOVING_ATTACKS:
+        return a in ANCHORED_ATTACKS
+    return a in BEAM_ATTACKS and b in BEAM_ATTACKS
+
+
 class BattleScene:
     cursor_mode = "battle"
 
@@ -228,6 +286,7 @@ class BattleScene:
         self.dash_cd = 0.0
         self.dash_dir = pygame.Vector2(0, -1)
         self.blink_cd = 0.0
+        self._blink_hold: float | None = None   # сколько держат кнопку блинка (None — не держат)
         self.shield_timer = 0.0
         self.shield_hp = 0.0
         self.invuln_timer = 0.0
@@ -243,15 +302,17 @@ class BattleScene:
 
         # --- Босс Сергей ---
         self.boss_pos = pygame.Vector2(150.0, -5.0)
-        self.boss_hp = float(BOSS_MAX_HP)           # 4800
-        self.boss_max_hp = float(BOSS_MAX_HP)
+        self.boss_max_hp = float(difficulty_preset(app.settings.get("difficulty", "normal"))["boss_hp"])
+        self.boss_hp = self.boss_max_hp
         self.boss_stem = "areyouserious"            # один из чистых 11 стикеров SERGEY_BODY_STICKERS
         self.boss_idle_stems = ["areyouserious", "nerd", "ohhiunderstanditnow", "shocked", "tryingnottolaugh", "areyouserious"]
         self.boss_stun = 0.0
         self.boss_attack_cd = 2.6
+        self._field_attacks: list[dict] = []   # расставленные на поле атаки: {"id", "left"}
+        self._vortex_blast_t = -10.0           # `time` последнего взрыва вихря по игроку
         self.boss_phase = 1
         self.boss_target_sticker_t = 0.0
-        self.perf: Optional[dict] = None            # текущая непрерывная атака-представление Сергея
+        self.perfs: list[dict] = []                 # идущие сейчас атаки-представления Сергея
         self.last_attacks: list[str] = []           # последние 4 атаки — не повторять подряд
         self.perf_cooldowns: dict[str, float] = {}  # у каждой атаки свой короткий кулдаун, чтобы все 23 выпадали в бою
         self.miss_banners_cd = 0.0
@@ -295,6 +356,11 @@ class BattleScene:
         self._laser_zones: list[dict] = []  # заполняется каждый кадр для отрисовки и тестов {x1,y1,x2,y2,eyes:..., active:bool}
         self._air_raid_running = False
         self._vlad_banner_t = 0.0
+        self._vlad_cd = 0.0
+        self._vlad_active_t = 0.0
+        self._vlad_blast_t = 0.0      # пока > 0, Влад орёт: волны летят в Сергея
+        self._vlad_dmg_left = 0.0
+        self._vlad_dmg_shown = 0.0    # накоплено для всплывающей цифры урона
         self.vlad_called = False
         # Приглашение больше не запускает автоматический приход.
         app.session.vlad_ready_for_battle = False
@@ -304,10 +370,8 @@ class BattleScene:
         self.drop_finale_done = False
         self.drop_vortex_timer = 0.0
         self.drop_rainbow_ring_t = 0.0
-        # Скриптовые атаки по таймингу DEMON'S SHOT (только Фам Суль): позиция песни
-        # прошлого кадра + очередь cue, ждущих свободной перфомансы:
+        # Скриптовые атаки по таймингу DEMON'S SHOT (только Фам Суль): позиция песни прошлого кадра.
         self._song_script_prev: float | None = None
-        self._song_script_pending: list[dict] = []
 
         # ТикТок-вторжения и шот-рулетка:
         self.tiktok_enabled = True  # прежняя настройка выключения больше не применяется
@@ -464,9 +528,20 @@ class BattleScene:
     # Основной апдейт сцены (разделён на слои фризов, как требует ТЗ)
     # ------------------------------------------------------------------
     def update(self, dt: float, inp) -> None:
+        was_alive = self.state != "dead"
+        self._update_state(dt, inp)
+        if was_alive and self.state == "dead":
+            # Смерть приходит посреди кадра, и остаток кадра мог успеть что-то запустить.
+            self._clear_hostile_field()
+        if self.state in ("dead", "victory"):
+            # На экранах смерти и победы эмоций нет: ни долетающих из боя, ни от реплик диалога.
+            self.emote_sys.clear()
+
+    def _update_state(self, dt: float, inp) -> None:
         dt = max(0.0, float(dt))
         self.time += dt
         self.camera.setup_surface(self.app.canvas)
+        self._sync_difficulty()
 
         # Обновление звуковой плавности в сцене боя:
         self.app.sounds.echo_enabled = self.state == "fight" and self.sobriety <= 30 and not self.paused and self.roulette is None and self.tiktok is None
@@ -566,7 +641,7 @@ class BattleScene:
         if inp.scancode_pressed(pygame.KSCAN_V):
             self.trigger_vlad_voice(loud=True)
 
-        # Прямой клик мышью по компаньонке или по плашке Влада:
+        # Прямой клик мышью по компаньонке:
         self._handle_direct_mouse_interactions(inp)
 
         # Слои симуляции боя:
@@ -575,6 +650,9 @@ class BattleScene:
             return
         self._update_companion(dt)
         self._update_boss(dt)
+        if self.state != "fight":
+            return
+        self._update_vlad(dt)
         if self.state != "fight":
             return
         self._update_projectiles(dt)
@@ -629,8 +707,6 @@ class BattleScene:
 
     def _update_bubbles(self, dt: float) -> None:
         self._lemon_sign_t = max(0.0, getattr(self, "_lemon_sign_t", 0.0) - dt)
-        self._vlad_cd = max(0.0, getattr(self, "_vlad_cd", 0.0) - dt)
-        self._vlad_active_t = max(0.0, getattr(self, "_vlad_active_t", 0.0) - dt)
         if self.mode == MODE_FAMSUL:
             self.famsul_drunk = max(0.0, self.famsul_drunk - 0.55 * dt)
         for k in list(self.bubbles.keys()):
@@ -638,7 +714,7 @@ class BattleScene:
             if self.bubbles[k]["life"] <= 0:
                 del self.bubbles[k]
         self._taunt_cd = max(0.0, self._taunt_cd - dt)
-        if self._taunt_cd <= 0.0 and self.boss_stun <= 0 and self.perf is None:
+        if self._taunt_cd <= 0.0 and self.boss_stun <= 0 and "Сергей" not in self.bubbles:
             self._taunt_cd = self.rng.uniform(16.0, 25.0)
             pool = SERGEY_TAUNTS_PHASE3 if self.boss_phase == 3 else (SERGEY_TAUNTS_PHASE2 if self.boss_phase == 2 else SERGEY_TAUNTS_PHASE2)
             txt, em = self.rng.choice(pool)
@@ -760,7 +836,6 @@ class BattleScene:
             self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
 
         # Направление взгляда/стикера димаса:
-        aim_dir = pygame.Vector2(self.mouse_world_pos()[0] - self.player_pos.x, self.mouse_world_pos()[1] - self.player_pos.y)
         face_vec = self._facing_direction()
         if face_vec.length_squared() > 0.5:
             if abs(face_vec.x) > abs(face_vec.y) * 1.15:
@@ -783,17 +858,18 @@ class BattleScene:
             self.shield_hp = 45.0
             self.app.sounds.play_synth("shield", volume=0.9)
 
-        if inp.action_pressed(bindings, "blink") and self.blink_cd <= 0 and self._spend_ability(12):
-            self.blink_cd = 3.6
-            dest_dir = mv.normalize() if moving else (aim_dir.normalize() if aim_dir.length_squared() > 1 else pygame.Vector2(0, -1))
-            self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
-            self.player_pos += dest_dir * 230.0
-            if not self.cheat_noclip:
-                self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
-                self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
-            self.invuln_timer = max(self.invuln_timer, 0.3)
-            self.app.sounds.play_synth("teleport", volume=0.9)
-            self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(120, 240, 255), count=16, speed=210)
+        # Блинк срабатывает на ОТПУСКАНИИ: короткий тап прыгает сразу, а удержание
+        # сначала показывает круг дальности (`_draw_blink_range`).
+        if inp.action_pressed(bindings, "blink"):
+            self._blink_hold = 0.0
+        if self._blink_hold is not None:
+            if inp.action_down(bindings, "blink"):
+                self._blink_hold += dt
+            else:
+                # Без отпускания (ввод сбросился: свернули окно, открыли паузу) прыжка нет.
+                if inp.action_released(bindings, "blink") or inp.action_pressed(bindings, "blink"):
+                    self.try_blink()
+                self._blink_hold = None
 
         if inp.action_pressed(bindings, "ult"):
             self.try_femboy_ult()
@@ -801,6 +877,24 @@ class BattleScene:
         # Мягкое пассивное здоровье за пережитые окна дропов обрабатывается в `_update_music_drops`.
 
     # --- Публичные боевые действия игрока (можно вызывать и клавишами, и из тестов) ---
+    def try_blink(self, target_pos: tuple[float, float] | None = None) -> bool:
+        """Телепорт к курсору; если он дальше `BLINK_RANGE` — на всю дальность в его сторону."""
+        if self.blink_cd > 0 or not self._spend_ability(12):
+            return False
+        self.blink_cd = 3.6
+        step = pygame.Vector2(target_pos or self.mouse_world_pos()) - self.player_pos
+        if step.length() > BLINK_RANGE:
+            step.scale_to_length(BLINK_RANGE)
+        self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
+        self.player_pos += step
+        if not self.cheat_noclip:
+            self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
+            self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
+        self.invuln_timer = max(self.invuln_timer, 0.3)
+        self.app.sounds.play_synth("teleport", volume=0.9)
+        self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(120, 240, 255), count=16, speed=210)
+        return True
+
     def try_shoot_mana(self, target_pos: tuple[float, float] | None = None) -> bool:
         if self.shot_cd > 0:
             return False
@@ -913,10 +1007,11 @@ class BattleScene:
                     self._parry_reflections_left -= 1
 
         # Если в этот момент Сергей занес руку для ближнего удара (melee_smack в стадии удара) — паррируем его!
-        if self.perf and self.perf.get("id") == "melee_smack" and self.perf.get("phase") == "strike" and self.boss_pos.distance_to(self.player_pos) < 210:
-            self.perf["done_missed"] = True
+        smack = self._attack("melee_smack")
+        if smack and smack.get("phase") == "strike" and self.boss_pos.distance_to(self.player_pos) < 210:
+            smack["done_missed"] = True
             self.boss_stun = max(self.boss_stun, 1.3)
-            self.perf = None
+            self._end_attack(smack)
             self._boss_melee_missed(parried_by_parry=True)
         return True
 
@@ -983,33 +1078,26 @@ class BattleScene:
         self.fx.hit_burst(p["x"], p["y"], color=(255, 240, 120), count=10, speed=180)
         return True
 
-    def _hurt_player(self, amount: float, source: str = "", *, tick_invuln: float | None = None) -> bool:
+    def _hurt_player(self, amount: float, source: str = "", *, tick_invuln: float | None = None,
+                     pierce_dodge: bool = False) -> bool:
         """Наносит игроку урон. Игрок в рывке (invuln) или в окне парирования урон не получает.
 
         `tick_invuln` — для постепенного урона (лазеры): вместо стандартных 0.35 с неуязвимости
         после попадания ставит короткий `tick_invuln`, чтобы лучи били честными тиками по DPS,
         а не каждый кадр (раньше щит от луча таял за ~4 кадра: поглощение не давало неуязвимости).
+
+        `pierce_dodge` — удар по площади, от которого рывок и парирование не спасают (щит держит).
         """
         if amount <= 0 or self.state != "fight" or self.cheat_god:
             return False
-        if self.parry_timer > 0:
+        if self.parry_timer > 0 and not pierce_dodge:
             self.parry_count += 1
             self.app.sounds.play_synth("parry_ping", volume=1.0)
             return False
-        if self.invuln_timer > 0:
+        if self.invuln_timer > 0 and not pierce_dodge:
             return False
 
-        dmg = float(amount)
-        # Сложность из настроек:
-        diff = self.app.settings.get("difficulty", "normal")
-        if diff == "story":
-            dmg *= 0.55
-        elif diff == "nightmare":
-            dmg *= 1.5
-        elif diff == "easy":
-            dmg *= 0.78
-        elif diff == "hard":
-            dmg *= 1.22
+        dmg = float(amount) * self._preset()["damage"]
 
         # Пузырь-щит поглощает урон первым:
         if self.shield_timer > 0 and self.shield_hp > 0:
@@ -1195,11 +1283,6 @@ class BattleScene:
     def _handle_direct_mouse_interactions(self, inp) -> None:
         if inp.mouse_pressed(1):
             mx, my = inp.mouse_pos
-            # Клик по плашке Влада вызывает его в войс:
-            if self.vlad_badge_rect.collidepoint(mx, my):
-                self.trigger_vlad_voice(loud=True)
-                inp.pressed_mouse.discard(1)
-                return
             # Клик по кнопке шот-рулетки в HUD (режим Фам Суль):
             if self.mode == MODE_FAMSUL and self.roulette_btn_rect.collidepoint(mx, my):
                 if self.roulette_key_cd <= 0.0:
@@ -1430,6 +1513,52 @@ class BattleScene:
     def _dist_to_arena_edge(self, pos: pygame.Vector2) -> float:
         return ARENA_SAFE_RADIUS - pos.length()
 
+    def _preset(self) -> dict:
+        return difficulty_preset(self.app.settings.get("difficulty", "normal"))
+
+    def _sync_difficulty(self) -> None:
+        """Сложность меняют и посреди боя (пауза → настройки): доля HP Сергея сохраняется."""
+        max_hp = float(self._preset()["boss_hp"])
+        if max_hp != self.boss_max_hp:
+            self.boss_hp *= max_hp / self.boss_max_hp
+            self.boss_max_hp = max_hp
+
+    @property
+    def perf(self) -> dict | None:
+        """Самая ранняя из идущих атак. Присваивание заменяет сразу все."""
+        return self.perfs[0] if self.perfs else None
+
+    @perf.setter
+    def perf(self, value: dict | None) -> None:
+        self.perfs = [] if value is None else [value]
+
+    def _attack(self, *att_ids: str) -> dict | None:
+        """Идущая атака с одним из этих id."""
+        return next((pf for pf in self.perfs if pf["id"] in att_ids), None)
+
+    def _end_attack(self, pf: dict) -> None:
+        self.perfs = [live for live in self.perfs if live is not pf]
+
+    def _drop_finished_attacks(self) -> None:
+        self.perfs = [pf for pf in self.perfs if pf.get("t", 0.0) < pf.get("dur", 1.0)]
+
+    def _hold_beam_sticker(self) -> None:
+        """Пока идут лучи, Сергей держит тот стикер, из которого они бьют."""
+        beam = self._attack(*BEAM_ATTACKS)
+        if beam:
+            self.boss_stem = beam.get("eyes_stem", "nerd")
+
+    def _cast_next_attack(self) -> None:
+        busy = [pf["id"] for pf in self.perfs] + [fa["id"] for fa in self._field_attacks]
+        self.trigger_attack(self._pick_next_attack(exclude=busy))
+        self.boss_attack_cd = ATTACK_GAP
+
+    def _interrupt_boss(self) -> None:
+        """Оглушённый Сергей бросает свои приёмы (скриптовые идут по музыке и остаются)."""
+        self.perfs = [pf for pf in self.perfs if pf.get("scripted")]
+        self._boss_z = 0.0
+        self._beam_tick_t = 0.0
+
     def _update_boss(self, dt: float) -> None:
         # Фаза по HP босса:
         frac = self.boss_hp / self.boss_max_hp
@@ -1442,27 +1571,39 @@ class BattleScene:
             self._spawn_boss_emotes(em, count=12)
             self.app.sounds.play_synth("sonic_boom", volume=0.7)
 
+        # Расставленное на поле летит и взрывается само, оглушён Сергей или нет:
+        for fa in self._field_attacks:
+            fa["left"] -= dt
+        self._field_attacks = [fa for fa in self._field_attacks if fa["left"] > 0.0]
+
         if self.boss_stun > 0:
             self.boss_stun = max(0.0, self.boss_stun - dt)
             if self.boss_stun > 0:
                 # Оглушённый Сергей стоит, плачет и пускает эмоции (и не атакует!):
                 if self.rng.random() < dt * 4.0:
                     self.emote_sys.emit("dizzy" if "dizzy" in self.app.assets.emotes else "headache", self.boss_pos.x, self.boss_pos.y - 160, count=1, world_space=True)
+                # Атаки по скрипту песни идут по музыке и конца оглушения не ждут:
+                self._tick_performance(dt, scripted_only=True)
+                self._drop_finished_attacks()
                 return
 
         # Кулдауны индивидуальных приёмов и последних атак:
         for k in list(self.perf_cooldowns.keys()):
             self.perf_cooldowns[k] = max(0.0, self.perf_cooldowns[k] - dt)
 
-        # Если идёт представление — выполняем его шаги и движение:
-        if self.perf is not None:
+        # Пока идут представления, Сергей их отыгрывает; без них — меняет обычные стикеры:
+        if self.perfs:
             self._tick_performance(dt)
-            if self.perf is not None and self.perf.get("t", 0.0) >= self.perf.get("dur", 1.0):
-                self.perf = None
-            # Пока идёт активное представление, босс не запускает второе одновременно:
-            # но обычное движение вокруг арены продолжается ниже (если представление не двигает его само).
+            self._drop_finished_attacks()
         else:
-            # Ходит по арене и кружится вокруг игрока (не подходит ближе ~270px сам, кроме ближних атак):
+            self.boss_target_sticker_t -= dt
+            if self.boss_target_sticker_t <= 0:
+                self.boss_target_sticker_t = self.rng.uniform(4.0, 7.5)
+                self.boss_stem = self.rng.choice(self.boss_idle_stems)
+
+        # Ходит по арене и кружится вокруг игрока, пока атака не двигает его сама и не привязана
+        # к месту (сам не подходит ближе ~270px, кроме ближних атак):
+        if not any(pf["id"] in MOVING_ATTACKS or pf["id"] in ANCHORED_ATTACKS for pf in self.perfs):
             to_p = self.player_pos - self.boss_pos
             dist = to_p.length()
             to_p_dir = to_p.normalize() if dist > 1 else pygame.Vector2(1, 0)
@@ -1479,28 +1620,16 @@ class BattleScene:
             if move_dir.length_squared() > 0.01:
                 move_dir.normalize_ip()
             self.boss_pos += move_dir * (spd * dt)
-            # Смена обычного стикера раз в несколько секунд, чтобы Сергей оживал разными стикерами:
-            self.boss_target_sticker_t -= dt
-            if self.boss_target_sticker_t <= 0:
-                self.boss_target_sticker_t = self.rng.uniform(4.0, 7.5)
-                self.boss_stem = self.rng.choice(self.boss_idle_stems)
 
         self.boss_pos = clamp_to_arena(self.boss_pos, margin=70.0)
 
-        # Запуск новой атаки по таймеру атак босса:
+        # Мест для атак столько, сколько задаёт сложность: освободилось — сразу начинается новая.
         self.boss_attack_cd -= dt
-        if self.boss_attack_cd <= 0.0 and self.perf is None:
-            self.trigger_attack(self._pick_next_attack())
-            base_cd = self.rng.uniform(2.1, 3.3)
-            if self.boss_phase == 2:
-                base_cd *= 0.86
-            elif self.boss_phase == 3:
-                base_cd *= 0.74
-            if self.mode == MODE_FAMSUL and in_drop(self._song_pos()):
-                base_cd *= 0.72
-            self.boss_attack_cd = base_cd
+        if self.boss_attack_cd <= 0.0 and len(self.perfs) + len(self._field_attacks) < self._preset()["attacks"]:
+            self._cast_next_attack()
 
-    def _pick_next_attack(self) -> str:
+    def _pick_next_attack(self, exclude=()) -> str:
+        """Случайная атака из ротации, совместимая со всеми из `exclude`."""
         # Общие атаки + специфичные для режима:
         pool = [i for i in COMMON_CODEX_IDS]
         if self.mode == MODE_FAMSUL:
@@ -1520,6 +1649,8 @@ class BattleScene:
             # Мутатор фазы 3: эффектные атаки босса чуть чаще под конец боя:
             if self.boss_phase >= 3 and aid in ("phantom_clone", "vortex_67", "boss_landing", "triple_charge"):
                 w *= 1.6
+            if any(attacks_clash(aid, other) for other in exclude):
+                w = 0.0
             weights.append(w)
         # Выбор с весами через random.choices (стабильно и прозрачно):
         return self.rng.choices(pool, weights=weights, k=1)[0]
@@ -1536,7 +1667,7 @@ class BattleScene:
         return [(float(px), float(py)) for (px, py) in pts_w]
 
     def trigger_attack(self, att_id: str) -> bool:
-        """Запускает конкретную атаку Сергея/компаньона по её id кодекса."""
+        """Запускает атаку Сергея/компаньона по id кодекса поверх уже идущих."""
         if att_id not in ALL_CODEX_IDS:
             return False
         # Скриптовые ивенты DEMON'S SHOT никогда не запускаются против Ани:
@@ -1554,6 +1685,7 @@ class BattleScene:
 
         b = self.boss_pos
         p = self.player_pos
+        started: dict | None = None
 
         if att_id == "melee_smack":
             self.boss_stem = "scaryface" if self.rng.random() < 0.5 else "areyouserious"
@@ -1562,7 +1694,7 @@ class BattleScene:
                 dirv.normalize_ip()
             # Приближается рывком к игроку перед ударом (если далеко — подскакивает на 280px, но не в лоб насквозь):
             windup = 0.72
-            self.perf = {
+            started = {
                 "id": "melee_smack", "t": 0.0, "dur": windup + 0.34, "phase": "windup", "windup": windup,
                 "dir": dirv, "hit_done": False, "done_missed": False, "reach": 165.0, "half_cone": 1.2,
             }
@@ -1573,7 +1705,7 @@ class BattleScene:
             self.boss_stem = "lasers"
             eyes = self.eye_world_positions("lasers")
             ang0 = math.atan2(p.y - eyes[0][1], p.x - eyes[0][0])
-            self.perf = {
+            started = {
                 "id": "eye_lasers", "t": 0.0, "dur": 2.25, "phase": "warn", "warn_dur": 0.95,
                 "angle": ang0, "eyes_stem": "lasers", "half_w": 15.0,
                 # Мутатор фаз: наводка в огне чуть живее на фазах 2–3:
@@ -1586,7 +1718,7 @@ class BattleScene:
             self.boss_stem = "lasers2"
             eyes = self.eye_world_positions("lasers2")
             ang0 = math.atan2(p.y - eyes[0][1], p.x - eyes[0][0])
-            self.perf = {
+            started = {
                 "id": "laser_sweep", "t": 0.0, "dur": 3.3, "phase": "warn", "warn_dur": 1.1,
                 "angle": ang0 - 0.65, "sweep_span": 1.55 if self.boss_phase < 3 else 1.85,
                 "eyes_stem": "lasers2", "half_w": 14.0,
@@ -1711,7 +1843,7 @@ class BattleScene:
 
         elif att_id in ("crossfire", "split_fan", "zigzag_fan"):
             self.boss_stem = "nerd" if att_id == "crossfire" else "shocked"
-            self.perf = {"id": att_id, "t": 0.0, "dur": 3.0,
+            started = {"id": att_id, "t": 0.0, "dur": 3.0,
                          "next_burst": 1.0, "bursts_done": 0}
             self.fx.notice("КРЕСТОВОЙ ЗАЛП!" if att_id == "crossfire" else "РАЗОРВАННЫЙ ВЕЕР!",
                            (255, 210, 120), duration=1.0)
@@ -1719,7 +1851,7 @@ class BattleScene:
 
         elif att_id == "shmup_fan":
             self.boss_stem = "shocked"
-            self.perf = {
+            started = {
                 "id": "shmup_fan", "t": 0.0, "dur": 2.4, "next_burst": 0.35, "bursts_done": 0,
                 "bursts_max": 6 if self.boss_phase >= 3 else 5,   # мутатор фазы 3
             }
@@ -1727,7 +1859,7 @@ class BattleScene:
 
         elif att_id == "spiral_mana":
             self.boss_stem = "nerd"
-            self.perf = {
+            started = {
                 "id": "spiral_mana", "t": 0.0, "dur": 3.1, "next_orb": 0.1, "base_angle": 0.0,
                 "arms": 3 if self.boss_phase >= 3 else 2,          # мутатор фазы 3: третья рука спирали
             }
@@ -1739,7 +1871,7 @@ class BattleScene:
                 dirv.normalize_ip()
             if dirv.length_squared() < 1:
                 dirv = pygame.Vector2(0, 1)
-            self.perf = {
+            started = {
                 "id": "charge_dash", "t": 0.0, "dur": 1.95, "phase": "windup", "windup": 0.85,
                 "dir": dirv, "start_pos": pygame.Vector2(b), "hit_done": False, "done_missed": False,
             }
@@ -1747,7 +1879,7 @@ class BattleScene:
 
         elif att_id == "bullet_ring":
             self.boss_stem = "areyouserious"
-            self.perf = {
+            started = {
                 "id": "bullet_ring", "t": 0.0, "dur": 2.3, "rings_done": 0, "next_ring": 0.25,
                 "rings_max": 5 if self.boss_phase >= 3 else 4,     # мутатор фазы 3
             }
@@ -1755,7 +1887,7 @@ class BattleScene:
 
         elif att_id == "flag_barrage":
             self.boss_stem = "withisraelflagsonbg"
-            self.perf = {
+            started = {
                 "id": "flag_barrage", "t": 0.0, "dur": 3.0, "rows_done": 0, "next_row": 0.35,
                 "dir": dirv_to(p, b), "gap_col": 0,
             }
@@ -1764,7 +1896,7 @@ class BattleScene:
         elif att_id == "selfie_flash":
             # Сергей держит в поднятой руке стикер selfiе (`sergey['selfie']` рисуем как карточку в рамке телефона!):
             self.boss_stem = "shocked"
-            self.perf = {
+            started = {
                 "id": "selfie_flash", "t": 0.0, "dur": 2.1, "windup": 1.35, "flashed": False,
                 "radius": 445.0,
             }
@@ -1773,10 +1905,10 @@ class BattleScene:
         elif att_id == "nerd_beam":
             self.boss_stem = "nerd"
             ang0 = math.atan2(p.y - (b.y - 98), p.x - b.x)
-            self.perf = {
+            started = {
                 "id": "nerd_beam", "t": 0.0, "dur": 2.9, "windup": 1.0, "angle": ang0, "half_w": 18.0,
-                # Красная прицельная линия целую секунду ПРЕСЛЕДУЕТ игрока (телеграф),
-                # а сам луч в огне догоняет МЕДЛЕННО (было 0.95 рад/с — убежать было нельзя!):
+                # Целится в игрока, а дальше и прицел (секунду замаха), и луч поворачиваются
+                # медленно, с одной скоростью:
                 "telegraph": "red_tracking",
                 "track_speed": (0.34, 0.44, 0.54)[max(0, min(2, self.boss_phase - 1))],
             }
@@ -1793,7 +1925,7 @@ class BattleScene:
             if fwd.length_squared() > 1:
                 fwd.normalize_ip()
             right_dir = pygame.Vector2(-fwd.y, fwd.x)  # правая сторона относительно взгляда
-            self.perf = {
+            started = {
                 "id": "turn_right_wave", "t": 0.0, "dur": 2.4, "windup": 1.3,
                 "dir": right_dir, "half_len": 520.0, "half_w": 210.0, "triggered": False,
             }
@@ -1802,7 +1934,7 @@ class BattleScene:
         elif att_id == "companion_intercept":
             # Босс активно встаёт грудью перед компаньонкой, перехватывая удар и пуская ответную волну!
             self.boss_stem = "areyouserious"
-            self.perf = {
+            started = {
                 "id": "companion_intercept", "t": 0.0, "dur": 1.35, "did_ring": False, "interpose_done": False,
             }
 
@@ -1811,7 +1943,7 @@ class BattleScene:
             self.boss_stem = "lasers3"
             eyes0 = self.eye_world_positions("lasers3")
             ang0 = math.atan2(p.y - eyes0[0][1], p.x - eyes0[0][0]) if eyes0 else 0.0
-            self.perf = {
+            started = {
                 "id": "triple_charge", "t": 0.0, "dur": 3.4, "phase": "warn", "eyes_stem": "lasers3",
                 "angle": ang0, "angles": [ang0], "cur_eye_idx": [0], "half_w": 15.0,
                 "track_speed": (0.22, 0.28, 0.36)[max(0, min(2, self.boss_phase - 1))],
@@ -1838,7 +1970,7 @@ class BattleScene:
 
         elif att_id == "neuro_orbs":
             self.boss_stem = "nerd"
-            self.perf = {
+            started = {
                 "id": "neuro_orbs", "t": 0.0, "dur": 2.7, "next_orb": 0.15, "spawned": 0,
                 "max_orbs": (8, 10, 12)[max(0, min(2, self.boss_phase - 1))],
                 "homing": (1.05, 1.25, 1.50)[max(0, min(2, self.boss_phase - 1))],
@@ -1848,7 +1980,7 @@ class BattleScene:
 
         elif att_id == "split_orbs":
             self.boss_stem = "shocked"
-            self.perf = {
+            started = {
                 "id": "split_orbs", "t": 0.0, "dur": 2.5, "next_shot": 0.2, "shots": 0,
                 "max_shots": 4 if self.boss_phase >= 3 else 3,
             }
@@ -1857,7 +1989,7 @@ class BattleScene:
         elif att_id == "boss_landing":
             self.boss_stem = "scaryface"
             target = clamp_to_arena(pygame.Vector2(p.x, p.y), margin=95.0)
-            self.perf = {
+            started = {
                 "id": "boss_landing", "t": 0.0, "dur": 1.6, "phase": "takeoff",
                 "target": target, "start_pos": pygame.Vector2(b.x, b.y),
                 "land_r": 175.0 if self.boss_phase >= 3 else 155.0, "landed": False,
@@ -1871,7 +2003,7 @@ class BattleScene:
             dirv = pygame.Vector2(p.x - clone_pos.x, p.y - clone_pos.y)
             dirv = dirv.normalize() if dirv.length_squared() > 1 else pygame.Vector2(1, 0)
             max_dashes = 2 if self.boss_phase >= 2 else 1
-            self.perf = {
+            started = {
                 "id": "phantom_clone", "t": 0.0, "dur": 2.0 + 1.5 * (max_dashes - 1),
                 "stage": "warn", "stage_t": 0.0, "warn_dur": 0.85,
                 "clone_pos": clone_pos, "clone_stem": self.rng.choice(("scaryface", "sybau-shutyourbitchassup")),
@@ -1888,21 +2020,21 @@ class BattleScene:
                 # Мутатор фазы 3: вторая воронка сбоку от игрока.
                 perp = pygame.Vector2(-(p.y - b.y), p.x - b.x)
                 perp = perp.normalize() if perp.length_squared() > 1 else pygame.Vector2(1, 0)
-                centers.append(clamp_to_arena(p + perp * 280.0, margin=110.0))
+                centers.append(clamp_to_arena(p + perp * (VORTEX_RADIUS * 1.8), margin=110.0))
             for c in centers:
                 self.hazards.append({
-                    "kind": "vortex", "x": c.x, "y": c.y, "t": 0.0, "warn_dur": 1.0, "dur": 2.8,
-                    "r": 220.0 if self.boss_phase >= 3 else 190.0, "dmg": 20.0, "exploded": False,
+                    "kind": "vortex", "x": c.x, "y": c.y, "t": 0.0, "warn_dur": VORTEX_WARN, "dur": VORTEX_ACTIVE,
+                    "r": VORTEX_RADIUS, "dmg": 20.0, "exploded": False,
                 })
             self.app.sounds.play_synth("sonic_boom", volume=0.75)
-            self.fx.notice("ВИХРЬ «67»!", (190, 130, 255), duration=1.6, sub="Воронка затягивает — беги наружу!")
+            self.fx.notice("ВИХРЬ «67»!", (190, 130, 255), duration=1.6, sub="Пешком не выйти — рывок и блинк за круг!")
             self.say("Сергей", "67! Окакъ! Вихрем вокруг своего огорода!", ["SOshocked", "evil"], life=3.2)
 
         elif att_id == "famsul_corks":
             # Пробки Пандемониума: отскакивают от края арены до 10 раз (только режим Фам Суль
             # в обычной ротации; вручную из практики/тестов — стреляет сам Сергей).
             self.boss_stem = "tryingnottolaugh"
-            self.perf = {
+            started = {
                 "id": "famsul_corks", "t": 0.0, "dur": 3.1, "next_cork": 0.2, "spawned": 0,
                 "max_corks": 6 if self.boss_phase >= 3 else 5,
             }
@@ -1932,7 +2064,7 @@ class BattleScene:
             self.app.sounds.play_synth("sonic_boom", volume=0.55, cooldown=0.4)
             self.say("Фам Суль" if self.mode == MODE_FAMSUL else "Сергей",
                      "Салют пробок — по дропу! Три штуки и десять отскоков!", ["drunk", "yay"], life=3.0)
-            self.perf = {"id": "cork_salute", "t": 0.0, "dur": 0.8}
+            started = {"id": "cork_salute", "t": 0.0, "dur": 0.8}
 
         elif att_id == "lemonade_flood":
             # СКРИПТ ПЕСНИ (DEMON'S SHOT): ОГРОМНЫЕ лужи лимонада (r=175 против 92 у обычного лимона).
@@ -1949,7 +2081,7 @@ class BattleScene:
             self.app.sounds.play_synth("puddle_splat", volume=0.95)
             self._lemon_sign_t = 5.0
             self.say("Сергей", "Ещё по одному? Лимонадный потоп — трезвость прощай!", ["gross", "drunk"], life=3.4)
-            self.perf = {"id": "lemonade_flood", "t": 0.0, "dur": 0.5}
+            started = {"id": "lemonade_flood", "t": 0.0, "dur": 0.5}
 
         elif att_id == "countdown_slams":
             # Обратный отсчёт перед дропом: ТРИ удара по биту, каждый с честным телеграфом.
@@ -1958,7 +2090,7 @@ class BattleScene:
                            sub="Уходи из отмеченного круга до удара!")
             self.say("Фам Суль", "Три… два… один… ПОШЛИ!", ["yay", "drunk"], life=2.4)
             self.app.sounds.play_synth("warn_beep", volume=0.9)
-            self.perf = {
+            started = {
                 "id": "countdown_slams", "t": 0.0, "dur": 1.9,
                 "next_slam": 0.08, "slams": 0,
                 "base_angle": self.rng.uniform(0.0, math.tau),
@@ -1971,7 +2103,7 @@ class BattleScene:
                            sub="Уходи с линии спиралей — яркие орбы можно парировать [R]!")
             self.say("Сергей", "ФИНАЛЬНЫЙ РЕЙВ! Лови неоновую спираль!", ["evil", "yay"], life=3.0)
             self.app.sounds.play_synth("laser_blue", volume=0.8)
-            self.perf = {
+            started = {
                 "id": "rave_spiral", "t": 0.0, "dur": 3.75,
                 "next_orb": 0.06, "shots": 0, "base_angle": 0.0,
             }
@@ -1989,7 +2121,7 @@ class BattleScene:
         elif att_id == "famsul_heads":
             # Снаряды — вращающиеся головы листа `famsul_head` (`famsul_heads`) — веерами от компаньона и босса!
             origin = self.companion_pos if self.mode == MODE_FAMSUL else self.boss_pos
-            self.perf = {
+            started = {
                 "id": "famsul_heads", "t": 0.0, "dur": 2.8, "next_wave": 0.2, "waves": 0,
             }
             self.app.sounds.play_synth("cork", volume=0.9)
@@ -1998,15 +2130,26 @@ class BattleScene:
             # Шот-рулетка в режиме Фам Суль (если вдруг вызвали в другом режиме вручную — всё равно корректно открывается
             # только в режиме Фам Суль по правилам игры!):
             self.start_roulette(by_player=True)
-            self.perf = None
 
+        if started is not None:
+            # Ротация несовместимые не выбирает; при прямом вызове новая атака заменяет те,
+            # с которыми не уживается, остальные идут дальше.
+            self.perfs = [pf for pf in self.perfs if not attacks_clash(pf["id"], att_id)] + [started]
+        if att_id in FIELD_ATTACK_SECONDS:
+            self._field_attacks = [fa for fa in self._field_attacks if fa["id"] != att_id]
+            self._field_attacks.append({"id": att_id, "left": FIELD_ATTACK_SECONDS[att_id]})
+        self._hold_beam_sticker()
         return True
 
     # ------------------------------------------------------------------
-    def _tick_performance(self, dt: float) -> None:
-        if self.perf is None:
-            return
-        pf = self.perf
+    def _tick_performance(self, dt: float, scripted_only: bool = False) -> None:
+        for pf in list(self.perfs):
+            # Атаку мог снять предыдущий шаг этого же кадра (парирование, смерть игрока).
+            if any(live is pf for live in self.perfs) and (pf.get("scripted") or not scripted_only):
+                self._tick_attack(pf, dt)
+        self._hold_beam_sticker()
+
+    def _tick_attack(self, pf: dict, dt: float) -> None:
         pf["t"] += dt
         pid = pf["id"]
         b, p = self.boss_pos, self.player_pos
@@ -2034,7 +2177,7 @@ class BattleScene:
                         pf["done_missed"] = True
                         self.boss_stun = max(self.boss_stun, 1.5)
                         self.parry_count += 1
-                        self.perf = None
+                        self._end_attack(pf)
                         self._boss_melee_missed(parried_by_parry=True)
                         return
                     elif self.invuln_timer <= 0 and self.dash_timer <= 0:
@@ -2215,17 +2358,13 @@ class BattleScene:
 
         elif pid == "nerd_beam":
             origin_w = (b.x, b.y - 98.0)
-            if pf["t"] < pf.get("windup", 1.0):
-                # Телеграф: красная линия-прицел КАЖДЫЙ кадр преследует игрока —
-                # игрок видит, откуда прилетит луч, и успевает сойти с линии за секунду.
-                pf["angle"] = math.atan2(p.y - origin_w[1], p.x - origin_w[0])
-            else:
-                # Огонь: луч догоняет МЕДЛЕННО (0.34–0.54 рад/с по фазам) — боковой рывок,
-                # блинк и щит теперь реально спасают (раньше 0.95 рад/с + урон каждый кадр!).
-                target_a = math.atan2(p.y - origin_w[1], p.x - origin_w[0])
-                diff = self._ang_diff(target_a, pf["angle"])
-                trk = float(pf.get("track_speed", 0.34))
-                pf["angle"] += max(-trk * dt, min(trk * dt, diff))
+            # Прицел в замахе и сам луч догоняют игрока одинаково медленно (0.34–0.54 рад/с по
+            # фазам): от линии можно уйти, боковой рывок, блинк и щит спасают.
+            target_a = math.atan2(p.y - origin_w[1], p.x - origin_w[0])
+            diff = self._ang_diff(target_a, pf["angle"])
+            trk = float(pf.get("track_speed", 0.34))
+            pf["angle"] += max(-trk * dt, min(trk * dt, diff))
+            if pf["t"] >= pf.get("windup", 1.0):
                 self._damage_player_with_beams([origin_w], [pf["angle"]], pf["half_w"], dps=34.0, dt=dt, snd="laser_blue")
             self.fx.sparks.append(_make_spark(b.x + math.cos(pf["angle"]) * 30, origin_w[1] + math.sin(pf["angle"]) * 30, 0, 0, 0.2, (205, 130, 255), 8))
 
@@ -2563,7 +2702,7 @@ class BattleScene:
     # Снаряды (включая отражённые `reflected=True` и вращающиеся головы Фам Суль)
     # ------------------------------------------------------------------
     def _spawn_enemy_proj(self, kind: str, x: float, y: float, vx: float, vy: float, r: float = 12.0, dmg: float = 12.0, life: float = 4.0, from_famsul: bool = False, orb_color=None) -> dict:
-        spd_mult = {"story": 0.72, "easy": 0.88, "normal": 1.0, "hard": 1.18, "nightmare": 1.32}.get(self.app.settings.get("difficulty", "normal"), 1.0)
+        spd_mult = self._preset()["projectile_speed"]
         p = {
             "kind": kind, "from_player": False, "reflected": False,
             "x": float(x), "y": float(y), "vx": vx * spd_mult, "vy": vy * spd_mult,
@@ -2572,6 +2711,25 @@ class BattleScene:
         }
         self.projectiles.append(p)
         return p
+
+    def _aim_cork_near_player(self, pr: dict, nx: float, ny: float) -> None:
+        """Рикошет пробки летит не куда попало, а рядом с игроком: видно, откуда уворачиваться,
+        а если не заметил — прилетит. (`nx`, `ny`) — внешняя нормаль края арены в точке удара."""
+        to_x = self.player_pos.x - pr["x"]
+        to_y = self.player_pos.y - 28.0 - pr["y"]
+        dist = math.hypot(to_x, to_y)
+        if dist < CORK_AIM_MIN_DIST:
+            return
+        miss = self.rng.uniform(-1.0, 1.0) * (pr["r"] + PLAYER_RADIUS) * CORK_AIM_SPREAD
+        want = math.atan2(to_y + to_x / dist * miss, to_x - to_y / dist * miss)
+        speed = math.hypot(pr["vx"], pr["vy"])
+        angle = math.atan2(pr["vy"], pr["vx"])
+        angle += max(-CORK_MAX_TURN, min(CORK_MAX_TURN, self._ang_diff(want, angle)))
+        vx, vy = math.cos(angle) * speed, math.sin(angle) * speed
+        outward = vx * nx + vy * ny
+        if outward > 0:   # игрок у самого края: не даём пробке уйти обратно в стену
+            vx, vy = vx - 2 * outward * nx, vy - 2 * outward * ny
+        pr["vx"], pr["vy"] = vx, vy
 
     def _update_projectiles(self, dt: float) -> None:
         """Координаты снаряда (`x`, `y`) — это точка, в которой его рисуют.
@@ -2607,7 +2765,8 @@ class BattleScene:
                 if pr.get("kind") == "split_orb" and not pr.get("split_done") and pr["age"] >= pr.get("split_at", 1.05):
                     pr["split_done"] = True
                     base_a = math.atan2(pr["vy"], pr["vx"])
-                    spd = math.hypot(pr["vx"], pr["vy"]) or 250.0
+                    # `_spawn_enemy_proj` снова умножит на скорость сложности — делим обратно.
+                    spd = (math.hypot(pr["vx"], pr["vy"]) or 250.0) / self._preset()["projectile_speed"]
                     for off in (-0.38, 0.0, 0.38):
                         ca = base_a + off
                         child = self._spawn_enemy_proj("orb", pr["x"], pr["y"], math.cos(ca) * spd, math.sin(ca) * spd,
@@ -2633,6 +2792,7 @@ class BattleScene:
                         pr["vx"] -= 2 * vn * nx_
                         pr["vy"] -= 2 * vn * ny_
                     pr["bounces_left"] -= 1
+                    self._aim_cork_near_player(pr, nx_, ny_)
                     if pr.get("giant"):
                         self.fx.hit_burst(pr["x"], pr["y"], color=(246, 210, 130), count=18, speed=240)
                         self.app.sounds.play_synth("cork", volume=0.85, cooldown=0.08)
@@ -2704,6 +2864,22 @@ class BattleScene:
     # ------------------------------------------------------------------
     # Наземные опасности: лужи лимона, бургеры, бомбы, кассеты, фосфор, TNT, ракеты, помидоры, огонь
     # ------------------------------------------------------------------
+    def _pull_into_vortex(self, hz: dict, dt: float) -> None:
+        """Тяга воронки «67». Сам рывок проходит сквозь неё, шаг — нет."""
+        if self.dash_timer > 0:
+            return
+        dx, dy = hz["x"] - self.player_pos.x, hz["y"] - self.player_pos.y
+        dist = math.hypot(dx, dy)
+        r = float(hz["r"])
+        if dist <= r:
+            speed = VORTEX_PULL_EDGE + (VORTEX_PULL_CORE - VORTEX_PULL_EDGE) * (1.0 - dist / r)
+        else:
+            speed = VORTEX_OUTER_PULL * max(0.0, 1.0 - (dist - r) / VORTEX_OUTER)
+        step = min(speed * min(1.0, hz["t"] / VORTEX_PULL_RAMP) * dt, dist - 20.0)
+        if step > 0:
+            self.player_pos.x += dx / dist * step
+            self.player_pos.y += dy / dist * step
+
     def _update_hazards(self, dt: float) -> None:
         new_spawned: list[dict] = []
         keep: list[dict] = []
@@ -2904,31 +3080,24 @@ class BattleScene:
 
             elif k == "vortex":
                 hz["t"] += dt
-                if hz["t"] < hz["warn_dur"]:
-                    keep.append(hz)
-                elif hz["t"] < hz["warn_dur"] + hz["dur"]:
-                    # Активная воронка затягивает игрока к центру (рывок наружу пересиливает):
-                    dxv, dyv = hz["x"] - self.player_pos.x, hz["y"] - self.player_pos.y
-                    dist_v = math.hypot(dxv, dyv)
-                    reach_v = hz["r"] + 260.0
-                    if 24.0 < dist_v < reach_v:
-                        strength = 55.0 + 210.0 * (1.0 - dist_v / reach_v)
-                        move_v = min(strength * dt, dist_v - 20.0)
-                        if move_v > 0:
-                            self.player_pos.x += dxv / dist_v * move_v
-                            self.player_pos.y += dyv / dist_v * move_v
-                    if self.rng.random() < dt * 24.0:
+                if hz["t"] < hz["warn_dur"] + hz["dur"]:
+                    self._pull_into_vortex(hz, dt)
+                    if hz["t"] >= hz["warn_dur"] and self.rng.random() < dt * 24.0:
                         a_s = self.rng.uniform(0, math.tau)
                         rr_s = self.rng.uniform(30.0, hz["r"])
-                        self.fx.sparks.append(_make_spark(hz["x"] + math.cos(a_s) * rr_s, hz["y"] - 20 + math.sin(a_s) * rr_s * 0.5,
+                        self.fx.sparks.append(_make_spark(hz["x"] + math.cos(a_s) * rr_s, hz["y"] - 20 + math.sin(a_s) * rr_s,
                                                           -math.sin(a_s) * 120, -40, 0.4, (190, 130, 255), 4))
                     keep.append(hz)
                 elif not hz.get("exploded"):
                     hz["exploded"] = True
                     self.app.sounds.play_synth("expl_tnt", volume=0.9, cooldown=0.08)
                     self.fx.explosion(hz["x"], hz["y"], "phosphor", scale=0.9)
-                    if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
-                        self._hurt_player(hz.get("dmg", 20.0), source="vortex_67")
+                    inside = math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]
+                    # Рывок сквозь взрыв тут не спасает — только выбраться за круг. Два вихря
+                    # фазы 3 взрываются разом, и на их пересечении это всё равно один удар.
+                    if inside and self.time - self._vortex_blast_t > 0.2:
+                        self._vortex_blast_t = self.time
+                        self._hurt_player(hz.get("dmg", 20.0), source="vortex_67", pierce_dodge=True)
                     self._damage_props_at(hz["x"], hz["y"], hz["r"] * 0.7, 40.0)
 
             elif k == "rocket":
@@ -2962,17 +3131,20 @@ class BattleScene:
     # ------------------------------------------------------------------
     # Урон Сергею и победа
     # ------------------------------------------------------------------
-    def damage_boss(self, amount: float, reflected: bool = False, source: str = "player", crit: bool = False, is_intercept: bool = False) -> float:
+    def damage_boss(self, amount: float, reflected: bool = False, source: str = "player", crit: bool = False,
+                    is_intercept: bool = False, quiet: bool = False) -> float:
+        """Урон Сергею. `quiet` — без цифры, звука и эмоций: для урона, размазанного по кадрам."""
         if amount <= 0 or self.state not in ("fight", "retry"):
             return 0.0
         dmg = max(0.0, float(amount))
         self.boss_hp = max(0.0, self.boss_hp - dmg)
         self.app.profile.add_stat("damage_dealt", dmg, save=False)
-        col = (110, 255, 190) if is_intercept else ((255, 220, 110) if reflected or crit else (255, 248, 255))
-        self.fx.damage_text(self.boss_pos.x + self.rng.uniform(-12, 12), self.boss_pos.y - 150, f"-{int(round(dmg))}", col, crit=crit or reflected or dmg >= 40)
-        if not is_intercept:
-            self.app.sounds.play_synth("hit_crit" if (crit or reflected) else "hit_mana", volume=0.7, cooldown=0.07)
-        self._spawn_boss_emotes(["shocked"] if dmg < 45 else ["VERYangry", "shocked"], count=3)
+        if not quiet:
+            col = (110, 255, 190) if is_intercept else ((255, 220, 110) if reflected or crit else (255, 248, 255))
+            self.fx.damage_text(self.boss_pos.x + self.rng.uniform(-12, 12), self.boss_pos.y - 150, f"-{int(round(dmg))}", col, crit=crit or reflected or dmg >= 40)
+            if not is_intercept:
+                self.app.sounds.play_synth("hit_crit" if (crit or reflected) else "hit_mana", volume=0.7, cooldown=0.07)
+            self._spawn_boss_emotes(["shocked"] if dmg < 45 else ["VERYangry", "shocked"], count=3)
         if self.boss_hp <= 0.0 and self.state == "fight":
             self._enter_victory(reflected=reflected, by_femboy=self.femboy_timer > 0)
         return dmg
@@ -2989,46 +3161,33 @@ class BattleScene:
         """Скриптовые атаки по таймингу DEMON'S SHOT (`SONG_SCRIPT_CUES`, только Фам Суль).
 
         Cue срабатывает в момент пересечения его секунды позицией песни — включая
-        переход через границу лупа (255.28 → 0). Если Сергей в этот момент занят
-        другой перфомансой/открыта рулетка/видео — атака ждёт в очереди до 6 секунд
-        и запускается при первой свободной возможности (пропущенный cue не спамит залп).
+        переход через границу лупа (255.28 → 0) — сразу, поверх уже идущих атак.
+        Во время паузы, рулетки и видео музыка стоит, поэтому cue не теряются.
         Старт боя с середины трека (практика) НЕ догоняет уже пройденные cue:
         предыдущая позиция инициализируется текущим кадром.
         """
-        if self.mode != MODE_FAMSUL:
+        if self.mode != MODE_FAMSUL or self.state != "fight":
             return
         pos = self._song_pos()
-        if self._song_script_prev is None:
-            self._song_script_prev = pos
-            return
-        prev = self._song_script_prev
-        self._song_script_prev = pos
-        if pos == prev:
+        prev, self._song_script_prev = self._song_script_prev, pos
+        if prev is None or pos == prev:
             return
         wrapped = pos < prev
-        for cue in SONG_SCRIPT_CUES:
-            ct = float(cue["t"])
-            hit = (ct > prev or ct <= pos) if wrapped else (prev < ct <= pos)
-            if hit:
-                self._song_script_pending.append(
-                    {"cue": cue, "deadline": self.battle_time + 6.0})
-        # Запускаем ожидающие cue, как только сцена свободна:
-        if self._song_script_pending and self.perf is None and self.tiktok is None \
-                and self.roulette is None and not self.paused and self.state == "fight":
-            ready, self._song_script_pending = self._song_script_pending, []
-            for item in ready:
-                cue = item["cue"]
-                self.fx.notice(cue["label"], (255, 190, 90), duration=2.2,
-                               sub="Атака по скрипту песни — DEMON'S SHOT!")
-                self.trigger_attack(cue["attack"])
-                # Скриптовый залп не должен тут же дублироваться случайной ротацией:
-                self.boss_attack_cd = max(self.boss_attack_cd, 1.4)
-                break   # остальные перенесём на следующие свободные кадры (по одной за раз)
-            self._song_script_pending = ready[1:] + self._song_script_pending
-        # Просроченные ожидания молча отбрасываем:
-        if self._song_script_pending:
-            self._song_script_pending = [p for p in self._song_script_pending
-                                         if self.battle_time <= p["deadline"]]
+        crossed = [cue for cue in SONG_SCRIPT_CUES
+                   if ((cue["t"] > prev or cue["t"] <= pos) if wrapped else prev < cue["t"] <= pos)]
+        if not crossed:
+            return
+        # Отметки стоят не ближе двух секунд, так что за кадр проходит одна. Если пропущено
+        # несколько (подвисло окно), залпом они не прилетают — играет только самая свежая.
+        cue = min(crossed, key=lambda c: (pos - c["t"]) % DEMONS_DURATION)
+        self.fx.notice(cue["label"], (255, 190, 90), duration=2.2,
+                       sub="Атака по скрипту песни — DEMON'S SHOT!")
+        self.trigger_attack(cue["attack"])
+        scripted = self._attack(cue["attack"])
+        if scripted:
+            scripted["scripted"] = True
+        # Случайный залп не должен начинаться в тот же миг:
+        self.boss_attack_cd = max(self.boss_attack_cd, 1.4)
 
     def _update_music_drops(self, dt: float) -> None:
         """Дропы «DEMON'S-SHOT» по времени `music.song_time % 255.28` и окнам `DROP_WINDOWS`.
@@ -3090,8 +3249,8 @@ class BattleScene:
 
     def _laser_world_info(self) -> dict | None:
         """Активная лазерная атака в координатах мира — с точными точками глаз стикера."""
-        pf = self.perf
-        if not pf or pf.get("id") not in ("eye_lasers", "laser_sweep", "triple_charge"):
+        pf = self._attack(*EYE_BEAM_ATTACKS)
+        if not pf:
             return None
         stem = pf.get("eyes_stem", "lasers")
         return {
@@ -3151,6 +3310,7 @@ class BattleScene:
                 self.famsul_overflow_count += 1
                 self.app.profile.add_stat("famsul_drunk_out", 1, save=True)
                 self.boss_stun = max(self.boss_stun, stun + 1.2)
+                self._interrupt_boss()
                 summary["sergey_dmg"] += self.damage_boss(dmg, crit=True, source="famsul_overflow")
                 self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 50, "phosphor", scale=1.4)
                 self.fx.shake(16, 0.45)
@@ -3235,21 +3395,43 @@ class BattleScene:
         self._vlad_cd = 28.0
         self._vlad_active_t = 8.0
         self._vlad_banner_t = 5.0
+        self._vlad_blast_t = VLAD_STUN
+        self._vlad_dmg_left = VLAD_DAMAGE if deal_damage else 0.0
+        self._vlad_dmg_shown = 0.0
         self._vlad_arrived = True
         manifest = load_video_manifest()
         v_entry = manifest.get("vlad_z") or {}
         if v_entry.get("audio"):
-            self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=5000)
-        # Влад с разбегу даёт боссу звуковой фейл-вжух в наушник:
+            self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=6000)
+        # Влад орёт Сергею в наушник: тот оглушён, а урон идёт по чуть-чуть в `_update_vlad`.
         if deal_damage:
-            self.boss_stun = max(self.boss_stun, 1.4)
-            if self.boss_hp > 0:
-                self.damage_boss(120.0, crit=True, source="vlad")
-        self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (120, 235, 255), 10))
+            self.boss_stun = max(self.boss_stun, VLAD_STUN)
+            self._interrupt_boss()
+        self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (255, 66, 80), 10))
         self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
         self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
-        self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=16, world_space=True)
+        self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=6, world_space=True)
         return True
+
+    def _update_vlad(self, dt: float) -> None:
+        self._vlad_cd = max(0.0, self._vlad_cd - dt)
+        self._vlad_active_t = max(0.0, self._vlad_active_t - dt)
+        if self._vlad_blast_t <= 0.0:
+            return
+        step = min(dt, self._vlad_blast_t)
+        self._vlad_blast_t -= step
+        if self._vlad_dmg_left <= 0.0:
+            return
+        portion = self._vlad_dmg_left if self._vlad_blast_t <= 1e-9 else min(self._vlad_dmg_left, VLAD_DAMAGE / VLAD_STUN * step)
+        self._vlad_dmg_left -= portion
+        self._vlad_dmg_shown += portion
+        self.damage_boss(portion, source="vlad", quiet=True)
+        # Цифра и стук удара — раз в полсекунды, а не каждый кадр:
+        if self._vlad_dmg_shown >= VLAD_DAMAGE / 10.0 - 1e-6 or self._vlad_dmg_left <= 0.0:
+            self.fx.damage_text(self.boss_pos.x + self.rng.uniform(-26, 26), self.boss_pos.y - 150,
+                                f"-{int(round(self._vlad_dmg_shown))}", (255, 96, 104), crit=False)
+            self.app.sounds.play_synth("hit_mana", volume=0.45, cooldown=0.07)
+            self._vlad_dmg_shown = 0.0
 
     # ------------------------------------------------------------------
     # СМЕРТЬ, VHS, разочарованный Сергей и возвращение Re:Zero (по `death_timing.py`)
@@ -3270,13 +3452,12 @@ class BattleScene:
         self.death_t = 0.0
         self._death_quote = None
         self.paused = False
-        self.perf = None
-        self.anya_rush = None
+        self._clear_hostile_field()
         self.death_variant = self.rng.randrange(3)
         self._vhs_started = False
         self._disapp_started = False
-        self._death_emote_t = 0.0
         self._death_hush = True
+        self._vlad_active_t = self._vlad_blast_t = self._vlad_dmg_left = 0.0
 
         # Закрываем все мини-игры/видео и глушим посторонние каналы — смерть идёт чисто по фазам:
         if self.roulette is not None:
@@ -3290,11 +3471,8 @@ class BattleScene:
         self.app.sounds.stop_synth_on(4)
         self.app.sounds.stop_synth_on(6)
         self.app.sounds.stop_video_audio()
-        self.app.sounds.stop_air_raid_hymn()
         self.app.sounds.stop_rezero()
         self.app.sounds.stop_synth_on(4)
-        self._air_raid_running = False
-        self.planes.clear()
         self.app.music.pause()
 
         # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
@@ -3306,9 +3484,26 @@ class BattleScene:
         self.app.sounds.play_death_hit(self.death_variant)
 
         self.fx.shake(18, 0.4)
-        self.emote_sys.emit(["dead", "cry", "skull", "red-tired-eyes"], self.player_pos.x, self.player_pos.y - 30,
-                           count=16, spread_x=26, speed=180, up_bias=-160, life=2.4, world_space=True)
+        self.emote_sys.clear()
         self._make_death_buttons()
+
+    def _clear_hostile_field(self) -> None:
+        """Убирает с поляны все атаки и снаряды: на экране смерти не должно остаться ничего."""
+        self.perf = None
+        self._field_attacks.clear()
+        self.anya_rush = None
+        self.projectiles.clear()
+        self.hazards.clear()
+        self.planes.clear()
+        self._air_raid_running = False
+        self.app.sounds.stop_air_raid_hymn()
+        for effects in (self.fx.explosion_sprites, self.fx.sparks, self.fx.waves, self.fx.rings,
+                        self.fx.tracers, self.fx.floating_texts, self.fx.dmg_nums, self.fx.craters):
+            effects.clear()                      # воронки тоже: издалека они читаются как атаки
+        self._boss_z = 0.0
+        self._lemon_sign_t = 0.0
+        self._blink_hold = None
+        self.blind_flash = 0.0
 
     def _update_death(self, dt: float, inp) -> None:
         if self._death_hush:
@@ -3339,12 +3534,7 @@ class BattleScene:
                 self.app.sounds.play_disappointed(self.disapp_key)
                 self.boss_stem = "areyouserious"
                 self.boss_pos.update(self.player_pos.x + 145.0, self.player_pos.y)
-                self.say("Сергей", self.rng_disappointed_quote(), ["judging", "tireed"], life=9.0)
-            self._death_emote_t -= dt
-            if self._death_emote_t <= 0.0:
-                self._death_emote_t = 0.65
-                self.emote_sys.emit(["judging", "tireed", "laughing"], self.boss_pos.x, self.boss_pos.y - 165,
-                                   count=3, spread_x=20, speed=90, up_bias=-80, life=2.0, world_space=True)
+                self.say("Сергей", self.rng_disappointed_quote(), life=9.0)
 
         # Управление: кнопки видны и кликабельны с фазы разочарования (3.5с+), но публичный `press_retry()` работает всегда:
         handle_buttons(self._death_buttons, self.app)
@@ -3399,9 +3589,10 @@ class BattleScene:
         self.boss_phase = 1
         self.boss_stun = 0.0
         self.perf = None
-        # Скрипт песни на новую жизнь: очередь пустая, позицию переинициализирует следующий кадр
+        self._field_attacks.clear()
+        self._blink_hold = None
+        # Скрипт песни на новую жизнь: позицию переинициализирует следующий кадр
         # (песня при этом продолжается — уже пройденные cue игрок не получит залпом в лицо):
-        self._song_script_pending = []
         self._song_script_prev = None
         self.boss_attack_cd = 3.0
         self.boss_stem = "areyouserious"
@@ -3532,8 +3723,7 @@ class BattleScene:
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
         self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 60, "frag", scale=1.8)
         self.app.sounds.play_synth("achievement", volume=1.0)
-        self.emote_sys.emit_burst(["yay", "wink", "laughing", "eyes-hearts", "rizz"], self.boss_pos.x, self.boss_pos.y - 90,
-                                 count=36, radius_speed=360, life=2.6, scale=1.15, screen=False)
+        self.emote_sys.clear()
 
         self._win_buttons = [
             Button((150, 610, 370, 56), "Выбрать концовку истории!", self._open_endings_from_win, style="primary", font_size=21, button_id="win_endings"),
@@ -3561,9 +3751,6 @@ class BattleScene:
     def _update_victory(self, dt: float, inp) -> None:
         self.victory_t += dt
         self.app.music.update(dt)
-        if int(self.victory_t * 1.5) != int((self.victory_t - dt) * 1.5):
-            self.emote_sys.emit(["yay", "wink", "laughing"], self.player_pos.x, self.player_pos.y - 75,
-                               count=5, spread_x=34, speed=170, up_bias=-150, world_space=True)
         if getattr(self, "dialogue", None) is not None and self.dialogue.active:
             self.dialogue.update(dt, inp)
             return
@@ -3589,7 +3776,7 @@ class BattleScene:
         draw_text(surf, fit_font_v(fm, f"Димас ботяра одержал верх в режиме {('«Сергей + Аня»' if self.mode == MODE_ANYA else '«Сергей + Фам Суль»')}!", 22, panel.w - 60, bold=True),
                   f"Димас ботяра победил — отличный файт!", (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
 
-        diff_txt = "ХАРДКОР «лох пузатый»" if self.app.settings.get("difficulty", "normal") == "hard" else "Обычная"
+        diff_txt = DIFFICULTY_LABELS.get(self.app.settings.get("difficulty", "normal"), "Честный «67»")
         stats_cards = [
             ("Время боя", format_clock_battle(self.battle_time), (255, 222, 128)),
             ("Получено урона", f"{int(round(self.damage_taken))}", (255, 146, 162)),
@@ -3672,6 +3859,7 @@ class BattleScene:
 
         # Кратеры от взрывов на траве:
         self.fx.draw_ground_fx(surf, cam)
+        self._draw_blink_range(surf)
 
         # Радужное кольцо на земле вокруг димаса во время дропа Фам Суль:
         if self.mode == MODE_FAMSUL and in_drop(self._song_pos()) and self.state == "fight":
@@ -3694,6 +3882,9 @@ class BattleScene:
 
         # 7. Наземные активные бомбы/бочки TNT/фосфор/огонь в воздухе/на земле:
         self._draw_hazard_bodies(surf)
+
+        # Звуковые волны Влада летят над актёрами прямо в Сергея:
+        self._draw_vlad_waves(surf)
 
         # 8. Эффекты и вспышки от FXManager:
         self.fx.draw_world(surf, cam, self.app.fonts)
@@ -4031,29 +4222,12 @@ class BattleScene:
 
             elif k == "vortex":
                 if not hz.get("exploded"):
-                    sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
-                    rr = int(hz["r"])
-                    active = hz["t"] >= hz["warn_dur"]
-                    if not active:
-                        prg = max(0.0, min(1.0, hz["t"] / max(0.1, hz["warn_dur"])))
-                        draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.6), (150, 70, 210), border=(220, 160, 255), bw=3)
-                        inner = int(rr * prg)
-                        if inner > 4:
-                            pygame.draw.ellipse(surf, (220, 170, 255), (sx - inner, sy - int(inner * 0.6), inner * 2, max(2, int(inner * 1.2))), width=2)
-                    else:
-                        # Вращающиеся спирали воронки «67»:
-                        for ring_i, ring_r in enumerate((rr, int(rr * 0.66), int(rr * 0.35))):
-                            base_a = self.time * (3.2 + ring_i * 0.7) + ring_i * 1.3
-                            for seg in range(3):
-                                a_start = base_a + seg * 2.094
-                                pygame.draw.arc(surf, (190, 130, 255) if ring_i % 2 == 0 else (255, 220, 90),
-                                                (sx - ring_r, sy - int(ring_r * 0.6), ring_r * 2, int(ring_r * 1.2)),
-                                                a_start, a_start + 1.15, 6)
-                        draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
+                    self._draw_vortex(surf, hz)
 
         # Коридор тарана Сергея (`charge_dash` windup):
-        if self.perf and self.perf.get("id") == "charge_dash" and self.perf.get("phase") == "windup":
-            d = self.perf["dir"]
+        pf = self._attack("charge_dash")
+        if pf and pf.get("phase") == "windup":
+            d = pf["dir"]
             b = self.boss_pos
             c0 = cam.world_to_screen_xy(b.x, b.y - 30)
             c1 = cam.world_to_screen_xy(b.x + d.x * 520, b.y - 30 + d.y * 520)
@@ -4061,8 +4235,8 @@ class BattleScene:
             pygame.draw.line(surf, (255, 195, 150), c0, c1, 4)
 
         # Точка приземления Сергея (`boss_landing`): тень растёт к моменту удара:
-        if self.perf and self.perf.get("id") == "boss_landing" and not self.perf.get("landed"):
-            pf = self.perf
+        pf = self._attack("boss_landing")
+        if pf and not pf.get("landed"):
             tgt = pf["target"]
             sx, sy = cam.world_to_screen_xy(tgt.x, tgt.y)
             rr = int(pf["land_r"])
@@ -4076,8 +4250,8 @@ class BattleScene:
             draw_text(surf, self.app.fonts.current(13, bold=True), "СЕРГЕЙ САДИТСЯ!", (sx, sy - rr - 14), (255, 140, 120), anchor="center", outline=2)
 
         # Коридор тарана фантома (`phantom_clone`, розовая полоса от двойника):
-        if self.perf and self.perf.get("id") == "phantom_clone" and self.perf.get("stage") == "warn":
-            pf = self.perf
+        pf = self._attack("phantom_clone")
+        if pf and pf.get("stage") == "warn":
             cp = pf["clone_pos"]
             d = pf["dir"]
             c0 = cam.world_to_screen_xy(cp.x, cp.y - 30)
@@ -4086,15 +4260,16 @@ class BattleScene:
             pygame.draw.line(surf, (255, 210, 245), c0, c1, 4)
 
         # Красный сектор размаха ближнего удара (`melee_smack`):
-        if self.perf and self.perf.get("id") == "melee_smack" and self.perf.get("phase") == "windup":
+        pf = self._attack("melee_smack")
+        if pf and pf.get("phase") == "windup":
             b = self.boss_pos
-            d = self.perf["dir"]
+            d = pf["dir"]
             base_a = math.atan2(d.y, d.x)
-            reach = self.perf["reach"]
+            reach = pf["reach"]
             bx, by = cam.world_to_screen_xy(b.x, b.y - 28)
             pts = [(bx, by)]
             for i in range(13):
-                a = base_a - self.perf["half_cone"] + 2 * self.perf["half_cone"] * i / 12.0
+                a = base_a - pf["half_cone"] + 2 * pf["half_cone"] * i / 12.0
                 px, py = cam.world_to_screen_xy(b.x + math.cos(a) * reach, b.y - 28 + math.sin(a) * reach)
                 pts.append((px, py))
             if len(pts) > 3:
@@ -4105,8 +4280,8 @@ class BattleScene:
                 pygame.draw.lines(surf, (255, 130, 130), False, pts[1:], width=3)
 
         # Коридор волны `turn_right_wave`:
-        if self.perf and self.perf.get("id") == "turn_right_wave":
-            pf = self.perf
+        pf = self._attack("turn_right_wave")
+        if pf:
             d = pf["dir"]
             b = self.boss_pos
             c0 = b + d * 60.0
@@ -4120,8 +4295,8 @@ class BattleScene:
             pygame.draw.line(surf, (255, 230, 250), a0, a1, 4)
 
         # Радиус селфи со вспышкой (`selfie_flash`):
-        if self.perf and self.perf.get("id") == "selfie_flash":
-            pf = self.perf
+        pf = self._attack("selfie_flash")
+        if pf:
             sx, sy = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y - 50)
             r = pf["radius"]
             glow = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
@@ -4130,6 +4305,52 @@ class BattleScene:
             pygame.draw.circle(surf, (155, 235, 255), (sx, sy), r, width=3)
 
     # ------------------------------------------------------------------
+    def _draw_blink_range(self, surf: pygame.Surface) -> None:
+        """Зелёный круг дальности блинка, пока кнопку держат дольше `BLINK_RING_DELAY`."""
+        if self._blink_hold is None or self._blink_hold < BLINK_RING_DELAY or self.state != "fight":
+            return
+        k = min(1.0, (self._blink_hold - BLINK_RING_DELAY) / 0.25)
+        ease = 1.0 - (1.0 - k) ** 3
+        r = int(round(BLINK_RANGE * (0.88 + 0.12 * ease) * self.camera.zoom))
+        # Свой слой с альфой в каждом пикселе: за кругом он прозрачный, а не чёрный.
+        ring = pygame.Surface((r * 2 + 8, r * 2 + 8), pygame.SRCALPHA)
+        c = (r + 4, r + 4)
+        pygame.draw.circle(ring, (70, 235, 115, int(55 * ease)), c, r)
+        pygame.draw.circle(ring, (130, 255, 160, int(235 * ease)), c, r, width=3)
+        sx, sy = self.camera.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+        surf.blit(ring, (sx - c[0], sy - c[1]))
+
+    def _draw_vortex(self, surf: pygame.Surface, hz: dict) -> None:
+        """Воронка «67»: настоящий круг зоны взрыва и полоски, втягивающиеся в центр."""
+        sx, sy = self.camera.world_to_screen_xy(hz["x"], hz["y"])
+        rr = int(hz["r"] * self.camera.zoom)
+        active = hz["t"] >= hz["warn_dur"]
+        disc = pygame.Surface((rr * 2 + 8, rr * 2 + 8), pygame.SRCALPHA)
+        c = pygame.Vector2(rr + 4, rr + 4)
+        pygame.draw.circle(disc, (130, 60, 200, 80 if active else 55), c, rr)
+        pygame.draw.circle(disc, (220, 160, 255, 235), c, rr, width=4)
+        for i in range(22):
+            u = (self.time * 0.8 + i * 0.137) % 1.0
+            a = i * math.tau / 22 + u * 1.8
+            d = rr * (1.0 - u)
+            pygame.draw.line(disc, (225, 190, 255, int(60 + 170 * u)), c + pygame.Vector2(math.cos(a), math.sin(a)) * d,
+                             c + pygame.Vector2(math.cos(a + 0.12), math.sin(a + 0.12)) * max(0.0, d - 26), width=3)
+        if active:
+            # Вращающиеся спирали воронки «67»:
+            for ring_i, ring_r in enumerate((rr - 10, int(rr * 0.66), int(rr * 0.35))):
+                base_a = self.time * (3.2 + ring_i * 0.7) + ring_i * 1.3
+                for seg in range(3):
+                    a_start = base_a + seg * 2.094
+                    pygame.draw.arc(disc, (190, 130, 255) if ring_i % 2 == 0 else (255, 220, 90),
+                                    (c.x - ring_r, c.y - ring_r, ring_r * 2, ring_r * 2), a_start, a_start + 1.15, 6)
+        else:
+            inner = int(rr * max(0.0, min(1.0, hz["t"] / max(0.1, hz["warn_dur"]))))
+            if inner > 4:
+                pygame.draw.circle(disc, (220, 170, 255, 220), c, inner, width=2)
+        surf.blit(disc, (sx - int(c.x), sy - int(c.y)))
+        if active:
+            draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
+
     def _draw_drop_rainbow_ring(self, surf: pygame.Surface) -> None:
         cam = self.camera
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
@@ -4215,8 +4436,7 @@ class BattleScene:
                 self._last_vlad_label_rect = draw_text(surf, self.app.fonts.current(15, bold=True), "Влад (в войсе)", (sx, sy - 135), (120, 235, 255), anchor="center", outline=3)
 
         # Специальные стикеры-вывески атак (не боевая стойка на полу, а всплывающая плашка рядом с Сергеем!):
-        pf = self.perf
-        if pf and self.state == "fight":
+        for pf in self.perfs if self.state == "fight" else ():
             bx, by = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
             if pf["id"] == "selfie_flash":
                 sim = a.sergey.get("selfie")
@@ -4244,6 +4464,39 @@ class BattleScene:
                 surf.blit(lim2, (bx + 76, by - 224))
 
     # ------------------------------------------------------------------
+    def _draw_vlad_waves(self, surf: pygame.Surface) -> None:
+        """Красные гребни звука из рта Влада на стикере прямо в грудь Сергея."""
+        rect = getattr(self, "_last_vlad_rect", None)
+        if self.state != "fight" or self._vlad_blast_t <= 0.0 or rect is None:
+            return
+        src = pygame.Vector2(rect.x + rect.w * 0.29, rect.y + rect.h * 0.65)
+        bx, by = self.camera.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
+        dst = pygame.Vector2(bx, by - 90)
+        dist = src.distance_to(dst)
+        if dist < 1.0:
+            return
+        aim = math.atan2(dst.y - src.y, dst.x - src.x)
+        ahead = pygame.Vector2(math.cos(aim), math.sin(aim))
+        front = (VLAD_STUN - self._vlad_blast_t) * VLAD_WAVE_SPEED
+        thick = 8.0 * min(1.0, self._vlad_blast_t / 0.35)   # в конце волны тают
+        travelled = front % VLAD_WAVE_GAP + 14.0
+        while travelled <= min(front, dist):
+            half = 13.0 + 35.0 * travelled / dist            # гребень растёт по пути к Сергею
+            radius = max(52.0, half * 1.25)
+            spread = math.asin(half / radius)
+            centre = src + ahead * (travelled - radius)
+            angles = [aim - spread + spread * 2.0 * i / 10.0 for i in range(11)]
+            outer = [(centre.x + math.cos(a) * (radius + thick / 2), centre.y + math.sin(a) * (radius + thick / 2)) for a in angles]
+            inner = [(centre.x + math.cos(a) * (radius - thick / 2), centre.y + math.sin(a) * (radius - thick / 2)) for a in reversed(angles)]
+            pygame.draw.polygon(surf, (255, 58, 72), outer + inner)
+            pygame.draw.polygon(surf, (120, 8, 24), outer + inner, 2)
+            travelled += VLAD_WAVE_GAP
+        if front >= dist:                                    # попадание: кольцо в точке удара
+            pulse = (front % VLAD_WAVE_GAP) / VLAD_WAVE_GAP
+            pygame.draw.circle(surf, (255, 58, 72), (int(dst.x), int(dst.y)), int(16 + 30 * pulse),
+                               max(1, int(thick * (1.0 - pulse))))
+
+    # ------------------------------------------------------------------
     def _draw_boss(self, surf: pygame.Surface) -> None:
         a = self.app.assets
         cam = self.camera
@@ -4255,7 +4508,7 @@ class BattleScene:
 
         # Тень на траве и красное свечение в фазе 3 / оглушение:
         draw_ground_ellipse(surf, sx, sy, 46, 18, (26, 58, 28), border=None, bw=0)
-        if self.boss_phase == 3 or self.perf is not None:
+        if self.boss_phase == 3 or self.perfs:
             col_g = (255, 70, 90) if self.boss_phase == 3 else (255, 160, 90)
             g = get_glow_surface(72, col_g)
             gg = g.copy()
@@ -4271,7 +4524,7 @@ class BattleScene:
                 pygame.draw.circle(surf, (140, 92, 12), (int(px), int(py)), 6, width=2)
 
         # Приземление: Сергей в воздухе — спрайт поднят на _boss_z, тень остаётся на траве:
-        jump_z = float(getattr(self, "_boss_z", 0.0)) if (self.perf and self.perf.get("id") == "boss_landing") else 0.0
+        jump_z = float(getattr(self, "_boss_z", 0.0)) if self._attack("boss_landing") else 0.0
         # В небе мерцание/уменьшение при ветре не нужно — стикер босса в полном размере!
         bob = math.sin(self.time * 5.0) * (5.0 if self.boss_stun <= 0 else 1.0)
         img_rect = im.get_rect(midbottom=(int(round(sx)), int(round(sy + bob - jump_z))))
@@ -4282,8 +4535,8 @@ class BattleScene:
         self._last_boss_stem = stem
 
         # Фантом-клон (`phantom_clone`): полупрозрачный двойник — проявляется в warn и несётся в dash:
-        pf = self.perf
-        if pf and pf.get("id") == "phantom_clone" and pf.get("stage") != "done" and pf.get("clone_pos") is not None:
+        pf = self._attack("phantom_clone")
+        if pf and pf.get("stage") != "done" and pf.get("clone_pos") is not None:
             cstem = pf.get("clone_stem", "scaryface")
             cim = a.sergey.get(cstem)
             if cim is not None:
@@ -4362,7 +4615,7 @@ class BattleScene:
             fw = int(round(60 * clamp(self.famsul_drunk / 40.0, 0.0, 1.0)))
             if fw > 0:
                 pygame.draw.rect(surf, (226, 82, 206), pygame.Rect(br.x, br.y, fw, br.h), border_radius=3)
-        if self.companion_hiding:
+        if self.companion_hiding and self.state == "fight":
             em = self.app.assets.emote_surf("scared", 1)
             surf.blit(em, em.get_rect(center=(cx + 28, int(cy - im.get_height() - 30))))
 
@@ -4457,9 +4710,9 @@ class BattleScene:
         """Лазеры босса СТРОГО из глаз стикеров `lasers`/`lasers2` через `assets.sergey_eye_positions`!"""
         cam = self.camera
         a = self.app.assets
-        pf = self.perf
         self._laser_zones = []
-        if pf and pf.get("id") in ("eye_lasers", "laser_sweep", "triple_charge"):
+        pf = self._attack(*EYE_BEAM_ATTACKS)
+        if pf:
             stem = pf.get("eyes_stem", "lasers")
             # Берём ровно тот `img.get_rect(midbottom=...)`, по которому сейчас на экране стикер (или его текущая позиция):
             im = a.sergey[stem]
@@ -4503,7 +4756,8 @@ class BattleScene:
                     pygame.draw.circle(surf, (255, 255, 255), (int(ex), int(ey)), 4)
 
         # Фиолетовый луч очкарика (`nerd_beam`):
-        if pf and pf.get("id") == "nerd_beam":
+        pf = self._attack("nerd_beam")
+        if pf:
             ox, oy = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y - 98.0)
             ang = pf["angle"]
             ex, ey = ox + math.cos(ang) * 2400.0, oy + math.sin(ang) * 2400.0
@@ -4876,7 +5130,7 @@ class BattleScene:
         fm = self.app.fonts
         mx, my = self.app.input.mouse_pos
 
-        # --- ВЕРХНЯЯ БОЛЬШАЯ ПОЛОСА HP СЕРГЕЯ (4800 HP): ---
+        # --- ВЕРХНЯЯ БОЛЬШАЯ ПОЛОСА HP СЕРГЕЯ: ---
         draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=(255, 108, 138), radius=14, width=3, shadow=True)
         draw_text(surf, fm.get("pixeloid_bold", 20), "Сергей", (322, 18), (255, 156, 176))
         st_phrase = "оглушён!" if self.boss_stun > 0 else f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
@@ -4937,13 +5191,13 @@ class BattleScene:
         else:
             draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
-        # Маленькие кнопки мини-карт Влада и рулетки — над панелью игрока слева (кликабельны из `_handle_direct_mouse_interactions`):
+        # Плашка Влада — только статус: зовут его клавишей V (клик здесь совпадал бы с выстрелом).
         self.vlad_badge_rect = pygame.Rect(14, sh - 236, 304, 72)
         vlad_cd = float(getattr(self, "_vlad_cd", 0.0))
         draw_round_panel(surf, self.vlad_badge_rect, fill=(26, 28, 52), border=(120, 235, 255) if vlad_cd <= 0 else (100, 110, 140), radius=10, width=2, shadow=True)
         vs = pygame.transform.smoothscale(self.app.assets.vlad_sticker, (60, 60))
         surf.blit(vs, (self.vlad_badge_rect.x + 8, self.vlad_badge_rect.y + 6))
-        vtxt = "Влад готов! [V] / клик" if vlad_cd <= 0 else f"Влад: перезарядка {math.ceil(vlad_cd)} с"
+        vtxt = "Влад готов! Нажми V" if vlad_cd <= 0 else f"Влад: перезарядка {math.ceil(vlad_cd)} с"
         draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (140, 238, 255))
         draw_text(surf, fm.get("pixeloid", 12), "Звук Влада · урон + стан боссу", (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 

@@ -111,13 +111,13 @@ def test_retry_starts_both_sounds_immediately_and_returns_to_fight(app):
     assert app.session.saliut_play_count == 1
 
 
-def test_vlad_always_uses_z_for_five_seconds(app, monkeypatch):
+def test_vlad_always_uses_z_for_six_seconds(app, monkeypatch):
     battle = app.start_battle(MODE_ANYA)
     calls = []
     monkeypatch.setattr(app.sounds, "play_video_audio", lambda path, **kw: calls.append((path, kw)))
     assert battle.trigger_vlad_voice(loud=False)
     assert calls and calls[0][0].endswith("vlad_z.ogg")
-    assert calls[0][1]["max_ms"] == 5000
+    assert calls[0][1]["max_ms"] == 6000
     assert "Влад" not in battle.bubbles
 
 

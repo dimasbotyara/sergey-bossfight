@@ -105,7 +105,35 @@ def test_song_script_cues_fire_on_song_time_only_in_famsul(app):
     ba._song_script_prev = 17.0
     app.music.song_time = 17.35
     ba._update_song_script(0.016)
-    assert ba._song_script_pending == []
+    assert ba.perfs == [] and not _corks(ba)
+
+
+def test_song_cue_fires_at_once_on_top_of_active_attacks(app):
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b.cheat_god = True
+    assert b.trigger_attack("eye_lasers")
+    assert b.trigger_attack("bullet_ring")
+    b._song_script_prev = 17.0
+    app.music.song_time = 17.35                     # cue 17.30 — салют, пока идут две атаки
+    b._update_song_script(0.016)
+    assert len(_corks(b)) == 3
+    assert [pf["id"] for pf in b.perfs] == ["eye_lasers", "bullet_ring", "cork_salute"]
+    assert b.boss_stem == "lasers", "салют не уводит лучи со стикера, из глаз которого они бьют"
+
+
+def test_song_cue_attacks_do_not_wait_for_stun(app):
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b.cheat_god = True
+    assert b.trigger_attack("bullet_ring")
+    b.boss_stun = 5.0
+    b._song_script_prev = 75.90
+    app.music.song_time = 76.02
+    b._update_song_script(0.016)
+    b._update_boss(0.1)
+    # Отсчёт идёт по музыке, а обычная атака оглушённого Сергея стоит на паузе:
+    assert b._attack("countdown_slams")["t"] == pytest.approx(0.1)
+    assert b._attack("bullet_ring")["t"] == 0.0
+    assert any(h["kind"] == "countdown_slam" for h in b.hazards)
 
 
 def test_song_script_no_catchup_when_starting_mid_song(app):
@@ -114,10 +142,10 @@ def test_song_script_no_catchup_when_starting_mid_song(app):
     b = app.start_battle(MODE_FAMSUL, skip_intro=True, start_song_offset=100.0)
     b.invuln_timer = 9999.0
     b._update_song_script(0.016)
-    assert b._song_script_pending == []
+    assert b.perfs == [] and b.hazards == []
     app.music.song_time = 108.4
     b._update_song_script(0.016)
-    assert b._song_script_pending == []
+    assert b.perfs == [] and b.hazards == []
     app.music.song_time = 108.7
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "lemonade_flood"

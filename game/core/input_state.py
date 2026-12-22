@@ -248,6 +248,15 @@ class InputState:
     def action_pressed(self, bindings: dict, action: str) -> bool:
         return any(self._binding_down(b, True) for b in bindings.get(action, []))
 
+    def _binding_released(self, b: dict) -> bool:
+        if b.get("kind") == "mouse":
+            return int(b.get("button", 1)) in self.released_mouse
+        sc = int(b.get("scancode", 0)) or KEYCODE_FALLBACK_TO_SCAN.get(int(b.get("key", 0)), 0)
+        return sc in self.released_scancodes
+
+    def action_released(self, bindings: dict, action: str) -> bool:
+        return any(self._binding_released(b) for b in bindings.get(action, []))
+
     def movement_vector(self, bindings: dict) -> pygame.Vector2:
         vx = float(self.action_down(bindings, "right")) - float(self.action_down(bindings, "left"))
         vy = float(self.action_down(bindings, "down")) - float(self.action_down(bindings, "up"))

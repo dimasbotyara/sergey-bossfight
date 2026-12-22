@@ -40,8 +40,8 @@ class DifficultyOverlay:
         draw_text(surf, self.app.fonts.current(24, bold=True), 'Выбери сложность', (330, 108), th['text'])
         draw_text_lines(
             surf, self.app.fonts.current(13),
-            'Множители от «Честного 67»: входящий урон и скорость снарядов. '
-            'У Сергея всегда 4800 HP; темп атак одинаков.',
+            'Чем выше сложность, тем больше HP у Сергея, больнее урон, быстрее снаряды '
+            'и больше атак разом. Множители — от «Честного 67».',
             (330, 139), 620, color=th['muted'], line_height=16, max_lines=2,
         )
         for b, key in zip(self.buttons, DIFFICULTIES):
