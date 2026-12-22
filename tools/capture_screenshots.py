@@ -461,7 +461,7 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("22_cinema_video.png", cinema_video))
 
-    # 23 — Внутриигровая консоль v0.1.0 (справка и автодополнение Tab)
+    # 23 — Внутриигровая консоль (справка и автодополнение Tab)
     def console_screen(app, out_dir, fn):
         random.seed(SEED + 101)
         reset_to_menu(app)
@@ -473,7 +473,8 @@ def build_shots() -> list[tuple[str, object]]:
         if not c.is_open:
             c.toggle()
         c.lines.clear()
-        c.log("Консоль v0.1.0 готова. Tab — автодополнение, Ctrl+R — поиск в истории, F12 — скриншот.")
+        from game import __version__ as _ver  # версия для строки лога — всегда настоящая
+        c.log(f"Консоль v{_ver} готова. Tab — автодополнение, Ctrl+R — поиск в истории, F12 — скриншот.")
         c.text = "help theme"
         c.caret = len(c.text)
         c.run_current_line()
