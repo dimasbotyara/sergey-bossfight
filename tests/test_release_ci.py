@@ -23,6 +23,8 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
     assert 'tags: ["v*"]' in text
     assert "workflow_dispatch" in text
     assert "python -m pytest -q" in text
+    # Параллельный прогон (pytest-xdist): CI из минут превращается в ~минуту.
+    assert "pytest-xdist" in text and "-n auto" in text
     # Диагностика падений Windows-билда: отдельный smoke-шаг и лог артефактом.
     assert "--smoke-only" in text
     assert "build-log" in text
