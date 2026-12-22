@@ -53,7 +53,15 @@ def test_tutorial_femboy_appearance_and_heart_shot(app, monkeypatch):
     b.shot_cd = 0
     assert b.try_shoot_mana((500, 0))
     assert [p['kind'] for p in b.projectiles[-3:]] == ['heart'] * 3
+    # После выстрела таймер переключился на 3 с; этап уходит только по кнопке «Далее».
+    assert 0 < b.femboy_timer <= 3.0
     for _ in range(12): app.step(.1)
+    assert STAGES[b.stage][3] == 'ult_attack' and b.femboy_timer > 0
+    app.draw()
+    app.input.mouse_pos = b.next_btn.rect.center
+    app.input.pressed_mouse.add(1); app.input.held_mouse.add(1)
+    app.step(.016)
+    app.input.held_mouse.discard(1); app.input.begin_frame()
     assert STAGES[b.stage][3] == 'pickup' and b.femboy_timer > 0
 
 
@@ -74,6 +82,7 @@ def test_tutorial_information_cards_are_explicit_and_do_not_spawn_companions(app
 
 def test_video_pool_keeps_vlad_in_cinema_but_never_tiktok(app, monkeypatch):
     assert 'vlad_z' in VIDEO_IDS and 'vlad_z' not in TIKTOK_VIDEO_IDS
+    assert 'homelander' in VIDEO_IDS and 'homelander' not in TIKTOK_VIDEO_IDS
     b = app.start_battle('anya')
     seen = []
     original = b.rng.choice
