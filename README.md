@@ -19,7 +19,7 @@ This is a game where:
 - 💻 Version **v0.1.0** added honest colored terminal logs, a **dynamic window title**, a powerful **in-game console** (`Tab`/`Shift+Tab` cycling, `Ctrl+R` search, **history saved between restarts**, detailed `help` for 41 commands and 25 settings, **errors in Russian or English**), **`F12` screenshots** and a toggleable **FPS counter**.
 
 ![Main menu of Sergey Bossfight v0.1.0](docs/images/01_main_menu.png)
-*🖼️ Main menu on a fresh temporary profile (0 progress, `bar` theme «Паб «Пандемониум»», Pixeloid font). At the top: the `СЕРГЕЙ БОССФАЙТ` logo and a subtitle about `димас ботяра` (140 HP, 100 mana) and `HP Сергея 9600` (the default «Честный» difficulty). On the left: two mode cards — `Сергей + Аня` (`«Светлячки в небе»`, pink button `Играть: Сергей + Аня!`) and `Сергей + Фам Суль` (`DEMON'S-SHOT - 126 BPM`, golden button `Играть: Сергей + Фам Суль!`) — and below them a **2×5 grid of 10 section buttons** (Codex, Achievements, Sergey Museum, Cursors Museum, Endings Gallery, Drop Practice, Stats, Settings, Help/Rules, Tutorial). Centred under the grid in the left panel is a large yellow **`кликаешь=лох`**. On the right: panel `Сергей — босс (тыкай по нему мышкой!)` with Sergey's photo on a green pedestal and the line `«ты не выиграешь эту игру из-за своего поведения»` in a dark quote box. Below the pedestal: `Ачивки 0/50 · Кодекс 0/42 · Концовки 0/6`, the button `Сложность: Честный «67»`, and a small grey bottom hint `Секрет: набери «окакъ» на клавиатуре прямо в меню!`. The secret has NOT been typed on this frame: there is no `СЕКРЕТ ПОЙМАН` banner and no toast, and there is no poke counter drawn on the menu canvas.*
+*🖼️ Main menu on a fresh temporary profile (0 progress, `bar` theme «Паб «Пандемониум»», Pixeloid font). At the top: the `СЕРГЕЙ БОССФАЙТ` logo and a subtitle about `димас ботяра` (140 HP, 100 mana) and `HP Сергея 9600` (the default «Честный» difficulty). On the left: two mode cards — `Сергей + Аня` (`«Светлячки в небе»`, pink button `Играть: Сергей + Аня!`) and `Сергей + Фам Суль` (`DEMON'S-SHOT - 126 BPM`, golden button `Играть: Сергей + Фам Суль!`) — and below them a **2×5 grid of 10 section buttons** (Codex, Achievements, Sergey Museum, Cursors Museum, Endings Gallery, Drop Practice, Stats, Settings, Help/Rules, Tutorial). Under the grid in the left panel there is empty space (the static `кликаешь=лох` inscription was removed: Sergey may now say it in the poke bubble when clicked). On the right: panel `Сергей — босс (тыкай по нему мышкой!)` with Sergey's photo on a green pedestal and the line `«ты не выиграешь эту игру из-за своего поведения»` in a dark quote box. Below the pedestal: `Ачивки 0/50 · Кодекс 0/42 · Концовки 0/6`, the button `Сложность: Честный «67»`, and a small grey bottom hint `Секрет: набери «окакъ» на клавиатуре прямо в меню!`. The secret has NOT been typed on this frame: there is no `СЕКРЕТ ПОЙМАН` banner and no toast, and there is no poke counter drawn on the menu canvas.*
 
 ---
 
@@ -116,6 +116,20 @@ pip install pytest
 
 python main.py
 ```
+
+### Release builds (Windows/Linux, PyInstaller)
+
+Release builds are published **only for Windows and Linux** via PyInstaller (not as raw source). The GitHub Actions workflow `.github/workflows/release.yml` runs the tests, builds on `windows-latest` and `ubuntu-latest` with `tools/build_release.py`, smoke-tests the executable, and publishes a GitHub Release with zip archives plus `SHA256SUMS.txt`.
+
+Local build (for your current OS):
+
+```bash
+pip install pyinstaller
+python tools/build_release.py --smoke-seconds 3
+# Result: dist/sergey-bossfight-0.1.0-windows-x64.zip or ...-linux-x64.zip
+```
+
+To cut `v0.1.0`: `git tag v0.1.0 && git push origin v0.1.0`, or run the workflow manually from the Actions tab.
 
 On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 
@@ -247,7 +261,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - blink jumps to the cursor (at most `230` px), not where you walk: a quick tap still works, losing input does not fling the player, holding the key fades in a translucent ring;
   - cork ricochets pass near the player; only dash and blink together get you out of the «67» vortex, and two overlapping vortexes hit once;
   - Vlad is called only with `V`, drains `240` HP over his `5` s stun and sends red waves into Sergey; dying cancels the call;
-  - no emotes fly on the death and victory screens, no attacks or projectiles remain on the death screen; the menu says `кликаешь=лох`.
+  - no emotes fly on the death and victory screens, no attacks or projectiles remain on the death screen; Sergey can say `кликаешь=лох` in the poke bubble when clicked.
 - **Sobriety, reflection, roulette and death (`test_sobriety_and_reflect.py`, `test_reflection_animation_femboy.py`, `test_roulette_rules.py`, `test_death_scenario.py`, `test_retry_audio_and_visual_regressions.py`):**
   - the sobriety scale and its thresholds in `sobriety.py`, the mana surcharge at `s <= 60`, aim spread, projectile reflection (including the `REFLECT_MIN_AGE = 0.5` s age gate and blue-outline disappearance);
   - drink formulas and deal weighting, sins, `Change`, `40/40` overflow, carrying `player_drunk`/`famsul_drunk`/`used_sins` between choices of a visit;
@@ -2330,7 +2344,7 @@ The game has exactly **8** achievements with the `secret=True` flag (verified by
 
 ### What is NOT a secret (common confusions fixed!)
 
-- **`poke_20` «Ткнул пальцем в босса» is NOT secret** (`secret = False`)! It is a target of `20` mouse clicks on Sergey on the pedestal in the main menu (`poke_rect` around his sprite). **There is no poke counter on the menu canvas** — only the `menu_sergey_pokes` profile stat grows, while on screen emotes fly and lines from `POKE_PHRASES` (6 phrases, including `окакъ`!) show and Sergey's pose changes (`sergey_stem` randomly from `SERGEY_POKE_STEMS`). Do not look for an «N/20» caption on frame `01` — it is physically not drawn there!
+- **`poke_20` «Ткнул пальцем в босса» is NOT secret** (`secret = False`)! It is a target of `20` mouse clicks on Sergey on the pedestal in the main menu (`poke_rect` around his sprite). **There is no poke counter on the menu canvas** — only the `menu_sergey_pokes` profile stat grows, while on screen emotes fly and lines from `POKE_PHRASES` (9 phrases, including `окакъ` and `кликаешь=лох`!) show and Sergey's pose changes (`sergey_stem` randomly from `SERGEY_POKE_STEMS`). Do not look for an «N/20» caption on frame `01` — it is physically not drawn there!
 - There are **no achievements for intro answers or skipping it** (`rude_choice`/`polite_choice`/`skip_dialogue` are dead `grant` calls absent from `ACHIEVEMENT_MAP`; in detail — in `sec-gameplay`!). No real achievements are granted for the intro.
 - **`drunk_max` «Максимум перегара»** is not secret (`secret = False`), but nearly unreachable by honest play because of the `_check_drunk_death` → `drain_events` order (the peak is recorded at `99`, see `sec-sobriety` and the achievements table!).
 - **`cursor_trail`, `show_intro_on_retry`, `drop_fx_intensity`** are «dead» toggles (stored, but code never applies them; in detail — in `sec-c-set`!). And `tiktok_enabled` is hard-ignored by battle (`self.tiktok_enabled = True` in the battle constructor!).
@@ -2338,7 +2352,7 @@ The game has exactly **8** achievements with the `secret=True` flag (verified by
 ### Other easter eggs that really exist in code
 
 - **Vlad in battle without the museum:** the `V`/`М` key works from the first battle second (the gate is only the `_vlad_cd = 0` cooldown at start), although museum story flags (`vlad_unlocked`) are set separately (see the Vlad museum!).
-- **20 pokes without a counter, but with lines:** clicks on Sergey in the menu show his phrases from `POKE_PHRASES` (`А ты лох пузатый!`, `окакъ`, `Ты чего меня тыкаешь, король нейронки?!`, `Да не кликай по мне мышкой!`, `Я сейчас Аню позову, честно!`, `нейронка не заменит родителей`), play `voice_a`/`voice_b` sounds, every fourth poke additionally plays the `correct` meme (otherwise `roblox-death-sound_1`) and changes his pose sticker!
+- **20 pokes without a counter, but with lines:** clicks on Sergey in the menu show his phrases from `POKE_PHRASES` (`А ты лох пузатый!`, `окакъ`, `Ты чего меня тыкаешь, король нейронки?!`, `Да не кликай по мне мышкой!`, `Я сейчас Аню позову, честно!`, `нейронка не заменит родителей`, `ты хоть раз видел что бы с этой шутки хоть кто то смеяйца`, `Чо за хуйня ебаня...`, `кликаешь=лох`), play `voice_a`/`voice_b` sounds, every fourth poke additionally plays the `correct` meme (otherwise `roblox-death-sound_1`) and changes his pose sticker!
 - **Restarting the battle from the endings screen in the same mode** with one `Ещё раз в тот же бой!` button (preserving practice `start_song_offset`!) — handy for farming endings without going to the menu each time.
 
 ---

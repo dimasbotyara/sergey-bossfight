@@ -9,6 +9,7 @@ import pytest
 
 from game.core.config import BLINK_RANGE, BLINK_RING_DELAY, MODE_ANYA, MODE_FAMSUL, PLAYER_RADIUS
 from game.game.battle import CORK_AIM_MIN_DIST, CORK_AIM_SPREAD, VORTEX_RADIUS
+from game.scenes.main_menu import POKE_PHRASES
 from tests.helpers import capture_rendered_texts
 
 
@@ -291,10 +292,26 @@ def test_death_and_victory_screens_have_no_emotes(app, ending):
     assert b.state == ("dead" if ending == "death" else "victory")
 
 
-def test_main_menu_says_who_is_the_loser(app):
+def test_main_menu_says_who_is_the_loser(app, monkeypatch):
+    scene = app.scene
+    scene.dismiss_tutorial()
+    # Статичной надписи «кликаешь=лох» в главном меню больше нет:
     with capture_rendered_texts() as texts:
         app.draw()
-    assert "кликаешь=лох" in texts
+    assert not any("кликаешь=лох" in text for text in texts)
+    assert "кликаешь=лох" in POKE_PHRASES
+
+    class _PokeRng:
+        def choice(self, seq):
+            return "кликаешь=лох" if tuple(seq) == POKE_PHRASES else seq[0]
+
+    monkeypatch.setattr(scene, "rng", _PokeRng())
+    for _ in range(3):
+        scene.poke_sergey()
+    assert scene.poke_bubble == "кликаешь=лох"
+    with capture_rendered_texts() as texts:
+        app.draw()
+    assert any("кликаешь=лох" in text for text in texts)
 
 
 # --------------------------------------------------------------- смерть

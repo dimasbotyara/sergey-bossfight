@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+"""Релизный CI: билды только Windows/Linux через PyInstaller, версия 0.1.0."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from game import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+BUILD_SCRIPT = ROOT / "tools" / "build_release.py"
+
+
+def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "windows-latest" in text
+    assert "ubuntu-latest" in text
+    assert "macos" not in text.lower()
+    assert "pyinstaller" in text.lower()
+    assert "tools/build_release.py" in text
+    assert "softprops/action-gh-release" in text or "gh release" in text
+    # Релизы по тегам v* и вручную; тесты гоняются перед сборкой.
+    assert 'tags: ["v*"]' in text
+    assert "workflow_dispatch" in text
+    assert "python -m pytest -q" in text
+
+
+def test_release_build_script_bundles_assets_for_windows_or_linux():
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    assert __version__ == "0.1.0"
+    assert '"--onedir"' in text
+    assert "os.pathsep" in text
+    assert '"assets"' in text or "'assets'" in text
+    assert '"--collect-all", "pygame"' in text
+    assert "windows" in text and "linux" in text
+    assert "macos" not in text.lower() and "darwin" not in text.lower()
