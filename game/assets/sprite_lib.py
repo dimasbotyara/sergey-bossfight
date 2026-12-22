@@ -14,6 +14,7 @@ import pygame
 
 from game.core.config import asset
 from game.core.input_state import SCANCODE_LABELS, binding_icon_info
+from game.core.pixel_font import load_font
 from game.core.utils import draw_text
 
 # 46 заведомо пустых слотов в паке из 220 курсоров (слоты 168 — меч, НЕ пустой!)
@@ -1284,5 +1285,5 @@ def _small_font(size: int) -> pygame.font.Font:
     if size not in _PROMPT_FONT_CACHE:
         # Используем Pixeloid (с путём через asset) для идеального совпадения стиля!
         p = asset("fonts", "pixeloid", "PixeloidSans-Bold.ttf")
-        _PROMPT_FONT_CACHE[size] = pygame.font.Font(str(p), size) if p.exists() else pygame.font.Font(None, size)
+        _PROMPT_FONT_CACHE[size] = load_font(p, size) if p.exists() else pygame.font.Font(None, size)
     return _PROMPT_FONT_CACHE[size]

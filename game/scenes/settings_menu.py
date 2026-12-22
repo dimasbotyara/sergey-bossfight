@@ -5,11 +5,13 @@ from __future__ import annotations
 import pygame
 
 from game.core.config import FONT_OPTIONS, UI_THEMES
+from game.core.display import resolution_options
 from game.core.input_state import InputState
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.difficulty import DifficultyOverlay
+from game.ui.resolution import ResolutionOverlay
 
 ACTION_LABELS = [
     ("up", "Движение вверх"),
@@ -41,6 +43,7 @@ class SettingsScene(BaseScene):
         super().__init__(app, title="Настройки и управление", on_back=on_back)
         self.from_battle = from_battle
         self.difficulty_overlay = None
+        self.resolution_overlay = None
         self.esc_to_back = False   # Esc обрабатываем сами: сначала отменяет прослушивание клавиши, потом выходит!
         self.tab = 1 if from_battle else 0   # Из паузы боя — сразу клавиши, из меню — вкладка «Звук».
         self.tab_buttons: list[Button] = []
@@ -150,10 +153,8 @@ class SettingsScene(BaseScene):
                     self._display_mode_cb(mode), style="normal", font_size=17,
                     button_id=f"graphics_mode_{mode}"))
             self.body_buttons.extend([
-                Button((824, 256, 52, 44), "◀", self._resolution_cycle_cb(-1), style="dark", font_size=20,
-                       button_id="graphics_resolution_prev"),
-                Button((1110, 256, 52, 44), "▶", self._resolution_cycle_cb(1), style="dark", font_size=20,
-                       button_id="graphics_resolution_next"),
+                Button((842, 251, 368, 46), "", self._open_resolution, style="normal", font_size=17,
+                       button_id="graphics_resolution"),
                 Button((824, 346, 52, 44), "−", self._fps_cycle_cb(-1), style="dark", font_size=21,
                        button_id="graphics_fps_prev"),
                 Button((1110, 346, 52, 44), "+", self._fps_cycle_cb(1), style="dark", font_size=21,
@@ -181,30 +182,26 @@ class SettingsScene(BaseScene):
             self.body_buttons.append(Button((446, 440, 390, 50), "Масштаб курсора 1.0× → 1.5×", self._cursor_scale_cb, style="dark",
                                             font_size=16, button_id="tg_cursor_scale"))
 
-    def _available_resolutions(self) -> list[tuple[int, int]]:
-        """Обычные размеры + разрешения монитора SDL; текущий custom size тоже не теряется."""
-        values = {(960, 540), (1280, 720), (1366, 768), (1600, 900), (1920, 1080), (2560, 1440)}
+    def _desktop_sizes(self) -> list[tuple[int, int]]:
+        """Размеры мониторов (первый — основной)."""
+        primary = self.app._desktop_size(fallback=self.app.screen.get_size())
+        sizes = [primary]
         try:
-            sizes = pygame.display.get_desktop_sizes()
-            for w, h in sizes:
+            for w, h in pygame.display.get_desktop_sizes()[1:]:
                 if 800 <= int(w) <= 7680 and 450 <= int(h) <= 4320:
-                    values.add((int(w), int(h)))
+                    sizes.append((int(w), int(h)))
         except (AttributeError, pygame.error, TypeError, ValueError):
             pass
-        try:
-            modes = pygame.display.list_modes()
-            if isinstance(modes, (list, tuple)):
-                for w, h in modes:
-                    if 800 <= int(w) <= 7680 and 450 <= int(h) <= 4320:
-                        values.add((int(w), int(h)))
-        except (pygame.error, TypeError, ValueError):
-            pass
+        return sizes
+
+    def _available_resolutions(self) -> list[tuple[int, int]]:
+        """Обычные размеры + разрешения мониторов; текущий custom size тоже не теряется."""
         raw = self.app.settings.get("resolution", [1280, 720])
         try:
-            values.add((int(raw[0]), int(raw[1])))
+            current = (int(raw[0]), int(raw[1]))
         except (TypeError, ValueError, IndexError):
-            values.add((1280, 720))
-        return sorted(values, key=lambda wh: (wh[0] * wh[1], wh[0], wh[1]))
+            current = (1280, 720)
+        return resolution_options(self._desktop_sizes(), current)
 
     def _display_mode_cb(self, mode: str):
         def _run():
@@ -218,27 +215,28 @@ class SettingsScene(BaseScene):
                 self._flash("Не получилось переключить экран — оставил прежнее окно.")
         return _run
 
-    def _resolution_cycle_cb(self, direction: int):
-        def _run():
-            options = self._available_resolutions()
-            raw = self.app.settings.get("resolution", [1280, 720])
-            try:
-                cur = (int(raw[0]), int(raw[1]))
-            except (TypeError, ValueError, IndexError):
-                cur = (1280, 720)
-            try:
-                idx = options.index(cur)
-            except ValueError:
-                idx = 0
-            nxt = options[(idx + direction) % len(options)]
-            self.app.settings.set("resolution", list(nxt))
-            mode = self.app.settings.get("display_mode", "windowed")
-            if mode != "borderless" and not self.app.apply_display_settings():
-                self._flash("Не удалось применить разрешение — попробуй другое.")
-            else:
-                self._flash(f"Разрешение окна: {nxt[0]}×{nxt[1]}")
-            self.app.sounds.play_synth("ui_toggle", volume=0.8)
-        return _run
+    def _open_resolution(self) -> None:
+        self.resolution_overlay = ResolutionOverlay(
+            self.app, self._available_resolutions(), self._desktop_sizes()[0], self._pick_resolution)
+
+    def _pick_resolution(self, size: tuple[int, int] | None) -> None:
+        """`None` — «Авто по экрану»."""
+        st = self.app.settings
+        st.data["resolution_auto"] = size is None
+        if size is not None:
+            st.data["resolution"] = list(size)
+        st.save()
+        mode = st.get("display_mode", "windowed")
+        if mode == "borderless":
+            self._flash("Запомнил. Сработает в оконном режиме или на весь экран — без рамки всегда весь монитор.")
+        elif not self.app.apply_display_settings():
+            self._flash("Не удалось применить разрешение — попробуй другое.")
+        elif size is None:
+            w, h = self.app.auto_resolution(mode)
+            self._flash(f"Разрешение: авто по экрану ({w}×{h}).")
+        else:
+            self._flash(f"Разрешение окна: {size[0]}×{size[1]}")
+        self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
     def _fps_cycle_cb(self, direction: int):
         def _run():
@@ -379,6 +377,11 @@ class SettingsScene(BaseScene):
             if self.difficulty_overlay.closed:
                 self.difficulty_overlay = None
             return
+        if self.resolution_overlay is not None:
+            self.resolution_overlay.update(inp)
+            if self.resolution_overlay.closed:
+                self.resolution_overlay = None
+            return
         handle_buttons(self.tab_buttons, self.app)
         if self.listening is not None:
             # Во время прослушивания клавиши не пропускаем клики в другие кнопки!
@@ -475,6 +478,8 @@ class SettingsScene(BaseScene):
 
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.draw(surf)
+        if self.resolution_overlay is not None:
+            self.resolution_overlay.draw(surf)
 
     def _draw_sound_tab(self, surf, th, fm) -> None:
         vols = [
@@ -564,18 +569,17 @@ class SettingsScene(BaseScene):
 
         # Разрешение применяется к оконному и полноэкранному режимам; borderless всегда берёт desktop.
         draw_round_panel(surf, (32, 236, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Разрешение окна / fullscreen", (54, 252), th["text"])
-        raw = self.app.settings.get("resolution", [1280, 720])
-        try:
-            rw, rh = int(raw[0]), int(raw[1])
-        except (TypeError, ValueError, IndexError):
-            rw, rh = 1280, 720
-        draw_text(surf, fm.current(13), "Выбранный размер сохранится и для следующего запуска.", (54, 280), th["muted"])
-        draw_text(surf, fm.current(18, bold=True), f"{rw} × {rh}", (970, 279), th["text"], anchor="center")
-        for bid in ("graphics_resolution_prev", "graphics_resolution_next"):
-            btn = next((b for b in self.body_buttons if b.id == bid), None)
-            if btn is not None:
-                btn.style = "dark"
+        draw_text(surf, fm.current(18, bold=True), "Разрешение экрана", (54, 252), th["text"])
+        draw_text(surf, fm.current(13), "«Авто» подбирает размер под твой монитор. Нажми кнопку, чтобы выбрать самому.",
+                  (54, 280), th["muted"])
+        button = next((b for b in self.body_buttons if b.id == "graphics_resolution"), None)
+        if button is not None:
+            if self.app.settings.get("resolution_auto", True):
+                rw, rh = self.app.auto_resolution(mode)
+                button.text = f"Авто: {rw} × {rh}  ▼"
+            else:
+                raw = self.app.settings.get("resolution", [1280, 720])
+                button.text = f"{int(raw[0])} × {int(raw[1])}  ▼"
 
         draw_round_panel(surf, (32, 326, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
         draw_text(surf, fm.current(18, bold=True), "Ограничение FPS", (54, 342), th["text"])

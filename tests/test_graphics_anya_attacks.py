@@ -24,7 +24,7 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
     ids = {b.id for b in scene.body_buttons}
     assert {
         "graphics_mode_windowed", "graphics_mode_fullscreen", "graphics_mode_borderless",
-        "graphics_resolution_prev", "graphics_resolution_next",
+        "graphics_resolution",
         "graphics_fps_prev", "graphics_fps_next", "graphics_smooth_scaling", "graphics_show_fps",
     } <= ids
     scene.draw(app.canvas)
@@ -58,10 +58,17 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
     assert app.settings.get("fps_limit") in FPS_OPTIONS
 
     resolutions = scene._available_resolutions()
-    old = tuple(app.settings.get("resolution"))
-    next(b for b in scene.body_buttons if b.id == "graphics_resolution_next").callback()
-    assert tuple(app.settings.get("resolution")) in resolutions
-    assert tuple(app.settings.get("resolution")) != old
+    next(b for b in scene.body_buttons if b.id == "graphics_resolution").callback()
+    overlay = scene.resolution_overlay
+    assert overlay is not None and set(overlay.size_buttons) <= set(resolutions)
+    scene.draw(app.canvas)
+    picked = next(size for size in overlay.size_buttons if size != tuple(app.settings.get("resolution")))
+    overlay.size_buttons[picked].callback()
+    scene.update(1 / 60, app.input)
+    assert scene.resolution_overlay is None
+    assert tuple(app.settings.get("resolution")) == picked
+    assert app.settings.get("resolution_auto") is False
+    assert set_mode_calls[-1][0] == picked
 
     next(b for b in scene.body_buttons if b.id == "graphics_smooth_scaling").callback()
     next(b for b in scene.body_buttons if b.id == "graphics_show_fps").callback()

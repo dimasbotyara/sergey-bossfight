@@ -27,7 +27,8 @@ DEFAULT_SETTINGS: dict = {
     "subtitle_size": 1.0,
     # Экран и графика (холст остаётся 1280×720, окно масштабирует его с сохранением пропорций):
     "display_mode": "windowed",       # windowed | fullscreen | borderless
-    "resolution": [1280, 720],        # размер окна / выбранное разрешение fullscreen
+    "resolution_auto": True,          # размер окна определяется по монитору
+    "resolution": [1280, 720],        # ручной выбор: размер окна / разрешение fullscreen
     "fullscreen": False,              # обратная совместимость со старыми settings.json
     "fps_limit": 60,                  # 0 — без лимита; отдельно от оверлея show_fps
     "smooth_scaling": False,          # сглаживание при масштабировании canvas
@@ -83,11 +84,13 @@ class SettingsManager:
     def load(self) -> None:
         merged = copy.deepcopy(DEFAULT_SETTINGS)
         display_mode_was_saved = False
+        resolution_auto_was_saved = False
         try:
             if self.path.exists():
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     display_mode_was_saved = "display_mode" in raw
+                    resolution_auto_was_saved = "resolution_auto" in raw
                     for k, v in raw.items():
                         if k == "bindings" and isinstance(v, dict):
                             base = make_default_bindings()
@@ -142,6 +145,10 @@ class SettingsManager:
         except (TypeError, ValueError, OverflowError):
             rw, rh = 1280, 720
         merged["resolution"] = [max(640, min(7680, rw)), max(360, min(4320, rh))]
+        if not resolution_auto_was_saved:
+            # Старый файл: авто — только тем, кто разрешение не менял.
+            merged["resolution_auto"] = merged["resolution"] == DEFAULT_SETTINGS["resolution"]
+        merged["resolution_auto"] = bool(merged["resolution_auto"])
         try:
             fps_limit = int(merged.get("fps_limit", 60))
         except (TypeError, ValueError, OverflowError):
@@ -204,7 +211,7 @@ class SettingsManager:
             "audio": (
                 "master_volume", "music_volume", "sfx_volume", "meme_volume", "ui_volume", "video_volume",
             ),
-            "video": ("display_mode", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
+            "video": ("display_mode", "resolution_auto", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
             "font": ("font_id", "ui_scale", "show_subtitles", "subtitle_size"),
             "cursor": ("custom_cursor", "cursor_menu_id", "cursor_crosshair_id", "cursor_scale", "cursor_trail"),
             "fx": ("drop_fx_intensity", "show_damage_numbers", "emote_density"),

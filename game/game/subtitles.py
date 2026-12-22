@@ -21,6 +21,7 @@ from pathlib import Path
 import pygame
 
 from game.core.config import asset
+from game.core.pixel_font import load_font
 from game.core.utils import clamp, lerp, wrap_text
 from game.data.lyrics_translation import LYRIC_TRANSLATIONS
 
@@ -182,7 +183,7 @@ class SubtitleRenderer:
             return self._font_cache[size]
         # Fira Code для оригинала и перевода; шрифт интерфейса остаётся независимым.
         path = asset("fonts", "fira-code", "FiraCode-VF.ttf")
-        f = pygame.font.Font(str(path), size) if path.exists() else None
+        f = load_font(path, size) if path.exists() else None
         if f is None and self.font_manager is not None:
             f = self.font_manager.get("pixeloid", size)
         if f is None:

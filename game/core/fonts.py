@@ -5,6 +5,7 @@ from __future__ import annotations
 import pygame
 
 from .config import FONT_OPTIONS, asset
+from .pixel_font import load_font
 
 
 class FontManager:
@@ -25,7 +26,7 @@ class FontManager:
         if key in self._cache:
             return self._cache[key]
         path = self._resolve_path(fid)
-        font = pygame.font.Font(str(path), size) if path.exists() else pygame.font.Font(None, size)
+        font = load_font(path, size) if path.exists() else pygame.font.Font(None, size)
         self._cache[key] = font
         return font
 

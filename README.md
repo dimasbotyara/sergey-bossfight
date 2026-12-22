@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.0-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-289%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-318%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.0** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (4800 HP, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
@@ -28,7 +28,7 @@ This is a game where:
 - [✨ What is new and polished in v0.1.0](#sec-new)
 - [📦 Installation, launch and main.py flags](#sec-install)
 - [🎬 Nickname intro animations before the menu](#sec-splash)
-- [🧪 Automated tests (289 passed) and the screenshot generator](#sec-tests)
+- [🧪 Automated tests (318 passed) and the screenshot generator](#sec-tests)
 - [📊 Colored boot logs, ANSI, honest GPU and context tags](#sec-logs)
 - [🪟 Dynamic window title (and manual title)](#sec-title)
 - [💻 In-game console v0.1.0 (Ё / grave key)](#sec-console)
@@ -114,7 +114,7 @@ pip install pytest
 python main.py
 ```
 
-On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings.
+On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 
 ### All `main.py` command-line flags (complete list from `build_parser`)
 
@@ -164,13 +164,13 @@ A regular `python main.py` launch now opens with one of **7 short intros** anima
 ---
 
 <a id="sec-tests"></a>
-## 🧪 Tests (289 passed) and screenshot generator
+## 🧪 Tests (318 passed) and screenshot generator
 
-### The honest counter: 289 tests in 28 files, verified `289 passed` and exit code `0`
+### The honest counter: 318 tests in 29 files, verified `318 passed` and exit code `0`
 
-The figure **`289`** here is not made up — it was verified two ways:
-1. `pytest --collect-only` on the current tree collects exactly **289** tests (sum over all `tests/test_*.py` = `289`), spread across **28** test modules `test_*.py` (list below). Of those, **270** are the earlier tests, and the new file `tests/test_splash.py` adds **19** checks for the intros and the silence after leaving a battle (270 + 19 = 289).
-2. A full real `pytest` run **without** any filters (`-k`), skips or `| tail` pipes was performed after adding the intros and fixing the battle sounds. Full output was written wholesale to `/tmp/full_pytest.log` (`pytest > /tmp/full_pytest.log 2>&1`), and the real process exit code was `PYTEST_EXIT:0` (printed by the command below).
+The figure **`318`** here is not made up — it was verified two ways:
+1. `pytest --collect-only` on the current tree collects exactly **318** tests (sum over all `tests/test_*.py` = `318`), spread across **29** test modules `test_*.py` (list below). Of those, **289** are the earlier tests, and the new file `tests/test_display_and_fonts.py` adds **29** checks for crisp text, auto resolution and resolution choice (289 + 29 = 318).
+2. A full real `pytest` run **without** any filters (`-k`), skips or `| tail` pipes was performed after the font and resolution changes. Full output was written wholesale to `/tmp/full_pytest.log` (`pytest > /tmp/full_pytest.log 2>&1`), and the real process exit code was `PYTEST_EXIT:0` (printed by the command below).
 
 How it was run in an isolated virtualenv:
 
@@ -180,25 +180,25 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SERGEY_BOSSFIGHT_QUIET=1 \
 echo "PYTEST_EXIT:$?"
 ```
 
-The full actual contents of that run's `/tmp/full_pytest.log` (4 progress lines, because `pytest.ini` sets `addopts = -q` — “quiet”):
+The full actual contents of that run's `/tmp/full_pytest.log` (5 progress lines, because `pytest.ini` sets `addopts = -q` — “quiet”):
 
 ```text
-........................................................................ [ 24%]
-........................................................................ [ 49%]
-........................................................................ [ 74%]
-........................................................................ [ 99%]
-.                                                                        [100%]
-289 passed in 212.53s (0:03:32)
+........................................................................ [ 22%]
+........................................................................ [ 45%]
+........................................................................ [ 67%]
+........................................................................ [ 90%]
+..............................                                           [100%]
+318 passed in 223.09s (0:03:43)
 ```
 
-- **Real result:** **`289 passed in 212.53s (0:03:32)`**, **exit code — `0`**.
-- **Run time:** per pytest's own measurement — **`212.53` seconds** (in brackets `0:03:32`, i.e. **about three and a half minutes**). This is copied straight from the real log's final line, not estimated.
+- **Real result:** **`318 passed in 223.09s (0:03:43)`**, **exit code — `0`**.
+- **Run time:** per pytest's own measurement — **`223.09` seconds** (in brackets `0:03:43`, i.e. **about three and a half minutes**). This is copied straight from the real log's final line, not estimated.
 - The repo's `pytest.ini` sets:
   - `testpaths = tests` and `python_files = test_*.py`;
   - `addopts = -q` (laconic dot output);
   - an `ignore::DeprecationWarning` filter (so third-party deprecation noise from `pygame`/packages does not clutter output).
 
-All 28 test files in the current suite:
+All 29 test files in the current suite:
 
 ```text
 tests/test_assets_cursors_sounds.py      tests/test_new_drinks_gas.py
@@ -215,11 +215,14 @@ tests/test_logging_context_console_extra.py tests/test_tutorial_drunk_vlad_subti
 tests/test_museums_cinema_cursors.py     tests/test_ui_refresh.py
 tests/test_music_menu_intro.py           tests/test_user_regressions.py
 tests/test_new_attacks_67.py             tests/test_splash.py
+tests/test_display_and_fonts.py
 ```
 
-Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verified by searching test sources), and `README.md` also carries the `289` counter in its description.
+Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verified by searching test sources), and `README.md` also carries the `318` counter in its description.
 
-### What the 28 test files check (by code area)
+### What the 29 test files check (by code area)
+
+- **Fonts and resolution (`test_display_and_fonts.py`):** pixel text has no gray edges and keeps the width `size()` promises; the native size matches FreeType pixel for pixel; auto size for different monitors; migration of old saves; window size per mode; dragging the window turns Auto off; the resolution overlay; presenting in a shrunk window.
 
 - **Intros and silence after battle (`test_splash.py`):** the no-repeat queue remembered in the profile, skipping with a key or the mouse, returning to the menu when the track ends, drawing the whole timeline of all 7 variants, 12 typewriter thuds, the photo mirroring every 0.2 s; after leaving a battle every channel is silent except the button click.
 
@@ -247,7 +250,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - 50 achievements, 8 secrets, 6 endings with any-of-six choice after victory, the gallery, asset paths and menu/intro music.
 - **Tutorial, settings, practice and UI (`test_tutorial.py`, `test_tutorial_balance_icon_achievements.py`, `test_tutorial_drunk_vlad_subtitles.py`, `test_settings_practice_menus.py`, `test_ui_refresh.py`, `test_user_regressions.py`):**
   - 19 `STAGES`, advancement by `checks`, protecting the real profile from tutorial rewards, `tutorial_completed` in `settings.json`, the `неуязвим` (invulnerable) plate and the no-damage tutorial Vlad call;
-  - settings saving, defaults (39 `DEFAULT_SETTINGS` keys), themes, fonts, scancode key rebinding, the practice menu and UI user regressions.
+  - settings saving, defaults (40 `DEFAULT_SETTINGS` keys), themes, fonts, scancode key rebinding, the practice menu and UI user regressions.
 
 ### About the reference-screenshot generator `tools/capture_screenshots.py` (and what it is not!)
 
@@ -761,7 +764,7 @@ The `help` command (synonyms: `помощь`, `команды`, `справка`
 
 #### Console language (`console_language`: `ru` or `en`) — how to switch and what gets translated
 
-- The setting is named **`console_language`** — it is in both the 39 `DEFAULT_SETTINGS` keys (default **`'ru'`**) and the 25 console `SETTINGS` keys (type `choice`, allowed values **`ru`, `en`** — set via `set console_language en` or `set console_language ru`, and it also has an alias in `SETTING_ALIASES`: `язык консоли`!).
+- The setting is named **`console_language`** — it is in both the 40 `DEFAULT_SETTINGS` keys (default **`'ru'`**) and the 25 console `SETTINGS` keys (type `choice`, allowed values **`ru`, `en`** — set via `set console_language en` or `set console_language ru`, and it also has an alias in `SETTING_ALIASES`: `язык консоли`!).
 - There is also a dedicated console command **`language`** (its `ALIASES` synonym is **`язык`**; it takes a language value `ru` / `en` — see the `language` row in the table below!).
 - What exactly switches through `self.tr(ru, en)` and `(ru, en)` pairs in the docs:
   - the console panel header line and hotkey hint lines (e.g. `help <cmd> | Tab — дополнить...` becomes `help <cmd> | Tab — autocomplete...`);
@@ -879,7 +882,7 @@ These lines come from real checks and the `game/ui/console.py` source — here i
 <a id="sec-c-set"></a>
 ### ⚙️ All 25 console-adjustable settings (`SETTINGS`, `settings`, `get`, `set`, `toggle`)
 
-Only the settings in the **`SETTINGS`** dict of `game/ui/console.py` can be changed through the console — not all 39 game settings. There are exactly **`25`** of them — all 25 are among the 39 `DEFAULT_SETTINGS` keys (verified `set(SETTINGS) <= set(DEFAULT_SETTINGS)`). The rest (window resolution, `windowed`/`fullscreen`/`borderless` display mode, FPS limit, `font_id` font, `cursor_menu_id`/`cursor_crosshair_id` cursors, etc.) are changed via the settings screen or `settings.json` — the console does not accept them via `set` (the `settings` command does not list them).
+Only the settings in the **`SETTINGS`** dict of `game/ui/console.py` can be changed through the console — not all 40 game settings. There are exactly **`25`** of them — all 25 are among the 40 `DEFAULT_SETTINGS` keys (verified `set(SETTINGS) <= set(DEFAULT_SETTINGS)`). The rest (window resolution, `windowed`/`fullscreen`/`borderless` display mode, FPS limit, `font_id` font, `cursor_menu_id`/`cursor_crosshair_id` cursors, etc.) are changed via the settings screen or `settings.json` — the console does not accept them via `set` (the `settings` command does not list them).
 
 Four main commands (plus the two convenience ones, `theme` and `volume`) manage these 25 settings:
 
@@ -962,7 +965,7 @@ Here lies the biggest trap when describing settings, verified straight from `gam
    - **`tiktok_intensity`** is limited to **`0.5..2.5`** on load (though the console allows `0..2`! If you set `0` via the console, the game uses `0` this session, but after a restart `SettingsManager.load()` will raise the saved `0` to the `0.5` minimum!);
    - **`cursor_scale`** is limited to **`0.75..2.0`** on load (though the console allows `0.5..3.0`!) — and the menu button “Масштаб курсора” also steps within those bounds (`×0.75..×2.0`), while `CursorController.draw` itself takes `float(settings.get('cursor_scale'))` with no extra clamp at draw time (inside `draw`, the base is computed as `32 px` from the `16×16` tile multiplied by `cursor_scale` — check `widgets.py`: the base cursor is drawn at `32×32` px at `1.0` and scaled by multiplying with `cursor_scale`!);
    - **`subtitle_size`** is limited to **`0.75..1.4`** on load (console: `0.7..1.6`; the settings button steps by `+0.25` and wraps to `0.8` above `1.4` — the button code is: `nxt = round(cur + 0.25, 2); if nxt > 1.4: nxt = 0.8`! Hence its values `0.8`, `1.05`, `1.3`... The button really walks from `0.8` by `+0.25` to `1.3` (the next step `1.55 > 1.4` → back to `0.8`)!);
-   - `ui_scale` — `0.85..1.25` on load; `resolution` — width `640..7680` and height `360..4320` (both `x` and `×` separators are parsed); `fps_limit` — either **`0`** (“no limit”) or within `15..360`.
+   - `ui_scale` — `0.85..1.25` on load; `resolution` — width `640..7680` and height `360..4320` (both `x` and `×` separators are parsed); `resolution_auto` — when the key is not in the file yet, it is on only for the default `resolution` (`1280×720`), so a custom size is not lost; `fps_limit` — either **`0`** (“no limit”) or within `15..360`.
 3. **`SettingsManager.set(key, value)` by itself does NOT clamp values by any range dict** (it just writes `self.data[key] = value` and saves the file if `autosave` is on — clamping is done by the console wrapper `_apply_setting` before calling `set`, and by the UI buttons in `settings_menu.py` via `settings.adjust(key, delta, 0.0, 1.0)` — `settings.adjust` has its own range from the button!). So values set bypassing the console via Python `app.settings.set(...)` will be brought to the `SettingsManager.load()` limits on the next file load.
 
 ### 🔍 An honest table of “dead” and partially-limited settings (what really works and what does not)
@@ -986,7 +989,7 @@ Important for `sec-settings` below: the `Геймплей` tab in the settings w
 ### 📈 FPS counter: the `Графика` settings tab AND the console (`show_fps`)
 
 ![Settings — Graphics tab](docs/images/02_settings_graphics.png)
-*🖼️ The `Настройки и управление` screen (`SettingsScene`, tab index `tab=3` — **`Графика`**, highlighted pink). In the tab row from left to right: narrow `← Назад`, then 5 tab buttons: `Звук`, `Управление`, `Геймплей`, `Графика` (active), `Тема и шрифт`. Top right note: `Звучит Sketchbook из пака (только .ogg)`. Inside the tab are exactly its 5 setting rows: `Режим отображения` (`Оконный` highlighted, next to `На весь экран` and `Оконный без рамки`), `Разрешение окна / fullscreen` (`1280 × 720` with `<`/`>` buttons), `Ограничение FPS` (`60 FPS` with `-`/`+` buttons), `Фильтр масштабирования` (`Сглаживание: ВЫКЛ`), and `Счётчик производительности` (`Счётчик FPS: ВЫКЛ`). At the bottom: `Без рамки использует размер рабочего стола: 1024×768. F11 переключает оконный / fullscreen; кнопки применяются сразу.` (the `1024×768` value is genuinely reported by the headless SDL `dummy` desktop size during screenshot capture).*
+*🖼️ The `Настройки и управление` screen (`SettingsScene`, tab index `tab=3` — **`Графика`**, highlighted pink). In the tab row from left to right: narrow `← Назад`, then 5 tab buttons: `Звук`, `Управление`, `Геймплей`, `Графика` (active), `Тема и шрифт`. Top right note: `Звучит Sketchbook из пака (только .ogg)`. Inside the tab are exactly its 5 setting rows: `Режим отображения` (`Оконный` highlighted, next to `На весь экран` and `Оконный без рамки`), `Разрешение экрана` (an `Авто: 1280 × 720 ▼` button), `Ограничение FPS` (`60 FPS` with `-`/`+` buttons), `Фильтр масштабирования` (`Сглаживание: ВЫКЛ`), and `Счётчик производительности` (`Счётчик FPS: ВЫКЛ`). At the bottom: `Без рамки использует размер рабочего стола: 1024×768. F11 переключает оконный / fullscreen; кнопки применяются сразу.` (the `1024×768` value is genuinely reported by the headless SDL `dummy` desktop size during screenshot capture).*
 
 The FPS counter is enabled by the **`show_fps`** setting (`False` by default in `DEFAULT_SETTINGS`) in two independent ways — both change **the same** `show_fps` setting:
 
@@ -2213,7 +2216,7 @@ Header №14 in data is recorded with the typo **`Вставка №14 — дл�
 
 The screen — `SettingsScene` (`game/scenes/settings_menu.py`), the window title depends on the tab (`Настройки • Звук` etc.; with the difficulty modal open — `Настройки • Выбор сложности`, while listening to a bind — `Настройки • <вкладка> • Нажмите клавишу`!). At the top there is always the `← Назад` button and **5 tabs** (`TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема и шрифт"]`, `tab` 0–4). Hint in the header on the right: `Звучит Sketchbook из пака (только .ogg)` (music in the settings themselves!).
 
-In `DEFAULT_SETTINGS` there are in total **39 keys**; only a subset of **25** can be changed via the console (`SETTINGS`, full table — in `sec-c-set`!). Below is what really sits on each tab (verified per `_draw_*_tab` and `body_buttons` construction!):
+In `DEFAULT_SETTINGS` there are in total **40 keys**; only a subset of **25** can be changed via the console (`SETTINGS`, full table — in `sec-c-set`!). Below is what really sits on each tab (verified per `_draw_*_tab` and `body_buttons` construction!):
 
 ### Tab «Звук» (`tab=0`)
 6 volumes with `−`/`+` buttons (step `0.1` via `settings.adjust(key, delta, 0.0, 1.0)`) and a `Проверить` button (a test sound for each):
@@ -2241,9 +2244,9 @@ At the bottom a separate panel (`y=500`): caption **`Частота ТикТок
 ### Tab «Графика» (`tab=3`) — frame `02` above!
 
 - `Режим отображения`: three buttons `Оконный` (`windowed`, default) / `На весь экран` (`fullscreen`) / `Оконный без рамки` (`borderless`); applied immediately — writes `display_mode` and the `fullscreen` flag, calls `apply_display_settings()` (on failure flashes «Не получилось переключить экран — оставил прежнее окно.»). `F11` toggles windowed/fullscreen; borderless takes the desktop size (`_desktop_size` — on the capture frame honestly `1024×768` from the SDL `dummy` driver!).
-- `Разрешение окна / fullscreen`: `<`/`>` arrows over the list of available resolutions (`_available_resolutions()`), value `{w} × {h}` (default `1280 × 720`); applied immediately in windowed and fullscreen modes, ignored in `borderless` (always desktop size). Sanitization on read: width `640..7680`, height `360..4320` (separator `x` or `×`!).
+- `Разрешение экрана`: a single button with the current value (`Авто: 1600 × 900 ▼` or `1280 × 720 ▼`) opens the **`ResolutionOverlay`** (`game/ui/resolution.py`): an «Авто по экрану» row, all available resolutions below it (`_available_resolutions()`) and a `Назад` button (or `Esc`). Auto (`resolution_auto`, default `True`) picks the size from the monitor; a manual choice is stored in `resolution`, and dragging the window with the mouse also counts as a manual choice. Applied immediately in windowed and fullscreen modes, ignored in `borderless` (always desktop size). Sanitization on read: width `640..7680`, height `360..4320` (separator `x` or `×`!).
 - `Ограничение FPS`: `-`/`+` buttons over the `FPS_OPTIONS = (30, 45, 60, 75, 90, 120, 144, 165, 240, 0)` list; centered caption — `60 FPS` (default) or `Без лимита` at `0`. Sanitization: `0` (no limit) or `15..360`!
-- `Фильтр масштабирования`: button `Сглаживание: ВКЛ`/`ВЫКЛ` (`smooth_scaling`, default `False` — pixel-sharp vs smooth-soft).
+- `Фильтр масштабирования`: button `Сглаживание: ВКЛ`/`ВЫКЛ` (`smooth_scaling`, default `False` — pixel-sharp vs smooth-soft). A window smaller than the canvas (e.g. `960×540`) is always smoothed: otherwise letters lose strokes when shrunk.
 - `Счётчик производительности`: button `Счётчик FPS: ВКЛ`/`ВЫКЛ` (`show_fps`, default `False`) — fully dissected in `sec-fps`!
 
 ### Tab «Тема и шрифт» (`tab=4`) — frame `03` above!
@@ -2274,7 +2277,7 @@ Difficulty nuances, honestly per code:
 
 ### What else is stored in `settings.json` but has no UI buttons
 
-The full default set — 39 `DEFAULT_SETTINGS` keys (see the 25-entry console settings table in `sec-c-set` — its defaults column!). Keys without UI buttons (changed via console or file): `version` (`2`), `dynamic_window_title` (`True`, present in the console!), `vsync` (`False` — no UI buttons), `screen_shake`/`drop_fx_intensity`/`emote_density` (see above about dead/partial), `cursor_trail` (dead!), `show_intro_on_retry` (dead!), `tutorial_completed` (`False` — set by the tutorial!), `console_language` (`'ru'`, changed by the `language` command!), `dialogue_text_speed` (`58`, console only!). On file read `SettingsManager.load()` sanitizes ranges (volumes and `emote_density` → `0..1`, `tiktok_intensity` → `0.5..2.5`, shake/effects → `0..1.5`, `cursor_scale` → `0.75..2.0`, `subtitle_size` → `0.75..1.4`, `ui_scale` → `0.85..1.25`, `fps_limit` → `0` or `15..360`), and `SettingsManager.set()` itself does **not** clamp values (only the console wrapper and UI buttons clamp — see `sec-c-set`!).
+The full default set — 40 `DEFAULT_SETTINGS` keys (see the 25-entry console settings table in `sec-c-set` — its defaults column!). Keys without UI buttons (changed via console or file): `version` (`2`), `dynamic_window_title` (`True`, present in the console!), `vsync` (`False` — no UI buttons), `screen_shake`/`drop_fx_intensity`/`emote_density` (see above about dead/partial), `cursor_trail` (dead!), `show_intro_on_retry` (dead!), `tutorial_completed` (`False` — set by the tutorial!), `console_language` (`'ru'`, changed by the `language` command!), `dialogue_text_speed` (`58`, console only!). On file read `SettingsManager.load()` sanitizes ranges (volumes and `emote_density` → `0..1`, `tiktok_intensity` → `0.5..2.5`, shake/effects → `0..1.5`, `cursor_scale` → `0.75..2.0`, `subtitle_size` → `0.75..1.4`, `ui_scale` → `0.85..1.25`, `fps_limit` → `0` or `15..360`), and `SettingsManager.set()` itself does **not** clamp values (only the console wrapper and UI buttons clamp — see `sec-c-set`!).
 
 ---
 
@@ -2369,7 +2372,8 @@ sergey-bossfight/
 │   ├── __init__.py          # __version__ = "0.1.0"
 │   ├── app.py               # App: window/canvas 1280×720, step/draw/present loop, titles and log transitions, F12 screenshots
 │   ├── video_player.py      # VideoStream/VideoOverlay: .bin frames 12 fps, cinema + TikTok, effective_end without loop
-│   ├── core/                # config.py (paths/constants/arena), settings.py (39 defaults, sanitization),
+│   ├── core/                # config.py (paths/constants/arena), settings.py (40 defaults, sanitization),
+│   │                        # display.py (DPI, auto resolution), pixel_font.py (crisp text),
 │   │                        # logger.py (ANSI log), sysinfo.py (hardware/GPU), context.py (kind/label/log_label/title),
 │   │                        # screenshots.py (F12 into data_dir/screenshots), save_manager.py (ProfileData),
 │   │                        # achievements.py (grant/refresh/STAT_ACHIEVEMENTS), input_state.py (scancodes), camera.py, fonts.py, session.py, utils.py
@@ -2390,8 +2394,9 @@ sergey-bossfight/
 │   │                        # settings_menu.py (5 tabs), museums.py (Sergey/Anya/Vlad/emotes/cursors/sounds/evidence/cinema),
 │   │                        # common.py (BaseScene, PagedButtonsMixin ◀ Назад/Вперёд ▶)
 │   └── ui/                  # console.py (41 commands/25 settings/search/Tab), console_docs.py (CATEGORIES/COMMANDS_DOC/SETTING_DESCRIPTIONS),
-│                            # widgets.py (buttons, ДОСТИЖЕНИЕ ОТКРЫТО! toasts, CursorController), difficulty.py (difficulty modal)
-└── tests/                   # 28 test_*.py files = 289 tests
+│                            # widgets.py (buttons, ДОСТИЖЕНИЕ ОТКРЫТО! toasts, CursorController), difficulty.py (difficulty modal),
+│                            # resolution.py (resolution modal)
+└── tests/                   # 29 test_*.py files = 318 tests
 ```
 
 Note two often-confused structure details:
@@ -2400,7 +2405,7 @@ Note two often-confused structure details:
 
 ### What the tests check (briefly — full details in `sec-tests`)
 
-A set of **289** tests in **28** files: intros and silence after battle (`test_splash.py`), logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds, endings and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `270` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`270 passed in 230.57s`, code `0`).
+A set of **318** tests in **29** files: fonts and resolution (`test_display_and_fonts.py`), intros and silence after battle (`test_splash.py`), logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds, endings and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `318` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`318 passed in 223.09s (0:03:43)`, code `0`).
 
 ---
 
