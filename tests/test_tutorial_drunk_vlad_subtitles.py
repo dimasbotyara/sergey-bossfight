@@ -125,12 +125,12 @@ def test_vlad_quieter_and_respects_volume_with_real_mixer(app, monkeypatch):
 
 def test_subtitle_font_is_fira_code_and_supports_cyrillic(app, monkeypatch):
     sr = SubtitleRenderer(app.fonts, app.settings)
-    original_font = pygame.font.Font
+    from game.core.pixel_font import load_font
     loaded = []
     def recording_font(path, size):
         loaded.append(str(path))
-        return original_font(path, size)
-    monkeypatch.setattr(pygame.font, 'Font', recording_font)
+        return load_font(path, size)
+    monkeypatch.setattr('game.game.subtitles.load_font', recording_font)
     font = sr._font_for(22)
     assert loaded and loaded[-1].endswith('fira-code/FiraCode-VF.ttf')
     assert all(metric is not None for metric in font.metrics('Сергей Ёж Fira Code'))

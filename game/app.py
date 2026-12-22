@@ -32,6 +32,7 @@ from game.core.config import (
     asset,
     get_data_dir,
 )
+from game.core.display import auto_window_size, enable_dpi_awareness, windows_usable_area
 from game.core.logger import Colors, get_logger
 from game.core.fonts import FontManager
 from game.core.input_state import InputState
@@ -72,6 +73,7 @@ class App:
         else:
             self.data_dir = get_data_dir()
 
+        enable_dpi_awareness()      # до инициализации видео, иначе Windows растянет окно с размытием
         if not pygame.get_init():
             pygame.init()
         try:
@@ -102,11 +104,11 @@ class App:
                 initial_size = (int(raw_res[0]), int(raw_res[1]))
             except (TypeError, ValueError, IndexError):
                 initial_size = (CANVAS_W, CANVAS_H)
+            initial_size = self.window_size_for(mode, initial_size)
             if mode == "fullscreen":
                 initial_flags = pygame.FULLSCREEN
             elif mode == "borderless":
                 initial_flags = pygame.NOFRAME
-                initial_size = self._desktop_size(fallback=initial_size)
             else:
                 initial_flags = pygame.RESIZABLE
         try:
@@ -116,6 +118,7 @@ class App:
             self.settings.data["fullscreen"] = False
             self.settings.data["resolution"] = [CANVAS_W, CANVAS_H]
             self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
+        self._applied_size = self.screen.get_size()
         self._blit_rect = self._compute_blit_rect()
         self._current_window_title = f"{WINDOW_TITLE_BASE} — димас ботяра против Сергея"
         pygame.display.set_caption(self._current_window_title)
@@ -621,6 +624,21 @@ class App:
             pass
         return (int(fallback[0]), int(fallback[1]))
 
+    def auto_resolution(self, mode: str) -> tuple[int, int]:
+        """Что выберет «Авто»: в окне — крупнейший влезающий 16:9, на весь экран — сам монитор."""
+        if self.headless:
+            return (CANVAS_W, CANVAS_H)     # у dummy-драйвера нет настоящего монитора
+        desktop = self._desktop_size()
+        if mode != "windowed":
+            return desktop
+        return auto_window_size(desktop, windows_usable_area())
+
+    def window_size_for(self, mode: str, manual: tuple[int, int]) -> tuple[int, int]:
+        """Размер окна для режима `mode` с учётом «Авто» и ручного выбора `manual`."""
+        if mode == "borderless":
+            return self._desktop_size(fallback=manual)
+        return self.auto_resolution(mode) if self.settings.get("resolution_auto", True) else manual
+
     def apply_display_settings(self) -> bool:
         """Применяет сохранённые режим окна/разрешение без пересоздания сцен и холста игры."""
         mode = self.settings.get("display_mode", "windowed")
@@ -631,11 +649,11 @@ class App:
             size = (max(640, int(raw_res[0])), max(360, int(raw_res[1])))
         except (TypeError, ValueError, IndexError):
             size = (CANVAS_W, CANVAS_H)
+        size = self.window_size_for(mode, size)
         if mode == "fullscreen":
             flags = pygame.FULLSCREEN
         elif mode == "borderless":
             flags = pygame.NOFRAME
-            size = self._desktop_size(fallback=size)
         else:
             flags = pygame.RESIZABLE
 
@@ -653,6 +671,7 @@ class App:
             self.settings.save()
             mode = "windowed"
 
+        self._applied_size = self.screen.get_size()
         self._blit_rect = self._compute_blit_rect()
         self._emit_debug(
             f"Применены настройки экрана: режим {mode}, размер окна {size[0]}x{size[1]} (холст игры 1280x720)",
@@ -705,12 +724,18 @@ class App:
             elif ev.type == pygame.WINDOWENTER:
                 self.mouse_in_window = True
             if ev.type == pygame.VIDEORESIZE:
-                if self.settings.get("display_mode", "windowed") == "windowed":
+                # Устаревшие события (после смены режима) пропускаем: у окна уже другой размер.
+                current = tuple(ev.size) == tuple(pygame.display.get_window_size())
+                if current and self.settings.get("display_mode", "windowed") == "windowed":
                     w, h = ev.size
                     w, h = max(640, int(w)), max(360, int(h))
+                    if (w, h) != self._applied_size:
+                        # Игрок сам растянул окно: это его размер, автоподбор выключаем.
+                        # Запись на диск будет при выходе/следующем выборе.
+                        self.settings.data["resolution"] = [w, h]
+                        self.settings.data["resolution_auto"] = False
                     self.screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
-                    # Запоминаем ручное изменение размера окна; запись на диск будет при выходе/следующем выборе.
-                    self.settings.data["resolution"] = [w, h]
+                    self._applied_size = (w, h)
                 self._blit_rect = self._compute_blit_rect()
                 self.refresh_window_context(force=True)
             elif ev.type == pygame.KEYDOWN and getattr(ev, "key", 0) == pygame.K_F11:
@@ -857,7 +882,9 @@ class App:
         if self.screen.get_size() != (CANVAS_W, CANVAS_H):
             self._blit_rect = self._compute_blit_rect()
             self.screen.fill((0, 0, 0))
-            scaler = pygame.transform.smoothscale if self.settings.get("smooth_scaling", False) else pygame.transform.scale
+            # При уменьшении «пиксельный» режим выбрасывает строки и рвёт тонкие буквы — тогда сглаживаем всегда.
+            smooth = self.settings.get("smooth_scaling", False) or self._blit_rect.w < CANVAS_W
+            scaler = pygame.transform.smoothscale if smooth else pygame.transform.scale
             scaled = scaler(self.canvas, (self._blit_rect.w, self._blit_rect.h))
             self.screen.blit(scaled, self._blit_rect)
         else:

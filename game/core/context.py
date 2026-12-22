@@ -261,6 +261,7 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
     if tab_lbl and (sname == "settings" or getattr(sc, "title", "") == "Настройки и управление"):
         listening = getattr(sc, "listening", None)
         diff_ov = getattr(sc, "difficulty_overlay", None)
+        res_ov = getattr(sc, "resolution_overlay", None)
         if listening:
             label = f"Настройки • {tab_lbl} • Нажмите клавишу"
             log_label = f"Настройки — вкладка «{tab_lbl}» (переназначение клавиши для {listening[0]})"
@@ -269,6 +270,10 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
             label = f"Настройки • Выбор сложности"
             log_label = f"Настройки — выбор сложности босса"
             sub_key = ("diff_overlay",)
+        elif res_ov is not None:
+            label = "Настройки • Выбор разрешения"
+            log_label = "Настройки — выбор разрешения экрана"
+            sub_key = ("resolution_overlay",)
         else:
             label = f"Настройки • {tab_lbl}"
             log_label = f"Настройки — вкладка «{tab_lbl}»"
