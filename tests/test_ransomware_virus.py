@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Атака «Вирус-вымогатель»: окно с таймером 30 с, 25 золотых монет на арене
-(одиночные и кучи), максимум 1 раз за бой. Успел — 100 урона и стан Сергею + «СПАСИБО»;
-не успел — 80 урона игроку и блокировка всех навыков на 3 с. Лицо — красно-чёрная
+"""Атака «Вирус-вымогатель»: окно с таймером 30 с, максимум 1 раз за бой.
+На карте с запасом: одиночные монетки по +2 и горы монет по +5; набрать нужно
+VIRUS_GOAL=25 золота. Успел — 100 урона и стан Сергею + «СПАСИБО»;
+не успел — файлы удалены и СМЕРТЬ игрока от вируса. Лицо — красно-чёрная
 верхняя половина chill2.jpg."""
 from __future__ import annotations
 
@@ -10,18 +11,20 @@ import math
 import pygame
 import pytest
 
-from game.core.config import MODE_ANYA, MODE_FAMSUL
+from game.core.config import MODE_ANYA
+from game.core.utils import ARENA_SAFE_RADIUS
 from game.data.codex_data import ALL_CODEX_IDS, COMMON_CODEX_IDS, CODEX_MAP
 from game.game.battle import (
     BattleScene,
     VIRUS_BOSS_DAMAGE,
-    VIRUS_COINS_TOTAL,
-    VIRUS_FAIL_DAMAGE,
-    VIRUS_PILE_SIZE,
+    VIRUS_FAIL_DURATION,
+    VIRUS_GOAL,
     VIRUS_PILES,
+    VIRUS_PILE_VALUE,
+    VIRUS_SINGLES,
+    VIRUS_SINGLE_VALUE,
     VIRUS_TIME,
 )
-from game.core.utils import ARENA_SAFE_RADIUS
 from tests.helpers import capture_draw_calls
 
 
@@ -36,31 +39,40 @@ def fight(app):
     s._virus_count = 0
     s._virus = None
     s._virus_coins = []
-    s._skill_lock_t = 0.0
     return s
 
 
-def test_virus_spawns_25_coins_piles_and_singles_inside_arena(app, fight):
+def test_virus_spawns_many_coins_singles_plus2_and_piles_plus5(app, fight):
     s = fight
     assert s.trigger_attack("ransomware") is True
     assert s._virus is not None and s._virus["phase"] == "collect"
     assert s._virus["t_left"] == pytest.approx(VIRUS_TIME)
     coins = s._virus_coins
-    assert len(coins) == VIRUS_COINS_TOTAL == 25
-    assert sum(1 for c in coins if c["pile"]) == VIRUS_PILES * VIRUS_PILE_SIZE
-    assert sum(1 for c in coins if not c["pile"]) == 25 - VIRUS_PILES * VIRUS_PILE_SIZE
+    # Монет на карте намного больше, чем нужно: одиночные +2 и горы +5.
+    assert len(coins) == VIRUS_SINGLES + VIRUS_PILES
+    piles = [c for c in coins if c["pile"]]
+    singles = [c for c in coins if not c["pile"]]
+    assert len(piles) == VIRUS_PILES and all(c["value"] == VIRUS_PILE_VALUE == 5 for c in piles)
+    assert len(singles) == VIRUS_SINGLES and all(c["value"] == VIRUS_SINGLE_VALUE == 2 for c in singles)
+    total_value = sum(c["value"] for c in coins)
+    assert total_value == VIRUS_SINGLES * 2 + VIRUS_PILES * 5
+    assert total_value >= VIRUS_GOAL * 3  # с запасом — набрать 25 можно разными маршрутами
     for c in coins:
         assert math.hypot(c["x"], c["y"]) <= ARENA_SAFE_RADIUS
 
 
-def test_collecting_all_coins_damages_and_stuns_boss_then_shows_thanks(app, fight):
+def test_collecting_goal_points_damages_and_stuns_boss_then_shows_thanks(app, fight):
     s = fight
     s.trigger_attack("ransomware")
     hp_before = s.boss_hp
+    # Идём по монетам, пока не наберём VIRUS_GOAL очков:
     for cn in list(s._virus_coins):
+        if s._virus["phase"] != "collect":
+            break
         s.player_pos = pygame.Vector2(cn["x"], cn["y"])
         s._update_virus(0.01)
     assert s._virus["phase"] == "thanks"
+    assert s._virus["collected"] >= VIRUS_GOAL
     assert s._virus_coins == []
     assert s.boss_hp == pytest.approx(hp_before - VIRUS_BOSS_DAMAGE)
     assert s.boss_stun > 2.9  # стан 3.0 с
@@ -69,31 +81,31 @@ def test_collecting_all_coins_damages_and_stuns_boss_then_shows_thanks(app, figh
     assert s._virus is None
 
 
-def test_timeout_hurts_player_80_and_locks_all_skills_for_3s(app, fight):
+def test_single_pile_gives_5_and_single_coin_gives_2(app, fight):
+    s = fight
+    s.trigger_attack("ransomware")
+    pile = next(c for c in s._virus_coins if c["pile"])
+    single = next(c for c in s._virus_coins if not c["pile"])
+    s.player_pos = pygame.Vector2(single["x"], single["y"])
+    s._update_virus(0.01)
+    assert s._virus["collected"] == 2
+    s.player_pos = pygame.Vector2(pile["x"], pile["y"])
+    s._update_virus(0.01)
+    assert s._virus["collected"] == 2 + 5
+
+
+def test_timeout_window_then_death_from_ransomware(app, fight):
     s = fight
     s.trigger_attack("ransomware")
     hp_before = s.player_hp
-    s._update_virus(VIRUS_TIME)  # время вышло, ни одной монеты не собрано
+    s._update_virus(VIRUS_TIME)  # время вышло, золото не набрано
     assert s._virus["phase"] == "failed"
-    assert hp_before - s.player_hp == pytest.approx(VIRUS_FAIL_DAMAGE * s._preset()["damage"])
-    assert s._skill_lock_t == pytest.approx(3.0)
-    assert s._skills_blocked()
-    # Все навыки заблокированы:
-    assert s.try_blink() is False
-    assert s.try_shoot_mana((100.0, 0.0)) is False
-    assert s.do_slash() is False
-    assert s.do_parry() is False
-    assert s.try_femboy_ult() is False
-    # Бар тоже недоступен (проверяем в режиме Фам Суль напрямую):
-    b_fam = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    b_fam.state = "fight"
-    b_fam._skill_lock_t = 3.0
-    assert b_fam.start_roulette(by_player=True) is None
-    assert b_fam.roulette is None
-    # Лок истёк — навыки снова работают:
-    s._update_virus(3.05)
-    assert not s._skills_blocked()
-    assert s.try_blink() is True
+    assert s.player_hp == hp_before  # смерть — после окна «ВРЕМЯ ВЫШЛО!»
+    assert s._virus_coins == []
+    s._update_virus(VIRUS_FAIL_DURATION + 0.1)
+    assert s._virus is None
+    assert s.state == "dead"
+    assert s._death_cause == "ransomware"
 
 
 def test_virus_at_most_once_per_battle(app, fight):
@@ -103,11 +115,16 @@ def test_virus_at_most_once_per_battle(app, fight):
     assert s._virus_count == 1
     assert s._virus_can_occur() is False       # уже идёт
     assert s._start_virus() is False           # второй запуск не даст
-    s._update_virus(VIRUS_TIME + 1.0)          # провал
-    assert s._virus["phase"] == "failed"
-    s._update_virus(1.3)                       # окно провала закрылось
+    # Завершаем успехом — второй раз за бой всё равно не придёт:
+    for cn in list(s._virus_coins):
+        if s._virus["phase"] != "collect":
+            break
+        s.player_pos = pygame.Vector2(cn["x"], cn["y"])
+        s._update_virus(0.01)
+    assert s._virus["phase"] == "thanks"
+    s._update_virus(2.1)
     assert s._virus is None
-    assert s._virus_can_occur() is False       # максимум 1 за бой — больше не придёт
+    assert s._virus_can_occur() is False       # максимум 1 за бой
 
 
 def test_ransomware_in_codex_not_in_random_pool_and_discovered_on_start(app, fight):
@@ -129,8 +146,10 @@ def test_virus_window_texts_and_thanks_screen(app, fight):
     assert "ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!" in texts
     assert any(t.startswith("ОСТАЛОСЬ:") for t in texts)
     assert any(t.startswith("ЗОЛОТО: 0 / 25") for t in texts)
-    # Собрали всё — в окне большое «СПАСИБО»:
+    # Набрали цель — в окне большое «СПАСИБО»:
     for cn in list(s._virus_coins):
+        if s._virus["phase"] != "collect":
+            break
         s.player_pos = pygame.Vector2(cn["x"], cn["y"])
         s._update_virus(0.01)
     assert s._virus["phase"] == "thanks"

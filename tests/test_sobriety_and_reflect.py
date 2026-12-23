@@ -342,3 +342,18 @@ def test_ghost_trail_is_longer_denser_and_brighter(app):
     for _ in range(int((GHOST_TRAIL_LIFE + 1.5) * 60)):   # инерция пьяного шага затухнет, потом вымрут и копии
         app.step(1 / 60)
     assert b._ghost_trail == []
+
+
+def test_ghost_trail_stale_entry_does_not_crash_draw(app):
+    """Регрессия краша: копия трейла старше GHOST_TRAIL_LIFE (время убежало без
+    _update_player — рулетка/видео/пауза) раньше давала (отрицательное)**0.75 =
+    complex и TypeError в int() прямо в _draw_player. Дробь теперь клампится."""
+    from game.game.battle import GHOST_TRAIL_LIFE
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b.player_drunk = 70.0  # sobriety 30: призраки рисуются
+    b._ghost_trail = [(b.player_pos.copy(), "down", b.time - GHOST_TRAIL_LIFE * 3.0),
+                      (b.player_pos.copy(), "down", b.time + 60.0)]
+    surf = pygame.Surface((1280, 720))
+    surf.fill((100, 160, 90))
+    b.camera.setup_surface(surf)
+    b._draw_player(surf)  # не должен падать
