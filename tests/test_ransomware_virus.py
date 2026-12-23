@@ -24,6 +24,8 @@ from game.game.battle import (
     VIRUS_SINGLES,
     VIRUS_SINGLE_VALUE,
     VIRUS_TIME,
+    VIRUS_CHANCE,
+    VIRUS_MIN_TIME,
 )
 from tests.helpers import capture_draw_calls
 
@@ -34,7 +36,7 @@ def fight(app):
     s.state = "fight"
     s.perf = None
     s.perfs = []
-    s.battle_time = 30.0
+    s.battle_time = VIRUS_MIN_TIME + 30.0  # уже после порога первой минуты
     s.boss_stun = 0.0
     s._virus_count = 0
     s._virus = None
@@ -106,6 +108,17 @@ def test_timeout_window_then_death_from_ransomware(app, fight):
     assert s._virus is None
     assert s.state == "dead"
     assert s._death_cause == "ransomware"
+
+
+def test_virus_is_rare_and_not_in_first_minute(app, fight):
+    """Вирус — редчайшая спец-атака: ролл всего 1% с каста (в 5 раз реже Дозера)
+    и не раньше VIRUS_MIN_TIME секунд боя, чтобы не ломать старт встречи."""
+    assert VIRUS_CHANCE == 0.01
+    s = fight
+    s.battle_time = VIRUS_MIN_TIME - 1.0
+    assert s._virus_can_occur() is False
+    s.battle_time = VIRUS_MIN_TIME
+    assert s._virus_can_occur() is True
 
 
 def test_virus_at_most_once_per_battle(app, fight):
