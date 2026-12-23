@@ -240,11 +240,11 @@ class SettingsScene(BaseScene):
 
     def _fps_cycle_cb(self, direction: int):
         def _run():
-            cur = int(self.app.settings.get("fps_limit", 60))
+            cur = int(self.app.settings.get("fps_limit", 0))
             try:
                 idx = FPS_OPTIONS.index(cur)
             except ValueError:
-                idx = FPS_OPTIONS.index(60)
+                idx = FPS_OPTIONS.index(0)
             nxt = FPS_OPTIONS[(idx + direction) % len(FPS_OPTIONS)]
             self.app.settings.set("fps_limit", nxt)
             label = "без лимита" if nxt == 0 else f"{nxt} FPS"
@@ -584,7 +584,7 @@ class SettingsScene(BaseScene):
         draw_round_panel(surf, (32, 326, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
         draw_text(surf, fm.current(18, bold=True), "Ограничение FPS", (54, 342), th["text"])
         draw_text(surf, fm.current(13), "0 — без лимита; частота измеряется по реальному циклу кадров.", (54, 370), th["muted"])
-        cap = int(self.app.settings.get("fps_limit", 60))
+        cap = int(self.app.settings.get("fps_limit", 0))
         draw_text(surf, fm.current(18, bold=True), "Без лимита" if cap == 0 else f"{cap} FPS",
                   (970, 369), th["text"], anchor="center")
 

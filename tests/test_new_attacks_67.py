@@ -44,6 +44,20 @@ def test_nerd_beam_red_sight_turns_as_slowly_as_the_beam(app):
     assert b.player_hp == 140.0, "во время предупреждения урона быть не должно"
 
 
+def test_nerd_beam_does_not_depend_on_boss_phase(app):
+    snapshots = []
+    for phase in (1, 2, 3):
+        b = _battle(app)
+        b.boss_phase = phase
+        b.boss_pos = pygame.Vector2(0, 0)
+        b.player_pos = pygame.Vector2(300, 0)
+        assert b.trigger_attack("nerd_beam")
+        pf = b.perf
+        snapshots.append((pf["track_speed"], pf["windup"], pf["dur"], pf["half_w"]))
+    assert snapshots[0] == snapshots[1] == snapshots[2]
+    assert snapshots[0][0] == pytest.approx(0.34)
+
+
 def test_beam_damage_is_honest_dps_and_shield_survives(app):
     b = _battle(app)
     b.boss_pos = pygame.Vector2(0, 0)

@@ -217,7 +217,7 @@ def test_tiktok_overlay_freezes_battle_and_song_time_without_starting_sketchbook
     assert app.music.current_track == "famsul"
 
 
-def test_pause_and_settings_practice_overlays_do_not_move_battle_or_switch_to_sketchbook(app):
+def test_pause_and_settings_overlay_do_not_move_battle_or_switch_to_sketchbook(app):
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     b.invuln_timer = 999.0
     b.tiktok_timer = 9999.0
@@ -236,13 +236,6 @@ def test_pause_and_settings_practice_overlays_do_not_move_battle_or_switch_to_sk
 
     s.go_back()
     assert len(app.scene_stack) == 0 and b.paused is True
-
-    pr = app.open_practice_menu()
-    step(app, 30)
-    assert b.battle_time == bt0 and app.music.song_time == st0
-    assert app.music.current_track == "famsul"
-    pr.go_back()
-    assert len(app.scene_stack) == 0 and app.scene is b and b.paused is True
     assert app.music.current_track == "famsul"
 
     b._resume_from_pause()

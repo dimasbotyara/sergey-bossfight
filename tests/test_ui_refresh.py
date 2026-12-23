@@ -57,7 +57,40 @@ def test_theme_default_preserves_saved_choice_and_buttons_adapt(app, tmp_path):
     assert surf.get_at((btn.rect.x + 5, btn.rect.centery)) != color_bar
     from game.ui.widgets import Button
     app.draw()
-    assert all(Button._icons.get(name) for name in ('book', 'star', 'character', 'cursor', 'flag_blue', 'music', 'script_text', 'settings_gear', 'help', 'shield'))
+    assert all(Button._icons.get(name) for name in ('chest', 'star', 'script_text', 'book', 'settings_gear', 'shield'))
+
+
+def test_museums_overlay_from_main_menu_and_removed_menus(app):
+    menu = app.scene
+    menu.dismiss_tutorial()
+    ids = {b.id for b in menu.all_buttons}
+    assert "menu_museums" in ids
+    assert "menu_practice" not in ids
+    assert "menu_help" not in ids
+    for key in ("practice", "practice_drops", "help"):
+        with pytest.raises(KeyError):
+            app.open_section(key)
+
+    click(app, menu.museums_btn.rect.center)
+    ov = menu.museums_overlay
+    assert ov is not None
+    assert [it["key"] for it in ov.items] == ["codex", "sergey", "endings", "cursors"]
+    app.draw(app.canvas)
+
+    # Esc закрывает оверлей обратно в главное меню
+    app.input.pressed_scancodes.add(pygame.KSCAN_ESCAPE)
+    app.step(1 / 60)
+    assert menu.museums_overlay is None and app.scene is menu
+
+    # Клик по карточке открывает нужный раздел
+    for idx, expected_scene in enumerate(("CodexScene", "SergeyStickersScene", "EndingsGalleryScene", "CursorsScene")):
+        app.go_main_menu()
+        menu = app.scene
+        menu.dismiss_tutorial()
+        menu.open_museums()
+        click(app, menu.museums_overlay.card_rects[idx].center)
+        assert type(app.scene).__name__ == expected_scene
+        assert app.music.current_track == "menu"
 
 
 def test_cursor_trail_removed_even_for_old_setting(app):

@@ -104,9 +104,9 @@ SETTING_ALIASES = {
     'заголовок окна': 'dynamic_window_title', 'динамический заголовок': 'dynamic_window_title', 'язык консоли': 'console_language',
 }
 SECTIONS = {
-    'settings': 'settings', 'настройки': 'settings', 'help': 'help', 'помощь': 'help',
+    'settings': 'settings', 'настройки': 'settings',
     'codex': 'codex', 'кодекс': 'codex', 'stats': 'stats', 'статистика': 'stats',
-    'achievements': 'achievements', 'достижения': 'achievements', 'practice': 'practice', 'практика': 'practice',
+    'achievements': 'achievements', 'достижения': 'achievements',
     'sounds': 'sounds', 'звуки': 'sounds', 'cinema': 'cinema', 'кино': 'cinema',
     'cursors': 'cursors', 'курсоры': 'cursors', 'endings': 'endings', 'концовки': 'endings',
     'emotes': 'emotes', 'эмоции': 'emotes', 'anya': 'anya', 'vlad': 'vlad', 'sergey': 'sergey',
@@ -118,8 +118,8 @@ BOOL_WORDS = ['on', 'off', 'toggle', 'вкл', 'выкл']
 THEMES_ARG = ['neon', 'bar', 'grass', 'contrast']
 LANGS_ARG = ['ru', 'en']
 SECTION_NAMES_ARG = [
-    'settings', 'настройки', 'help', 'помощь', 'codex', 'кодекс', 'stats', 'статистика',
-    'achievements', 'достижения', 'practice', 'практика', 'sounds', 'звуки', 'cinema', 'кино',
+    'settings', 'настройки', 'codex', 'кодекс', 'stats', 'статистика',
+    'achievements', 'достижения', 'sounds', 'звуки', 'cinema', 'кино',
     'cursors', 'курсоры', 'endings', 'концовки', 'emotes', 'эмоции',
     'anya', 'vlad', 'sergey', 'evidence', 'доказательства', 'inventory', 'инвентарь',
 ]
@@ -986,11 +986,8 @@ class GameConsole:
                 if sec == 'settings':
                     self.app.open_settings_overlay()
                     self.log('[OK] ' + self.tr('Открыты настройки.', 'Settings opened.'))
-                elif sec == 'practice':
-                    self.app.open_practice_menu()
-                    self.log('[OK] ' + self.tr('Открыта практика дропов.', 'Drop practice opened.'))
                 else:
-                    allowed = {'help', 'codex', 'stats', 'achievements', 'sounds', 'cinema', 'cursors', 'endings', 'emotes', 'anya', 'vlad', 'sergey', 'evidence'}
+                    allowed = {'codex', 'stats', 'achievements', 'sounds', 'cinema', 'cursors', 'endings', 'emotes', 'anya', 'vlad', 'sergey', 'evidence'}
                     if sec not in allowed:
                         raise ConsoleError(self.tr(f'Неизвестный раздел «{args[0]}». Нажмите Tab после `open ` — там все разделы.',
                                                    f'Unknown section "{args[0]}". Press Tab after `open ` to see sections.'))

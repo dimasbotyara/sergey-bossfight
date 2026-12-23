@@ -74,14 +74,14 @@ class Button:
         text_col = (22, 24, 38) if self.style in ("primary", "accent") else th["text"]
         # Иконки привязаны к назначению кнопки, а не к случайному тексту.
         icon_map = {
-            "play_anya": "sword", "play_famsul": "swords", "menu_codex": "book",
-            "menu_achievements": "star", "menu_sergey": "character", "menu_cursors": "cursor",
-            "menu_endings": "flag_blue", "menu_practice": "music", "menu_stats": "script_text",
-            "menu_settings": "settings_gear", "menu_help": "help", "quick_diff": "shield",
+            "play_anya": "sword", "play_famsul": "swords", "menu_museums": "chest",
+            "menu_codex": "book", "menu_achievements": "star", "menu_sergey": "character",
+            "menu_cursors": "cursor", "menu_endings": "flag_blue", "menu_stats": "script_text",
+            "menu_settings": "settings_gear", "quick_diff": "shield",
             "menu_tutorial": "book", "tutorial_yes": "accept", "tutorial_no": "delete",
             "tutorial_exit": "arrow_left", "tutorial_resume": "arrow_play",
             "pause_resume": "arrow_play", "pause_restart": "arrow_refresh",
-            "pause_practice": "music", "pause_settings": "settings_gear", "pause_menu": "arrow_left",
+            "pause_settings": "settings_gear", "pause_menu": "arrow_left",
             "death_retry": "arrow_rotate_clockwise", "death_menu": "arrow_left",
             "win_endings": "flag_blue", "win_replay": "arrow_refresh", "win_menu": "arrow_left",
         }

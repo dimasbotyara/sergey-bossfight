@@ -7,7 +7,7 @@
   * `MODE_FAMSUL` — босс Сергей + Фам Суль (снаряды — вращающиеся головы листа `famsul_head`);
                     музыка `demons_shot.ogg` (126 BPM), субтитры EN/RU, дропы из `music_timing.py`,
                     мега-дроп 108.57–123.50 строго БЕЗ субтитров с радужным вихрем эмоций вокруг димаса,
-                    финальный дроп после 218.59 с (3:38.59), практика дропов по `PRACTICE_DROP_PRESETS`,
+                    финальный дроп после 218.59 с (3:38.59),
                     шот-рулетка (таймер босса или клавиша `B`).
 
 Общие гарантии по ТЗ:
@@ -92,7 +92,6 @@ from game.audio.music_timing import (
     BEAT_SECONDS,
     DEMONS_DURATION,
     DROP_WINDOWS,
-    PRACTICE_DROP_PRESETS,
     SONG_SCRIPT_CUES,
     beat_pulse,
     drop_fx_level,
@@ -278,7 +277,6 @@ class BattleScene:
         mode: str = MODE_ANYA,
         start_song_offset: float = 0.0,
         intro_info: Optional[dict] = None,
-        practice_label: str = "",
         auto_music: bool = True,
     ) -> None:
         self.app = app
@@ -286,7 +284,6 @@ class BattleScene:
         self.start_song_offset = float(start_song_offset)
         self.intro_info = dict(intro_info or {})
         self.intro_polite = bool(self.intro_info.get("choice_index") == 2)
-        self.practice_label = practice_label
         self.auto_music = auto_music
 
         self.rng = random.Random()
@@ -2435,9 +2432,9 @@ class BattleScene:
             started = {
                 "id": "nerd_beam", "t": 0.0, "dur": 2.9, "windup": 1.0, "angle": ang0, "half_w": 18.0,
                 # Целится в игрока, а дальше и прицел (секунду замаха), и луч поворачиваются
-                # медленно, с одной скоростью:
+                # медленно, с одной скоростью независимо от фазы босса:
                 "telegraph": "red_tracking",
-                "track_speed": (0.34, 0.44, 0.54)[max(0, min(2, self.boss_phase - 1))],
+                "track_speed": 0.34,
             }
             self.app.sounds.play_meme("rezultaty-po-zaprosu-robloks", volume=0.5, cooldown=3.0)
             self.fx.notice("КРАСНАЯ ЛИНИЯ = ПРИЦЕЛ!", (255, 90, 90), duration=1.2,
@@ -2904,8 +2901,8 @@ class BattleScene:
 
         elif pid == "nerd_beam":
             origin_w = (b.x, b.y - 98.0)
-            # Прицел в замахе и сам луч догоняют игрока одинаково медленно (0.34–0.54 рад/с по
-            # фазам): от линии можно уйти, боковой рывок, блинк и щит спасают.
+            # Прицел в замахе и сам луч догоняют игрока одинаково медленно (0.34 рад/с, не зависит
+            # от фазы босса): от линии можно уйти, боковой рывок, блинк и щит спасают.
             target_a = math.atan2(p.y - origin_w[1], p.x - origin_w[0])
             diff = self._ang_diff(target_a, pf["angle"])
             trk = float(pf.get("track_speed", 0.34))
@@ -4335,7 +4332,7 @@ class BattleScene:
             self.app.return_to_main_menu()
 
     def _replay_after_win(self) -> None:
-        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset, practice_label=self.practice_label)
+        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
 
     def _on_victory_dialogue_done(self, info: dict) -> None:
         self._victory_dialogue_done = True
@@ -4398,17 +4395,12 @@ class BattleScene:
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
-        btns = [
-            Button((440, 160, 400, 44), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
-            Button((440, 210, 400, 42), "Начать бой заново", self._restart_fight_from_pause, font_size=18, button_id="pause_restart"),
+        self._pause_buttons = [
+            Button((440, 186, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
+            Button((440, 252, 400, 48), "Начать бой заново", self._restart_fight_from_pause, font_size=18, button_id="pause_restart"),
+            Button((440, 318, 400, 48), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=17, button_id="pause_settings"),
+            Button((440, 384, 400, 48), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=17, button_id="pause_menu"),
         ]
-        y_next = 258
-        if self.mode == MODE_FAMSUL:
-            btns.append(Button((440, y_next, 400, 40), "Практика дропов (выбор секунды)…", self._open_practice_from_pause, font_size=17, button_id="pause_practice"))
-            y_next += 46
-        btns.append(Button((440, y_next, 400, 42), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=17, button_id="pause_settings"))
-        btns.append(Button((440, y_next + 48, 400, 42), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=17, button_id="pause_menu"))
-        self._pause_buttons = btns
 
     def _resume_from_pause(self) -> None:
         self.paused = False
@@ -4416,11 +4408,7 @@ class BattleScene:
         self._music_paused_by_world = False
 
     def _restart_fight_from_pause(self) -> None:
-        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset, practice_label=self.practice_label)
-
-    def _open_practice_from_pause(self) -> None:
-        self.paused = True
-        self.app.open_practice_menu()
+        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
 
     def _open_settings_from_pause(self) -> None:
         self.paused = True
@@ -5956,11 +5944,6 @@ class BattleScene:
             draw_text(surf, fm.get("pixeloid_bold", 14), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
             draw_text(surf, fm.get("pixeloid", 13), "Аня ПРЯЧЕТСЯ!" if self.companion_hiding else "Прятки за Сергеем: <275px", (1006, 46), (255, 170, 205) if self.companion_hiding else (222, 238, 255))
             draw_text(surf, fm.get("pixeloid", 13), "Аня кидает помидоры!", (1006, 65), (255, 180, 180))
-
-        # --- ПРАКТИКА ДРОПОВ подсказка сверху слева под панелью: ---
-        if self.practice_label:
-            draw_round_panel(surf, (14, 124, 280, 34), fill=(40, 24, 62), border=(236, 140, 255), radius=8, width=2, shadow=False)
-            draw_text(surf, fm.get("pixeloid_bold", 12), self.practice_label[:36], (24, 133), (255, 226, 255))
 
         # --- ЛЕВЫЙ НИЖНИЙ УГОЛ: HP и мана димаса ---
         bar_panel = pygame.Rect(14, sh - 156, 304, 142)

@@ -19,9 +19,7 @@ _EXTRA_SCENE_KINDS: dict[str, str] = {
     "CodexScene": "menu",
     "AchievementsScene": "menu",
     "StatsScene": "menu",
-    "HelpScene": "menu",
     "SettingsScene": "settings",
-    "PracticeDropsScene": "practice",
     "EndingChoiceScene": "endings",
     "EndingScene": "endings",
     "EndingsGalleryScene": "endings",
@@ -141,7 +139,6 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
         m_label = _mode_label(mode)
         place = _arena_place(mode)
         state = str(getattr(sc, "state", "fight"))
-        practice = clean_text(getattr(sc, "practice_label", "") or "", 34)
         boss_phase = int(getattr(sc, "boss_phase", 1) or 1)
 
         if state == "dead":
@@ -208,7 +205,7 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
                 "kind": "pause",
                 "label": f"Пауза • {m_label} ({loc})",
                 "log_label": f"Пауза боя «{m_label}» ({place})",
-                "key": ("battle", mode, "pause", practice),
+                "key": ("battle", mode, "pause"),
             }
 
         # Живой бой — включаем уровень/место, фазу или текущий дроп и таймер:
@@ -234,10 +231,7 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
             except Exception:
                 drop_title = ""
 
-        if practice:
-            label = clean_text(f"Практика: {practice} • {m_label} • {t_str}", 92)
-            log_label = f"Практика дропов «{str(practice).strip('«»')}» в режиме «{m_label}» ({place})"
-        elif drop_title:
+        if drop_title:
             short_drop = clean_text(" ".join(drop_title.replace("—", " ").split()), 40)
             label = clean_text(f"Бой: {m_label} • {short_drop} • {place} • {t_str}", 96)
             log_label = f"Бой «{m_label}» ({place}) — идёт {drop_title}"
@@ -253,7 +247,7 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
             "kind": "battle",
             "label": label,
             "log_label": log_label,
-            "key": ("battle", mode, "fight", practice, drop_title),
+            "key": ("battle", mode, "fight", drop_title),
         }
 
     # 3) Настройки (`SettingsScene` — 5 вкладок, из меню или поверх паузы):
@@ -344,12 +338,12 @@ def describe_context(app: Any) -> dict[str, Any]:
             "key": ("video_overlay", vid),
         }
     else:
-        # B) Сцены поверх паузы боя (настройки или практика, где бой остаётся замороженным):
+        # B) Сцены поверх паузы боя (настройки, где бой остаётся замороженным):
         stack = list(getattr(app, "scene_stack", []) or [])
         if stack:
             top_ctx = _describe_scene(stack[-1], app)
             loc = top_ctx["label"]
-            stack_kind = top_ctx["kind"] if top_ctx["kind"] in ("settings", "practice") else "overlay"
+            stack_kind = top_ctx["kind"] if top_ctx["kind"] == "settings" else "overlay"
             ctx = {
                 "kind": stack_kind,
                 "label": clean_text(f"{loc} • пауза боя", 88),

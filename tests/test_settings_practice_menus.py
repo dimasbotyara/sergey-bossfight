@@ -128,46 +128,13 @@ def test_themes_fonts_cursor_toggle_tabs_draw_cleanly(app):
         s.draw(app.canvas)
 
 
-def test_practice_menu_presets_launch_famsul_at_drop_offsets_and_skip_intro(app):
-    pr = app.open_section("practice")
-    assert type(pr).__name__ == "PracticeDropsScene"
-    assert app.music.current_track == "menu", "экран выбора практики дропов в главном меню должен играть Sketchbook!"
-    app.step(1 / 60.0)
-    pr.draw(app.canvas)
-
-    # Пресет №2 — «Дроп №1 (0:15)» со временем 15.0 с:
-    lbl, sec = pr.presets[1]
-    assert sec == pytest.approx(15.0)
-    click_button(app, pr.preset_buttons[1])
-    b = app.scene
-    assert type(b).__name__ == "BattleScene"
-    assert b.mode == MODE_FAMSUL and b.intro_info is not None or b.state == "fight"
-    assert b.mode == MODE_FAMSUL
-    assert app.music.current_track == "famsul"
-    assert "demons_shot" in app.music.famsul_path.name
-
-    step(app, 60)  # 1 секунда тренировки с 15-й секунды — песня уже на 15.5–16.5с, первый дроп с 17.3с близко!
-    assert 15.0 <= app.music.song_time <= 19.0, f"song_time в практике дропа должен идти с 15-й секунды файла, сейчас {app.music.song_time}"
-    assert b.battle_time < 2.5, "при практике дропа `battle_time` начинается с 0, а песня — с выбранного смещения!"
-
-    # Догоняем наступление первого дропа (17.30 с трека DEMON'S-SHOT):
-    for _ in range(150):
-        if 17.35 <= app.music.song_time <= 31.5:
-            break
-        app.step(0.05)
-    assert app.music.song_time >= 17.30 and b.boss_phase >= 1
-
-
-def test_practice_ult_preset_finale_near_212_sec_reaches_final_drop(app):
-    pr = app.open_section("practice")
-    # Пресет последний — «Финальный рейв (3:32)» = 212.0 с (до финального дропа 218.59 с около 6.6 с песни):
-    pr.launch(pr.presets[-1][1], pr.presets[-1][0])
-    bf = app.scene
+def test_finale_offset_near_212_sec_reaches_final_drop(app):
+    bf = app.start_battle(MODE_FAMSUL, skip_intro=True, start_song_offset=212.0)
     bf.invuln_timer = 99999.0
     bf.tiktok_timer = 99999.0
     bf.roulette_auto_timer = 99999.0
     assert type(bf).__name__ == "BattleScene" and bf.mode == MODE_FAMSUL
-    assert app.music.song_time == pytest.approx(pr.presets[-1][1], abs=1.0)
+    assert app.music.song_time == pytest.approx(212.0, abs=1.0)
     assert not app.profile.is_unlocked("drop_finale")
     for _ in range(180):
         app.step(0.05)
