@@ -18,3 +18,10 @@ def required_drinks(value):
 
 def mana_surcharge(value):
     return 3.0 if value <= 60 else 0.0
+
+
+# Отключачка: трезвость рухнула в 0 — у игрока есть ещё BLACKOUT_GRACE секунд
+# в бою (передвижение замедлено на 70%: скорость × BLACKOUT_SLOW_MULT), потом он
+# отключается. Успей за это время добить босса — и смерть отменяется.
+BLACKOUT_GRACE = 10.0
+BLACKOUT_SLOW_MULT = 0.3

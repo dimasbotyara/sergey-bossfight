@@ -154,3 +154,16 @@ def test_dozer_drawn_on_battle_frame(app, fight):
     assert yellowish.r > 150 and yellowish.g > 150, f"Дозер не нарисован по центру: {yellowish}"
     pf["eyes_open"] = True
     s._draw_dozer(surf)  # открытая текстура — без падений на ротации/блите
+
+
+def test_dozer_drawn_above_trees(app, fight):
+    s = fight
+    _start_dozer(s)
+    tree = next((p for p in s.arena.props if p.kind == "tree"), None)
+    assert tree is not None
+    wx, wy = s.camera.screen_to_world_xy(640, 235)   # точка привязки кроны — под центром Дозера
+    tree.x, tree.y = wx, wy
+    surf = pygame.Surface((1280, 720))
+    s.draw(surf)
+    px = surf.get_at((640, 195))   # центр смайлика чуть выше середины экрана
+    assert px.r > 150 and px.g > 150, f"Дозер оказался под деревом: {px}"

@@ -42,9 +42,12 @@ def test_blink_goes_to_the_cursor_not_where_the_player_walks(app, monkeypatch, c
     before = pygame.Vector2(b.player_pos)
     assert before.x < 0.0
     app.input.held_scancodes.discard(pygame.KSCAN_A)
-    _key(app, pygame.KEYDOWN)                                   # блинк мгновенный по нажатию
+    _key(app, pygame.KEYDOWN)                                   # зажали E — целимся, прыжка ещё нет
     app.step(0.0)
-    assert b.blink_cd == pytest.approx(3.6), "прыжок случился в кадре нажатия"
+    assert b.blink_cd == 0.0 and tuple(b.player_pos) == pytest.approx(tuple(before), abs=0.5)
+    _key(app, pygame.KEYUP)                                     # отпустили E — прыжок к курсору
+    app.step(0.0)
+    assert b.blink_cd == pytest.approx(3.6), "прыжок случился при отпускании"
     step_to_cursor = pygame.Vector2(cursor) - before
     if step_to_cursor.length() > BLINK_RANGE:                  # далеко — на всю дальность в его сторону
         step_to_cursor.scale_to_length(BLINK_RANGE)
@@ -60,14 +63,17 @@ def test_quick_tap_inside_one_frame_still_blinks(app, monkeypatch):
     assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5)
 
 
-def test_blink_fires_on_press_so_losing_input_afterwards_does_not_matter(app, monkeypatch):
+def test_blink_fires_on_release_and_lost_input_counts_as_release(app, monkeypatch):
     b = _battle(app)
     _aim(b, monkeypatch, 100.0, 0.0)
     _key(app, pygame.KEYDOWN)
     app.step(1 / 60)
-    assert b.blink_cd == pytest.approx(3.6), "прыжок уже случился по нажатию"
+    assert b.blink_cd == 0.0, "пока E зажата — прицеливаемся, прыжка нет"
+    assert tuple(b.player_pos) == pytest.approx((0.0, 0.0), abs=0.5)
+    app.input.clear_all()                                      # окно свернули ПОСЛЕ нажатия: held пуст = отпустили
+    app.step(1 / 60)
+    assert b.blink_cd == pytest.approx(3.6), "потеря ввода = отпускание: прыжок случился один раз"
     assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5)
-    app.input.clear_all()                                      # окно свернули ПОСЛЕ нажатия
     app.step(1 / 60)
     assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5), "второго прыжка нет"
 

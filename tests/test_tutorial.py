@@ -110,12 +110,12 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
         app.step(.1)
         if STAGES[b.stage][3] == 'blink_tap': break
     assert STAGES[b.stage][3] == 'blink_tap'
-    # Блинк мгновенный по нажатию: тап прыгает к курсору сразу:
-    tap(app, pygame.K_e, pygame.KSCAN_E)
+    # Блинк прыгает при отпускании E: тап (нажал-отпустил) прыгает к курсору:
+    tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
     assert STAGES[b.stage][3] == 'blink_far'
     # Этап дальности: курсор далеко → прыжок на максимальный ренж в его сторону:
     app.input.mouse_pos = (1200, 360)
-    tap(app, pygame.K_e, pygame.KSCAN_E)
+    tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
     assert STAGES[b.stage][3] == 'ult_attack'

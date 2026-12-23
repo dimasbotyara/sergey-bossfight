@@ -112,7 +112,7 @@ from game.game.death_timing import (
 )
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
-from game.game.sobriety import sobriety, mana_surcharge
+from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, load_video_manifest
 from game.game.dialogue_system import DialogueController
@@ -278,6 +278,7 @@ class BattleScene:
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
         self.max_player_mana = float(PLAYER_MAX_MANA)
         self.player_drunk = 0.0
+        self._blackout_t: float | None = None   # отключачка: осталось секунд при трезвости 0 (None — не активна)
         self._drunk_velocity = pygame.Vector2()
         self._ghost_trail = []
         self._ghost_timer = 0.0
@@ -762,6 +763,30 @@ class BattleScene:
         self.mana_spent_total += cost
         return True
 
+    def _tick_blackout(self, dt: float) -> bool:
+        """Трезвость 0: запускает/тикает отключачку. Добил босса в срок — победа отменяет смерть.
+
+        Возвращает True, если бой только что закончился (отключачка или спасение победой)."""
+        if self.sobriety <= 0:
+            if self._blackout_t is None:
+                self._blackout_t = BLACKOUT_GRACE
+        elif self._blackout_t is not None:
+            self._blackout_t = None   # протрезвел (вода/сброс) — отключачка отменена
+            return False
+        if self._blackout_t is None:
+            return False
+        self._blackout_t -= dt
+        if self._blackout_t > 0.0:
+            return False
+        self._blackout_t = None
+        if self.boss_hp <= 0.0:
+            self._enter_victory()
+        else:
+            self._death_cause = "blackout"
+            self.player_hp = 0.0
+            self._enter_death()
+        return True
+
     def _facing_direction(self) -> pygame.Vector2:
         if self.sobriety <= 45:
             # Четыре стороны по часовой стрелке, шаг каждые 0,3 секунды.
@@ -778,10 +803,12 @@ class BattleScene:
         return self.camera.screen_to_world_xy(mx, my)
 
     def _update_player(self, dt: float, inp) -> None:
-        if self.mode == MODE_FAMSUL and self.sobriety <= 0 and self.state == "fight" and not self.cheat_god:
-            self.player_hp = 0.0
-            self._enter_death()
-            return
+        # Отключачка: трезвость 0 — не мгновенная смерть, а последние BLACKOUT_GRACE секунд
+        # боя (скорость ×BLACKOUT_SLOW_MULT, тикает в `_tick_blackout`). Бар в этот момент закрыт:
+        # пока рулетка открыта, бой стоит, и отключачка стартует сразу после её закрытия.
+        if self.mode == MODE_FAMSUL and self.state == "fight" and not self.cheat_god:
+            if self._tick_blackout(dt):
+                return   # отключачка сработала: бой окончен (смерть или победа в последний момент)
         fem_dt = min(max(0.0, self.femboy_timer), max(0.0, dt))
         mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
         self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
@@ -831,6 +858,8 @@ class BattleScene:
             self.app.sounds.play_synth("dash", volume=0.85)
 
         speed = PLAYER_SPEED * self.cheat_speed * (1.24 if self.femboy_timer > 0 else 1.0)
+        if self._blackout_t is not None:
+            speed *= BLACKOUT_SLOW_MULT   # отключачка: последние секунды ползём на 70% медленнее
         # При 75% появляется инерция; при 70% реакция ещё медленнее.
         if self.sobriety <= 75:
             rate = 4.0 if self.sobriety <= 70 else 7.0
@@ -889,10 +918,16 @@ class BattleScene:
             self._dozer_note_action()
             self.app.sounds.play_synth("shield", volume=0.9)
 
-        # Блинк срабатывает СРАЗУ по нажатию: телепорт в сторону курсора,
-        # дальше дальности — на максимальную ренжу, ближайшую к курсору.
-        if inp.action_pressed(bindings, "blink"):
-            self.try_blink()
+        # Блинк: зажал E — круг дальности виден (см. `_draw_blink_range`), отпустил — прыжок
+        # к курсору (дальше дальности — на максимальную ренжу). Тап в один кадр — прыжок тут же.
+        if inp.action_pressed(bindings, "blink") and self._blink_hold is None:
+            self._blink_hold = 0.0
+        if self._blink_hold is not None:
+            if inp.action_down(bindings, "blink"):
+                self._blink_hold += dt
+            else:
+                self._blink_hold = None
+                self.try_blink()
 
         # Мягкое пассивное здоровье за пережитые окна дропов обрабатывается в `_update_music_drops`.
 
@@ -3495,9 +3530,10 @@ class BattleScene:
         # Шот-рулетка есть ТОЛЬКО в режиме Фам Суль (режим Ани идёт по «Светлячкам» и её не использует)!
         if self.mode != MODE_FAMSUL or self.state != "fight":
             return None
+        if getattr(self, "_blackout_t", None) is not None:
+            return None   # отключачка уже идёт: отрезветь следующей рюмкой нельзя
         if self.sobriety <= 0 and not self.cheat_god:
-            self.player_hp = 0.0
-            self._enter_death()
+            self._blackout_t = BLACKOUT_GRACE
             return None
         if self.roulette is not None and not self.roulette.closed:
             return self.roulette
@@ -3840,6 +3876,7 @@ class BattleScene:
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
         self.player_drunk = 0.0
+        self._blackout_t = None
         self.check_trick_cards = 0  # новая жизнь — карты «Проверка» сгорели вместе со смертью
         self._drunk_velocity = pygame.Vector2()
         self._ghost_trail = []
@@ -4101,7 +4138,6 @@ class BattleScene:
         # Радужное кольцо на земле вокруг димаса во время дропа Фам Суль:
         if self.mode == MODE_FAMSUL and in_drop(self._song_pos()) and self.state == "fight":
             self._draw_drop_rainbow_ring(surf)
-        self._draw_dozer(surf)
 
         # 3. Подбираемые зелья маны и сердечки:
         self._draw_pickups(surf)
@@ -4131,6 +4167,9 @@ class BattleScene:
 
         # 9. Самолёты авианалёта в небе (над бомбами и землёй, с тенями на траве):
         self._draw_planes(surf)
+
+        # Дозер — экранный смайлик ПОВЕРХ мира: кусты/деревья/актёры уже нарисованы, HUD ещё нет.
+        self._draw_dozer(surf)
 
         # 10. Эмоции мира и экрана рисует `app.draw` единым проходом (чтобы не дублировать!):
 
@@ -4559,11 +4598,13 @@ class BattleScene:
     # ------------------------------------------------------------------
     def _draw_blink_range(self, surf: pygame.Surface) -> None:
         """Зелёный круг дальности блинка, пока кнопку держат дольше `BLINK_RING_DELAY`."""
-        if self._blink_hold is None or self._blink_hold < BLINK_RING_DELAY or self.state != "fight":
+        if (self._blink_hold is None or self._blink_hold < BLINK_RING_DELAY
+                or self.state != "fight" or self.blink_cd > 0):
             return
+        reach = BLINK_RANGE * (0.5 if self.player_mana < self._ability_cost(12.0) else 1.0)
         k = min(1.0, (self._blink_hold - BLINK_RING_DELAY) / 0.25)
         ease = 1.0 - (1.0 - k) ** 3
-        r = int(round(BLINK_RANGE * (0.88 + 0.12 * ease) * self.camera.zoom))
+        r = int(round(reach * (0.88 + 0.12 * ease) * self.camera.zoom))
         # Свой слой с альфой в каждом пикселе: за кругом он прозрачный, а не чёрный.
         ring = pygame.Surface((r * 2 + 8, r * 2 + 8), pygame.SRCALPHA)
         c = (r + 4, r + 4)
@@ -5552,6 +5593,11 @@ class BattleScene:
         bar_bg = (96, 78, 10) if stunned else (54, 26, 40)
         draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), bar_fill, bar_bg, border=(255, 214, 222), radius=6)
         draw_text(surf, fm.get("pixeloid_bold", 16), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
+        if getattr(self, "_blackout_t", None) is not None and self.state == "fight":
+            left = max(0.0, self._blackout_t)
+            hot = left <= 3.0 and int(self.time * 4) % 2 == 0
+            draw_text(surf, fm.get("pixeloid_bold", 28), f"ДО ОТКЛЮЧКИ {math.ceil(left)}",
+                      (640, 140), (255, 110, 60) if hot else (255, 62, 62), anchor="center", outline=3)
 
         # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: режим и подсказка управления / пауза ---
         draw_round_panel(surf, (14, 12, 276, 104), fill=(20, 32, 36), border=(120, 220, 150), radius=12, width=2, shadow=True)
