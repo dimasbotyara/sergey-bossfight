@@ -208,12 +208,14 @@ DOZER_EYES_AT = 1.5               # через сколько секунд по�
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
 DOZER_SWAY_PERIOD = 0.25          # каждые 0.25 с наклон меняется на новый случайный
-# Вирус-вымогатель: редчайшая атака (ролл в `_cast_next_attack`, максимум 1 за бой).
+# Вирус-вымогатель: редчайшая атака (ролл 1% с каста в `_cast_next_attack`, не раньше
+# VIRUS_MIN_TIME секунд боя, максимум 1 раз за бой).
 # Сергей «шифрует файлы» игрока: за VIRUS_TIME секунд нужно набрать VIRUS_GOAL золота
 # монетами с арены (обычная монетка +2, гора монет +5; монет на карте с запасом),
 # пока Сергей продолжает атаковать. Успел — 100 урона и стан Сергею + окно «СПАСИБО»;
 # не успел — файлы удалены и СМЕРТЬ игрока от вируса.
-VIRUS_CHANCE = 0.03
+VIRUS_CHANCE = 0.01             # шанс подменить очередную атаку вирусом (в 5 раз реже Дозера)
+VIRUS_MIN_TIME = 60.0           # вирус не приходит в первую минуту боя
 VIRUS_MAX_PER_BATTLE = 1
 VIRUS_CAST_DURATION = 1.6       # сколько Сергей «кастует» вирус (perf атаки)
 VIRUS_TIME = 30.0               # секунд на сбор золота
@@ -1759,7 +1761,7 @@ class BattleScene:
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_virus_count", 0) < VIRUS_MAX_PER_BATTLE
                 and self._virus is None
-                and self.battle_time >= 25.0
+                and self.battle_time >= VIRUS_MIN_TIME
                 and self.player_hp > 0
                 and self.boss_stun <= 0.0
                 and self._attack("dozer") is None)
