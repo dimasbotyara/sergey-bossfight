@@ -278,7 +278,9 @@ def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
     assert icon.get_masks()[3] != 0, "у ноты обязан быть НАСТОЯЩИЙ канал альфы в масках формата (Surface(SRCALPHA) на XRGB его не даёт)"
     assert icon.get_at((0, 0))[3] == 0, "угол повёрнутой ноты прозрачный, а не чёрный квадрат"
     import numpy as _np
-    assert int(_np.max(pygame.surfarray.array_alpha(icon))) == 255, "тело ноты непрозрачное"
+    assert int(_np.max(pygame.surfarray.array_alpha(icon))) == 220, "тело ноты непрозрачное (затухание 220 вшито в массив)"
+    ghost = b._note_surface((255, 80, 130), 0, 1.0, 0)
+    assert ghost is not None and int(_np.max(pygame.surfarray.array_alpha(ghost))) == 0, "затухание вшито в массив альфы (без set_alpha)"
     surf = pygame.Surface(app.canvas.get_size())
     b._draw_drop_rainbow_ring(surf)
     assert b._groove_notes, "на бите взлетают нотки-иконки"

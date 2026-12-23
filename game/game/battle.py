@@ -4495,8 +4495,8 @@ class BattleScene:
     @staticmethod
     def _warp_rotate_rgba(rgba_yx, angle_deg: float):
         """Поворот RGBA-массива [y][x] обратным отображением (nearest, без расширения углов).
-        Свой поворот вместо pygame.transform.rotozoom: на SDL 2.32 результат rotozoom теряет
-        флаг SRCALPHA, и blit рисует чёрные квадраты вместо прозрачности вокруг нот."""
+        Свой поворот вместо pygame.transform: трансформации на SDL 2.32 у пользователя
+        теряли прозрачность (чёрные квадраты вокруг нот), а arrays-путь от SDL не зависит."""
         import numpy as np
         h, w = rgba_yx.shape[:2]
         th = math.radians(angle_deg)
@@ -4556,8 +4556,12 @@ class BattleScene:
 
     def _note_surface(self, color, angle_deg: float, scale: float, alpha255: int) -> pygame.Surface | None:
         """Готовая поверхность ноты: ближайший угол-вариант + масштаб + затухание.
-        Собирается через make_surface+convert_alpha (пинит настоящий ARGB-канал, как у всех
-        спрайтов игры) + запись альфы surfarray — без transform-вызовов pygame."""
+
+        Собирается через pygame.image.frombuffer + convert_alpha: поверхность РОЖДАЕТСЯ
+        с настоящей альфой из RGBA-буфера, как спрайт из PNG (_safe_load-путь). Намеренно
+        БЕЗ surfarray-поков (pixels_alpha/pixels3d) и БЕЗ set_alpha: запись альфы в готовую
+        поверхность на SDL 2.32 у пользователя не прилипала (чёрные квадраты во всех попытках),
+        а затухание здесь вшивается прямо в массив альфы до создания поверхности."""
         import numpy as np
         variants = self._note_variant_arrays(color)
         if variants is None:
@@ -4565,16 +4569,12 @@ class BattleScene:
         arr = min(variants, key=lambda p: abs(p[0] - angle_deg))[1]
         if abs(scale - 1.0) > 0.02:
             arr = self._resize_rgba_nearest(arr, scale)
-        # НЕ Surface(SRCALPHA): на XRGB-дисплеях (Linux) у неё есть флаг, но НЕТ канала
-        # альфы в масках формата — записи сурфarray-альфы уходят в неиспользуемый байт,
-        # и blit рисует чёрные квадраты (спрайты игры так не страдают: они на convert_alpha).
-        surf = pygame.surfarray.make_surface(
-            np.ascontiguousarray(np.transpose(arr[:, :, :3], (1, 0, 2)))).convert_alpha()
-        alpha_view = pygame.surfarray.pixels_alpha(surf)
-        alpha_view[:, :] = np.transpose(arr[:, :, 3], (1, 0))
-        del alpha_view
-        surf.set_alpha(max(0, min(255, int(alpha255))))
-        return surf
+        fade = max(0, min(255, int(alpha255)))
+        if fade != 255:
+            arr = arr.copy()
+            arr[:, :, 3] = (arr[:, :, 3].astype("float32") * (fade / 255.0)).astype("uint8")
+        return pygame.image.frombuffer(
+            np.ascontiguousarray(arr).tobytes(), (arr.shape[1], arr.shape[0]), "RGBA").convert_alpha()
 
     def _draw_drop_rainbow_ring(self, surf: pygame.Surface) -> None:
         cam = self.camera
