@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Кодекс атак Сергея, Достижения, Статистика игрока и экран «Как играть»."""
+"""Кодекс атак Сергея, Достижения и Статистика игрока."""
 from __future__ import annotations
 
 import pygame
 
 from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, format_clock
-from game.core.input_state import InputState
 from game.data.achievements import ACHIEVEMENT_DEFS, STAT_ACHIEVEMENTS
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
@@ -272,89 +271,3 @@ class StatsScene(BaseScene):
                 draw_text(surf, fit_font(fm, v, 19, p.w - 30, bold=True), v, (p.x + 14, ry + 23), col)
         draw_text(surf, fm.current(13, bold=True), f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)}  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
                   (640, 680), (255, 226, 130), anchor="midtop")
-
-
-class HelpScene(BaseScene):
-    name = "help"
-
-    def __init__(self, app, on_back=None) -> None:
-        super().__init__(app, title="Как играть — правила и управление", on_back=on_back)
-        self.page = 0
-        self.p1 = Button((988, 16, 126, 44), "Стр. 1: бой", lambda: self._set_page(0), style="dark", font_size=15, button_id="help_p0")
-        self.p2 = Button((1120, 16, 138, 44), "Стр. 2: секреты", lambda: self._set_page(1), style="dark", font_size=15, button_id="help_p1")
-
-    def _set_page(self, p: int) -> None:
-        self.page = p
-        self.app.sounds.play_synth("ui_tab", volume=0.8)
-
-    def update(self, dt: float, inp) -> None:
-        self.time += dt
-        handle_buttons([self.p1, self.p2, self.back_btn], self.app)
-        if inp.scancode_pressed(pygame.KSCAN_LEFT):
-            self.page = 0
-        if inp.scancode_pressed(pygame.KSCAN_RIGHT):
-            self.page = 1
-        if inp.esc_pressed() and self.time > 0.15:
-            self.go_back()
-
-    def _draw_action_row(self, surf, b_list, label: str, desc: str, y: int) -> None:
-        th = current_theme(self.app.settings)
-        fm = self.app.fonts
-        draw_round_panel(surf, (24, y, 1232, 64), fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
-        cx = 84
-        if b_list:
-            try:
-                self.app.assets.draw_binding_icon(surf, b_list[0], (cx, y + 30), scale=2.1)
-            except Exception:
-                pass
-        desc_b = " / ".join(InputState.describe_binding(b, compact=True) for b in b_list[:2]) if b_list else "—"
-        draw_text(surf, fit_font(fm, f"{label} [{desc_b}]", 15, 1086, bold=True), f"{label} [{desc_b}]", (148, y + 8), (255, 224, 132))
-        draw_text(surf, fit_font(fm, desc, 14, 1086), desc, (148, y + 34), (226, 236, 255))
-
-    def draw(self, surf: pygame.Surface) -> None:
-        draw_bg(surf, self.app)
-        th = current_theme(self.app.settings)
-        fm = self.app.fonts
-        draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
-        draw_buttons(surf, [self.back_btn, self.p1, self.p2], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Как играть и секреты поляны", (166, 20), (230, 244, 255))
-
-        bl = self.app.settings.bindings
-        if self.page == 0:
-            rows = [
-                (bl.get("up", []) + bl.get("down", [])[:0] or bl.get("left", []), "Движение по круглой траве (2560)", "WASD работает и как ЦФЫВ (по скан-кодам)! Стрелки тоже двигают. Обзор камеры — 1280, арена вдвое больше (2560)."),
-                (bl.get("dash", []), "Рывок с неуязвимостью", "Пробел / Shift — короткий рывок (0.15 с движения и до 0.26 с неуязвимости). Проскакивай сквозь лучи и бомбы!"),
-                (bl.get("attack", []), "Выстрел маной (2.5 маны)", "Держи ЛКМ — летят шарики маны в сторону курсора. Мана 100 и сама восстанавливается на +3 в секунду!"),
-                (bl.get("slash", []), "Клинок / мана-дуга", "Синяя обводка: ещё нельзя отражать. Через 0,5 с контур исчезает — можно отбить до 8 снарядов."),
-                (bl.get("parry", []), "Парирование", "Окно 0.42 с: отражает снаряды без синей обводки (до 8) и ближний удар Сергея."),
-                (bl.get("shield", []), "Щит за 20 маны (3.5 с)", "Круглый щит с 45 HP, закрывает димаса ботяру от лазеров и помидоров. Лечи ману между волнами!"),
-                (bl.get("blink", []), "Блинк за 12 маны", "Прыжок к курсору, до 230px. Удержи 0.5 с — покажется круг дальности, отпусти — телепорт. Откат 3.6 с."),
-                (bl.get("ult", []), "ФЕМБОЙ-ПРИЛИВ (16 секунд!)", "Форма фембоя на 16 секунд: рост 144px против обычных 64px! Ускорение, веер сердечек и восстановление маны 10% в секунду."),
-            ]
-            for i, (b_list, label, desc) in enumerate(rows):
-                self._draw_action_row(surf, b_list, label, desc, 80 + i * 77)
-        else:
-            fm2 = fm.current(15)
-            blocks = [
-                ("КОМПАНЬОНОК НЕ ТРОГАТЬ! Аня или Фам Суль НЕУЯЗВИМЫ для тебя",
-                 "Ходишь к ним ближе 275px — компаньонка прячется за спиной Сергея (до 330px держится скрытно). Ударь её или кликни по ней — "
-                 "курсор сразу станет «запретом» (знак 15 из пака), а Сергей со скоростью света перехватит удар НА СЕБЯ (получит урон!). Реплики защиты, звук и эмоции!", (255, 168, 212)),
-                ("Музыка и часы боя (100% честно)",
-                 "В меню, настройках, музеях и интро звучит Sketchbook (.ogg). Бой Ани — fireflies.ogg, бой Фам Суль — demons_shot.ogg (255.28 с, 126 BPM). "
-                 "Пауза, шот-рулетка и ТикТок ЗАМОРАЖИВАЮТ часы боя и время песни — после возвращения биты и дропы попадают в долю секунды!", (255, 216, 128)),
-                ("Шот-рулетка Богини Пандемониум (ТОЛЬКО в бою с Фам Суль — клавиша B по таймеру)",
-                 "Все рюмки одинаково выглядят (один спрайт), слева перечислены крепости на стойке без порядка. Трюк «Проверка» розовым пламенем показывает крепость одной рюмки; карты копятся и сгорают при смерти. Вода лечит и восстанавливает трезвость; сама она не восстанавливается. При 0% — смерть. Таймера в баре нет. "
-                 "На 65/35/25% трезвости нужно выбрать 2/3/5 напитков по очереди; на 60% каждая способность стоит ещё 3 маны. "
-                 "Карты грехов используются один раз за посещение, переполнение Фам Суль бьёт только Сергея!", (236, 158, 255)),
-                ("Музеи, секреты и достижения",
-                 "В главном меню потыкай Сергея 20 раз (ачивка за тычки) или набери на клавиатуре «окакъ» (O-K-A-K-'['). В галерее эмоций 25 раз кликни по черепу. "
-                 "Стоя в лимонных лужах Сергея суммарно 20 секунд — откроется кислый секрет. А в музее Влада можно послушать приглушённый z.mp4 и позвать Влада в бой — а ещё в бою можно нажать V!", (160, 240, 185)),
-                ("Смерть, VHS и возвращение из Re:Zero",
-                 "Упал в 0 HP: 0–1 с лежишь плашмя на траве, 1.0–3.5 с — чёрный VHS с белыми полосами и шумом кассеты, с 3.5 с Сергей разочарованно стоит над тобой и говорит одну из своих фирменных фраз. "
-                 "Жми «Попробовать ещё раз»: Re:Zero и белая вспышка, затем управление возвращается. Два звука начинаются при каждой попытке: Re:Zero 2 с, салют с 1.5 с записи.", (140, 214, 255)),
-            ]
-            for i, (h, body, col) in enumerate(blocks):
-                r = pygame.Rect(24, 82 + i * 122, 1232, 114)
-                draw_round_panel(surf, r, fill=th["panel"], border=col, radius=12, width=2, shadow=True)
-                draw_text(surf, fit_font(fm, h, 18, r.w - 32, bold=True), h, (r.x + 16, r.y + 8), col)
-                draw_text_lines(surf, fm.current(13), body, (r.x + 16, r.y + 36), r.w - 32, color=(234, 240, 255), line_height=18, max_lines=4)

@@ -14,13 +14,14 @@ import random
 
 import pygame
 
-from game.core.config import MODE_ANYA, MODE_FAMSUL, DIFFICULTIES, DIFFICULTY_LABELS, difficulty_preset
-from game.data.codex_data import CODEX_LIST
+from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, difficulty_preset
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.achievements import ACHIEVEMENT_DEFS
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+from game.data.codex_data import CODEX_LIST
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.difficulty import DifficultyOverlay
+from game.ui.museums_overlay import MuseumsOverlay
+from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
 SERGEY_POKE_STEMS = (
     "areyouserious", "shocked", "chill2", "nerd", "tryingnottolaugh",
@@ -41,7 +42,6 @@ POKE_PHRASES = (
 
 
 def fit_font_menu(fm, text: str, size: int, max_w: int, bold: bool = False):
-    from game.ui.widgets import fit_font
     return fit_font(fm, text, size, max_w, bold=bold)
 
 
@@ -52,53 +52,69 @@ class MainMenuScene(BaseScene):
         super().__init__(app, title="", on_back=None)
         self.esc_to_back = False
         self.rng = random.Random()
-        self.difficulty_overlay = None
+        self.difficulty_overlay: DifficultyOverlay | None = None
+        self.museums_overlay: MuseumsOverlay | None = None
         self.tutorial_prompt = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
         if self.tutorial_prompt:
             app._tutorial_prompt_seen = True
         self.tutorial_yes = Button((410, 415, 210, 50), "Да, начать!", self.accept_tutorial, style="primary", button_id="tutorial_yes")
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
-        # Кнопки старта боссов (ведут в сюжетное интро с 3 вариантами ответа на Sketchbook!):
-        self.play_anya_btn = Button((30, 270, 312, 46), "Играть: Сергей + Аня!", self.start_anya_story,
-                                    style="primary", font_size=18, button_id="play_anya")
-        self.play_famsul_btn = Button((372, 270, 312, 46), "Играть: Сергей + Фам Суль!", self.start_famsul_story,
-                                      style="accent", font_size=17, button_id="play_famsul")
+        # Две карточки режимов (x=28..388 и x=410..770, y=128..444):
+        self.play_anya_btn = Button(
+            (48, 382, 320, 46), "Играть: Сергей + Аня!", self.start_anya_story,
+            style="primary", font_size=17, button_id="play_anya",
+        )
+        self.play_famsul_btn = Button(
+            (430, 382, 320, 46), "Играть: Сергей + Фам Суль!", self.start_famsul_story,
+            style="accent", font_size=16, button_id="play_famsul",
+        )
 
-        items = [
-            (f"Кодекс атак Сергея ({len(CODEX_LIST)})", "codex"),
-            (f"Достижения ({len(ACHIEVEMENT_DEFS)})", "achievements"),
-            ("Музей Сергея (17 стикеров)", "sergey"),
-            ("Музей курсоров (220)", "cursors"),
-            ("Галерея концовок (6)", "endings"),
-            ("Практика дропов музыки", "practice"),
-            ("Статистика и рекорды", "stats"),
-            ("Настройки и управление", "settings"),
-            ("Как играть и правила", "help"),
-            ("Обучение с Сергеем", "tutorial"),
+        # Компактная навигация: единая кнопка «Музеи» + ряд из 4 основных разделов:
+        self.museums_btn = Button(
+            (28, 468, 742, 62),
+            "Музеи  ·  Кодекс · Сергей · Концовки · Курсоры",
+            self.open_museums,
+            style="normal",
+            font_size=17,
+            button_id="menu_museums",
+        )
+
+        nav_items = [
+            ("Достижения", "achievements"),
+            ("Статистика", "stats"),
+            ("Обучение", "tutorial"),
+            ("Настройки", "settings"),
         ]
-        self.menu_items = items
-        self.grid_buttons: list[Button] = []
-        for idx, (label, key) in enumerate(items):
-            col = idx % 2
-            row = idx // 2
-            bx = 20 + col * 342
-            by = 334 + row * 54
-            style = "normal"
-            width = 674 if idx == len(items) - 1 and len(items) % 2 else 332
-            b = Button((bx, by, width, 48), label, lambda k=key: self.open_section(k),
-                       style=style, font_size=16, button_id=f"menu_{key}")
+        self.menu_items = [("Музеи", "museums")] + nav_items
+        self.grid_buttons: list[Button] = [self.museums_btn]
+        bw, bh, gap = 175, 62, 14
+        for idx, (label, key) in enumerate(nav_items):
+            bx = 28 + idx * (bw + gap)
+            b = Button(
+                (bx, 546, bw, bh),
+                label,
+                lambda k=key: self.open_section(k),
+                style="normal",
+                font_size=15,
+                button_id=f"menu_{key}",
+            )
             self.grid_buttons.append(b)
 
-        self.difficulty_btn = Button((732, 606, 512, 48), "", self.toggle_difficulty, style="dark", font_size=15, button_id="quick_diff")
+        # Выбор сложности в правой части шапки:
+        self.difficulty_btn = Button(
+            (916, 20, 336, 44), "", self.toggle_difficulty,
+            style="dark", font_size=15, button_id="quick_diff",
+        )
         self.all_buttons = [self.play_anya_btn, self.play_famsul_btn] + self.grid_buttons + [self.difficulty_btn]
 
-        # Большой кликабельный Сергей на правом постаменте:
+        # Правая сцена с кликабельным Сергеем (x=800..1252, y=128..608):
         self.sergey_stem = "areyouserious"
         self.poke_flash = 0.0
         self.poke_bubble = "ты не выиграешь эту игру из-за своего поведения"
-        self.poke_rect = pygame.Rect(882, 268, 212, 260)
-        # Секрет «окакъ»: последовательность скан-кодов О, К, А, К, Ъ (работает и на «Цфыв», и на «ЦФЫВ»/EN раскладках!):
+        self.poke_rect = pygame.Rect(910, 268, 232, 268)
+
+        # Секрет «окакъ»: скан-коды О, К, А, К, Ъ (работает на любой раскладке!).
         self.okak_target = (
             pygame.KSCAN_O,
             pygame.KSCAN_K,
@@ -108,9 +124,14 @@ class MainMenuScene(BaseScene):
         )
         self.okak_seq: list[int] = []
         self.okak_banner_t = 0.0
-        self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS.get(app.settings.get("difficulty"), DIFFICULTY_LABELS["normal"])
+        self._refresh_difficulty_label()
 
     # ------------------------------------------------------------------
+    def _refresh_difficulty_label(self) -> None:
+        self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS.get(
+            self.app.settings.get("difficulty"), DIFFICULTY_LABELS["normal"]
+        )
+
     def enter(self) -> None:
         self.app.music.start_menu_music()
         self.app.cursor_ctrl.mode = "menu"
@@ -132,9 +153,15 @@ class MainMenuScene(BaseScene):
     def dismiss_tutorial(self) -> None:
         self.tutorial_prompt = False
 
+    def open_museums(self) -> None:
+        self.museums_overlay = MuseumsOverlay(self.app)
+        self.app.sounds.play_synth("ui_click", volume=0.75)
+
     def open_section(self, key: str) -> None:
         if key == "tutorial":
             self.app.start_tutorial()
+        elif key == "museums":
+            self.open_museums()
         else:
             self.app.open_section(key)
 
@@ -152,8 +179,11 @@ class MainMenuScene(BaseScene):
         self.poke_flash = 1.0
         self.app.sounds.play_synth("voice_a" if pokes % 2 else "voice_b", volume=0.75, cooldown=0.06)
         self.app.sounds.play_meme("correct" if pokes % 4 == 0 else "roblox-death-sound_1", volume=0.45, cooldown=1.2)
-        self.app.emote_sys.emit(["wink", "showingtongue", "clown", "SOshocked"], self.poke_rect.centerx, self.poke_rect.y + 40,
-                               count=12, spread_x=50, speed=220, up_bias=-160, life=1.9, scale=1.0, world_space=False)
+        self.app.emote_sys.emit(
+            ["wink", "showingtongue", "clown", "SOshocked"],
+            self.poke_rect.centerx, self.poke_rect.y + 40,
+            count=12, spread_x=50, speed=220, up_bias=-160, life=1.9, scale=1.0, world_space=False,
+        )
 
     def _check_okak_typing(self, inp) -> None:
         for key, sc, uni in list(getattr(inp, "key_presses", [])):
@@ -172,7 +202,10 @@ class MainMenuScene(BaseScene):
         self.poke_bubble = "окакъ"
         self.sergey_stem = "nerd"
         self.app.sounds.play_meme("smekhuiatina", volume=0.85, cooldown=0.5)
-        self.app.emote_sys.emit_burst(["nerd", "yay", "wink", "drunk"], 640, 320, count=36, radius_speed=340, life=2.2, scale=1.1, screen=True)
+        self.app.emote_sys.emit_burst(
+            ["nerd", "yay", "wink", "drunk"], 640, 320,
+            count=36, radius_speed=340, life=2.2, scale=1.1, screen=True,
+        )
 
     # ------------------------------------------------------------------
     def update(self, dt: float, inp) -> None:
@@ -189,24 +222,29 @@ class MainMenuScene(BaseScene):
             self.difficulty_overlay.update(inp)
             if self.difficulty_overlay.closed:
                 self.difficulty_overlay = None
-                self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS[self.app.settings.get("difficulty", "normal")]
+                self._refresh_difficulty_label()
+            return
+        if self.museums_overlay is not None:
+            self.museums_overlay.update(inp)
+            if self.museums_overlay.closed:
+                self.museums_overlay = None
             return
 
-        # Клики по кнопкам:
         handle_buttons(self.all_buttons, self.app)
 
-        # Клик по Сергею — тычка! (не при клике по кнопкам, т.к. `poke_rect` в отдельном правом поле):
         if inp.mouse_pressed(1) and self.poke_rect.collidepoint(inp.mouse_pos):
             self.poke_sergey()
 
         self._check_okak_typing(inp)
 
-        # Мягкое переключение стикера Сергея в меню раз в ~5 секунд, если его не тыкали:
         if int(self.time * 0.2) != int((self.time - dt) * 0.2) and self.poke_flash <= 0:
             self.sergey_stem = self.rng.choice(("chill2", "areyouserious", "tryingnottolaugh", "withisraelflagsonbg", "burgers"))
 
         if self.app.cursor_ctrl is not None:
-            self.app.cursor_ctrl.hover_button = any(b.contains(inp.mouse_pos) for b in self.all_buttons) or self.poke_rect.collidepoint(inp.mouse_pos)
+            self.app.cursor_ctrl.hover_button = (
+                any(b.contains(inp.mouse_pos) for b in self.all_buttons)
+                or self.poke_rect.collidepoint(inp.mouse_pos)
+            )
 
     # ------------------------------------------------------------------
     def draw(self, surf: pygame.Surface) -> None:
@@ -214,94 +252,149 @@ class MainMenuScene(BaseScene):
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         a = self.app.assets
-
-        # Верхняя шапка с логотипом (высотой 92px: y=12..104):
-        draw_round_panel(surf, (18, 12, 1244, 92), fill=th["panel"], border=th["accent"], radius=16, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 44), "СЕРГЕЙ БОССФАЙТ", (44, 22), (255, 230, 112), shadow=True)
-        draw_text(surf, fm.current(14), "Ты — димас ботяра (140 HP, 100 маны). Два босса в одном — Сергей! Бей маной, отражай снаряды, не трогай компаньонок.",
-                  (46, 76), (218, 232, 255))
-        draw_text(surf, fm.current(13, bold=True), "Музыка меню/музеев/интро: Sketchbook", (1244, 24), (255, 176, 226), anchor="topright")
+        prof = self.app.profile.data
+        c_ach = self.app.profile.unlocked_achievements_count()
+        c_cod = len(prof.get("discovered_attacks", []))
+        c_end = len(prof.get("endings", {}))
         boss_hp = difficulty_preset(self.app.settings.get("difficulty", "normal"))["boss_hp"]
-        draw_text(surf, fm.current(13), f"Босс на арене: HP Сергея {boss_hp}! Выбери свой режим:", (1244, 54), (195, 214, 245), anchor="topright")
+        mx, my = self.app.input.mouse_pos
 
-        # Сначала ВСЕ панели (сетка слева x=14..700, правая панель Сергея x=710..1268), потом тексты/спрайты и в конце кнопки!
-        left_panel = pygame.Rect(14, 112, 686, 580)
-        draw_round_panel(surf, left_panel, fill=th["bg"], border=th["border"], radius=16, width=1, shadow=True)
-        rp = pygame.Rect(710, 112, 556, 580)
-        draw_round_panel(surf, rp, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
+        # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
+        draw_text(surf, fm.get("pixeloid_bold", 42), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
+        draw_text(
+            surf, fm.current(14),
+            "Ты — димас ботяра · 140 HP · 100 маны · не трогай компаньонок",
+            (30, 72), th["muted"],
+        )
+        prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6"
+        draw_text(surf, fm.current(13, bold=True), prog_line, (1252, 76), th["accent2"], anchor="midright")
 
-        # Две компактные карточки режимов: y=114..320, кнопки старта будут нарисованы внизу на y=270..316 ПОВЕРХ панелей!
+        # Тонкая акцентная линия под шапкой
+        pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
+
+        # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
         cards = [
-            (pygame.Rect(20, 118, 332, 202), "Сергей + Аня", "«Светлячки в небе»", MODE_ANYA, (255, 160, 210)),
-            (pygame.Rect(362, 118, 332, 202), "Сергей + Фам Суль", "DEMON'S-SHOT · 126 BPM", MODE_FAMSUL, (236, 118, 224)),
+            (pygame.Rect(28, 128, 360, 316), "Сергей + Аня", "«Светлячки в небе»", MODE_ANYA, (255, 152, 206)),
+            (pygame.Rect(410, 128, 360, 316), "Сергей + Фам Суль", "DEMON'S-SHOT · 126 BPM", MODE_FAMSUL, (236, 122, 236)),
         ]
         for r, title, sub, mode, col in cards:
-            hov = r.collidepoint(self.app.input.mouse_pos)
-            draw_round_panel(surf, r, fill=th["panel_hover"] if hov else th["panel"], border=col, radius=14, width=2, shadow=True)
-            draw_text(surf, fit_font_menu(fm, title, 19, r.w - 20, bold=True), title, (r.centerx, r.y + 8), col, anchor="midtop")
-            draw_text(surf, fm.current(12, bold=True), sub, (r.centerx, r.y + 33), (245, 238, 255), anchor="midtop")
+            hov = r.collidepoint(mx, my)
+            draw_round_panel(
+                surf, r,
+                fill=th["panel_hover"] if hov else th["panel"],
+                border=col,
+                radius=18,
+                width=2 if hov else 2,
+                shadow=True,
+            )
+            draw_text(surf, fit_font_menu(fm, title, 22, r.w - 28, bold=True), title, (r.centerx, r.y + 16), col, anchor="midtop")
+            draw_text(surf, fm.current(13), sub, (r.centerx, r.y + 46), th["muted"], anchor="midtop")
 
-            # Фигурки в строго ограниченной полосе y = r.y+52 .. r.y+146 (высотой не более 90px), чтобы не налезать ни на заголовок, ни на кнопку!
-            band_bottom = r.y + 148
+            # Компактная плашка с HP Сергея
+            hp_txt = f"HP Сергея: {boss_hp}"
+            hf = fm.current(12, bold=True)
+            hw = hf.size(hp_txt)[0] + 22
+            hp_rect = pygame.Rect(r.centerx - hw // 2, r.y + 70, hw, 24)
+            draw_round_panel(surf, hp_rect, fill=th["bg"], border=col, radius=10, width=1, shadow=False)
+            draw_text(surf, hf, hp_txt, hp_rect.center, th["text"], anchor="center")
+
+            # Постамент под спрайтами
+            plat = pygame.Surface((260, 34), pygame.SRCALPHA)
+            pygame.draw.ellipse(plat, (0, 0, 0, 95), (0, 0, 260, 34))
+            surf.blit(plat, plat.get_rect(center=(r.centerx, r.y + 230)))
+
+            band_bottom = r.y + 234
             if mode == MODE_ANYA:
                 sim = a.sergey.get("areyouserious")
                 cim = a.anya_battle or a.anya_cut
             else:
                 sim = a.sergey.get("tryingnottolaugh")
                 cim = a.famsul_sprite_frame(self.time)
+
             if sim is not None:
-                sc = min(76.0 / max(1, sim.get_width()), 90.0 / max(1, sim.get_height()))
+                sc = min(116.0 / max(1, sim.get_width()), 128.0 / max(1, sim.get_height()))
                 sw, sh = max(1, int(sim.get_width() * sc)), max(1, int(sim.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(sim, (sw, sh)), (r.centerx - 46 - sw // 2, band_bottom - sh))
+                surf.blit(pygame.transform.smoothscale(sim, (sw, sh)), (r.centerx - 62 - sw // 2, band_bottom - sh))
             if cim is not None:
-                sc = min(72.0 / max(1, cim.get_width()), 90.0 / max(1, cim.get_height()))
+                sc = min(108.0 / max(1, cim.get_width()), 128.0 / max(1, cim.get_height()))
                 cw, ch = max(1, int(cim.get_width() * sc)), max(1, int(cim.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(cim, (cw, ch)), (r.centerx + 48 - cw // 2, band_bottom - ch))
+                surf.blit(pygame.transform.smoothscale(cim, (cw, ch)), (r.centerx + 64 - cw // 2, band_bottom - ch))
 
-        # Правая панель — Сергей, которого можно тыкать, его цитата и счётчики:
-        draw_text(surf, fit_font_menu(fm, "Сергей — босс (тыкай по нему мышкой!)", 20, rp.w - 28, bold=True), "Сергей — босс (тыкай по нему мышкой!)", (rp.centerx, rp.y + 12), (255, 170, 190), anchor="midtop")
+        # --- ПРАВАЯ ЗОНА: ЧИСТАЯ СЦЕНА ДЛЯ СЕРГЕЯ ---
+        rp = pygame.Rect(800, 128, 452, 480)
+        draw_round_panel(surf, rp, fill=th["panel"], border=th["border"], radius=20, width=1, shadow=True)
 
-        # Пузырь фразы: y=150..246 (96px), только цитата, без наложения подписи внутри пузыря:
-        bub = pygame.Rect(rp.x + 24, 150, rp.w - 48, 94)
-        draw_round_panel(surf, bub, fill=(20, 24, 40), border=(255, 118, 148), radius=14, width=2, shadow=False)
-        draw_text_lines(surf, fit_font_menu(fm, f"«{self.poke_bubble}»", 17, bub.w - 32, bold=True),
-                        f"«{self.poke_bubble}»", (bub.x + 16, bub.y + 12), bub.w - 32,
-                        color=(250, 244, 255), line_height=23, max_lines=3)
+        # Пузырь речи Сергея с аккуратным хвостиком вниз (текст по центру без лишней пустоты):
+        bub = pygame.Rect(rp.x + 22, rp.y + 24, rp.w - 44, 86)
+        draw_round_panel(surf, bub, fill=th["bg"], border=th["accent"], radius=14, width=2, shadow=False)
+        tail = [(rp.centerx - 12, bub.bottom - 1), (rp.centerx + 12, bub.bottom - 1), (rp.centerx, bub.bottom + 14)]
+        pygame.draw.polygon(surf, th["bg"], tail)
+        pygame.draw.line(surf, th["accent"], tail[0], tail[2], 2)
+        pygame.draw.line(surf, th["accent"], tail[1], tail[2], 2)
+        quote = f"«{self.poke_bubble}»"
+        qf = fm.current(16, bold=True)
+        if qf.size(quote)[0] <= bub.w - 36:
+            draw_text(surf, qf, quote, bub.center, th["text"], anchor="center")
+        else:
+            qf = fm.current(15, bold=True)
+            words = quote.split()
+            lines: list[str] = []
+            cur = ""
+            for w in words:
+                cand = (cur + " " + w).strip()
+                if qf.size(cand)[0] <= bub.w - 36 or not cur:
+                    cur = cand
+                else:
+                    lines.append(cur)
+                    cur = w
+            if cur:
+                lines.append(cur)
+            lines = lines[:3]
+            lh = 22
+            y0 = bub.centery - (len(lines) * lh) // 2 + 1
+            for i, ln in enumerate(lines):
+                draw_text(surf, qf, ln, (bub.centerx, y0 + i * lh + lh // 2), th["text"], anchor="center")
 
-        # Травяной эллипс под Сергеем (рисуем ДО самого стикера, стикер стоит на траве):
-        grass_oval = pygame.Surface((280, 56), pygame.SRCALPHA)
-        pygame.draw.ellipse(grass_oval, (46, 96, 56, 235), (0, 0, 280, 56))
-        pygame.draw.ellipse(grass_oval, (104, 186, 98, 255), (14, 8, 252, 40))
+        # Мягкая подсветка за Сергеем
+        glow = pygame.Surface((280, 280), pygame.SRCALPHA)
+        for rad, alpha in ((130, 18), (96, 28), (64, 38)):
+            pygame.draw.circle(glow, (*th["accent2"], alpha), (140, 140), rad)
+        surf.blit(glow, glow.get_rect(center=(self.poke_rect.centerx, self.poke_rect.centery + 12)))
+
+        # Травяной эллипс под ногами Сергея
+        grass_oval = pygame.Surface((276, 52), pygame.SRCALPHA)
+        pygame.draw.ellipse(grass_oval, (42, 92, 54, 235), (0, 0, 276, 52))
+        pygame.draw.ellipse(grass_oval, (108, 196, 102, 255), (14, 7, 248, 38))
         surf.blit(grass_oval, grass_oval.get_rect(center=(self.poke_rect.centerx, self.poke_rect.bottom - 2)))
 
-        # Стикер Сергея строго вписываем по высоте в `poke_rect` (макс. 250px, ширина до 236px — внутри rp)!
+        # Стикер Сергея
         sim = a.sergey_big.get(self.sergey_stem) or a.sergey_big["areyouserious"]
-        sc = min(236.0 / max(1, sim.get_width()), 250.0 / max(1, sim.get_height()))
+        sc = min(232.0 / max(1, sim.get_width()), 256.0 / max(1, sim.get_height()))
         if self.poke_flash > 0.05:
-            sc *= 1.0 + 0.06 * self.poke_flash
+            sc *= 1.0 + 0.07 * self.poke_flash
         dw, dh = max(1, int(sim.get_width() * sc)), max(1, int(sim.get_height() * sc))
         draw_im = pygame.transform.smoothscale(sim, (dw, dh))
-        dx = int(math.sin(self.time * 6.0) * 3) if self.poke_flash > 0 else int(math.sin(self.time * 1.4) * 2)
-        # Обрезаем низ по poke_rect.bottom: центр стикера по нижней точке, а чтобы стикер не перекрывал счётчики ниже (y=548+),
-        # его высота <= 250px, bottom=528 -> верх >= 278 (под пузырём 246!):
-        surf.blit(draw_im, draw_im.get_rect(midbottom=(min(self.poke_rect.centerx, rp.right - dw // 2 - 10) + dx, self.poke_rect.bottom)))
+        dx = int(math.sin(self.time * 18.0) * 3) if self.poke_flash > 0 else int(math.sin(self.time * 1.4) * 2)
+        surf.blit(draw_im, draw_im.get_rect(midbottom=(self.poke_rect.centerx + dx, self.poke_rect.bottom)))
 
-        # Счётчик тычков и прогресс профиля (между низом Сергея 528 и кнопкой сложности 606 — чистые строки y=544 и y=572):
+        # Подпись под постаментом (минималистичная)
+        pokes = int(self.app.profile.stat("menu_sergey_pokes"))
+        poke_hint = f"Тыкни по Сергею! · {pokes}" if pokes > 0 else "Тыкни по Сергею мышкой!"
+        draw_text(surf, fm.current(13, bold=True), poke_hint, (rp.centerx, rp.bottom - 28), th["muted"], anchor="center")
 
-        prof = self.app.profile.data
-        c_ach = self.app.profile.unlocked_achievements_count()
-        c_cod = len(prof.get("discovered_attacks", []))
-        c_end = len(prof.get("endings", {}))
-        line_prog = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)} · Кодекс {c_cod}/{len(CODEX_LIST)} · Концовки {c_end}/6"
-        draw_text(surf, fm.current(14, bold=True), line_prog, (rp.centerx, 573), (185, 236, 255), anchor="center")
+        # --- МИНИМАЛИСТИЧНЫЙ ПОДВАЛ ---
+        pygame.draw.line(surf, th["border"], (28, 646), (1252, 646), 1)
+        draw_text(surf, fm.current(12), "Музыка меню: Sketchbook", (28, 676), th["muted"], anchor="midleft")
+        draw_text(surf, fm.current(12), "Секрет: набери «окакъ» на клавиатуре прямо в меню", (1252, 676), th["muted"], anchor="midright")
 
-        # Подсказка «окакъ» — ВНИЗУ правой панели ПОД кнопкой сложности (difficulty_btn y=606..648, подсказка y=662):
-        draw_text(surf, fm.current(12), "Секрет: набери «окакъ» на клавиатуре прямо в меню!", (rp.centerx, 664), (215, 196, 245), anchor="center")
-
-        # КНОПКИ — строго ПОСЛЕ всех фонов и панелей, чтобы ни одна кнопка не была закрашена панелью!
+        # --- ВСЕ КНОПКИ ПОВЕРХ ПАНЕЛЕЙ ---
         draw_buttons(surf, self.all_buttons, self.app)
+
+        # --- МОДАЛЬНЫЕ ОВЕРЛЕИ ---
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.draw(surf)
+        if self.museums_overlay is not None:
+            self.museums_overlay.draw(surf)
 
         if self.tutorial_prompt:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
@@ -310,12 +403,14 @@ class MainMenuScene(BaseScene):
             panel = pygame.Rect(340, 230, 600, 260)
             draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
             draw_text(surf, fm.current(25, bold=True), "Пройти обучение?", (640, 258), th["text"], anchor="midtop")
-            draw_text_lines(surf, fm.current(17), "Сергей покажет основные приёмы. Здоровье бесконечно, а вернуться к обучению можно из главного меню.",
-                            (380, 315), 520, color=th["muted"], line_height=24, max_lines=3)
+            draw_text_lines(
+                surf, fm.current(17),
+                "Сергей покажет основные приёмы. Здоровье бесконечно, а вернуться к обучению можно из главного меню.",
+                (380, 315), 520, color=th["muted"], line_height=24, max_lines=3,
+            )
             draw_buttons(surf, [self.tutorial_yes, self.tutorial_no], self.app)
             return
 
-        # Баннер секрета «окакъ» поверх центра (только на время празднования):
         if self.okak_banner_t > 0:
             r = pygame.Rect(300, 130, 680, 110)
             draw_round_panel(surf, r, fill=(44, 18, 62), border=(255, 220, 100), radius=18, width=3, shadow=True)

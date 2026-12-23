@@ -299,7 +299,6 @@ class App:
                 "intro": ("INTRO", Colors.BRIGHT_CYAN, ""),
                 "tutorial": ("TUTOR", Colors.BRIGHT_CYAN, ""),
                 "overlay": ("MENU", Colors.BRIGHT_CYAN, ""),
-                "practice": ("PRACT", Colors.BRIGHT_CYAN, ""),
                 "battle": ("BATTLE", Colors.BRIGHT_YELLOW, Colors.BRIGHT_WHITE),
                 "pause": ("PAUSE", Colors.BRIGHT_YELLOW, Colors.BRIGHT_YELLOW),
                 "roulette": ("BAR", Colors.BRIGHT_MAGENTA, Colors.BRIGHT_WHITE),
@@ -414,7 +413,6 @@ class App:
         *,
         skip_intro: bool = True,
         start_song_offset: float = 0.0,
-        practice_label: str = "",
         intro_info: dict | None = None,
     ):
         """Стартует `BattleScene` (или интро, если явно попросили `skip_intro=False`).
@@ -435,7 +433,6 @@ class App:
             mode=mode,
             start_song_offset=float(start_song_offset),
             intro_info=intro_info,
-            practice_label=practice_label,
             auto_music=True,
         )
         # Аккуратно снимаем старые сцены стека и старую сцену боя (если рестарт из паузы или выбора концовки):
@@ -459,9 +456,8 @@ class App:
         return b
 
     def open_section(self, key: str):
-        """Открывает экран раздела главного меню по короткому ключу (`codex`, `anya`, `cursors`, `practice` и т.д.)."""
-        from game.scenes.codex_stats import AchievementsScene, CodexScene, HelpScene, StatsScene
-        from game.scenes.practice import PracticeDropsScene
+        """Открывает экран раздела главного меню по короткому ключу (`codex`, `anya`, `cursors`, `settings` и т.д.)."""
+        from game.scenes.codex_stats import AchievementsScene, CodexScene, StatsScene
         from game.scenes.settings_menu import SettingsScene
         from game.scenes.museums import (
             AnyaMuseumScene,
@@ -495,11 +491,8 @@ class App:
             "endings": EndingsGalleryScene,
             "endings_gallery": EndingsGalleryScene,
             "cinema": CinemaScene,
-            "practice": PracticeDropsScene,
-            "practice_drops": PracticeDropsScene,
             "stats": StatsScene,
             "settings": SettingsScene,
-            "help": HelpScene,
         }
         cls = mapping.get(key)
         if cls is None:
@@ -507,28 +500,6 @@ class App:
         scene = cls(self)
         self.set_scene(scene)
         return scene
-
-    def open_practice_menu(self):
-        """Из паузы боя — открывает лаунчер практики ПОВЕРХ паузы (бой заморожен, трек песни не переключается!).
-
-        Из главного меню — обычной сценой с возвратом в главное меню.
-        """
-        from game.scenes.practice import PracticeDropsScene
-        from game.game.battle import BattleScene
-
-        if isinstance(self.scene, BattleScene):
-            b = self.scene
-            b.paused = True
-            b._apply_world_music_freeze(True)
-            p = PracticeDropsScene(self, on_back=self._close_overlay_scene)
-            # НЕ вызываем `p.enter()`, потому что `BaseScene.enter()` запускает меню-трек Sketchbook!
-            # Кнопка «Назад» работает через `go_back()` → `self.on_back` (`_close_overlay_scene`) — без `.leave()` перезапуска музыки:
-            self.scene_stack.append(p)
-            self.refresh_window_context()
-            return p
-        s = PracticeDropsScene(self, on_back=self.go_main_menu)
-        self.set_scene(s)
-        return s
 
     def open_settings_overlay(self, origin=None):
         """Открывает настройки поверх паузы боя (`origin` — `BattleScene`) либо отдельным экраном из меню."""
@@ -904,7 +875,7 @@ class App:
 
     def _run_loop(self, dt: float) -> None:
         while self.running:
-            fps_cap = max(0, int(self.settings.get("fps_limit", FPS)))
+            fps_cap = max(0, int(self.settings.get("fps_limit", 0)))
             dt = self.clock.tick(fps_cap) / 1000.0  # 0 = без ограничения
             measured = self.clock.get_fps()
             if measured > 0.0:

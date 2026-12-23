@@ -303,12 +303,12 @@ COMMANDS_DOC: dict[str, dict] = {
     "open": {
         "cat": "nav",
         "usage": ("open <раздел>", "open <section>"),
-        "short": ("Открыть раздел меню: настройки, кодекс, музеи, практика и др.", "Open a menu section: settings, codex, museums, practice, etc."),
+        "short": ("Открыть раздел меню: настройки, кодекс, музеи и др.", "Open a menu section: settings, codex, museums, etc."),
         "desc": (
-            "Переходит в указанный раздел игры. Особенности: `settings` и `practice` умеют открываться ПОВЕРХ паузы текущего боя "
+            "Переходит в указанный раздел игры. Особенности: `settings` умеет открываться ПОВЕРХ паузы текущего боя "
             "(бой не пересоздаётся и его музыка не переключается!), остальные разделы открываются как новая базовая сцена — текущий бой завершается. "
             "Раздел инвентаря (`inventory`) честно сообщает, что инвентаря в игре пока нет.",
-            "Switches to the requested section. Special behavior: `settings` and `practice` can open ON TOP OF the current battle's pause "
+            "Switches to the requested section. Special behavior: `settings` can open ON TOP OF the current battle's pause "
             "(the battle is not recreated and its music keeps its place!). Other sections replace the base scene and end the current battle. "
             "`inventory` honestly reports that there is no inventory in the game yet.",
         ),
@@ -319,7 +319,6 @@ COMMANDS_DOC: dict[str, dict] = {
             ("open settings", "Открыть настройки (из боя — поверх паузы)", "Open settings (over battle pause when in battle)"),
             ("открыть кодекс", "Открыть Кодекс приёмов Сергея", "Open Sergey's attack codex"),
             ("open cinema", "Открыть мем-кинотеатр (26 видео)", "Open meme cinema (26 videos)"),
-            ("open practice", "Открыть практику дропов", "Open drop practice launcher"),
         ],
     },
     "inventory": {

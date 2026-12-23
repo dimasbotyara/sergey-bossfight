@@ -52,9 +52,10 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
         assert app.settings.get("fullscreen") is (mode == "fullscreen")
         assert set_mode_calls[-1][1] & expected_flag
 
+    assert app.settings.get("fps_limit") == 0
     fps_button = next(b for b in scene.body_buttons if b.id == "graphics_fps_next")
     fps_button.callback()
-    assert app.settings.get("fps_limit") == 75
+    assert app.settings.get("fps_limit") == 30
     assert app.settings.get("fps_limit") in FPS_OPTIONS
 
     resolutions = scene._available_resolutions()

@@ -697,7 +697,7 @@ def collect_system_info(app=None) -> dict[str, Any]:
                 session_info["difficulty"] = st.get("difficulty", "normal")
                 session_info["ui_theme"] = st.get("ui_theme", "bar")
                 session_info["font_id"] = st.get("font_id", "pixeloid")
-                session_info["fps_limit"] = st.get("fps_limit", 60)
+                session_info["fps_limit"] = st.get("fps_limit", 0)
                 session_info["dynamic_window_title"] = st.get("dynamic_window_title", True)
             if getattr(app, "fps_real", None) is not None:
                 session_info["fps_current"] = round(float(app.fps_real), 1)
@@ -849,7 +849,7 @@ def log_startup_report(log, app=None, info: dict[str, Any] | None = None) -> dic
         theme_lbl = sess.get("ui_theme", "bar")
         log.kv(
             "Настройки запуска",
-            f"сложность {diff_lbl}, тема {theme_lbl}, шрифт {sess.get('font_id', '?')}, лимит FPS {sess.get('fps_limit', 60)}, "
+            f"сложность {diff_lbl}, тема {theme_lbl}, шрифт {sess.get('font_id', '?')}, лимит FPS {sess.get('fps_limit', 0)}, "
             f"динамич. заголовок окна {'вкл' if sess.get('dynamic_window_title', True) else 'выкл'}",
             tag="CONF",
         )

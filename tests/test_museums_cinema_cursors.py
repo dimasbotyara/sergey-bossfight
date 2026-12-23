@@ -332,8 +332,8 @@ def test_sounds_museum_80_items_museum_20_and_stop_all_keeps_music_unpaused(app)
     assert app.music.paused is False or app.music.current_track == "menu"
 
 
-def test_codex_stats_help_achievements_all_open_close_and_play_only_sketchbook(app):
-    for key in ("codex", "achievements", "stats", "help", "sergey", "anya", "vlad", "emotes", "cursors", "sounds", "evidence", "endings"):
+def test_codex_stats_achievements_all_open_close_and_play_only_sketchbook(app):
+    for key in ("codex", "achievements", "stats", "sergey", "anya", "vlad", "emotes", "cursors", "sounds", "evidence", "endings"):
         s = app.open_section(key)
         assert app.music.current_track == "menu", f"в разделе {key} играет не Sketchbook!"
         app.step(1 / 60.0)

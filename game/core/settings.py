@@ -30,7 +30,7 @@ DEFAULT_SETTINGS: dict = {
     "resolution_auto": True,          # размер окна определяется по монитору
     "resolution": [1280, 720],        # ручной выбор: размер окна / разрешение fullscreen
     "fullscreen": False,              # обратная совместимость со старыми settings.json
-    "fps_limit": 60,                  # 0 — без лимита; отдельно от оверлея show_fps
+    "fps_limit": 0,                   # 0 — без лимита (по умолчанию); отдельно от оверлея show_fps
     "smooth_scaling": False,          # сглаживание при масштабировании canvas
     "show_fps": False,
     "dynamic_window_title": True,     # менять заголовок окна под текущий экран / бой / настройки / смерть
@@ -150,9 +150,9 @@ class SettingsManager:
             merged["resolution_auto"] = merged["resolution"] == DEFAULT_SETTINGS["resolution"]
         merged["resolution_auto"] = bool(merged["resolution_auto"])
         try:
-            fps_limit = int(merged.get("fps_limit", 60))
+            fps_limit = int(merged.get("fps_limit", 0))
         except (TypeError, ValueError, OverflowError):
-            fps_limit = 60
+            fps_limit = 0
         merged["fps_limit"] = 0 if fps_limit == 0 else max(15, min(360, fps_limit))
         merged["smooth_scaling"] = bool(merged.get("smooth_scaling", False))
         if merged.get("font_id") not in FONT_OPTIONS:

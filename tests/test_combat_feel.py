@@ -297,8 +297,7 @@ def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
 def test_pause_buttons_have_distinct_rpgiab_icons_like_main_menu(app):
     from game.ui.widgets import Button
     for bid, icon_name in (("pause_resume", "arrow_play"), ("pause_restart", "arrow_refresh"),
-                           ("pause_practice", "music"), ("pause_settings", "settings_gear"),
-                           ("pause_menu", "arrow_left")):
+                           ("pause_settings", "settings_gear"), ("pause_menu", "arrow_left")):
         btn = Button((0, 0, 400, 44), "Кнопка", lambda: None, button_id=bid)
         surf = pygame.Surface((420, 60), pygame.SRCALPHA)
         btn.draw(surf, app)
