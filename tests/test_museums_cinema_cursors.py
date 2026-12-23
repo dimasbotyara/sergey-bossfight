@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Музеи и галереи: 17 стикеров, реальное/ИИ фото отдельно, дословные цитаты 5 скринов, 48 эмоций, 220 курсоров с 38 пустыми, 80 звуков, кинотеатр 9 видео."""
+"""Музеи и галереи: 17 стикеров, реальное/ИИ фото отдельно, дословные цитаты 5 скринов, 48 эмоций, 220 курсоров с 38 пустыми, 80 звуков, кинотеатр 26 видео (страницы по 9)."""
 from __future__ import annotations
 
 import pygame
@@ -24,9 +24,9 @@ def test_main_menu_has_cinema_button_that_opens_cinema_with_sketchbook(app):
 
 
 
-def test_cinema_has_all_9_videos_and_homelander_is_strictly_silent(app):
+def test_cinema_has_all_26_videos_and_homelander_is_strictly_silent(app):
     from game.video_player import VIDEO_IDS
-    assert len(VIDEO_IDS) == 9, f"в кинотеатре должно быть 9 видео, сейчас {len(VIDEO_IDS)}: {VIDEO_IDS}"
+    assert len(VIDEO_IDS) == 26, f"в кинотеатре должно быть 26 видео, сейчас {len(VIDEO_IDS)}: {VIDEO_IDS}"
 
     cs = app.open_section("cinema")
     app.step(1 / 60.0)
@@ -66,16 +66,19 @@ def test_cinema_has_all_9_videos_and_homelander_is_strictly_silent(app):
         app.sounds.play_video_audio = orig_pva
 
 
-def test_all_9_cinema_videos_open_and_close_cleanly_via_overlay(app):
+def test_all_cinema_videos_open_and_close_cleanly_via_overlay(app):
     from game.video_player import VIDEO_IDS, load_video_manifest
     cs = app.open_section("cinema")
     app.step(1 / 60.0)
-    cs.draw(app.canvas)
-    shown_ids = [vid for (_r, vid) in cs._card_rects]
+    shown_ids = []
+    for _page in range(cs.max_page() + 1):   # сетка листается страницами по 9
+        cs.page = _page
+        cs.draw(app.canvas)
+        shown_ids += [vid for (_r, vid) in cs._card_rects]
     assert sorted(shown_ids) == sorted(list(VIDEO_IDS))
 
     manifest = load_video_manifest()
-    assert len(manifest) >= 9
+    assert len(manifest) >= len(VIDEO_IDS)
 
     # Каждое видео из списка кинотеатра открывается (плеер работает), первые кадры рисуются и закрываются без падений:
     for vid in VIDEO_IDS:
@@ -341,6 +344,7 @@ def test_codex_stats_help_achievements_all_open_close_and_play_only_sketchbook(a
 def test_cinema_vlad_zmp4_also_requires_loud_warning_modal(app):
     """Клик по карточке `z.mp4` в мем-кинотеатре обязан открывать модалку «ВНИМАНИЕ: ЗВУК ВЛАДА», а не стартовать клип молча."""
     cs = app.open_section("cinema")
+    cs.page = cs.video_ids.index("vlad_z") // cs.per_page   # сетка листается страницами по 9
     cs.draw(app.canvas)
     card_vlad = next(r for (r, vid) in cs._card_rects if vid == "vlad_z")
     click_pos(app, card_vlad.center)

@@ -318,7 +318,7 @@ COMMANDS_DOC: dict[str, dict] = {
         "examples": [
             ("open settings", "Открыть настройки (из боя — поверх паузы)", "Open settings (over battle pause when in battle)"),
             ("открыть кодекс", "Открыть Кодекс приёмов Сергея", "Open Sergey's attack codex"),
-            ("open cinema", "Открыть мем-кинотеатр (9 видео)", "Open meme cinema (9 videos)"),
+            ("open cinema", "Открыть мем-кинотеатр (26 видео)", "Open meme cinema (26 videos)"),
             ("open practice", "Открыть практику дропов", "Open drop practice launcher"),
         ],
     },
