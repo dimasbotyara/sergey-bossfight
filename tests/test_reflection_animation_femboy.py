@@ -13,6 +13,7 @@ def test_famsul_animation_uses_milliseconds_and_menu_advances(app):
     assert anim.frame_index_at(0) != anim.frame_index_at(.05)
     assert anim.frame_at(0) is not anim.frame_at(.05)
     menu = app.scene
+    menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
     menu.time = .01
     before = pygame.Surface((1280, 720)); menu.draw(before)

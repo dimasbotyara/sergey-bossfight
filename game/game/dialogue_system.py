@@ -8,7 +8,7 @@ from typing import Callable
 import pygame
 
 from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SERGEY
-from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, wrap_text
+from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
 
 # Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
 SERGEY_MOOD_SPRITE = {
@@ -317,7 +317,7 @@ class DialogueController:
                 if who == SPEAKER_PLAYER:
                     im = pygame.transform.scale(im, (nw, nh))
                 else:
-                    im = pygame.transform.smoothscale(im, (nw, nh))
+                    im = get_smooth_scaled(im, (nw, nh))
             surf.blit(im, im.get_rect(center=(pbox.centerx, pbox.centery)))
 
         # Имя персонажа + подпись «димас ботяра» (всегда маленькими!)

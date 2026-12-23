@@ -8,7 +8,7 @@ import pygame
 
 from game.core.achievements import AchievementService
 from game.core.input_state import InputState
-from game.core.utils import clamp_to_arena, draw_bar, draw_round_panel, draw_text, draw_text_lines
+from game.core.utils import clamp_to_arena, draw_bar, draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
 from game.game.battle import BattleScene
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
@@ -120,6 +120,7 @@ class TutorialScene(BattleScene):
     def resume_tutorial(self):
         self.paused = False
         self.app.music.resume()
+        self.app.sounds.resume_battle_audio()
 
     def exit_tutorial(self):
         self.app.go_main_menu()
@@ -329,8 +330,12 @@ class TutorialScene(BattleScene):
             return
         if inp.esc_pressed():
             self.paused = not self.paused
-            if self.paused: self.app.music.pause()
-            else: self.app.music.resume()
+            if self.paused:
+                self.app.music.pause()
+                self.app.sounds.pause_battle_audio()
+            else:
+                self.app.music.resume()
+                self.app.sounds.resume_battle_audio()
         if self.paused:
             handle_buttons([self.resume_btn, self.exit_btn], self.app)
             return
@@ -500,7 +505,7 @@ class TutorialScene(BattleScene):
         draw_text(surf, fm.current(13, bold=True), f'Мана {int(self.player_mana)}/{int(self.max_player_mana)}', (166, 631), (255, 255, 255), anchor='center')
         self.vlad_badge_rect = pygame.Rect(14, 475, 304, 68)
         draw_round_panel(surf, self.vlad_badge_rect, fill=th['panel'], border=th['accent2'], radius=10, width=2, shadow=True)
-        icon = pygame.transform.smoothscale(self.app.assets.vlad_sticker, (50, 50))
+        icon = get_smooth_scaled(self.app.assets.vlad_sticker, (50, 50))
         surf.blit(icon, (22, 484))
         cd = max(0, getattr(self, '_vlad_cd', 0))
         label = 'Влад готов! Нажми V' if cd <= 0 else f'Влад: перезарядка {int(cd + .999)} с'

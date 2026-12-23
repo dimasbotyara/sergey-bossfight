@@ -46,6 +46,7 @@ from game.core.config import (
     COMPANION_HIDE_DISTANCE,
     COMPANION_SAFE_DISTANCE,
     DIFFICULTY_LABELS,
+    ENEMY_DAMAGE_BASE_MULT,
     FEMBOY_DURATION,
     MODE_ANYA,
     MODE_FAMSUL,
@@ -58,6 +59,7 @@ from game.core.config import (
     asset,
 )
 from game.core.utils import (
+    apply_alpha_cached,
     apply_alpha_safe,
     clamp,
     clamp_to_arena,
@@ -67,6 +69,7 @@ from game.core.utils import (
     draw_text_lines,
     format_clock,
     get_glow_surface,
+    get_smooth_scaled,
     point_segment_distance,
 )
 from game.core.camera import Camera
@@ -101,6 +104,18 @@ from game.audio.music_timing import (
     next_drop_info,
 )
 from game.fx.fx_manager import FXManager
+from game.fx.spell_visuals import (
+    draw_dash_corridor,
+    draw_ellipse_reticle,
+    draw_energy_beam,
+    draw_neuro_orb,
+    draw_spark_star,
+    draw_split_orb,
+    get_flame_sprite,
+    get_orb_sprite,
+    get_puddle_sprite,
+    get_tnt_sprite,
+)
 from game.game.arena import ArenaWorld
 from game.game.death_timing import (
     DISAPPOINTED_CLIP_KEYS,
@@ -359,6 +374,7 @@ class BattleScene:
         self.hurt_flash = 0.0
         self.blind_flash = 0.0                      # вспышка после селфи Сергея
         self._beam_tick_t = 0.0                     # накопитель честного DPS лазеров (тики раз в 0.25 с, а не каждый кадр!)
+        self._beam_last_hit_t = -99.0               # защита от дребезга/спама при мгновенном первом тике веерного луча
         self._boss_z = 0.0                          # высота прыжки Сергея (приземление), рисуется только визуально
         self._stun_nod_t = 0.0                      # таймер кивков головой в стане
         self._drop_groove_last = 0.0              # бит песни, на который попал последний "грув дропа"
@@ -779,11 +795,14 @@ class BattleScene:
             if not md.paused:
                 md.pause()
             self._music_paused_by_world = True
+            self.app.sounds.pause_battle_audio()
         else:
             # Возвращаем музыку только если её поставили на паузу наши заморозки боя!
             if self._music_paused_by_world and self.state == "fight" and md.playing and md.paused:
                 md.resume()
             self._music_paused_by_world = False
+            if self.state == "fight":
+                self.app.sounds.resume_battle_audio()
 
     def _update_bubbles(self, dt: float) -> None:
         self._lemon_sign_t = max(0.0, getattr(self, "_lemon_sign_t", 0.0) - dt)
@@ -1204,6 +1223,16 @@ class BattleScene:
         self.fx.hit_burst(p["x"], p["y"], color=(255, 240, 120), count=10, speed=180)
         return True
 
+    def _hurt_player_from_attack(self, amount: float, source: str = "", *, tick_invuln: float | None = None,
+                                 pierce_dodge: bool = False) -> bool:
+        """Урон от атак/снарядов/лучей врага с базовым множителем `ENEMY_DAMAGE_BASE_MULT`."""
+        kwargs: dict = {"source": source}
+        if tick_invuln is not None:
+            kwargs["tick_invuln"] = tick_invuln
+        if pierce_dodge:
+            kwargs["pierce_dodge"] = pierce_dodge
+        return self._hurt_player(float(amount) * ENEMY_DAMAGE_BASE_MULT, **kwargs)
+
     def _hurt_player(self, amount: float, source: str = "", *, tick_invuln: float | None = None,
                      pierce_dodge: bool = False) -> bool:
         """Наносит игроку урон. Игрок в рывке (invuln) или в окне парирования урон не получает.
@@ -1569,7 +1598,7 @@ class BattleScene:
                     self.camera.add_shake(3.0, 0.16)
                     self.fx.hit_burst(self.companion_pos.x, self.companion_pos.y - 45.0,
                                       color=(255, 104, 166), count=14, speed=185)
-                    self._hurt_player(rush["dmg"], source="anya_rush")
+                    self._hurt_player_from_attack(rush["dmg"], source="anya_rush")
             if progress >= 1.0:
                 rush["phase"] = "recovery"
                 rush["t"] = 0.0
@@ -2067,6 +2096,7 @@ class BattleScene:
         self.perfs = [pf for pf in self.perfs if pf.get("scripted")]
         self._boss_z = 0.0
         self._beam_tick_t = 0.0
+        self._beam_last_hit_t = -99.0
 
     def _apply_stun(self, seconds: float, source: str = "") -> None:
         """Накладывает оглушение Сергея с подписью ИСТОЧНИКА для HUD («оглушён (алкоголь)»).
@@ -2264,13 +2294,13 @@ class BattleScene:
             self.app.sounds.play_synth("warn_beep", volume=0.75)
 
         elif att_id == "laser_sweep":
-            # Стикер lasers2 — два веерных луча из глаз lasers2!
+            # Стикер lasers2 — два розовых веерных луча из глаз lasers2 (не зависит от фазы босса).
             self.boss_stem = "lasers2"
             eyes = self.eye_world_positions("lasers2")
             ang0 = math.atan2(p.y - eyes[0][1], p.x - eyes[0][0])
             started = {
                 "id": "laser_sweep", "t": 0.0, "dur": 3.3, "phase": "warn", "warn_dur": 1.1,
-                "angle": ang0 - 0.65, "sweep_span": 1.55 if self.boss_phase < 3 else 1.85,
+                "angle": ang0 - 0.65, "sweep_span": 1.55,
                 "eyes_stem": "lasers2", "half_w": 14.0,
             }
             self.app.sounds.play_synth("warn_beep", volume=0.75)
@@ -2750,7 +2780,7 @@ class BattleScene:
                         return
                     elif self.invuln_timer <= 0 and self.dash_timer <= 0:
                         hit_player = True
-                        self._hurt_player(23.0, source="melee_smack")
+                        self._hurt_player_from_attack(23.0, source="melee_smack")
                 # Слом ящиков его ударом:
                 self._damage_props_at(b.x + pf["dir"].x * 80, b.y + pf["dir"].y * 80, 70, 30)
                 if pf["t"] >= pf["windup"] + 0.16 and not pf["hit_done"]:
@@ -2761,23 +2791,32 @@ class BattleScene:
         elif pid in ("eye_lasers", "laser_sweep"):
             if pf["t"] >= pf["warn_dur"]:
                 pf["phase"] = "fire"
+                stem = pf["eyes_stem"]
+                # Лучи строго из точек глаз текущего стикера через `eye_world_positions(stem)`:
+                eyes_w = self.eye_world_positions(stem)
                 # Плавно поворачивает стволы к игроку в режиме eye_lasers (медленно — можно уйти!):
                 if pid == "eye_lasers":
-                    target_ang = math.atan2(p.y - b.y, p.x - b.x)
+                    src_x = sum(e[0] for e in eyes_w) / max(1, len(eyes_w))
+                    src_y = sum(e[1] for e in eyes_w) / max(1, len(eyes_w))
+                    target_ang = math.atan2(p.y - src_y, p.x - src_x)
                     diff = self._ang_diff(target_ang, pf["angle"])
                     trk = float(pf.get("track_speed", 0.25))
                     pf["angle"] += max(-trk * dt, min(trk * dt, diff))
                     angles = [pf["angle"] - 0.045, pf["angle"] + 0.045]
                 else:
-                    # laser_sweep — развёртка двух лучей веером из обоих глаз lasers2!
+                    # laser_sweep — развёртка двух розовых лучей веером из обоих глаз lasers2!
                     k = min(1.0, (pf["t"] - pf["warn_dur"]) / (pf["dur"] - pf["warn_dur"]))
                     base_a = pf["angle"] + k * pf["sweep_span"]
                     angles = [base_a - 0.16, base_a + 0.16]
                 pf["angles"] = angles
-                # Лучи строго из точек глаз текущего стикера через `eye_world_positions(stem)`:
-                stem = pf["eyes_stem"]
-                eyes_w = self.eye_world_positions(stem)
-                self._damage_player_with_beams(eyes_w, angles, pf["half_w"], dps=52.0, dt=dt, snd="laser_pink" if stem == "lasers2" else "laser_blue")
+                # У быстрого веера (laser_sweep) контакт с игроком на дистанции >= 200 px длится
+                # меньше 0.25 с — поэтому первый тик срабатывает сразу при касании, а дальше идёт
+                # честный интервал 0.25 с без двойных срабатываний и мгновенного таяния щита.
+                self._damage_player_with_beams(
+                    eyes_w, angles, pf["half_w"], dps=52.0, dt=dt,
+                    snd="laser_pink" if stem == "lasers2" else "laser_blue",
+                    immediate_first=(pid == "laser_sweep"),
+                )
 
         elif pid in ("crossfire", "split_fan", "zigzag_fan"):
             if pf["t"] >= pf["next_burst"] and pf["bursts_done"] < 3:
@@ -2879,7 +2918,7 @@ class BattleScene:
                         pf["done_missed"] = True
                     else:
                         pf["hit_done"] = True
-                        self._hurt_player(25.0, source="charge_dash")
+                        self._hurt_player_from_attack(25.0, source="charge_dash")
                 # Закончил бросок: если НИ РАЗУ не попал — это промах ближнего удара!
                 if (pf["t"] >= pf["dur"] - 0.05) and not pf["hit_done"] and not pf["done_missed"]:
                     pf["done_missed"] = True
@@ -2922,7 +2961,7 @@ class BattleScene:
                 # Круг телеграфа центрирован в (boss.x, boss.y-50): меряем от
                 # центра игрока (player.y-28), а не от его ног — без вертикальной асимметрии.
                 if math.hypot(p.x - b.x, (p.y - 28.0) - (b.y - 50.0)) <= pf["radius"]:
-                    if not self._hurt_player(16.0, source="selfie_flash"):
+                    if not self._hurt_player_from_attack(16.0, source="selfie_flash"):
                         # Если щитом отбил — всё равно лёгкий эффект:
                         pass
                     self.blind_flash = max(self.blind_flash, 0.85)
@@ -2950,7 +2989,7 @@ class BattleScene:
                 c1 = b + pf["dir"] * pf["half_len"]
                 d = point_segment_distance(p.x, p.y - 20, c0.x, c0.y, c1.x, c1.y)
                 if d <= pf["half_w"]:
-                    self._hurt_player(26.0, source="turn_right_wave")
+                    self._hurt_player_from_attack(26.0, source="turn_right_wave")
                     push_v = pygame.Vector2(pf["dir"].x, pf["dir"].y) * 120.0
                     self.player_pos += push_v
                     self.player_pos = clamp_to_arena(self.player_pos, margin=20.0)
@@ -3070,7 +3109,7 @@ class BattleScene:
                 # по нему, а не круг радиуса r, который бил выше/ниже нарисованного.
                 _lr = pf["land_r"]
                 if ((p.x - tgt.x) / _lr) ** 2 + ((p.y - tgt.y) / (_lr * 0.58)) ** 2 <= 1.0:
-                    self._hurt_player(24.0, source="boss_landing")
+                    self._hurt_player_from_attack(24.0, source="boss_landing")
                 self._damage_props_at(tgt.x, tgt.y, pf["land_r"] * 0.7, 45.0)
                 # Ударная волна кольцом медленных орбов (с фазы 2 — плотнее):
                 n_ring = 14 if self.boss_phase >= 2 else 10
@@ -3106,7 +3145,7 @@ class BattleScene:
                         self._boss_melee_missed(parried_by_parry=True)
                         pf["stage"] = "done"
                     else:
-                        self._hurt_player(22.0, source="phantom_clone")
+                        self._hurt_player_from_attack(22.0, source="phantom_clone")
                 at_edge = (math.hypot(pf["clone_pos"].x, pf["clone_pos"].y) > ARENA_SAFE_RADIUS - 90.0)
                 if pf["stage"] == "dash" and (pf["dashed"] >= 640.0 or at_edge):
                     pf["dashes_done"] = pf.get("dashes_done", 0) + 1
@@ -3156,7 +3195,8 @@ class BattleScene:
                                            r=21.0, dmg=13.0, life=4.5, from_famsul=True)
                 self.app.sounds.play_synth("cork", volume=0.7, cooldown=0.2)
 
-    def _damage_player_with_beams(self, origins_w: list, angles: list, half_w: float, dps: float, dt: float, snd: str = "laser_pink") -> None:
+    def _damage_player_with_beams(self, origins_w: list, angles: list, half_w: float, dps: float, dt: float,
+                                  snd: str = "laser_pink", *, immediate_first: bool = False) -> None:
         p = self.player_pos
         hit_any = False
         for i, (ox, oy) in enumerate(origins_w):
@@ -3173,13 +3213,22 @@ class BattleScene:
                 sy = oy + (ey - oy) * u * 0.35
                 self.fx.sparks.append(_make_spark(sx, sy, self.rng.uniform(-60, 60), self.rng.uniform(-80, -20), 0.35, (120, 210, 255) if snd == "laser_blue" else (255, 120, 235), 4))
         if hit_any:
+            tick_dur = 0.25
+            if immediate_first and (self.time - getattr(self, "_beam_last_hit_t", -99.0)) >= tick_dur:
+                # Быстро проходящий луч (laser_sweep) обязан зацепить игрока сразу при касании,
+                # но не чаще одного тика в 0.25 с, чтобы щит и HP таяли честным DPS.
+                self._beam_last_hit_t = self.time
+                self._beam_tick_t = 0.0
+                self._hurt_player_from_attack(dps * tick_dur, source="laser_beam", tick_invuln=0.12)
+                self.app.sounds.play_synth(snd, volume=0.65, cooldown=0.14)
+                return
             # Честный DPS: урон накапливается и выдаётся тиком раз в 0.25 с (раньше луч бил
             # КАЖДЫЙ кадр на dps*0.28: HP держал гейт 0.35 с, а щит таял за 4 кадра без гейта!).
             self._beam_tick_t += dt
-            tick_dur = 0.25
             while self._beam_tick_t >= tick_dur:
                 self._beam_tick_t -= tick_dur
-                self._hurt_player(dps * tick_dur, source="laser_beam", tick_invuln=0.12)
+                self._beam_last_hit_t = self.time
+                self._hurt_player_from_attack(dps * tick_dur, source="laser_beam", tick_invuln=0.12)
                 self.app.sounds.play_synth(snd, volume=0.65, cooldown=0.14)
         else:
             self._beam_tick_t = 0.0
@@ -3406,7 +3455,7 @@ class BattleScene:
                         continue
                 if min(d_player, d_legs) <= pr["r"] + PLAYER_RADIUS:
                     hp_before = self.player_hp
-                    self._hurt_player(pr.get("dmg", 12.0), source=pr.get("kind", "bullet"))
+                    self._hurt_player_from_attack(pr.get("dmg", 12.0), source=pr.get("kind", "bullet"))
                     if self.player_hp < hp_before:
                         continue
                     # Если игрок в неуязвимости — снаряд всё равно улетает (проходит сквозь рывок)!
@@ -3490,7 +3539,7 @@ class BattleScene:
                         hz["tick"] += dt
                         if hz["tick"] >= 0.7:
                             hz["tick"] = 0.0
-                            self._hurt_player(5.0, source="gas")
+                            self._hurt_player_from_attack(5.0, source="gas")
                 keep.append(hz)
 
             elif k == "lemon":
@@ -3503,7 +3552,7 @@ class BattleScene:
                         hz["tick_dmg_t"] = hz.get("tick_dmg_t", 0.0) + dt
                         if hz["tick_dmg_t"] >= 0.55:
                             hz["tick_dmg_t"] = 0.0
-                            self._hurt_player(3.0, source="lemon")
+                            self._hurt_player_from_attack(3.0, source="lemon")
                             self.app.sounds.play_synth("hurt", volume=0.35, cooldown=0.2)
                     keep.append(hz)
 
@@ -3536,7 +3585,7 @@ class BattleScene:
                     self.camera.add_shake(3.2, 0.18)
                     self.app.sounds.play_synth("sonic_boom", volume=0.68, cooldown=0.12)
                     if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62, PLAYER_RADIUS):
-                        self._hurt_player(hz["dmg"], source="countdown_slams")
+                        self._hurt_player_from_attack(hz["dmg"], source="countdown_slams")
                 if hz["t"] < hz["warn_dur"] + 0.22:
                     keep.append(hz)
 
@@ -3559,7 +3608,7 @@ class BattleScene:
                                                       end.x, end.y) <= hz["width"] * 0.5 + PLAYER_RADIUS:
                                 hz["hit"] = True
                                 self.camera.add_shake(2.2, 0.14)
-                                self._hurt_player(hz["dmg"], source="anya_zone_control")
+                                self._hurt_player_from_attack(hz["dmg"], source="anya_zone_control")
                                 break
                     if hz["t"] < hz["warn_dur"] + hz["active_dur"]:
                         keep.append(hz)
@@ -3578,7 +3627,7 @@ class BattleScene:
                         self.fx.hit_burst(hz["x"], hz["y"] - 10, color=(232, 52, 54), count=12, speed=170)
                         new_spawned.append({"kind": "tomato_stain", "x": hz["x"], "y": hz["y"], "t": 0.0, "dur": 10.0, "r": hz["r"] * 0.68})
                         if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.58):
-                            self._hurt_player(hz["dmg"], source="anya_tomatoes")
+                            self._hurt_player_from_attack(hz["dmg"], source="anya_tomatoes")
                 else:
                     keep.append(hz)
 
@@ -3594,7 +3643,7 @@ class BattleScene:
                     self.app.sounds.play_synth("puddle_splat", volume=0.8, cooldown=0.08)
                     d = math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"])
                     if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.56):
-                        self._hurt_player(hz["dmg"], source="burgers_rain")
+                        self._hurt_player_from_attack(hz["dmg"], source="burgers_rain")
                     elif d <= 260.0:
                         self.app.profile.add_stat("burgers_dodged", 1, save=False)
 
@@ -3609,7 +3658,7 @@ class BattleScene:
                     self.fx.explosion(hz["x"], hz["y"], exp_kind, scale=0.95 if exp_kind != "cluster" else 1.05)
                     self.app.sounds.play_synth(snd_key, volume=0.88, cooldown=0.05)
                     if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.55):
-                        self._hurt_player(hz.get("dmg", 20.0), source="bomb")
+                        self._hurt_player_from_attack(hz.get("dmg", 20.0), source="bomb")
                     self._damage_props_at(hz["x"], hz["y"], hz["r"] * 0.8, 35.0)
                     if hz.get("cluster") and not hz.get("is_sub"):
                         for j in range(6):
@@ -3641,7 +3690,7 @@ class BattleScene:
                     hz["tick"] += dt
                     if hz["tick"] >= 0.6:
                         hz["tick"] = 0.0
-                        self._hurt_player(5.5, source="fire")
+                        self._hurt_player_from_attack(5.5, source="fire")
                 keep.append(hz)
 
             elif k == "tnt":
@@ -3651,7 +3700,7 @@ class BattleScene:
                     self.fx.explosion(hz["x"], hz["y"], "tnt", scale=1.1)
                     self.app.sounds.play_synth("expl_tnt", volume=0.92, cooldown=0.05)
                     if math.hypot(self.player_pos.x - hz["x"], self.player_pos.y - hz["y"]) <= hz["r"]:
-                        self._hurt_player(hz.get("dmg", 22.0), source="tnt")
+                        self._hurt_player_from_attack(hz.get("dmg", 22.0), source="tnt")
                     self._damage_props_at(hz["x"], hz["y"], hz["r"], 50.0)
                 else:
                     keep.append(hz)
@@ -3674,7 +3723,7 @@ class BattleScene:
                     _ly = -_dx * math.sin(_rot) + _dy * math.cos(_rot)
                     if abs(_lx) <= hz["hw"] + PLAYER_RADIUS * 0.6 and \
                             abs(_ly) <= hz["hh"] * 0.62 + PLAYER_RADIUS * 0.6:
-                        self._hurt_player(hz.get("dmg", 19.0), source="telegram_cards")
+                        self._hurt_player_from_attack(hz.get("dmg", 19.0), source="telegram_cards")
 
             elif k == "vortex":
                 hz["t"] += dt
@@ -3695,7 +3744,7 @@ class BattleScene:
                     # фазы 3 взрываются разом, и на их пересечении это всё равно один удар.
                     if inside and self.time - self._vortex_blast_t > 0.2:
                         self._vortex_blast_t = self.time
-                        self._hurt_player(hz.get("dmg", 20.0), source="vortex_67", pierce_dodge=True)
+                        self._hurt_player_from_attack(hz.get("dmg", 20.0), source="vortex_67", pierce_dodge=True)
                     self._damage_props_at(hz["x"], hz["y"], hz["r"] * 0.7, 40.0)
 
             elif k == "rocket":
@@ -3713,7 +3762,7 @@ class BattleScene:
                         self.fx.explosion(hz["x"], hz["y"], "tnt", scale=1.2)
                         self.app.sounds.play_synth("expl_tnt", volume=0.95, cooldown=0.06)
                         if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.6):
-                            self._hurt_player(hz.get("dmg", 24.0), source="rocket")
+                            self._hurt_player_from_attack(hz.get("dmg", 24.0), source="rocket")
                         self._damage_props_at(hz["x"], hz["y"], hz["r"], 40.0)
                 if not hz.get("exploded"):
                     keep.append(hz)
@@ -3887,6 +3936,7 @@ class BattleScene:
             self.say(self.companion_name if self.mode == MODE_FAMSUL else "Сергей", tline, ["drunk", "wink"], life=4.5)
         self.discover("shot_roulette_drink")
         self.roulette = RouletteOverlay(self.app, self)
+        self._apply_world_music_freeze(True)
         self.app.sounds.play_synth("clink", volume=0.95)
         self.app.sounds.play_synth("cork", volume=0.85)
         return self.roulette
@@ -4417,7 +4467,7 @@ class BattleScene:
         si = a.sergey.get("areyouserious") or a.sergey.get("tryingnottolaugh") or a.sergey.get("chill2")
         if si is not None:
             sc = min(112.0 / max(1, si.get_width()), 112.0 / max(1, si.get_height()))
-            im2 = pygame.transform.smoothscale(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
+            im2 = get_smooth_scaled(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
             surf.blit(im2, im2.get_rect(midbottom=(panel.x + 76, panel.bottom - 16)))
         f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
         draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, panel.bottom - 62), (255, 218, 136), anchor="midleft")
@@ -4434,6 +4484,7 @@ class BattleScene:
     def _resume_from_pause(self) -> None:
         self.paused = False
         self.app.music.resume()
+        self.app.sounds.resume_battle_audio()
         self._music_paused_by_world = False
 
     def _restart_fight_from_pause(self) -> None:
@@ -4733,13 +4784,12 @@ class BattleScene:
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rx = int(hz["r"])
                 ry = int(rx * 0.62)
-                left = hz["t"] / hz["dur"]
-                alpha_col = (232, 232, 74) if left > 0.3 else (210, 200, 90)
-                draw_ground_ellipse(surf, sx, sy, rx, ry, (*alpha_col,), border=(255, 250, 160), bw=3)
-                # Жёлтые дольки лимона в луже (рисуются кружочками — чистый контур, не квадраты!):
-                for ox, oy in ((-24, -6), (26, 8), (2, -18)):
-                    pygame.draw.circle(surf, (255, 246, 130), (sx + ox, sy + int(oy * 0.7)), 11)
-                    pygame.draw.circle(surf, (255, 255, 205), (sx + ox, sy + int(oy * 0.7)), 7)
+                puddle = get_puddle_sprite("lemon", rx, 0.62, int(hz["x"] * 7 + hz["y"] * 13))
+                surf.blit(puddle, puddle.get_rect(center=(sx, sy)))
+                # Живые пузырьки кислоты:
+                for j, (ox, oy) in enumerate(((-28, -8), (28, 8), (4, -20))):
+                    b_r = 4 + int(2.5 * (0.5 + 0.5 * math.sin(self.time * 5.0 + j * 1.9)))
+                    pygame.draw.circle(surf, (255, 252, 195), (sx + ox, sy + int(oy * 0.7)), b_r, 1)
                 draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОН", (sx, sy - 8), (92, 86, 14), anchor="center")
 
             elif k == "lemonade":
@@ -4750,18 +4800,22 @@ class BattleScene:
                 rx = int(hz["r"])
                 ry = int(rx * 0.62)
                 if hz["t"] < hz["warn_dur"]:
-                    draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 140, 60, 80), border=(255, 190, 90), bw=3)
-                    pygame.draw.ellipse(surf, (255, 170, 90), (sx - rx, sy - ry, rx * 2, ry * 2), 2)
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОНАД!", (sx, sy - 8), (255, 214, 120), anchor="center", outline=2)
+                    draw_ellipse_reticle(
+                        surf, sx, sy, rx, ry, (255, 140, 48),
+                        border_color=(255, 214, 108), fill_alpha=58,
+                        progress=hz["t"] / max(0.05, hz["warn_dur"]), cross_mode="none",
+                    )
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОНАД!", (sx, sy - 8), (255, 224, 138), anchor="center", outline=2)
                 else:
-                    left = 1.0 - (hz["t"] - hz["warn_dur"]) / hz["dur"]
-                    col = (248, 220, 96) if left > 0.3 else (222, 198, 96)
-                    draw_ground_ellipse(surf, sx, sy, rx, ry, col, border=(255, 244, 160), bw=4)
-                    # Пузырьки газировки и дольки лимона побольше обычной лужи:
-                    for j, (ox, oy) in enumerate(((-70, -18), (64, 22), (6, -44), (-30, 30), (92, -30))):
-                        bx_, by_ = sx + int(ox * rx / 175.0), sy + int(oy * ry / 110.0)
-                        pygame.draw.circle(surf, (255, 246, 150), (bx_, by_), 13 if j % 2 else 9)
-                        pygame.draw.circle(surf, (255, 252, 210), (bx_, by_), 6 if j % 2 else 4)
+                    puddle = get_puddle_sprite("lemonade", rx, 0.62, int(hz["x"] * 5 + hz["y"] * 11))
+                    surf.blit(puddle, puddle.get_rect(center=(sx, sy)))
+                    # Газированные пузырьки поднимаются и лопаются по всей луже:
+                    for j, (ox, oy) in enumerate(((-74, -22), (68, 22), (8, -46), (-36, 30), (96, -28), (-16, -12))):
+                        bx_ = sx + int(ox * rx / 175.0)
+                        by_ = sy + int(oy * ry / 110.0) - int((self.time * 18.0 + j * 13.0) % 10)
+                        br = 5 + (j % 3) * 2
+                        pygame.draw.circle(surf, (255, 248, 172), (bx_, by_), br, 2)
+                        pygame.draw.circle(surf, (255, 255, 232), (bx_ - 2, by_ - 2), max(1, br // 3))
                     draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "ЛИМОНАД −ТРЕЗВОСТЬ", (sx, sy - 10), (104, 88, 10), anchor="center")
 
             elif k == "countdown_slam":
@@ -4775,10 +4829,12 @@ class BattleScene:
                     pygame.draw.ellipse(surf, (255, 226, 116),
                                         (sx - ring_r, sy - int(ring_r * 0.62), ring_r * 2, int(ring_r * 1.24)), 4)
                 else:
-                    pulse = 0.5 + 0.5 * abs(math.sin(self.time * 10.0))
-                    draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 154, 40, 88), border=(255, 218, 102), bw=4)
-                    pygame.draw.ellipse(surf, (255, int(150 + 80 * pulse), 90),
-                                        (sx - rx, sy - ry, rx * 2, ry * 2), 3)
+                    prg = max(0.0, min(1.0, hz["t"] / max(0.05, hz["warn_dur"])))
+                    draw_ellipse_reticle(
+                        surf, sx, sy, rx, ry, (255, 148, 36),
+                        border_color=(255, 230, 120), fill_alpha=56,
+                        progress=prg, cross_mode="plus", blink=(prg > 0.78 and int(self.time * 20) % 2 == 0),
+                    )
                     draw_text(surf, self.app.fonts.get("pixeloid_bold", 42), str(hz["count"]),
                               (sx, sy - ry - 24), (255, 246, 190), anchor="center", outline=4)
 
@@ -4814,9 +4870,8 @@ class BattleScene:
             elif k == "tomato_stain":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rr = int(hz["r"])
-                draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.55), (206, 44, 44), border=(238, 98, 78), bw=2)
-                for ox, oy, sr in ((-rr * 0.4, 0, 8), (rr * 0.45, 5, 7), (0, -rr * 0.25, 6)):
-                    pygame.draw.circle(surf, (186, 32, 36), (int(sx + ox), int(sy + oy)), sr)
+                splat = get_puddle_sprite("tomato_stain", rr, 0.55, int(hz["x"] * 9 + hz["y"] * 7))
+                surf.blit(splat, splat.get_rect(center=(sx, sy)))
 
             elif k == "tomato_drop":
                 if hz["t"] >= 0:
@@ -4843,53 +4898,75 @@ class BattleScene:
             elif k in ("bomb", "plane_bomb"):
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rr = int(hz["r"])
-                col = (255, 66, 72) if k == "bomb" else (255, 120, 40)
-                draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.55), (col[0], col[1], col[2]), border=(255, 220, 150), bw=2)
-                # Перекрестие точки взрыва:
-                pygame.draw.line(surf, (255, 245, 230), (sx - rr // 2, sy), (sx + rr // 2, sy), 2)
-                pygame.draw.line(surf, (255, 245, 230), (sx, sy - max(4, rr // 4)), (sx, sy + max(4, rr // 4)), 2)
-                # Тень бомбы по Z:
+                is_cluster = bool(hz.get("cluster"))
+                col = (255, 168, 42) if is_cluster else ((255, 66, 72) if k == "bomb" else (255, 118, 44))
+                b_col = (255, 240, 140) if is_cluster else (255, 222, 168)
                 z = max(0.0, float(hz.get("z", 0.0)))
+                z_max = 620.0 if is_cluster else 560.0
+                prg = max(0.0, min(1.0, 1.0 - z / z_max))
+                draw_ellipse_reticle(
+                    surf, sx, sy, rr, int(rr * 0.55), col,
+                    border_color=b_col, fill_alpha=54, progress=prg,
+                    cross_mode="plus", blink=(prg > 0.80 and int(self.time * 22) % 2 == 0),
+                )
                 if z > 10:
-                    draw_ground_ellipse(surf, sx, sy, 12, 6, (60, 20, 20), border=None, bw=0)
+                    shr = max(7, int(10 + 18 * prg))
+                    draw_ground_ellipse(surf, sx, sy, shr, max(4, int(shr * 0.48)), (50, 20, 20), border=None, bw=0)
 
             elif k == "phosphor_bomb":
                 if not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                     rr = int(hz["r"])
                     prg = min(1.0, hz["t"] / max(0.1, hz["warn_dur"]))
-                    draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.58), (190, 245, 165), border=(230, 255, 240), bw=3)
-                    inner = int(rr * prg)
-                    if inner > 4:
-                        pygame.draw.circle(surf, (215, 255, 190), (sx, sy), inner, width=2)
+                    draw_ellipse_reticle(
+                        surf, sx, sy, rr, int(rr * 0.58), (118, 242, 128),
+                        border_color=(225, 255, 208), fill_alpha=60,
+                        progress=prg, cross_mode="x", blink=(prg > 0.78 and int(self.time * 20) % 2 == 0),
+                    )
 
             elif k == "fire":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rr = int(hz["r"])
-                draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.55), (190, 70, 22), border=(255, 165, 50), bw=2)
+                ember = pygame.Surface((rr * 2 + 12, int(rr * 1.1) + 12), pygame.SRCALPHA)
+                ec_x, ec_y = rr + 6, int(rr * 0.55) + 6
+                pygame.draw.ellipse(ember, (255, 92, 18, 92), (4, 4, rr * 2 + 4, int(rr * 1.1) + 4))
+                pygame.draw.ellipse(ember, (150, 38, 12, 140), (10, 8, rr * 2 - 8, int(rr * 1.1) - 4))
+                pygame.draw.ellipse(ember, (255, 178, 56, 175), (10, 8, rr * 2 - 8, int(rr * 1.1) - 4), 2)
+                surf.blit(ember, (sx - ec_x, sy - ec_y))
 
             elif k == "tnt":
                 if not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                     rr = int(hz["r"])
                     prg = min(1.0, hz["t"] / max(0.1, hz["fuse"]))
-                    pygame.draw.circle(surf, (240, 60, 60), (sx, sy), rr, width=2)
+                    # Честная КРУГЛАЯ зона взрыва TNT (вместо сплюснутого овала внутри круга):
+                    pad = 8
+                    ts = pygame.Surface((rr * 2 + pad * 2, rr * 2 + pad * 2), pygame.SRCALPHA)
+                    tc = rr + pad
+                    pygame.draw.circle(ts, (240, 48, 56, 42), (tc, tc), rr)
                     inner = int(rr * prg)
                     if inner > 4:
-                        surf_tmp = pygame.Surface((inner * 2 + 4, inner + 4), pygame.SRCALPHA)
-                        pygame.draw.ellipse(surf_tmp, (235, 50, 50, 65), (2, 2, inner * 2, max(2, inner)))
-                        surf.blit(surf_tmp, (sx - inner - 2, sy - inner // 2))
+                        pygame.draw.circle(ts, (255, 86, 56, int(60 + 55 * prg)), (tc, tc), inner)
+                        pygame.draw.circle(ts, (255, 224, 150, 195), (tc, tc), inner, 2)
+                    bc = (255, 245, 190, 245) if (prg > 0.72 and int(self.time * 24) % 2 == 0) else (255, 118, 118, 220)
+                    for i in range(16):
+                        sa = i * math.tau / 16.0
+                        pygame.draw.arc(ts, bc, (pad, pad, rr * 2, rr * 2), sa, sa + 0.24, 3)
+                    surf.blit(ts, (sx - tc, sy - tc))
 
             elif k == "rocket":
                 if not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                     rr = int(hz["r"])
-                    blink = 1.0 if hz.get("falling") or (int(self.time * 8) % 2 == 0) else 0.45
-                    col = (int(255 * blink), int(60 * blink), int(60 * blink))
-                    draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.6), col, border=(255, 225, 120), bw=3)
-                    # Большой красный крест прицела ракеты:
-                    pygame.draw.line(surf, (255, 240, 200), (sx - rr, sy - rr), (sx + rr, sy + rr), 3)
-                    pygame.draw.line(surf, (255, 240, 200), (sx - rr, sy + rr), (sx + rr, sy - rr), 3)
+                    ry = int(rr * 0.6)
+                    blink = bool(hz.get("falling") or int(self.time * 10) % 2 == 0)
+                    fall_prg = min(1.0, max(0.0, 1.0 - float(hz.get("z", 640.0)) / 640.0)) if hz.get("falling") else 0.0
+                    # Перекрестие строго внутри эллипса (убрали торчащий квадратный крест!):
+                    draw_ellipse_reticle(
+                        surf, sx, sy, rr, ry, (255, 52, 58),
+                        border_color=(255, 226, 128), fill_alpha=80 if blink else 42,
+                        progress=fall_prg, cross_mode="x", blink=blink,
+                    )
 
             elif k == "telegram_card":
                 if not hz.get("exploded"):
@@ -4923,53 +5000,141 @@ class BattleScene:
             # Коридор рисуем на ВЕСЬ путь тарана (820px/s * 1.1s ≈ 902) и честной
             # шириной тел (2*(44+12)=112) — хитбокс не шире и не длиннее рисунка.
             c1 = cam.world_to_screen_xy(b.x + d.x * 902, b.y - 30 + d.y * 902)
-            pygame.draw.line(surf, (255, 72, 80), c0, c1, max(8, int(112 * cam.zoom)))
-            pygame.draw.line(surf, (255, 195, 150), c0, c1, 4)
+            prg = max(0.0, min(1.0, pf["t"] / max(0.05, pf.get("windup", 0.85))))
+            draw_dash_corridor(
+                surf, c0, c1, max(8.0, 112.0 * cam.zoom), prg, self.time,
+                fill_color=(255, 58, 70), edge_color=(255, 196, 152), chevron_color=(255, 242, 214),
+            )
 
-        # Точка приземления Сергея (`boss_landing`): тень растёт к моменту удара:
+        # Точка приземления Сергея (`boss_landing`): растущая тень и кольцо удара:
         pf = self._attack("boss_landing")
         if pf and not pf.get("landed"):
             tgt = pf["target"]
             sx, sy = cam.world_to_screen_xy(tgt.x, tgt.y)
             rr = int(pf["land_r"])
+            ry = int(rr * 0.58)
             prg = max(0.0, min(1.0, pf["t"] / 1.10))
-            draw_ground_ellipse(surf, sx, sy, rr, int(rr * 0.58), (255, 80, 60), border=(255, 220, 150), bw=3)
-            inner = int(rr * prg)
-            if inner > 4:
-                pygame.draw.ellipse(surf, (255, 150, 110), (sx - inner, sy - int(inner * 0.58), inner * 2, max(2, int(inner * 1.16))), width=3)
-            pygame.draw.line(surf, (255, 245, 230), (sx - rr // 2, sy), (sx + rr // 2, sy), 2)
-            pygame.draw.line(surf, (255, 245, 230), (sx, sy - max(4, rr // 4)), (sx, sy + max(4, rr // 4)), 2)
-            draw_text(surf, self.app.fonts.current(13, bold=True), "СЕРГЕЙ САДИТСЯ!", (sx, sy - rr - 14), (255, 140, 120), anchor="center", outline=2)
+            draw_ellipse_reticle(
+                surf, sx, sy, rr, ry, (255, 78, 56),
+                border_color=(255, 224, 148), fill_alpha=58,
+                progress=prg, cross_mode="plus", blink=(prg > 0.82 and int(self.time * 22) % 2 == 0),
+            )
+            # Растущая тень падающего босса на земле:
+            sh_rx = max(14, int(rr * (0.18 + 0.44 * prg)))
+            sh_ry = max(8, int(sh_rx * 0.48))
+            draw_ground_ellipse(surf, sx, sy, sh_rx, sh_ry, (28, 18, 22), border=None, bw=0)
+            draw_text(surf, self.app.fonts.current(13, bold=True), "СЕРГЕЙ САДИТСЯ!", (sx, sy - ry - 20), (255, 190, 142), anchor="center", outline=2)
 
-        # Коридор тарана фантома (`phantom_clone`, розовая полоса от двойника):
+        # Коридор тарана фантома (`phantom_clone`, полупрозрачная неоновая полоса с шевронами):
         pf = self._attack("phantom_clone")
         if pf and pf.get("stage") == "warn":
             cp = pf["clone_pos"]
             d = pf["dir"]
             c0 = cam.world_to_screen_xy(cp.x, cp.y - 30)
             c1 = cam.world_to_screen_xy(cp.x + d.x * 640, cp.y - 30 + d.y * 640)
-            pygame.draw.line(surf, (230, 70, 190), c0, c1, max(8, int(112 * cam.zoom)))
-            pygame.draw.line(surf, (255, 210, 245), c0, c1, 4)
+            prg = max(0.0, min(1.0, pf.get("stage_t", 0.0) / max(0.05, pf.get("warn_dur", 0.85))))
+            draw_dash_corridor(
+                surf, c0, c1, max(8.0, 112.0 * cam.zoom), prg, self.time,
+                fill_color=(226, 62, 196), edge_color=(255, 186, 248), chevron_color=(255, 232, 255),
+                dashed=True,
+            )
 
-        # Красный сектор размаха ближнего удара (`melee_smack`):
+        # Красный сектор размаха и анимация удара ближней атаки (`melee_smack`):
         pf = self._attack("melee_smack")
-        if pf and pf.get("phase") == "windup":
+        if pf:
             b = self.boss_pos
             d = pf["dir"]
             base_a = math.atan2(d.y, d.x)
-            reach = pf["reach"]
+            reach = float(pf["reach"])
+            half_cone = float(pf["half_cone"])
+            windup = max(0.05, float(pf["windup"]))
             bx, by = cam.world_to_screen_xy(b.x, b.y - 28)
-            pts = [(bx, by)]
-            for i in range(13):
-                a = base_a - pf["half_cone"] + 2 * pf["half_cone"] * i / 12.0
-                px, py = cam.world_to_screen_xy(b.x + math.cos(a) * reach, b.y - 28 + math.sin(a) * reach)
-                pts.append((px, py))
-            if len(pts) > 3:
-                # Рисуем контур сектора плотной ломаной на альфа-слое:
-                sec = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-                pygame.draw.polygon(sec, (255, 50, 66, 115), pts)
-                surf.blit(sec, (0, 0))
-                pygame.draw.lines(surf, (255, 130, 130), False, pts[1:], width=3)
+            pad = 24
+            size = int(reach * 2) + pad * 2
+            cx, cy = size // 2, size // 2
+
+            if pf.get("phase") == "windup":
+                prg = max(0.0, min(1.0, pf["t"] / windup))
+                eased = prg * prg * (3.0 - 2.0 * prg)
+                sec = pygame.Surface((size, size), pygame.SRCALPHA)
+
+                # Внешний контур полной зоны удара (честная дальность + угол):
+                outer_pts = [(cx, cy)]
+                for i in range(17):
+                    a = base_a - half_cone + 2.0 * half_cone * i / 16.0
+                    outer_pts.append((cx + math.cos(a) * reach, cy + math.sin(a) * reach))
+                pygame.draw.polygon(sec, (255, 44, 64, int(52 + 48 * prg)), outer_pts)
+
+                # Растущий внутренний сектор зарядки (наглядно показывает момент удара!):
+                fill_r = max(12.0, reach * (0.14 + 0.86 * eased))
+                inner_pts = [(cx, cy)]
+                for i in range(17):
+                    a = base_a - half_cone + 2.0 * half_cone * i / 16.0
+                    inner_pts.append((cx + math.cos(a) * fill_r, cy + math.sin(a) * fill_r))
+                inner_col = (255, 226, 130, 175) if prg > 0.78 else (255, 76, 86, int(115 + 60 * prg))
+                pygame.draw.polygon(sec, inner_col, inner_pts)
+                pygame.draw.lines(sec, (255, 240, 220, 235) if prg > 0.78 else (255, 160, 160, 220), False, inner_pts[1:], width=3)
+
+                # Боковые лучи и дуга границы (мигают ярко-бело-золотым перед самым ударом):
+                edge_col = (255, 244, 196, 250) if prg > 0.78 and int(self.time * 24) % 2 == 0 else (255, 128, 128, 230)
+                pygame.draw.line(sec, edge_col, (cx, cy), outer_pts[1], width=2)
+                pygame.draw.line(sec, edge_col, (cx, cy), outer_pts[-1], width=2)
+                pygame.draw.lines(sec, edge_col, False, outer_pts[1:], width=4 if prg > 0.78 else 3)
+                surf.blit(sec, (bx - cx, by - cy))
+            else:
+                # Фаза удара: жирная светящаяся дуга-рассечение, пролетающая через весь сектор!
+                strike_t = max(0.0, pf["t"] - windup)
+                strike_dur = max(0.12, float(pf.get("dur", windup + 0.34)) - windup)
+                sp = min(1.0, strike_t / min(0.24, strike_dur))
+                fade = max(0.0, 1.0 - max(0.0, strike_t - 0.04) / max(0.12, strike_dur - 0.04))
+                if fade > 0.02:
+                    sec = pygame.Surface((size, size), pygame.SRCALPHA)
+                    # Угол конца шлейфа быстро проносится от -half_cone до +half_cone:
+                    head_a = base_a - half_cone + 2.0 * half_cone * (1.0 - (1.0 - sp) ** 3)
+                    tail_a = max(base_a - half_cone, head_a - half_cone * 1.45)
+                    steps = 16
+                    # Внешняя широкая алая лента:
+                    arc_outer = []
+                    arc_inner = []
+                    for i in range(steps + 1):
+                        u = i / float(steps)
+                        ang = tail_a + (head_a - tail_a) * u
+                        thick = 36.0 * math.sin(u * math.pi * 0.85) + 10.0 * u
+                        r_out = reach * (0.94 + 0.08 * sp)
+                        r_in = max(22.0, r_out - thick - 28.0 * u)
+                        arc_outer.append((cx + math.cos(ang) * r_out, cy + math.sin(ang) * r_out))
+                        arc_inner.append((cx + math.cos(ang) * r_in, cy + math.sin(ang) * r_in))
+                    poly = arc_outer + list(reversed(arc_inner))
+                    pygame.draw.polygon(sec, (255, 58, 72, int(215 * fade)), poly)
+
+                    # Белое режущее ядро по передней кромке удара:
+                    core_outer = []
+                    core_inner = []
+                    for i in range(steps + 1):
+                        u = i / float(steps)
+                        ang = tail_a + (head_a - tail_a) * u
+                        r_out = reach * (0.93 + 0.07 * sp)
+                        r_in = max(28.0, r_out - (14.0 * u + 4.0))
+                        core_outer.append((cx + math.cos(ang) * r_out, cy + math.sin(ang) * r_out))
+                        core_inner.append((cx + math.cos(ang) * r_in, cy + math.sin(ang) * r_in))
+                    pygame.draw.polygon(sec, (255, 248, 232, int(240 * fade)), core_outer + list(reversed(core_inner)))
+
+                    # Тонкие линии скорости внутри сектора:
+                    for frac in (0.48, 0.70):
+                        pts_line = [
+                            (cx + math.cos(tail_a + (head_a - tail_a) * (i / 10.0)) * (reach * frac),
+                             cy + math.sin(tail_a + (head_a - tail_a) * (i / 10.0)) * (reach * frac))
+                            for i in range(11)
+                        ]
+                        pygame.draw.lines(sec, (255, 224, 190, int(170 * fade)), False, pts_line, width=2)
+
+                    # Вспышка в точке попадания перед Сергеем в первые 0.14 с удара:
+                    if strike_t < 0.14:
+                        imp_k = 1.0 - strike_t / 0.14
+                        ix = cx + math.cos(head_a) * (reach * 0.72)
+                        iy = cy + math.sin(head_a) * (reach * 0.72)
+                        pygame.draw.circle(sec, (255, 250, 220, int(220 * imp_k)), (int(ix), int(iy)), int(14 + 26 * (1.0 - imp_k)))
+                    surf.blit(sec, (bx - cx, by - cy))
 
         # Коридор волны `turn_right_wave`:
         pf = self._attack("turn_right_wave")
@@ -4980,12 +5145,20 @@ class BattleScene:
             c1 = b + d * pf["half_len"]
             a0 = cam.world_to_screen_xy(c0.x, c0.y)
             a1 = cam.world_to_screen_xy(c1.x, c1.y)
-            # Полоса рисуется полупрозрачно, чтобы трава сквозь неё читалась:
-            tmp = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-            # Ширина полосы — ровно 2*half_w: раньше рисовали *1.5, а били на все 210px от оси.
-            pygame.draw.line(tmp, (230, 70, 110, 110 if not pf.get("triggered") else 190), a0, a1, int(pf["half_w"] * 2.0))
-            surf.blit(tmp, (0, 0))
-            pygame.draw.line(surf, (255, 230, 250), a0, a1, 4)
+            triggered = bool(pf.get("triggered"))
+            prg = 1.0 if triggered else max(0.0, min(1.0, pf["t"] / max(0.05, pf.get("windup", 1.3))))
+            # Ширина полосы — ровно 2*half_w (честный хитбокс):
+            draw_dash_corridor(
+                surf, a0, a1, max(12.0, pf["half_w"] * 2.0 * cam.zoom), prg, self.time * (1.8 if triggered else 1.0),
+                fill_color=(110, 240, 145) if triggered else (235, 76, 128),
+                edge_color=(220, 255, 226) if triggered else (255, 214, 150),
+                chevron_color=(255, 255, 240),
+                flash_final=not triggered,
+            )
+            mid_x = int((a0[0] + a1[0]) * 0.5)
+            mid_y = int((a0[1] + a1[1]) * 0.5)
+            draw_text(surf, self.app.fonts.get("pixeloid_bold", 20), "НАПРАВО  >>>", (mid_x, mid_y),
+                      (255, 255, 240), anchor="center", outline=3)
 
         # Радиус селфи со вспышкой (`selfie_flash`):
         pf = self._attack("selfie_flash")
@@ -5245,18 +5418,7 @@ class BattleScene:
         return a.famsul_battle_surface(self.time)
 
     def _get_smooth_scaled(self, src: pygame.Surface, w: int, h: int) -> pygame.Surface:
-        cache = getattr(self, "_smooth_scaled_cache", None)
-        if cache is None:
-            cache = {}
-            self._smooth_scaled_cache = cache
-        key = (src, w, h)
-        out = cache.get(key)
-        if out is None:
-            if len(cache) >= 64:
-                cache.clear()
-            out = pygame.transform.smoothscale(src, (w, h))
-            cache[key] = out
-        return out
+        return get_smooth_scaled(src, (w, h))
 
     def _draw_depth_sorted_actors(self, surf: pygame.Surface) -> None:
         a = self.app.assets
@@ -5276,7 +5438,7 @@ class BattleScene:
             bot_y = sy + 12 + int((pr.radius + 10) * 0.4) + 12
             if bot_y < 0 or top_y > sh_scr:
                 continue
-            items.append((pr.y, "prop", pr))
+            items.append((pr.y, "prop", (pr, sx, sy)))
         comp_sort_y = (self.boss_pos.y - 1.0) if self.companion_hiding else self.companion_pos.y
         items.append((self.boss_pos.y, "boss", self.boss_pos))
         items.append((comp_sort_y, "comp", self.companion_pos))
@@ -5289,8 +5451,7 @@ class BattleScene:
         items.sort(key=lambda t: t[0])
         for _y, tag, obj in items:
             if tag == "prop":
-                pr = obj
-                sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+                pr, sx, sy = obj
                 draw_ground_ellipse(surf, sx, sy + 2, pr.radius + 10, int((pr.radius + 10) * 0.4), (34, 72, 34), border=None, bw=0)
                 im = pr.surf
                 sh_off = int(math.sin(pr.shake_t * 80) * 4) if pr.shake_t > 0 else 0
@@ -5314,7 +5475,7 @@ class BattleScene:
                 vs_base = self._get_smooth_scaled(vs, 128, 128)
                 v_alpha = int(255 * min(1.0, (8.0 - self._vlad_active_t) / 0.8))
                 if v_alpha < 255:
-                    vs_s = apply_alpha_safe(vs_base, v_alpha)
+                    vs_s = apply_alpha_cached(vs_base, v_alpha)
                 else:
                     vs_s = vs_base
                 vr = vs_s.get_rect(midbottom=(sx, int(sy + math.sin(self.time * 6) * 5)))
@@ -5405,7 +5566,7 @@ class BattleScene:
             gkey = (col_g, g_alpha)
             gg = g_cache.get(gkey)
             if gg is None:
-                gg = apply_alpha_safe(get_glow_surface(72, col_g), g_alpha)
+                gg = apply_alpha_cached(get_glow_surface(72, col_g), g_alpha)
                 g_cache[gkey] = gg
             surf.blit(gg, gg.get_rect(center=(sx, sy - 60)))
         if self.boss_stun > 0:
@@ -5425,11 +5586,80 @@ class BattleScene:
         else:
             self._stun_nod_t = 0.0
         img_rect = im.get_rect(midbottom=(int(round(sx)), int(round(sy + bob - jump_z))))
+        melee_pf = self._attack("melee_smack")
+        has_beam = self._attack(*BEAM_ATTACKS) is not None
+        draw_im = im
+        draw_rect = img_rect
+        use_premul = False
+        melee_windup_glow: tuple[int, int, float] | None = None
+        if melee_pf is not None and self.state != "dead":
+            md = melee_pf["dir"]
+            m_ang = math.atan2(md.y, md.x)
+            m_wind = max(0.05, float(melee_pf["windup"]))
+            sign_x = 1.0 if md.x >= 0 else -1.0
+            if melee_pf.get("phase") == "windup":
+                prg = max(0.0, min(1.0, melee_pf["t"] / m_wind))
+                eased = prg * prg * (3.0 - 2.0 * prg)
+                # Оттяжка назад и наклон корпуса для читаемого замаха:
+                off_x = -md.x * 16.0 * eased
+                off_y = -md.y * 8.0 * eased
+                rot_deg = sign_x * 18.0 * eased
+                scale_x = 1.0 + 0.08 * eased
+                scale_y = 1.0 - 0.06 * eased
+                melee_windup_glow = (
+                    int(round(img_rect.centerx - math.cos(m_ang) * 52.0)),
+                    int(round(img_rect.centery - 18.0 - math.sin(m_ang) * 18.0)),
+                    prg,
+                )
+            else:
+                st = max(0.0, melee_pf["t"] - m_wind)
+                sd = max(0.12, float(melee_pf.get("dur", m_wind + 0.34)) - m_wind)
+                sp = min(1.0, st / sd)
+                # Резкий выпад вперёд и пронос корпуса с плавным возвратом:
+                lunge = math.sin(min(1.0, sp * 2.2) * math.pi * 0.5) * (1.0 - sp)
+                off_x = md.x * 28.0 * lunge
+                off_y = md.y * 14.0 * lunge
+                rot_deg = sign_x * (18.0 - 40.0 * min(1.0, sp * 3.0)) * (1.0 - sp * 0.65)
+                scale_x = 1.0 + 0.14 * lunge
+                scale_y = 1.0 - 0.09 * lunge
+            if not has_beam:
+                # Вращение в PREMULTIPLIED-пространстве: без тёмной каймы по краям стикера!
+                tw = max(1, int(round(im.get_width() * scale_x)))
+                th_h = max(1, int(round(im.get_height() * scale_y)))
+                work = ensure_srcalpha(im)
+                if tw != im.get_width() or th_h != im.get_height():
+                    work = ensure_srcalpha(pygame.transform.smoothscale(work, (tw, th_h)))
+                draw_im = ensure_srcalpha(pygame.transform.rotate(work.premul_alpha(), rot_deg))
+                draw_rect = draw_im.get_rect(midbottom=(int(round(sx + off_x)), int(round(sy + bob - jump_z + off_y))))
+                use_premul = True
+
         if self.boss_stun > 0 and int(self.time * 10) % 2 == 0:
-            surf.blit(im, img_rect.move(3, 0))
-        surf.blit(im, img_rect)
-        self._last_boss_rect = img_rect
+            if use_premul:
+                surf.blit(draw_im, draw_rect.move(3, 0), special_flags=pygame.BLEND_PREMULTIPLIED)
+            else:
+                surf.blit(draw_im, draw_rect.move(3, 0))
+        if use_premul:
+            surf.blit(draw_im, draw_rect, special_flags=pygame.BLEND_PREMULTIPLIED)
+        else:
+            surf.blit(draw_im, draw_rect)
+        # Если активны лучи, `_last_boss_rect` остаётся строго привязан к неповёрнутому стикеру (глаза!).
+        self._last_boss_rect = img_rect if has_beam else draw_rect
         self._last_boss_stem = stem
+
+        # Вспышка замаха («кулак заряжается!») — видна даже если одновременно идут лучи:
+        if melee_windup_glow is not None:
+            gx, gy, prg = melee_windup_glow
+            r_glow = int(12 + 22 * prg + 4 * math.sin(self.time * 28.0))
+            gs = pygame.Surface((r_glow * 2 + 6, r_glow * 2 + 6), pygame.SRCALPHA)
+            gc = r_glow + 3
+            pygame.draw.circle(gs, (255, 70, 82, int(85 + 90 * prg)), (gc, gc), r_glow)
+            pygame.draw.circle(gs, (255, 224, 130, int(130 + 115 * prg)), (gc, gc), max(5, r_glow // 2))
+            if prg > 0.62:
+                # Четырёхлучевая звезда-блик перед самым ударом:
+                sp_len = int(14 + 14 * (prg - 0.62) / 0.38)
+                pygame.draw.line(gs, (255, 255, 232, 245), (gc - sp_len, gc), (gc + sp_len, gc), 3)
+                pygame.draw.line(gs, (255, 255, 232, 245), (gc, gc - sp_len), (gc, gc + sp_len), 3)
+            surf.blit(gs, (gx - gc, gy - gc))
         if self.boss_stun > 0:
             # Крупные звёзды поверх головы оглушённого Сергея (прицел «он в стане!»):
             bx = img_rect.centerx
@@ -5454,7 +5684,7 @@ class BattleScene:
                     alpha_c = int(70 + 130 * min(1.0, pf.get("stage_t", 0.0) / max(0.1, pf.get("warn_dur", 0.85))))
                 else:
                     alpha_c = 205
-                cim2 = apply_alpha_safe(cim, alpha_c)
+                cim2 = apply_alpha_cached(cim, alpha_c)
                 surf.blit(cim2, cim2.get_rect(midbottom=(int(round(csx)), int(round(csy + math.sin(self.time * 7.0) * 4)))))
                 draw_text(surf, self.app.fonts.current(13, bold=True), "ФАНТОМ", (csx, csy - 185), (255, 150, 235), anchor="center", outline=3)
 
@@ -5545,13 +5775,25 @@ class BattleScene:
 
         draw_ground_ellipse(surf, px, py, 34 if not fem else 44, 13, (28, 62, 32), border=None, bw=0)
 
-        im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem)
+        raw_im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem)
         target_h = PLAYER_FEMBOY_HEIGHT if fem else PLAYER_DRAW_HEIGHT  # 144 против 64 px!
-        if im.get_height() != target_h:
-            sc = target_h / float(max(1, im.get_height()))
-            im = pygame.transform.scale(im, (max(1, int(round(im.get_width() * sc))), target_h))
-        # Дальше по цепочке (масштаб/поворот/фликер) альфа не должна потеряться ни на шаг:
-        im = ensure_srcalpha(im)
+        if raw_im.get_height() != target_h:
+            sc = target_h / float(max(1, raw_im.get_height()))
+            tw = max(1, int(round(raw_im.get_width() * sc)))
+            pc = getattr(self, "_player_scale_cache", None)
+            if pc is None:
+                pc = {}
+                self._player_scale_cache = pc
+            pkey = (raw_im, tw, target_h)
+            im = pc.get(pkey)
+            if im is None:
+                if len(pc) >= 64:
+                    pc.clear()
+                im = ensure_srcalpha(pygame.transform.scale(raw_im, (tw, target_h)))
+                pc[pkey] = im
+        else:
+            # Дальше по цепочке (масштаб/поворот/фликер) альфа не должна потеряться ни на шаг:
+            im = ensure_srcalpha(raw_im)
 
         # Призрачные копии следуют по реальным предыдущим позициям игрока.
         if self.sobriety <= 40 and self.state == "fight":
@@ -5572,7 +5814,7 @@ class BattleScene:
 
         # Мерцание во время рывка или короткой неуязвимости:
         if self.invuln_timer > 0 and int(self.time * 22) % 2 == 0:
-            im = apply_alpha_safe(im, 165)
+            im = apply_alpha_cached(im, 165)
         if self.mode == MODE_FAMSUL and self.state == "fight" and self.sobriety <= 90:
             # Пьяное покачивание вращаем в PREMULTIPLIED пространстве: обычная интерполяция
             # к прозрачным ЧЁРНЫМ угловым пикселям даёт тёмную/чёрную кайму вокруг спрайта
@@ -5592,16 +5834,34 @@ class BattleScene:
 
         # Кольцо парирования (`parry`) и щит (`shield`):
         if self.parry_timer > 0 or self.parry_flash > 0:
-            rr = int(70 + (0.42 - self.parry_flash) * 70) if self.parry_flash > 0 else 68
-            ps = pygame.Surface((rr * 2 + 10, rr * 2 + 10), pygame.SRCALPHA)
-            pygame.draw.circle(ps, (135, 240, 255, 90), (rr + 5, rr + 5), rr)
-            pygame.draw.circle(ps, (220, 255, 255, 230), (rr + 5, rr + 5), rr, 5)
+            rr = int(70 + (0.42 - self.parry_flash) * 76) if self.parry_flash > 0 else 68
+            alpha_p = int(235 * max(0.0, min(1.0, self.parry_flash / 0.42))) if self.parry_flash > 0 else 235
+            ps = pygame.Surface((rr * 2 + 16, rr * 2 + 16), pygame.SRCALPHA)
+            pc_x, pc_y = rr + 8, rr + 8
+            pygame.draw.circle(ps, (110, 238, 255, int(alpha_p * 0.25)), (pc_x, pc_y), rr)
+            pygame.draw.circle(ps, (210, 255, 255, alpha_p), (pc_x, pc_y), rr, 4)
+            pygame.draw.circle(ps, (120, 224, 255, int(alpha_p * 0.8)), (pc_x, pc_y), max(10, rr - 8), 2)
+            for k in range(4):
+                ang = self.time * 5.0 + k * (math.pi * 0.5)
+                gx_ = int(pc_x + math.cos(ang) * rr)
+                gy_ = int(pc_y + math.sin(ang) * rr)
+                draw_spark_star(ps, gx_, gy_, 9.0, (175, 250, 255, alpha_p), (255, 255, 255, alpha_p))
             surf.blit(ps, ps.get_rect(center=(px, py - 40)))
         if self.shield_timer > 0 and self.shield_hp > 0:
             rr = 66 if not fem else 92
-            sh = pygame.Surface((rr * 2 + 10, rr * 2 + 10), pygame.SRCALPHA)
-            pygame.draw.circle(sh, (95, 215, 255, 44), (rr + 5, rr + 5), rr)
-            pygame.draw.circle(sh, (130, 235, 255, 185), (rr + 5, rr + 5), rr, 3)
+            hp_k = max(0.25, min(1.0, self.shield_hp / 45.0))
+            sh = pygame.Surface((rr * 2 + 14, rr * 2 + 14), pygame.SRCALPHA)
+            sc_x, sc_y = rr + 7, rr + 7
+            pygame.draw.circle(sh, (86, 212, 255, int(26 + 34 * hp_k)), (sc_x, sc_y), rr)
+            # Шестиугольный узор-огранка внутри энергощита:
+            hex_r = rr * 0.78
+            hex_pts = [(sc_x + math.cos(self.time * 0.6 + i * math.tau / 6.0) * hex_r,
+                        sc_y + math.sin(self.time * 0.6 + i * math.tau / 6.0) * hex_r) for i in range(6)]
+            pygame.draw.polygon(sh, (150, 240, 255, int(45 + 55 * hp_k)), hex_pts, 2)
+            pygame.draw.circle(sh, (135, 238, 255, int(130 + 90 * hp_k)), (sc_x, sc_y), rr, 3)
+            # Глянцевая дуга-блик сверху слева:
+            pygame.draw.arc(sh, (235, 255, 255, int(150 + 70 * hp_k)),
+                            (sc_x - rr + 8, sc_y - rr + 8, (rr - 8) * 2, (rr - 8) * 2), 2.15, 2.95, 4)
             surf.blit(sh, sh.get_rect(center=(px, py - 38)))
 
         # Подпись игрока (всегда маленькими «димас ботяра»!) и таймер ульты:
@@ -5649,22 +5909,20 @@ class BattleScene:
                                           "screen": True, "stem": stem, "active": firing, "index": i})
                 col = (255, 90, 225) if stem == "lasers2" else (110, 240, 255) if stem == "lasers3" else (75, 205, 255)
                 if firing:
-                    pygame.draw.line(surf, tuple(int(c * 0.55) for c in col), (ex, ey), (e2x, e2y), int(pf["half_w"] * 2.6))
-                    pygame.draw.line(surf, col, (ex, ey), (e2x, e2y), int(pf["half_w"] * 1.7))
-                    pygame.draw.line(surf, (255, 255, 255), (ex, ey), (e2x, e2y), 6)
-                    pygame.draw.circle(surf, (255, 255, 255), (int(ex), int(ey)), 10)
+                    draw_energy_beam(surf, ex, ey, ang, float(pf["half_w"]), col, self.time, length=3200.0)
                 else:
-                    # Широкая приглушённая полоса будущего луча + пунктир из точного зрачка:
-                    # игрок заранее видит честную ширину, а не только тонкую нить прицела.
-                    pygame.draw.line(surf, tuple(int(c * 0.32) for c in col), (ex, ey), (e2x, e2y), int(pf["half_w"] * 2.6))
-                    for step in range(0, 2400, 48):
-                        x_a = ex + math.cos(ang) * step
-                        y_a = ey + math.sin(ang) * step
-                        x_b = ex + math.cos(ang) * (step + 22)
-                        y_b = ey + math.sin(ang) * (step + 22)
+                    # Широкая приглушённая полоса будущего луча + бегущий пунктир из точного зрачка:
+                    pygame.draw.line(surf, tuple(int(c * 0.28) for c in col), (ex, ey), (e2x, e2y), int(pf["half_w"] * 2.5))
+                    scroll = (self.time * 120.0) % 48.0
+                    for step in range(-48, 2400, 48):
+                        s0 = max(0.0, step + scroll)
+                        s1 = s0 + 22.0
+                        x_a = ex + math.cos(ang) * s0
+                        y_a = ey + math.sin(ang) * s0
+                        x_b = ex + math.cos(ang) * s1
+                        y_b = ey + math.sin(ang) * s1
                         pygame.draw.line(surf, col, (x_a, y_a), (x_b, y_b), 3)
-                    pygame.draw.circle(surf, col, (int(ex), int(ey)), 8)
-                    pygame.draw.circle(surf, (255, 255, 255), (int(ex), int(ey)), 4)
+                    draw_spark_star(surf, int(ex), int(ey), 10.0 + 3.0 * math.sin(self.time * 24.0), col)
 
         # Фиолетовый луч очкарика (`nerd_beam`):
         pf = self._attack("nerd_beam")
@@ -5673,24 +5931,21 @@ class BattleScene:
             ang = pf["angle"]
             ex, ey = ox + math.cos(ang) * 2400.0, oy + math.sin(ang) * 2400.0
             if pf["t"] >= pf["windup"]:
-                pygame.draw.line(surf, (150, 50, 225), (ox, oy), (ex, ey), 40)
-                pygame.draw.line(surf, (215, 120, 255), (ox, oy), (ex, ey), 22)
-                pygame.draw.line(surf, (255, 235, 255), (ox, oy), (ex, ey), 7)
+                draw_energy_beam(surf, ox, oy, ang, float(pf.get("half_w", 18.0)), (195, 92, 255), self.time, length=2400.0)
             else:
-                # Тёмно-красная полоса честной ширины будущего луча (40px) под пунктиром-прицелом:
+                # Тёмно-красная полоса честной ширины будущего луча (40px) под бегущим прицелом:
                 pygame.draw.line(surf, (96, 22, 26), (ox, oy), (ex, ey), 40)
-                # КРАСНАЯ пунктирная линия-прицел на всю секунду предупреждения — она преследует
-                # игрока (угол обновляется в тике), поэтому с неё надо сойти до выстрела:
-                for step in range(0, 2400, 56):
-                    x_a = ox + math.cos(ang) * step
-                    y_a = oy + math.sin(ang) * step
-                    x_b = ox + math.cos(ang) * (step + 34)
-                    y_b = oy + math.sin(ang) * (step + 34)
+                scroll = (self.time * 135.0) % 56.0
+                for step in range(-56, 2400, 56):
+                    s0 = max(0.0, step + scroll)
+                    s1 = s0 + 32.0
+                    x_a = ox + math.cos(ang) * s0
+                    y_a = oy + math.sin(ang) * s0
+                    x_b = ox + math.cos(ang) * s1
+                    y_b = oy + math.sin(ang) * s1
                     pygame.draw.line(surf, (150, 18, 18), (x_a, y_a), (x_b, y_b), 10)
-                    pygame.draw.line(surf, (255, 46, 46), (x_a, y_a), (x_b, y_b), 5)
-                pygame.draw.circle(surf, (255, 46, 46), (int(ox), int(oy)), 11)
-            if pf["t"] >= pf["windup"]:
-                pygame.draw.circle(surf, (235, 190, 255), (int(ox), int(oy)), 11)
+                    pygame.draw.line(surf, (255, 58, 58), (x_a, y_a), (x_b, y_b), 4)
+                draw_spark_star(surf, int(ox), int(oy), 13.0 + 3.0 * math.sin(self.time * 24.0), (255, 62, 62))
 
     # ------------------------------------------------------------------
     def _draw_projectiles(self, surf: pygame.Surface) -> None:
@@ -5728,14 +5983,8 @@ class BattleScene:
                 else:
                     draw_mini_flag(surf, pygame.Rect(sx - 22, sy - 16, 44, 32))
             elif k == "neuro":
-                # Нейро-орб: фиолетовая сфера с вращающимся «нейро-кольцом»:
-                pygame.draw.circle(surf, (40, 18, 64), (sx, sy), r + 3)
-                pygame.draw.circle(surf, (190, 120, 255), (sx, sy), r)
-                pygame.draw.circle(surf, (255, 255, 255), (sx - r // 3, sy - r // 3), max(2, r // 3))
-                a0 = math.radians(p.get("spin", 0.0))
-                for kk in range(3):
-                    pygame.draw.arc(surf, (255, 170, 255), (sx - r - 5, sy - r - 5, (r + 5) * 2, (r + 5) * 2),
-                                    a0 + kk * 2.1, a0 + kk * 2.1 + 0.9, 3)
+                # Нейро-орб: сияющая сфера с двумя встречными орбитами-дугами:
+                draw_neuro_orb(surf, sx, sy, r, p.get("spin", 0.0))
             elif k == "cork":
                 # Пробка шампанского: обычная 26×18 или ГИГАНТСКАЯ 130×90 в салюте (×5).
                 # Повороты кешируются с шагом 5° — большие спрайты не пересоздаются каждый кадр:
@@ -5753,18 +6002,12 @@ class BattleScene:
                     self._cork_rot_cache[cache_key] = rim
                 surf.blit(rim, rim.get_rect(center=(sx, sy)))
             elif k == "split_orb":
-                # Разделяшка: зелёный орб с тремя «зародышами» внутри:
-                pygame.draw.circle(surf, (18, 52, 36), (sx, sy), r + 2)
-                pygame.draw.circle(surf, (120, 255, 170), (sx, sy), r)
-                for kk in range(3):
-                    aa = math.radians(p.get("spin", 0.0)) + kk * 2.094
-                    bx_, by_ = sx + int(math.cos(aa) * r * 0.45), sy + int(math.sin(aa) * r * 0.45)
-                    pygame.draw.circle(surf, (235, 255, 245), (bx_, by_), max(2, r // 4))
+                # Разделяшка: многослойная изумрудная капсула с тремя орбитальными ядрами:
+                draw_split_orb(surf, sx, sy, r, p.get("spin", 0.0), p.get("orb_color"))
             else:
                 col = p.get("orb_color") or (110, 215, 255)
-                pygame.draw.circle(surf, (22, 24, 40), (sx, sy), r + 2)
-                pygame.draw.circle(surf, col, (sx, sy), r)
-                pygame.draw.circle(surf, (255, 255, 255), (sx - r // 3, sy - r // 3), max(2, r // 3))
+                orb_im = get_orb_sprite(col, r)
+                surf.blit(orb_im, orb_im.get_rect(center=(sx, sy)))
             # Контур обозначает опасные снаряды, которые пока нельзя отразить.
             if not p.get("from_player") and not self._can_reflect(p):
                 outline_r = max(r + 6, 27 if k == "head" else 28 if k == "flag" else r + 6)
@@ -5805,21 +6048,33 @@ class BattleScene:
             elif k in ("bomb", "plane_bomb"):
                 z = max(0.0, float(hz.get("z", 0.0)))
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
-                im = pygame.transform.scale(a.bomb_surf, (34, 42))
+                is_cluster = bool(hz.get("cluster"))
+                # Мягкий дымный шлейф и отличие кассетной бомбы от осколочной:
+                tail_bot = sy - int(z) - 28
+                for ti, tr in enumerate((7, 5, 4)):
+                    ty = tail_bot - ti * 13
+                    tc = (255, 210, 110) if is_cluster else (225, 220, 225)
+                    pygame.draw.circle(surf, tc, (sx + (ti % 2 * 2 - 1), ty), tr)
+                if is_cluster:
+                    glow = get_glow_surface(24, (255, 190, 56))
+                    surf.blit(apply_alpha_cached(glow, 130), glow.get_rect(center=(sx, sy - int(z) - 20)))
+                im = pygame.transform.scale(a.bomb_surf, (38, 46) if is_cluster else (34, 42))
                 surf.blit(im, im.get_rect(midbottom=(sx, int(sy - z))))
-                # Осколки-полоски падающей бомбы:
-                pygame.draw.line(surf, (255, 230, 180), (sx, sy - int(z) - 50), (sx, sy - int(z) - 26), 3)
+                if is_cluster:
+                    for ox in (-9, 0, 9):
+                        pygame.draw.circle(surf, (255, 226, 98), (sx + ox, sy - int(z) - 20), 4)
+                        pygame.draw.circle(surf, (130, 62, 12), (sx + ox, sy - int(z) - 20), 4, 1)
             elif k == "tnt":
                 if not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
-                    # Три красных динамитных шашки с перемычкой:
-                    for ox in (-12, 0, 12):
-                        pygame.draw.rect(surf, (218, 38, 48), (sx + ox - 6, sy - 34, 12, 32), border_radius=4)
-                        pygame.draw.rect(surf, (120, 20, 28), (sx + ox - 6, sy - 34, 12, 32), width=2, border_radius=4)
-                    pygame.draw.rect(surf, (44, 34, 38), (sx - 20, sy - 25, 40, 9))
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 12), "TNT", (sx, sy - 22), (255, 235, 235), anchor="center")
-                    # Искра фитиля:
-                    pygame.draw.circle(surf, (255, 220, 90) if int(self.time * 20) % 2 == 0 else (255, 110, 30), (sx + 14, sy - 40), 5)
+                    tnt_im = get_tnt_sprite()
+                    # Лёгкое дрожание перед самым взрывом:
+                    prg = min(1.0, hz["t"] / max(0.1, hz["fuse"]))
+                    j_x = int(math.sin(self.time * 55.0) * 2.5) if prg > 0.72 else 0
+                    surf.blit(tnt_im, tnt_im.get_rect(midbottom=(sx + j_x, sy + 6)))
+                    # Яркая звезда-искра на кончике изогнутого фитиля:
+                    sp_r = 6.0 + 4.0 * (0.5 + 0.5 * math.sin(self.time * 32.0))
+                    draw_spark_star(surf, sx + j_x + 17, sy - 47, sp_r, (255, 186, 48))
             elif k == "telegram_card":
                 t = hz["t"]
                 if 0 <= t < hz["fall_dur"] and not hz.get("exploded"):
@@ -5845,17 +6100,27 @@ class BattleScene:
                 if not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                     z = max(0.0, (1.0 - hz["t"] / hz["warn_dur"]) * 420.0)
+                    # Отчётливый ядовито-зелёный химический ореол (не путать с обычной бомбой!):
+                    pglow = get_glow_surface(26, (128, 255, 132))
+                    surf.blit(apply_alpha_cached(pglow, 155), pglow.get_rect(center=(sx, int(sy - z - 18))))
                     im = pygame.transform.scale(a.bomb_surf, (30, 38))
                     surf.blit(im, im.get_rect(midbottom=(sx, int(sy - z))))
+                    pygame.draw.circle(surf, (190, 255, 185), (sx, int(sy - z - 17)), 6)
+                    pygame.draw.circle(surf, (24, 96, 36), (sx, int(sy - z - 17)), 6, 1)
             elif k == "fire":
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                # Органические многослойные языки пламени вместо плоских треугольников:
                 for j in range(6):
-                    ang = j * 1.05 + self.time * 2.5
-                    fx = sx + math.cos(ang) * hz["r"] * 0.42
+                    ang = j * (math.tau / 6.0) + 0.35
+                    fx = sx + math.cos(ang) * hz["r"] * (0.36 if j % 2 == 0 else 0.50)
                     fy = sy + math.sin(ang) * hz["r"] * 0.24
-                    h_fl = int(24 + 14 * math.sin(self.time * 11 + j * 2))
-                    pygame.draw.polygon(surf, (255, 120, 30), [(fx - 12, fy), (fx, fy - h_fl - 14), (fx + 12, fy)])
-                    pygame.draw.polygon(surf, (255, 228, 90), [(fx - 6, fy), (fx, fy - h_fl), (fx + 6, fy)])
+                    sc_i = 28 if j % 2 == 0 else 22
+                    flame_im = get_flame_sprite(sc_i)
+                    wob_y = int(4 * math.sin(self.time * 12.0 + j * 1.9))
+                    wob_x = int(2 * math.cos(self.time * 9.0 + j * 2.3))
+                    surf.blit(flame_im, flame_im.get_rect(midbottom=(int(fx + wob_x), int(fy + 8 + wob_y))))
+                center_fl = get_flame_sprite(38)
+                surf.blit(center_fl, center_fl.get_rect(midbottom=(sx, sy + 6 + int(3 * math.sin(self.time * 14.0)))))
             elif k == "rocket":
                 if hz.get("falling") and not hz.get("exploded"):
                     sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
@@ -5863,9 +6128,11 @@ class BattleScene:
                     # Ракета носом ВНИЗ (`rocket_surf` изначально носом ВВЕРХ -> поворот на 180°):
                     rim = pygame.transform.rotate(a.rocket_surf, 180)
                     surf.blit(rim, rim.get_rect(center=(sx, int(sy - z))))
-                    # Пламя над ракетой (сверху корпуса, когда она летит вниз):
-                    fl_y = int(sy - z - 36)
-                    pygame.draw.polygon(surf, (255, 200, 70), [(sx - 9, fl_y - 22), (sx, fl_y), (sx + 9, fl_y - 22)])
+                    # Многослойное реактивное пламя и дымный хвост сверху корпуса:
+                    fl_im = pygame.transform.flip(get_flame_sprite(26), False, True)
+                    surf.blit(fl_im, fl_im.get_rect(midbottom=(sx, int(sy - z - 32))))
+                    for ti, tr in enumerate((9, 7, 5)):
+                        pygame.draw.circle(surf, (230, 224, 218), (sx + (ti % 2 * 4 - 2), int(sy - z - 74 - ti * 13)), tr)
 
     # ------------------------------------------------------------------
     def _draw_planes(self, surf: pygame.Surface) -> None:
@@ -6119,7 +6386,7 @@ class BattleScene:
         self.vlad_badge_rect = pygame.Rect(14, sh - 236, 304, 72)
         vlad_cd = float(getattr(self, "_vlad_cd", 0.0))
         draw_round_panel(surf, self.vlad_badge_rect, fill=(26, 28, 52), border=(120, 235, 255) if vlad_cd <= 0 else (100, 110, 140), radius=10, width=2, shadow=True)
-        vs = pygame.transform.smoothscale(self.app.assets.vlad_sticker, (60, 60))
+        vs = get_smooth_scaled(self.app.assets.vlad_sticker, (60, 60))
         surf.blit(vs, (self.vlad_badge_rect.x + 8, self.vlad_badge_rect.y + 6))
         vtxt = "Влад готов! Нажми V" if vlad_cd <= 0 else f"Влад: перезарядка {math.ceil(vlad_cd)} с"
         draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (140, 238, 255))
@@ -6187,32 +6454,93 @@ class BattleScene:
         self.app.settings.adjust("master_volume", 0.1, 0.0, 1.0)
         self.app.music._apply_volume()
 
+    def _get_vhs_buffers(self, sw: int, sh: int) -> dict:
+        """Кэшированные рабочие поверхности для VHS-срыва (пересоздаются только при смене размера)."""
+        bufs = getattr(self, "_vhs_buffers", None)
+        if bufs is not None and bufs["size"] == (sw, sh):
+            return bufs
+        lw, lh = max(1, sw // 2), max(1, sh // 2)
+        low_tint1 = pygame.Surface((lw, lh), pygame.SRCALPHA)
+        low_tint1.fill((7, 8, 24, 86))
+        low_tint2 = pygame.Surface((lw, lh), pygame.SRCALPHA)
+        low_tint2.fill((48, 8, 42, 24))
+
+        full_tint1 = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        full_tint1.fill((7, 8, 24, 86))
+        full_tint2 = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        full_tint2.fill((48, 8, 42, 24))
+
+        scanlines = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        for y in range(0, sh, 3):
+            pygame.draw.line(scanlines, (0, 0, 8, 44), (0, y), (sw, y))
+        pygame.draw.rect(scanlines, (0, 0, 0, 78), (0, 0, sw, 10))
+        pygame.draw.rect(scanlines, (0, 0, 0, 88), (0, sh - 12, sw, 12))
+
+        track_bar = pygame.Surface((sw, 46), pygame.SRCALPHA)
+        for dy in range(46):
+            edge = 1.0 - abs(dy - 23) / 23.0
+            alpha = max(0, int(78 * edge))
+            if alpha:
+                pygame.draw.line(track_bar, (166, 215, 255, alpha), (0, dy), (sw, dy))
+
+        bufs = {
+            "size": (sw, sh),
+            "lw": lw,
+            "lh": lh,
+            "low": pygame.Surface((lw, lh)),
+            "low_tint1": low_tint1,
+            "low_tint2": low_tint2,
+            "full_tint1": full_tint1,
+            "full_tint2": full_tint2,
+            "frame": pygame.Surface((sw, sh)),
+            "red_low": pygame.Surface((lw, lh)),
+            "cyan_low": pygame.Surface((lw, lh)),
+            "red_ghost": pygame.Surface((sw, sh)),
+            "cyan_ghost": pygame.Surface((sw, sh)),
+            "scanlines": scanlines,
+            "track_bar": track_bar,
+            "glitch_band": pygame.Surface((sw, 74), pygame.SRCALPHA),
+            "noise_small": pygame.Surface((max(1, sw // 4), max(1, sh // 4)), pygame.SRCALPHA),
+            "noise_full": pygame.Surface((sw, sh), pygame.SRCALPHA),
+            "noise_seed": None,
+        }
+        bufs["red_ghost"].set_alpha(34)
+        bufs["cyan_ghost"].set_alpha(28)
+        self._vhs_buffers = bufs
+        return bufs
+
     def _draw_vhs_glitch(self, surf: pygame.Surface) -> None:
         """Собирает VHS-срыв из искажённого кадра арены, хроматического шлейфа, статики и трекинга."""
         sw, sh = surf.get_size()
-        rng = random.Random(int(self.death_t * 32.0) + 991)
+        seed = int(self.death_t * 32.0) + 991
+        rng = random.Random(seed)
+        bufs = self._get_vhs_buffers(sw, sh)
+        lw, lh = bufs["lw"], bufs["lh"]
+        even = (sw % 2 == 0 and sh % 2 == 0)
 
         # Уменьшение/увеличение даёт мягкую «кассетную» потерю резкости, но оставляет арену узнаваемой.
-        source = surf.copy()
         if getattr(self, "_death_cause", "") == "dozer":
             # Смерть от Дозера: он остаётся в кадре и уезжает вместе с плёнкой ниже.
+            source = surf.copy()
             dimg = self._dozer_surface(True)
             if dimg is not None:
                 source.blit(dimg, dimg.get_rect(center=(sw // 2, sh // 2)))
-        low = pygame.transform.scale(source, (max(1, sw // 2), max(1, sh // 2)))
-        frame_scaled = pygame.transform.scale(low, (sw, sh))
-        # Гарантируем непрозрачный RGB-кадр без SRCALPHA, чтобы set_alpha/BLEND_RGB_MULT
-        # работали одинаково на Windows SDL 2.28 и Linux SDL 2.32 / SDL3:
-        if frame_scaled.get_flags() & pygame.SRCALPHA:
-            frame = pygame.Surface((sw, sh))
-            frame.blit(frame_scaled, (0, 0))
         else:
-            frame = frame_scaled
-        tint = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        tint.fill((7, 8, 24, 86))
-        frame.blit(tint, (0, 0))
-        tint.fill((48, 8, 42, 24))
-        frame.blit(tint, (0, 0))
+            source = surf
+
+        low = bufs["low"]
+        frame = bufs["frame"]
+        pygame.transform.scale(source, (lw, lh), low)
+        # Для чётных размеров (1280×720 и т.п.) тинт и хроматический BLEND_RGB_MULT
+        # в половинном разрешении + nearest-масштаб дают побитово тот же результат, но в 4× быстрее.
+        if even:
+            low.blit(bufs["low_tint1"], (0, 0))
+            low.blit(bufs["low_tint2"], (0, 0))
+            pygame.transform.scale(low, (sw, sh), frame)
+        else:
+            pygame.transform.scale(low, (sw, sh), frame)
+            frame.blit(bufs["full_tint1"], (0, 0))
+            frame.blit(bufs["full_tint2"], (0, 0))
 
         # Вертикальный прокат кадра; края заворачиваются друг в друга как у сбившейся ленты.
         surf.fill((2, 3, 12))
@@ -6221,7 +6549,7 @@ class BattleScene:
         surf.blit(frame, (0, roll - sh))
 
         # Горизонтальные разрывы сигнала: разные срезы съезжают на несколько десятков пикселей.
-        for i in range(13):
+        for _ in range(13):
             y = rng.randrange(max(1, sh))
             band_h = min(sh, rng.choice((2, 3, 4, 6, 9, 13, 19)))
             src_y = max(0, min(sh - band_h, y + rng.randint(-22, 22)))
@@ -6229,54 +6557,89 @@ class BattleScene:
             surf.blit(frame, (dx, y), (0, src_y, sw, band_h))
 
         # Хроматический сдвиг и короткие цветные «разводы» по краям сорванных строк.
-        red_ghost = frame.copy()
-        red_ghost.fill((255, 52, 82), special_flags=pygame.BLEND_RGB_MULT)
-        red_ghost.set_alpha(34)
+        # Поверхности ghost — непрозрачные RGB без SRCALPHA, поэтому set_alpha безопасен на всех SDL.
+        red_ghost = bufs["red_ghost"]
+        cyan_ghost = bufs["cyan_ghost"]
+        if even:
+            red_low = bufs["red_low"]
+            red_low.blit(low, (0, 0))
+            red_low.fill((255, 52, 82), special_flags=pygame.BLEND_RGB_MULT)
+            pygame.transform.scale(red_low, (sw, sh), red_ghost)
+            cyan_low = bufs["cyan_low"]
+            cyan_low.blit(low, (0, 0))
+            cyan_low.fill((62, 184, 255), special_flags=pygame.BLEND_RGB_MULT)
+            pygame.transform.scale(cyan_low, (sw, sh), cyan_ghost)
+        else:
+            red_ghost.blit(frame, (0, 0))
+            red_ghost.fill((255, 52, 82), special_flags=pygame.BLEND_RGB_MULT)
+            cyan_ghost.blit(frame, (0, 0))
+            cyan_ghost.fill((62, 184, 255), special_flags=pygame.BLEND_RGB_MULT)
         surf.blit(red_ghost, (3, 0))
-        cyan_ghost = frame.copy()
-        cyan_ghost.fill((62, 184, 255), special_flags=pygame.BLEND_RGB_MULT)
-        cyan_ghost.set_alpha(28)
         surf.blit(cyan_ghost, (-3, 1))
 
-        # Не полосы, а мелкозернистый цветной шум: сначала рисуем его в низком разрешении.
+        # Не полосы, а мелкозернистый цветной шум: рисуем его в низком разрешении и кэшируем по seed.
         # Альфу (множитель 112/255) вшиваем сразу в цвет точек — БЕЗ `noise.set_alpha(112)`
         # на SRCALPHA-поверхности (на Linux SDL 2.32/SDL3 это давало чёрные квадраты и сломанный VHS).
-        noise = pygame.Surface((max(1, sw // 4), max(1, sh // 4)), pygame.SRCALPHA)
-        nw, nh = noise.get_size()
-        for i in range(520):
-            v = rng.randrange(70, 256)
-            alpha = (rng.randrange(38, 155) * 112) // 255
-            if i % 9 == 0:
-                color = (v, max(0, v // 3), min(255, v + 20), alpha)
-            elif i % 13 == 0:
-                color = (max(0, v // 3), min(255, v + 12), v, alpha)
-            else:
-                color = (v, v, v, alpha)
-            pygame.draw.rect(noise, color,
-                             (rng.randrange(nw), rng.randrange(nh), rng.choice((1, 1, 2)), rng.choice((1, 2))))
-        noise = pygame.transform.scale(noise, (sw, sh))
-        surf.blit(noise, (0, 0))
+        noise_full = bufs["noise_full"]
+        if bufs["noise_seed"] != seed:
+            noise_small = bufs["noise_small"]
+            noise_small.fill((0, 0, 0, 0))
+            nw, nh = noise_small.get_size()
+            for i in range(520):
+                v = rng.randrange(70, 256)
+                alpha = (rng.randrange(38, 155) * 112) // 255
+                if i % 9 == 0:
+                    color = (v, max(0, v // 3), min(255, v + 20), alpha)
+                elif i % 13 == 0:
+                    color = (max(0, v // 3), min(255, v + 12), v, alpha)
+                else:
+                    color = (v, v, v, alpha)
+                pygame.draw.rect(noise_small, color,
+                                 (rng.randrange(nw), rng.randrange(nh), rng.choice((1, 1, 2)), rng.choice((1, 2))))
+            pygame.transform.scale(noise_small, (sw, sh), noise_full)
+            bufs["noise_seed"] = seed
+            bufs["noise_rng_state"] = rng.getstate()
+        else:
+            # Восстанавливаем состояние генератора, чтобы последующие полосы трекинга совпали один-в-один.
+            rng.setstate(bufs["noise_rng_state"])
+        surf.blit(noise_full, (0, 0))
 
-        # Частые scanlines + яркая бегущая полоса трекинга с рваными кусками помех.
-        overlay = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        for y in range(0, sh, 3):
-            pygame.draw.line(overlay, (0, 0, 8, 44), (0, y), (sw, y))
+        # Кэшированные scanlines (с верхним/нижним затемнением) + бегущая полоса трекинга.
         track_y = int((self.death_t * 238.0) % (sh + 88)) - 44
-        for dy in range(46):
-            edge = 1.0 - abs(dy - 23) / 23.0
-            alpha = max(0, int(78 * edge))
-            if alpha:
-                pygame.draw.line(overlay, (166, 215, 255, alpha),
-                                 (0, track_y + dy), (sw, track_y + dy))
+        band_top = track_y - 12
+        band_bot = band_top + 74
+        if band_top > 0:
+            surf.blit(bufs["scanlines"], (0, 0), (0, 0, sw, min(sh, band_top)))
+        if band_bot < sh:
+            by0 = max(0, band_bot)
+            surf.blit(bufs["scanlines"], (0, by0), (0, by0, sw, sh - by0))
+
+        glitch_band = bufs["glitch_band"]
+        glitch_band.fill((0, 0, 0, 0))
+        src_y0 = max(0, band_top)
+        src_y1 = min(sh, band_bot)
+        if src_y1 > src_y0:
+            glitch_band.blit(bufs["scanlines"], (0, src_y0 - band_top), (0, src_y0, sw, src_y1 - src_y0))
+        # В исходном overlay линии track_bar (dy=1..45, т.е. alpha>0) перезаписывают scanlines.
+        glitch_band.fill((0, 0, 0, 0), (0, 13, sw, 45))
+        glitch_band.blit(bufs["track_bar"], (0, 12))
         for _ in range(54):
-            yy = track_y + rng.randint(-12, 58)
+            yy = rng.randint(-12, 58) + 12
             xx = rng.randrange(max(1, sw))
             ww = rng.randint(8, min(240, max(8, sw)))
             color = rng.choice(((255, 72, 152, 125), (58, 218, 255, 115), (236, 240, 255, 105)))
-            pygame.draw.rect(overlay, color, (xx, yy, ww, rng.choice((1, 2, 3))))
-        pygame.draw.rect(overlay, (0, 0, 0, 78), (0, 0, sw, 10))
-        pygame.draw.rect(overlay, (0, 0, 0, 88), (0, sh - 12, sw, 12))
-        surf.blit(overlay, (0, 0))
+            glitch_band.fill(color, (xx, yy, ww, rng.choice((1, 2, 3))))
+        # Верхняя и нижняя тёмные полосы рисуются последними поверх трекинга.
+        if band_top < 10:
+            ry = max(0, -band_top)
+            rh = min(74 - ry, 10 - (band_top + ry))
+            if rh > 0:
+                glitch_band.fill((0, 0, 0, 78), (0, ry, sw, rh))
+        if band_bot > sh - 12:
+            ry = max(0, sh - 12 - band_top)
+            if ry < 74:
+                glitch_band.fill((0, 0, 0, 88), (0, ry, sw, 74 - ry))
+        surf.blit(glitch_band, (0, band_top))
 
     # ------------------------------------------------------------------
     def _draw_death_screen(self, surf: pygame.Surface) -> None:

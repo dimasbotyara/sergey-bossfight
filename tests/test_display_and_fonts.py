@@ -11,7 +11,7 @@ import pytest
 from game.core import pixel_font
 from game.core.config import FONT_OPTIONS, asset
 from game.core.display import auto_window_size, resolution_options
-from game.core.pixel_font import PIXEL_GRIDS, PixelFont, load_font
+from game.core.pixel_font import PIXEL_GRIDS, PixelFont, SharpFont, load_font
 from game.core.settings import SettingsManager
 
 TEXT = "Сергей Боссфайт: Ёж, «щи» и 4800 HP — ДОМ у МЫШИ!"
@@ -22,9 +22,35 @@ def _pixel_font_paths():
 
 
 def test_interface_fonts_are_pixel_fonts(app):
-    assert len(_pixel_font_paths()) == len(FONT_OPTIONS)
+    assert app.settings.get("font_id") == "pixeloid"
+    assert len(_pixel_font_paths()) == 3
+    assert "fira_code" in FONT_OPTIONS
     assert isinstance(app.fonts.current(13), PixelFont)
     assert isinstance(app.fonts.current(22, bold=True), PixelFont)
+
+
+def test_fira_code_font_option_and_settings_tab(app):
+    assert app.settings.get("font_id") == "pixeloid"
+    fc_path = asset(*FONT_OPTIONS["fira_code"]["path"])
+    assert fc_path.exists()
+    fc_font = app.fonts.get("fira_code", 18)
+    assert isinstance(fc_font, SharpFont) and not isinstance(fc_font, PixelFont)
+    assert all(m is not None for m in fc_font.metrics("Сергей Ёж ЩЪЫ Fira Code -> == !="))
+
+    # Проверяем вкладку «Темы и шрифт»: 4 кнопки шрифта помещаются в 1280px и переключают font_id.
+    scene = app.open_section("settings")
+    next(b for b in scene.tab_buttons if b.id == "set_tab_4").callback()
+    font_btns = [b for b in scene.body_buttons if b.id.startswith("font_")]
+    assert len(font_btns) == len(FONT_OPTIONS)
+    assert all(0 <= b.rect.left and b.rect.right <= 1280 for b in font_btns)
+    fc_btn = next(b for b in font_btns if b.id == "font_fira_code")
+    fc_btn.callback()
+    assert app.settings.get("font_id") == "fira_code"
+    assert isinstance(app.fonts.current(16), SharpFont)
+    assert not isinstance(app.fonts.current(16), PixelFont)
+    # Возврат к шрифту по умолчанию
+    next(b for b in font_btns if b.id == "font_pixeloid").callback()
+    assert app.settings.get("font_id") == "pixeloid"
 
 
 @pytest.mark.parametrize("size", [10, 13, 14, 16, 22, 28, 48])

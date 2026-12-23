@@ -11,7 +11,7 @@ import math
 import pygame
 import pytest
 
-from game.core.config import ARENA_SAFE_RADIUS, MODE_ANYA, MODE_FAMSUL
+from game.core.config import ARENA_SAFE_RADIUS, ENEMY_DAMAGE_BASE_MULT, MODE_ANYA, MODE_FAMSUL
 from game.data.codex_data import COMMON_CODEX_IDS, CODEX_MAP
 from tests.helpers import step
 
@@ -220,7 +220,7 @@ def test_boss_landing_jumps_to_snapshot_and_slams(app):
     b.invuln_timer = 0.0
     assert b.trigger_attack("boss_landing")
     step(app, 80, draw=False)
-    assert b.player_hp <= 140.0 - 20.0, f"стоящий на точке посадки должен получить урон, hp={b.player_hp}"
+    assert b.player_hp <= 140.0 - 20.0 * ENEMY_DAMAGE_BASE_MULT, f"стоящий на точке посадки должен получить урон, hp={b.player_hp}"
 
 
 # --------------------------------------------------------------- фантом-клон
@@ -236,7 +236,7 @@ def test_phantom_clone_warns_then_dashes_through_player(app):
     step(app, 88, draw=False)          # warn 0.85 с + рывок 720 px/s сквозь игрока
     assert b.perf["dashed"] > 0.0
     assert b.perf["clone_pos"].distance_to(clone0) > 150.0, "фантом обязан пробежать дистанцию"
-    assert b.player_hp < 140.0, "фантом проходит ровно через игрока — должен задеть (22 урона)"
+    assert b.player_hp < 140.0, "фантом проходит ровно через игрока — должен задеть"
     # Мутатор фазы 2: два тарана:
     b.perf = None
     b.boss_phase = 2
@@ -264,7 +264,7 @@ def test_vortex_67_pulls_player_and_explodes(app):
     b.invuln_timer = 0.0
     hp0 = b.player_hp
     b._update_hazards(1.0 / 60.0)
-    assert b.player_hp == hp0 - 20.0
+    assert b.player_hp == pytest.approx(hp0 - 20.0 * ENEMY_DAMAGE_BASE_MULT)
     # Мутатор фазы 3: две воронки:
     b.hazards = []
     b.boss_phase = 3

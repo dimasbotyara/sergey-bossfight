@@ -11,7 +11,7 @@ import math
 import pygame
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL, SPEAKER_PLAYER, SPEAKER_SERGEY
-from game.core.utils import draw_round_panel, draw_text
+from game.core.utils import draw_round_panel, draw_text, get_smooth_scaled
 from game.data.dialogue_lines import INTRO_ANYA, INTRO_CHOICES, INTRO_FAMSUL
 from game.game.dialogue_system import DialogueController
 from game.ui.widgets import fit_font,  Button, draw_buttons, handle_buttons
@@ -110,13 +110,20 @@ class IntroScene(BaseScene):
 
         # Декорации сцены (светлячки на небе для Ани / барная стойка и лампы для Фам Суль):
         if is_anya:
+            dot_cache = getattr(self, "_firefly_dots", None)
+            if dot_cache is None:
+                dot_cache = {}
+                self._firefly_dots = dot_cache
             for i in range(34):
                 fx = stage.x + 40 + ((i * 137) % (stage.w - 80)) + int(14 * math.sin(self.time * 0.9 + i))
                 fy = stage.y + 36 + ((i * 61) % 210) + int(9 * math.cos(self.time * 1.1 + i * 2))
                 glow_r = 5 + int(2 * math.sin(self.time * 3 + i))
-                dot = pygame.Surface((glow_r * 4, glow_r * 4), pygame.SRCALPHA)
-                pygame.draw.circle(dot, (190, 255, 120, 55), (glow_r * 2, glow_r * 2), glow_r * 2)
-                pygame.draw.circle(dot, (235, 255, 170, 190), (glow_r * 2, glow_r * 2), max(2, glow_r // 2))
+                dot = dot_cache.get(glow_r)
+                if dot is None:
+                    dot = pygame.Surface((glow_r * 4, glow_r * 4), pygame.SRCALPHA)
+                    pygame.draw.circle(dot, (190, 255, 120, 55), (glow_r * 2, glow_r * 2), glow_r * 2)
+                    pygame.draw.circle(dot, (235, 255, 170, 190), (glow_r * 2, glow_r * 2), max(2, glow_r // 2))
+                    dot_cache[glow_r] = dot
                 surf.blit(dot, (int(fx - glow_r * 2), int(fy - glow_r * 2)))
             draw_text(surf, fm.current(15, bold=True), "Огород Сергея под светлячками — перед боем «Сергей + Аня»", (stage.centerx, stage.y + 12), (190, 240, 255), anchor="midtop")
         else:
@@ -155,7 +162,7 @@ class IntroScene(BaseScene):
         s_im = a.sergey_big.get(stem) or a.sergey_big["areyouserious"]
         # Ограничиваем высоту 215px, чтобы вся фигура помещалась между заголовком сцены и низом поля:
         sc = min(1.0, 214.0 / max(1, s_im.get_height()))
-        s_draw = pygame.transform.smoothscale(s_im, (max(1, int(s_im.get_width() * sc)), max(1, int(s_im.get_height() * sc))))
+        s_draw = get_smooth_scaled(s_im, (max(1, int(s_im.get_width() * sc)), max(1, int(s_im.get_height() * sc))))
         sx_pos = 665 if is_anya else 640
         surf.blit(s_draw, s_draw.get_rect(midbottom=(sx_pos, floor_y)))
         draw_text(surf, fm.current(14, bold=True), SPEAKER_SERGEY, (sx_pos, floor_y - s_draw.get_height() - 24),
@@ -163,12 +170,12 @@ class IntroScene(BaseScene):
 
         # 3. Компаньонка рядом с Сергеем:
         if is_anya:
-            c_draw = pygame.transform.smoothscale(a.anya_cut, (int(a.anya_cut.get_width() * 1.22), int(a.anya_cut.get_height() * 1.22)))
+            c_draw = get_smooth_scaled(a.anya_cut, (int(a.anya_cut.get_width() * 1.22), int(a.anya_cut.get_height() * 1.22)))
         else:
             fb = a.famsul_battle_surface(self.time)
             h_target = 186
             w_target = max(1, int(fb.get_width() * (h_target / max(1, fb.get_height()))))
-            c_draw = pygame.transform.smoothscale(fb, (w_target, h_target))
+            c_draw = get_smooth_scaled(fb, (w_target, h_target))
         cx_pos = 880 if is_anya else 868
         surf.blit(c_draw, c_draw.get_rect(midbottom=(cx_pos, floor_y)))
         draw_text(surf, fm.current(14, bold=True), "Аня" if is_anya else "Фам Суль", (cx_pos, floor_y - c_draw.get_height() - 22),

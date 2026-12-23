@@ -7,7 +7,7 @@ import math
 import pygame
 
 from game.core.config import MODE_ANYA, MODE_FAMSUL
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, wrap_text
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
 from game.data.dialogue_lines import ENDINGS, ENDING_MAP
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
 from game.scenes.common import BaseScene, draw_bg
@@ -113,7 +113,7 @@ class EndingChoiceScene(BaseScene):
             if art is not None:
                 sc = min(112.0 / max(1, art.get_width()), 112.0 / max(1, art.get_height()))
                 w2, h2 = max(1, int(art.get_width() * sc)), max(1, int(art.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(art, (w2, h2)), (r.x + 18 + (112 - w2) // 2, r.y + 54 + (112 - h2) // 2))
+                surf.blit(get_smooth_scaled(art, (w2, h2)), (r.x + 18 + (112 - w2) // 2, r.y + 54 + (112 - h2) // 2))
 
             draw_text_lines(surf, fm.current(12), e["short"], (r.x + 140, r.y + 58), r.w - 152,
                             color=(232, 240, 255), line_height=17, max_lines=5)
@@ -179,16 +179,19 @@ class EndingScene(BaseScene):
         draw_round_panel(surf, lp, fill=(26, 38, 62), border=th["accent"], radius=16, width=2, shadow=True)
 
         # Мягкое сияние за спиной стикера (овалы с альфой — никаких прямоугольных фонов вокруг PNG!):
-        glow = pygame.Surface((340, 340), pygame.SRCALPHA)
-        for rad, alpha in ((150, 28), (115, 40), (80, 50)):
-            pygame.draw.circle(glow, (255, 206, 104, alpha), (170, 170), rad)
+        glow = getattr(self, "_glow_surf", None)
+        if glow is None:
+            glow = pygame.Surface((340, 340), pygame.SRCALPHA)
+            for rad, alpha in ((150, 28), (115, 40), (80, 50)):
+                pygame.draw.circle(glow, (255, 206, 104, alpha), (170, 170), rad)
+            self._glow_surf = glow
         surf.blit(glow, glow.get_rect(center=(lp.centerx, lp.y + 204)))
 
         art = a.sergey_big.get(e["art"]) or a.sergey_card.get(e["art"]) or a.sergey.get(e["art"])
         if art is not None:
             sc = min(240.0 / max(1, art.get_width()), 250.0 / max(1, art.get_height()))
             w2, h2 = max(1, int(art.get_width() * sc)), max(1, int(art.get_height() * sc))
-            im = pygame.transform.smoothscale(art, (w2, h2))
+            im = get_smooth_scaled(art, (w2, h2))
             surf.blit(im, im.get_rect(midbottom=(lp.centerx, lp.y + 330)))
 
         # Три фирменные эмоции концовки аккуратным рядом НАД макушкой стикера (никогда не на его лице!):
@@ -197,7 +200,7 @@ class EndingScene(BaseScene):
         for i, nm in enumerate(em_names):
             es = a.emote_surf(nm, 2)
             if es is not None and es.get_size() != (34, 34):
-                es = pygame.transform.smoothscale(es, (34, 34))
+                es = get_smooth_scaled(es, (34, 34))
             ex = int(round(lp.centerx + (i - (n_em - 1) / 2.0) * 52))
             ey = int(round(lp.y + 38 + math.sin(self.time * 3.0 + i * 0.9) * 2.0))
             if es is not None:
@@ -273,12 +276,21 @@ class EndingsGalleryScene(BaseScene):
 
             art = a.sergey.get(e["art"]) or a.sergey_big.get(e["art"])
             if art is not None:
-                im = art if unlocked else art.copy()
-                if not unlocked:
-                    im.fill((66, 76, 108, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                if unlocked:
+                    im = art
+                else:
+                    dark_cache = getattr(self, "_dark_art_cache", None)
+                    if dark_cache is None:
+                        dark_cache = {}
+                        self._dark_art_cache = dark_cache
+                    im = dark_cache.get(art)
+                    if im is None:
+                        im = art.copy()
+                        im.fill((66, 76, 108, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                        dark_cache[art] = im
                 sc = min(132.0 / max(1, im.get_width()), 132.0 / max(1, im.get_height()))
                 w2, h2 = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(im, (w2, h2)), (r.x + 22 + (132 - w2) // 2, r.y + 50))
+                surf.blit(get_smooth_scaled(im, (w2, h2)), (r.x + 22 + (132 - w2) // 2, r.y + 50))
 
             body = e["short"] if unlocked else "Неизвестная ветка реальности. Победи Сергея — и после победы выбери эту историю на экране концовок!"
             draw_text_lines(surf, fm.current(13), body, (r.x + 168, r.y + 52), r.w - 180,

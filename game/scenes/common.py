@@ -55,6 +55,7 @@ class BaseScene:
 
     name = "scene"
     is_battle = False
+    opaque_bg = True
 
     def __init__(self, app, title: str = "", on_back=None) -> None:
         self.app = app

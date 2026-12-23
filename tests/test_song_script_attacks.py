@@ -10,7 +10,7 @@ import pygame
 import pytest
 
 from game.audio.music_timing import DEMONS_DURATION, SONG_SCRIPT_CUES
-from game.core.config import ARENA_SAFE_RADIUS, MODE_ANYA, MODE_FAMSUL
+from game.core.config import ARENA_SAFE_RADIUS, ENEMY_DAMAGE_BASE_MULT, MODE_ANYA, MODE_FAMSUL
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP
 
 
@@ -168,7 +168,7 @@ def test_countdown_is_three_telegraphed_slams_and_hurts_on_impact(app):
     assert b.player_hp == pytest.approx(hp0)
     b._update_hazards(0.02)
     assert first["exploded"]
-    assert b.player_hp == pytest.approx(hp0 - 18.0)
+    assert b.player_hp == pytest.approx(hp0 - 18.0 * ENEMY_DAMAGE_BASE_MULT)
 
     # Следующие две цифры запускаются по очереди, а не кучей:
     b.player_pos = pygame.Vector2(-250.0, 220.0)

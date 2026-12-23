@@ -94,6 +94,8 @@ class SoundBank:
         self._cooldowns: dict[str, float] = {}   # ключ -> оставшийся cooldown в секундах
         self._active_memes: list[pygame.mixer.Channel] = []
         self._sfx_chans: list[pygame.mixer.Channel] = []
+        self._paused_channels: list[pygame.mixer.Channel] = []
+        self._battle_audio_paused: bool = False
         self.echo_enabled = False
         self._echo_queue = []
 
@@ -163,25 +165,83 @@ class SoundBank:
                 self._pool_cursor = POOL_FIRST + ((idx - POOL_FIRST + 1) % (POOL_LAST - POOL_FIRST + 1))
                 return ch
         # Все пуловые каналы заняты — перехватываем самый старый из нашего списка `_sfx_chans`
-        busy_list = [c for c in self._sfx_chans if c.get_busy()]
+        # (предпочитаем не трогать каналы, поставленные на паузу).
+        paused_set = set(self._paused_channels)
+        busy_list = [c for c in self._sfx_chans if c.get_busy() and c not in paused_set]
+        if not busy_list:
+            busy_list = [c for c in self._sfx_chans if c.get_busy()]
         if busy_list:
             ch = busy_list[0]
+            self._untrack_paused(ch)
             ch.stop()
             return ch
-        return self._chan(POOL_FIRST)
+        ch = self._chan(POOL_FIRST)
+        self._untrack_paused(ch)
+        return ch
+
+    def _untrack_paused(self, ch: pygame.mixer.Channel) -> None:
+        if self._paused_channels and ch in self._paused_channels:
+            self._paused_channels = [c for c in self._paused_channels if c is not ch]
+
+    def _ui_sounds(self) -> set[pygame.mixer.Sound]:
+        return {
+            snd
+            for k in UI_SYNTH_KEYS
+            if k in self._synth_rel
+            for snd in (self._sounds.get(str(self.audio_dir / self._synth_rel[k])),)
+            if snd is not None
+        }
+
+    @property
+    def battle_audio_paused(self) -> bool:
+        return self._battle_audio_paused
+
+    def pause_battle_audio(self) -> None:
+        """Ставит на паузу все активные звуки боя (гимн, мемы, SFX, голос Влада и др.),
+        не трогая звуки интерфейса (`UI_SYNTH_KEYS`). Повторные вызовы идемпотентны.
+        """
+        if self._battle_audio_paused:
+            return
+        self._battle_audio_paused = True
+        if not self.available:
+            return
+        keep = self._ui_sounds()
+        paused: list[pygame.mixer.Channel] = []
+        for idx, ch in self._channels.items():
+            if not ch.get_busy():
+                continue
+            if idx >= POOL_FIRST and ch.get_sound() in keep:
+                continue
+            ch.pause()
+            paused.append(ch)
+        self._paused_channels = paused
+
+    def resume_battle_audio(self) -> None:
+        """Снимает с паузы каналы, ранее приостановленные через `pause_battle_audio()`."""
+        if not self._battle_audio_paused:
+            return
+        self._battle_audio_paused = False
+        paused = self._paused_channels
+        self._paused_channels = []
+        if not self.available:
+            return
+        for ch in paused:
+            if ch.get_busy():
+                ch.unpause()
 
     def clear_echoes(self) -> None:
         self._echo_queue.clear()
 
     def update(self, dt: float) -> None:
-        pending = self._echo_queue
-        self._echo_queue = []
-        for delay, key, volume in pending:
-            delay -= dt
-            if delay <= 0 and self.echo_enabled:
-                self.play_synth(key, volume=volume, category="echo")
-            elif delay > 0 and self.echo_enabled:
-                self._echo_queue.append((delay, key, volume))
+        if not self._battle_audio_paused:
+            pending = self._echo_queue
+            self._echo_queue = []
+            for delay, key, volume in pending:
+                delay -= dt
+                if delay <= 0 and self.echo_enabled:
+                    self.play_synth(key, volume=volume, category="echo")
+                elif delay > 0 and self.echo_enabled:
+                    self._echo_queue.append((delay, key, volume))
         if self._cooldowns:
             for k in list(self._cooldowns.keys()):
                 self._cooldowns[k] -= dt
@@ -212,6 +272,7 @@ class SoundBank:
         ch = self._chan(channel_idx) if channel_idx is not None else self._pool_chan(False)
         if ch is None:
             return None
+        self._untrack_paused(ch)
         vol = max(0.0, min(1.0, float(volume) * self._category_vol(category)))
         ch.set_volume(vol)
         ch.play(snd, loops=max(0, int(loops)))
@@ -224,7 +285,9 @@ class SoundBank:
 
     def stop_synth_on(self, channel_idx: int) -> None:
         if self.available:
-            self._chan(channel_idx).stop()
+            ch = self._chan(channel_idx)
+            self._untrack_paused(ch)
+            ch.stop()
 
     # ------------------------------------------------------------------
     # Мемы из assets/memes/*.mp3 -> подготовленные .ogg
@@ -273,6 +336,7 @@ class SoundBank:
             ch = self._chan(channel_idx)
         if ch is None:
             return None
+        self._untrack_paused(ch)
         snd = self._load_rel(rel)
         if snd is None:
             return None
@@ -303,6 +367,7 @@ class SoundBank:
         ch = self._chan(channel_idx) if channel_idx is not None else self._pool_chan(False)
         if ch is None:
             return None
+        self._untrack_paused(ch)
         vol = max(0.0, min(1.0, float(volume)))
         if respect_master and self.settings is not None:
             vol *= float(self.settings.get("master_volume", 0.85))
@@ -339,7 +404,9 @@ class SoundBank:
 
     def stop_vhs_noise(self) -> None:
         if self.available:
-            self._chan(CH_VHS).stop()
+            ch = self._chan(CH_VHS)
+            self._untrack_paused(ch)
+            ch.stop()
 
     def _audio_segment(self, rel: str, start: float = 0.0, duration: float | None = None,
                        gain: float = 1.0) -> pygame.mixer.Sound | None:
@@ -377,6 +444,7 @@ class SoundBank:
         if snd is None:
             return None
         ch = self._chan(CH_REZERO)
+        self._untrack_paused(ch)
         ch.stop()
         vol = float(self.settings.get("master_volume", 0.85)) if self.settings else 0.85
         ch.set_volume(max(0.0, min(1.0, vol)))
@@ -385,7 +453,9 @@ class SoundBank:
 
     def stop_rezero(self) -> None:
         if self.available:
-            self._chan(CH_REZERO).stop()
+            ch = self._chan(CH_REZERO)
+            self._untrack_paused(ch)
+            ch.stop()
 
     def start_saliut_once(self) -> pygame.mixer.Channel | None:
         """Салют с 1.5-й секунды до конца; запускается при каждом retry."""
@@ -395,6 +465,7 @@ class SoundBank:
         if snd is None:
             return None
         ch = self._chan(CH_SALIUT)
+        self._untrack_paused(ch)
         ch.stop()
         ch.set_volume(self._category_vol("meme"))
         ch.play(snd)
@@ -403,12 +474,16 @@ class SoundBank:
     def start_air_raid_hymn(self) -> pygame.mixer.Channel | None:
         """Гимн авианалёта на своём зарезервированном канале CH_HYMN (его не сбивают мемы!)."""
         if self.available:
-            self._chan(CH_HYMN).stop()
+            ch = self._chan(CH_HYMN)
+            self._untrack_paused(ch)
+            ch.stop()
         return self.play_clip("air_raid_hymn", volume=1.0, loops=-1, channel_idx=CH_HYMN)
 
     def stop_air_raid_hymn(self) -> None:
         if self.available:
-            self._chan(CH_HYMN).stop()
+            ch = self._chan(CH_HYMN)
+            self._untrack_paused(ch)
+            ch.stop()
 
     # --- Звук видео на выделенном канале CH_VIDEO (2) ---
     def play_video_audio(self, audio_rel: str | None, loud: bool = False, volume: float = 1.0, max_ms: int = 0) -> None:
@@ -418,7 +493,9 @@ class SoundBank:
         Исходно громкую дорожку Влада (`loud=True`) дополнительно приглушаем; учитываются обе настройки громкости.
         """
         if self.available:
-            self._chan(CH_VIDEO).stop()
+            ch_v = self._chan(CH_VIDEO)
+            self._untrack_paused(ch_v)
+            ch_v.stop()
         if not audio_rel:
             return
         p = self.videos_dir / audio_rel
@@ -440,7 +517,9 @@ class SoundBank:
 
     def stop_video_audio(self) -> None:
         if self.available:
-            self._chan(CH_VIDEO).stop()
+            ch_v = self._chan(CH_VIDEO)
+            self._untrack_paused(ch_v)
+            ch_v.stop()
 
     def stop_battle_audio(self) -> None:
         """Полная тишина при уходе из боя: смерть, Re:Zero, салют, VHS, гимн, видео, мемы и эхо.
@@ -448,15 +527,11 @@ class SoundBank:
         Не трогает только звуки интерфейса из пула (клик по кнопке меню, сигнал достижения).
         """
         self.clear_echoes()
+        self._paused_channels.clear()
+        self._battle_audio_paused = False
         if not self.available:
             return
-        keep = {
-            snd
-            for k in UI_SYNTH_KEYS
-            if k in self._synth_rel
-            for snd in (self._sounds.get(str(self.audio_dir / self._synth_rel[k])),)
-            if snd is not None
-        }
+        keep = self._ui_sounds()
         for idx, ch in self._channels.items():
             if idx >= POOL_FIRST and ch.get_busy() and ch.get_sound() in keep:
                 continue
@@ -466,6 +541,8 @@ class SoundBank:
 
     def stop_all_effects(self) -> None:
         """Останавливает мемы/SFX, не трогая особые (vhs/rezero стопаются при уходе со сцены)."""
+        self._paused_channels.clear()
+        self._battle_audio_paused = False
         if not self.available:
             return
         for idx in range(POOL_FIRST, POOL_LAST + 1):

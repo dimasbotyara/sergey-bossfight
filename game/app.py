@@ -161,7 +161,10 @@ class App:
         self.scene = None
         self.scene_stack: list = []
         self.video_overlay: VideoOverlay | None = None
+        self.wipe_confirm_overlay = None
+        self._skip_save_on_quit = False
         self.last_battle = None
+        self._audio_setup_seen = False
         self._tutorial_prompt_seen = False
 
         # Цветной стартовый отчёт в терминал: CPU, GPU, ОЗУ, ОС/дистрибутив, SDL, настройки, профиль:
@@ -741,7 +744,7 @@ class App:
                 if ev.type == pygame.KEYDOWN:
                     self.take_screenshot()
                 continue
-            if self.console.handle_event(ev):
+            if self.wipe_confirm_overlay is None and self.console.handle_event(ev):
                 continue
             if ev.type == pygame.WINDOWLEAVE:
                 self.mouse_in_window = False
@@ -794,6 +797,12 @@ class App:
             if clear_input:
                 self.input.begin_frame()
             return
+        if self.wipe_confirm_overlay is not None:
+            if self.wipe_confirm_overlay.closed or self.wipe_confirm_overlay.update(self.input):
+                self.wipe_confirm_overlay = None
+            if clear_input:
+                self.input.begin_frame()
+            return
         if self.video_overlay is not None and self.video_overlay.closed:
             self.video_overlay = None
         self.time += dt
@@ -839,8 +848,8 @@ class App:
         target = self.canvas if surf is None else surf
         from game.game.battle import BattleScene
 
-        # В бою `arena.draw_ground` сам полностью перекрывает/заливает холст — экономим лишний fill 1280×720.
-        if not isinstance(self.scene, BattleScene):
+        # В бою и в сценах с полным непрозрачным фоном (`draw_bg`) экономим лишний fill 1280×720.
+        if not isinstance(self.scene, BattleScene) and not getattr(self.scene, "opaque_bg", False):
             target.fill((14, 18, 30))
 
         if self.scene is not None:
@@ -888,6 +897,8 @@ class App:
 
         if self.console.is_open:
             self.console.draw(target)
+        if self.wipe_confirm_overlay is not None:
+            self.wipe_confirm_overlay.draw(target)
         # Плашка подтверждения сохранения скриншота (F12 или команда `screenshot`):
         if self._shot_notice and time.monotonic() < self._shot_notice_until:
             from game.core.utils import draw_round_panel, draw_text
@@ -899,10 +910,11 @@ class App:
             draw_round_panel(target, box, fill=(16, 28, 22), border=(90, 230, 130), radius=10, width=2, shadow=True)
             draw_text(target, f_nt, label, (box.x + 13, box.y + 7), (170, 255, 190))
 
-        # Курсор виден и поверх консоли. На заставке его прячем, чтобы не мешал анимации.
-        if getattr(self.scene, "hide_cursor", False) and not self.console.is_open:
+        # Курсор виден и поверх консоли/подтверждения удаления. На заставке его прячем, чтобы не мешал анимации.
+        show_over = self.console.is_open or self.wipe_confirm_overlay is not None
+        if getattr(self.scene, "hide_cursor", False) and not show_over:
             pygame.mouse.set_visible(False)
-        elif (not hidden_fx or self.console.is_open) and getattr(self, "mouse_in_window", True):
+        elif (not hidden_fx or show_over) and getattr(self, "mouse_in_window", True):
             self.cursor_ctrl.draw(target)
         return target
 
@@ -977,16 +989,19 @@ class App:
         if getattr(self, "_quitted", False):
             return
         self._quitted = True
-        try:
-            self.profile.save()
-            self.settings.save()
-            self._emit_debug("Профиль и настройки сохранены на диск. Завершение работы игры.", tag="QUIT", tag_color=Colors.GRAY, text_color=Colors.GRAY)
-        except Exception:
-            pass
-        try:
-            self.console.save_history()
-        except Exception:
-            pass
+        if not getattr(self, "_skip_save_on_quit", False):
+            try:
+                self.profile.save()
+                self.settings.save()
+                self._emit_debug("Профиль и настройки сохранены на диск. Завершение работы игры.", tag="QUIT", tag_color=Colors.GRAY, text_color=Colors.GRAY)
+            except Exception:
+                pass
+            try:
+                self.console.save_history()
+            except Exception:
+                pass
+        else:
+            self._emit_debug("Данные игры удалены; сохранение при выходе пропущено.", tag="QUIT", tag_color=Colors.YELLOW, text_color=Colors.YELLOW)
         self._cleanup_overlays_now()
         if self.scene is not None:
             try:

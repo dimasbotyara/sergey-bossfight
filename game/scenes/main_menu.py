@@ -19,6 +19,7 @@ from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.achievements import ACHIEVEMENT_DEFS
 from game.data.codex_data import CODEX_LIST
 from game.scenes.common import BaseScene, draw_bg
+from game.ui.audio_setup import AudioSetupOverlay
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.museums_overlay import MuseumsOverlay
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
@@ -54,9 +55,22 @@ class MainMenuScene(BaseScene):
         self.rng = random.Random()
         self.difficulty_overlay: DifficultyOverlay | None = None
         self.museums_overlay: MuseumsOverlay | None = None
-        self.tutorial_prompt = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
-        if self.tutorial_prompt:
-            app._tutorial_prompt_seen = True
+        want_tutorial = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
+        want_audio_setup = (
+            not app.settings.get("audio_setup_done", False)
+            and not getattr(app, "_audio_setup_seen", False)
+        )
+        if want_audio_setup:
+            app._audio_setup_seen = True
+            self.audio_setup_overlay: AudioSetupOverlay | None = AudioSetupOverlay(app, on_done=self._on_audio_setup_done)
+            self._pending_tutorial_prompt = want_tutorial
+            self.tutorial_prompt = False
+        else:
+            self.audio_setup_overlay = None
+            self._pending_tutorial_prompt = False
+            self.tutorial_prompt = want_tutorial
+            if self.tutorial_prompt:
+                app._tutorial_prompt_seen = True
         self.tutorial_yes = Button((410, 415, 210, 50), "Да, начать!", self.accept_tutorial, style="primary", button_id="tutorial_yes")
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
@@ -146,6 +160,17 @@ class MainMenuScene(BaseScene):
         """Удобный метод для тестов и кнопок — запускает сюжетный путь выбранного режима."""
         self.app.start_story(mode)
 
+    def _on_audio_setup_done(self) -> None:
+        self.audio_setup_overlay = None
+        if self._pending_tutorial_prompt:
+            self._pending_tutorial_prompt = False
+            self.tutorial_prompt = True
+            self.app._tutorial_prompt_seen = True
+
+    def dismiss_audio_setup(self) -> None:
+        if self.audio_setup_overlay is not None:
+            self.audio_setup_overlay.confirm()
+
     def accept_tutorial(self) -> None:
         self.tutorial_prompt = False
         self.app.start_tutorial()
@@ -213,6 +238,11 @@ class MainMenuScene(BaseScene):
         self.poke_flash = max(0.0, self.poke_flash - dt * 2.5)
         self.okak_banner_t = max(0.0, self.okak_banner_t - dt)
 
+        if self.audio_setup_overlay is not None:
+            self.audio_setup_overlay.update(dt, inp)
+            if self.audio_setup_overlay is not None and self.audio_setup_overlay.closed:
+                self._on_audio_setup_done()
+            return
         if self.tutorial_prompt:
             handle_buttons([self.tutorial_yes, self.tutorial_no], self.app)
             if inp.esc_pressed():
@@ -429,6 +459,10 @@ class MainMenuScene(BaseScene):
             self.difficulty_overlay.draw(surf)
         if self.museums_overlay is not None:
             self.museums_overlay.draw(surf)
+
+        if self.audio_setup_overlay is not None:
+            self.audio_setup_overlay.draw(surf)
+            return
 
         if self.tutorial_prompt:
             veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)

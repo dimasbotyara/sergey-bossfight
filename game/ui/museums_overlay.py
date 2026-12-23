@@ -5,7 +5,7 @@ from __future__ import annotations
 import pygame
 
 from game.core.config import asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
@@ -171,7 +171,7 @@ class MuseumsOverlay:
                 if im is not None:
                     sc = min(90.0 / max(1, im.get_width()), 132.0 / max(1, im.get_height()))
                     sw, sh = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-                    surf.blit(pygame.transform.smoothscale(im, (sw, sh)), pygame.Rect(0, 0, sw, sh).move(prev.centerx - sw // 2, prev.bottom - sh - 6))
+                    surf.blit(get_smooth_scaled(im, (sw, sh)), pygame.Rect(0, 0, sw, sh).move(prev.centerx - sw // 2, prev.bottom - sh - 6))
             else:
                 # Превью курсоров из пака Kenney (несколько иконок в аккуратной сетке)
                 ids = (26, 122, 15, 72)
