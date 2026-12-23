@@ -19,10 +19,13 @@
   сброс — при смерти в бою). Суть: игрок кликает трюк, потом кликает рюмку —
   рюмка поджигается розовым пламенем и над ней показывается её крепкость
   (`use_check_trick(slot)`, флаг `checked` и `revealed` на бокале).
-- Кнопка **Change** в раунде: первый раз перемешивает положение рюмок на стойке **БЕСПЛАТНО**
-  (пометки/проверки и предварительно выпитые стаканы едут вместе со своими стаканами!),
-  следующие Change стоят +4 единицы опьянения игроку за лишнюю суету. **Lock In** подтверждает
-  выбор выбранной рюмки.
+- Кнопка **Реролл** в раунде: содержимое рюмок заменяется ЦЕЛИКОМ (новый набор из трёх
+  разных напитков, гарантированно не тот же самый, порядок случайный). Первый реролл
+  в раунде **БЕСПЛАТНЫЙ**, следующие стоят +4 единицы опьянения игроку за лишнюю суету.
+  Проверки на новые рюмки НЕ работают: старые `checked`/`revealed` сгорают вместе со
+  старым содержимым, а трюк «Проверка» на этом наборе заблокирован (карты при этом НЕ
+  тратятся и копятся на следующий набор; метка Зависти тоже сгорает). **Lock In**
+  подтверждает выбор выбранной рюмки.
 - Игрок выпивает ВЫБРАННУЮ им рюмку: вода лечит и восстанавливает трезвость.
   **Фам Суль выпивает ОСТАВШИЕСЯ НЕВЫПИТЫЕ ДВЕ рюмки** в свою шкалу опьянения (диапазон **0..40**).
   Переполнение её шкалы (>= 40) **оглушает и бьёт ТОЛЬКО Сергея** (игрок от этого не страдает!).
@@ -144,6 +147,8 @@ class RouletteRound:
 
         self.changes_used = 0
         self.free_changes_left = 1
+        # После реролла трюк «Проверка» на новых рюмках не работает (см. change()):
+        self.checks_blocked = False
         self.locked = False
         self.lock_reason: str | None = None
         self.chosen_slot: int | None = None
@@ -173,14 +178,9 @@ class RouletteRound:
         self.check_cards = max(0, int(value))
 
     # ------------------------------------------------------------------
-    def deal(self, forced_shuffled: bool | None = None, fixed_ids=None) -> None:
-        """Раздаёт 3 РАЗНЫХ напитка. `forced_shuffled` принят для совместимости и игнорируется:
-        запахов/этикеток больше нет, перепутывать нечего."""
-        if fixed_ids is not None:
-            ids = list(fixed_ids)
-            if len(ids) != 3 or len(set(ids)) != 3 or any(i not in DRINKS for i in ids):
-                raise ValueError("Для раунда нужно ровно 3 разных валидных id напитков")
-        elif self.strong_bias:
+    def _roll_ids(self) -> list[str]:
+        """Три случайных РАЗНЫХ напитка в случайном порядке (с учётом `strong_bias`)."""
+        if self.strong_bias:
             pool = list(DRINK_IDS)
             ids = []
             for _ in range(3):
@@ -191,8 +191,20 @@ class RouletteRound:
         else:
             ids = self.rng.sample(DRINK_IDS, 3)
         self.rng.shuffle(ids)
+        return ids
+
+    def deal(self, forced_shuffled: bool | None = None, fixed_ids=None) -> None:
+        """Раздаёт 3 РАЗНЫХ напитка. `forced_shuffled` принят для совместимости и игнорируется:
+        запахов/этикеток больше нет, перепутывать нечего. Свежий набор — проверки снова работают."""
+        if fixed_ids is not None:
+            ids = list(fixed_ids)
+            if len(ids) != 3 or len(set(ids)) != 3 or any(i not in DRINKS for i in ids):
+                raise ValueError("Для раунда нужно ровно 3 разных валидных id напитков")
+        else:
+            ids = self._roll_ids()
 
         self.labels_shuffled = False
+        self.checks_blocked = False
         self.glasses = []
         for slot, real_id in enumerate(ids):
             d = DRINKS[real_id]
@@ -249,24 +261,41 @@ class RouletteRound:
         return 0.0 if self.free_changes_left > 0 else CHANGE_EXTRA_COST_DRUNK
 
     def change(self) -> dict:
-        """Перестановка рюмок местами. Первый Change в раунде — строго бесплатный!"""
+        """Реролл (`C`): содержимое рюмок заменяется целиком — новый набор из трёх разных
+        напитков (гарантированно НЕ тот же набор, что стоял до реролла), порядок случайный.
+        Первый реролл в раунде — строго бесплатный, остальные +4 опьянения игроку.
+
+        Проверки на новые рюмки НЕ работают: старые `checked`/`revealed` сгорают вместе
+        со старым содержимым, трюк «Проверка» на этом наборе блокируется (`checks_blocked`,
+        карты НЕ тратятся и копятся на следующий набор), метка Зависти сгорает тоже."""
         if self.locked:
             return {"ok": False, "reason": "Выбор уже зафиксирован", "cost": 0.0}
         cost = self.change_cost()
-        order = [0, 1, 2]
-        self.rng.shuffle(order)
-        if order == [0, 1, 2]:
-            order = [1, 2, 0]
-        old = list(self.glasses)
-        self.glasses = [dict(old[i]) for i in order]  # словарь бокала со всеми флагами едет вместе с ним!
-        for idx, g in enumerate(self.glasses):
-            g["slot"] = idx
+        old_ids = {g["drink_id"] for g in self.glasses}
+        ids = self._roll_ids()
+        for _attempt in range(16):
+            if set(ids) != old_ids:
+                break
+            ids = self._roll_ids()
+        self.glasses = []
+        for slot, real_id in enumerate(ids):
+            d = DRINKS[real_id]
+            self.glasses.append({
+                "slot": slot,
+                "drink_id": real_id,
+                "abv": int(d["abv"]),
+                "revealed": False,
+                "checked": False,
+            })
+        self.checks_blocked = True
+        self.marked_danger.clear()
+        self.envy_revealed = False
         self.changes_used += 1
         if self.free_changes_left > 0:
             self.free_changes_left -= 1
         self.player_drunk = float(max(0.0, min(PLAYER_DRUNK_MAX, self.player_drunk + cost)))
-        self.log.append(f"Change #{self.changes_used}: рюмки перемешаны, цена {cost:.0f} опьянения.")
-        return {"ok": True, "cost": cost, "free": cost == 0.0}
+        self.log.append(f"Реролл #{self.changes_used}: содержимое рюмок заменено целиком, цена {cost:.0f} опьянения. Проверка на новых рюмках не работает.")
+        return {"ok": True, "cost": cost, "free": cost == 0.0, "rerolled": True}
 
     # ------------------------------------------------------------------
     # Трюк «Проверка»
@@ -289,6 +318,8 @@ class RouletteRound:
             return {"ok": False, "msg": "Раунд уже выпит — трюки больше не работают", "remaining": self.check_cards}
         if not (0 <= slot < 3):
             return {"ok": False, "msg": "Такой рюмки на стойке нет", "remaining": self.check_cards}
+        if self.checks_blocked:
+            return {"ok": False, "msg": "После реролла проверка на новых рюмках не работает! Карты целы и пригодятся на следующем наборе.", "remaining": self.check_cards}
         if self.check_cards <= 0:
             return {"ok": False, "msg": "Нет карт проверки! Новые выдаются на каждый набор рюмок.", "remaining": 0}
         glass = self.glasses[slot]

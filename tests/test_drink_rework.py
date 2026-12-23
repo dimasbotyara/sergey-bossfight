@@ -362,3 +362,33 @@ def test_tricks_button_opens_real_cards_and_pride_plays_once(app):
     assert ro.round.used_sins == {"pride"}
     click_pos(app, ro._tricks_close_rect.center)
     assert ro._tricks_open is False
+
+
+def test_reroll_button_replaces_contents_and_blocks_check_ui(app):
+    """Кнопка «Реролл» вместо английского Change: по клику содержимое рюмок заменяется
+    целиком, взведённая проверка сгорает, а взвести её заново на этом наборе нельзя."""
+    b, ro = start_bar(app)
+    ro.round = RouletteRound(rng=random.Random(11), fixed_ids=["hellspirytus", "water", "hellmouth"],
+                             check_cards=1, grant_check_cards=False)
+    ro._sync_bars_to_battle()
+    ro._build_buttons()
+
+    change_btns = [btn for btn in ro._buttons if btn.id == "roulette_change"]
+    assert len(change_btns) == 1
+    assert change_btns[0].text.startswith("Реролл") and "Change" not in change_btns[0].text
+
+    # Взводим проверку, затем жмём реролл: содержимое — новый набор, проверка погашена:
+    assert ro.toggle_check_trick() is True and ro._trick_armed is True
+    before_ids = set(ro.round.drink_ids())
+    click_pos(app, change_btns[0].rect.center)
+    assert set(ro.round.drink_ids()) != before_ids
+    assert ro.round.checks_blocked is True
+    assert ro._trick_armed is False
+    assert ro.round.check_cards == 1  # карта не потрачена — проверка просто не работает
+
+    # Взвести проверку на новых рюмках нельзя (ни трюком, ни прямым вызовом логики):
+    assert ro.toggle_check_trick() is False
+    assert ro._trick_armed is False
+    assert "не работает" in ro.info_msg
+    assert ro.round.use_check_trick(0)["ok"] is False
+    assert ro.round.check_cards == 1

@@ -224,7 +224,7 @@ class RouletteOverlay:
     def _build_buttons(self) -> None:
         if not self.round.locked:
             ccost = self.round.change_cost()
-            c_label = "Change — БЕСПЛАТНО [C]" if ccost == 0 else f"Change (+{ccost:.0f} хмеля) [C]"
+            c_label = "Реролл — БЕСПЛАТНО [C]" if ccost == 0 else f"Реролл (+{ccost:.0f} хмеля) [C]"
             self._tricks_button_rect = pygame.Rect(470, 584, 340, 64)
             self._buttons = [
                 Button((302, 484, 356, 56), c_label, self.do_change, font_size=20, button_id="roulette_change"),
@@ -493,11 +493,12 @@ class RouletteOverlay:
             return
         res = self.round.change()
         if res.get("ok"):
+            self._trick_armed = False  # проверка на новых рюмках не работает — взведение сгорает
             self.app.sounds.play_synth("potion", volume=0.9)
             if res.get("free"):
-                self.info_msg = "БЕСПЛАТНЫЙ Change! Рюмки переставлены местами (проверки едут вместе с рюмками!)."
+                self.info_msg = "БЕСПЛАТНЫЙ Реролл! Содержимое рюмок заменено целиком — проверка на новых не работает!"
             else:
-                self.info_msg = f"Платный Change: Фам Суль дунула тебе в лицо перегаром! Опьянение: {self.round.player_drunk:.0f}/100."
+                self.info_msg = f"Платный Реролл: Фам Суль дунула тебе в лицо перегаром! Опьянение: {self.round.player_drunk:.0f}/100. Проверка на новых не работает!"
         else:
             self.app.sounds.play_synth("ui_error", volume=0.7)
         self.info_timer = 4.5
@@ -528,6 +529,11 @@ class RouletteOverlay:
             self._trick_armed = False
             self.info_msg = "Проверка отменена. Кликни рюмку, чтобы выпить её."
             self.info_timer = 3.0
+            return False
+        if getattr(self.round, "checks_blocked", False):
+            self.app.sounds.play_synth("ui_error", volume=0.7)
+            self.info_msg = "После реролла проверка на новых рюмках не работает! Карты проверки целы — пригодятся на следующем наборе."
+            self.info_timer = 4.0
             return False
         if self.round.check_cards <= 0:
             self.app.sounds.play_synth("ui_error", volume=0.7)
@@ -1161,7 +1167,7 @@ class RouletteOverlay:
         draw_text(surf, self.app.fonts.current(26, bold=True), "ШОТ-РУЛЕТКА БОГИНИ ПАНДЕМОНИУМ", (bar_header.x + 22, 18), (255, 214, 110))
         draw_text(surf, self.app.fonts.current(14), f"Выбор {self.drinks_completed + 1} из {self.drinks_required} · ты пьёшь одну рюмку, Фам Суль — остальные!", (bar_header.x + 24, 52), (236, 224, 255))
         draw_text(surf, self.app.fonts.current(15, bold=True), f"Карт «Проверка»: {self.round.check_cards}", (bar_header.right - 22, 18), (255, 150, 220), anchor="topright")
-        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · T — трюки · Q — проверка · C — Change · F1–F2 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
+        draw_text(surf, self.app.fonts.current(13), "Клик / 1–3 — пить · T — трюки · Q — проверка · C — Реролл · F1–F2 — грехи", (bar_header.right - 22, 52), (210, 200, 240), anchor="topright")
 
         # Левая панель: шкалы + СПИСОК КРЕПОСТЕЙ НА СТОЙКЕ (без порядка!).
         left_panel = pygame.Rect(14, 88, 248, 486)
