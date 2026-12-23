@@ -376,8 +376,6 @@ def process_terrain() -> None:
     grass = _PILImage.new("RGBA", (P, P), (*base, 255))
     draw = _ImageDraw.Draw(grass)
     rng = np.random.default_rng(6707)
-    dark = (117, 177, 93)
-    light = (136, 198, 107)
     # Мягкие парные мазки (draw + wrap modulo 64 — рисуются и на противоположном крае => строго бесшовно!)
     def wrap_rect(x0, y0, x1, y1, col):
         for dx in (-P, 0, P):
@@ -385,20 +383,44 @@ def process_terrain() -> None:
                 xx0, yy0, xx1, yy1 = x0 + dx, y0 + dy, x1 + dx, y1 + dy
                 if xx1 >= 0 and xx0 < P and yy1 >= 0 and yy0 < P:
                     draw.rectangle((xx0, yy0, xx1 - 1, yy1 - 1), fill=col)
-    for _ in range(42):
+    def wrap_line(x0, y0, x1, y1, col):
+        for dx in (-P, 0, P):
+            for dy in (-P, 0, P):
+                draw.line((x0 + dx, y0 + dy, x1 + dx, y1 + dy), fill=col, width=1)
+    # v0.1.1+: плитка НЕ должна быть одним цветом (старая: 89% пикселей — один RGB,
+    # σ зелёного ~6 — на мониторе игрока трава читалась как статичная заливка, а вся
+    # детализация висела только на полупрозрачных мазках запекания). Поэтому плитка
+    # сама богатая: пятна тона + сотни травинок + крапины + светлые кончики, mean цвета
+    # при этом остаётся около базового (126,186,99) — палитра запекания не страдает.
+    patch_cols = ((112, 172, 88), (118, 180, 94), (140, 202, 110), (150, 212, 118))
+    for _ in range(90):
         x = int(rng.integers(0, P))
         y = int(rng.integers(0, P))
-        col = dark if rng.random() < 0.5 else light
-        # плавный мягкий мазок 2x2 + половина 3px — аккуратно, без резких точек
+        col = patch_cols[int(rng.integers(0, len(patch_cols)))]
         wrap_rect(x, y, x + 3, y + 2, col)
-    # Маленькие травинки (как стебельки из tiny-farm, но в цветах травы, без чёрного контура)
-    blade1 = (108, 168, 85)
-    blade2 = (144, 210, 113)
-    for _ in range(34):
-        x = int(rng.integers(2, P - 2))
-        y = int(rng.integers(2, P - 2))
-        wrap_rect(x, y - 2, x + 1, y + 1, blade1)
-        wrap_rect(x + 1, y - 3, x + 2, y + 1, blade2)
+    # Короткие травинки-линии (как стебельки из tiny-farm, но в цветах травы, без чёрного контура):
+    blade_cols = ((96, 160, 76), (108, 170, 84), (156, 216, 120), (176, 228, 132))
+    for _ in range(240):
+        x = int(rng.integers(0, P))
+        y = int(rng.integers(0, P))
+        h = int(rng.integers(3, 7))
+        lean = int(rng.integers(-1, 2))
+        col = blade_cols[int(rng.integers(0, len(blade_cols)))]
+        wrap_line(x, y, x + lean, y - h, col)
+    # Мелкие крапины темнее/светлее базы:
+    dot_cols = ((98, 164, 80), (164, 222, 128))
+    for _ in range(130):
+        x = int(rng.integers(0, P))
+        y = int(rng.integers(0, P))
+        col = dot_cols[int(rng.integers(0, len(dot_cols)))]
+        wrap_rect(x, y, x + int(rng.integers(1, 3)), y + 1, col)
+    # Редкие яркие кончики травинок (1px, дозированно — без конфетти):
+    tip_cols = ((196, 236, 146), (210, 242, 158))
+    for _ in range(55):
+        x = int(rng.integers(0, P))
+        y = int(rng.integers(0, P))
+        col = tip_cols[int(rng.integers(0, len(tip_cols)))]
+        wrap_rect(x, y, x + 1, y + 1, col)
     grass.save(terr_dir / "grass_patch.png")
 
     # Каменная бордюрная плита в палитре пака (без контрастных чёрных квадратов)
