@@ -450,7 +450,13 @@ class SoundBank:
         self.clear_echoes()
         if not self.available:
             return
-        keep = [self._load_rel(self._synth_rel[k]) for k in UI_SYNTH_KEYS if k in self._synth_rel]
+        keep = {
+            snd
+            for k in UI_SYNTH_KEYS
+            if k in self._synth_rel
+            for snd in (self._sounds.get(str(self.audio_dir / self._synth_rel[k])),)
+            if snd is not None
+        }
         for idx, ch in self._channels.items():
             if idx >= POOL_FIRST and ch.get_busy() and ch.get_sound() in keep:
                 continue

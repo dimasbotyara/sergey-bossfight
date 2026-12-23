@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, format_clock
+from game.core.utils import apply_alpha_safe, draw_bar, draw_round_panel, draw_text, draw_text_lines, format_clock
 from game.data.achievements import ACHIEVEMENT_DEFS, STAT_ACHIEVEMENTS
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
@@ -160,8 +160,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
             # Эмоция ачивки:
             em = self.app.assets.emote_surf(d.get("emote", "yay"), 2)
             if not unlocked:
-                em = em.copy()
-                em.set_alpha(115)
+                em = apply_alpha_safe(em, 115)
             surf.blit(em, (r.x + 12, r.y + 14))
 
             tx = r.x + 70

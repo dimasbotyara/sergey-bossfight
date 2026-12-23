@@ -81,8 +81,6 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Чат и мемы", emote="bequeit", secret=False, target=1, reward="Человек без чувства юмора"),
     dict(id="tiktok_1", title="Алгоритмы против тебя", desc="Пережить редкое вторжение ТикТок-видео прямо посреди боя.",
          category="Чат и мемы", emote="wtf-headblow", secret=False, target=1, reward="Жертва рекомендаций"),
-    dict(id="museum_20", title="Ушами в чат", desc="Прослушать 20 разных мем-звуков в Музее звуков.",
-         category="Чат и мемы", emote="nerd", secret=False, target=20, reward="Ди-джей из войса"),
     dict(id="cursors_220", title="Мышиный король", desc="Открыть полную сетку всех 220 курсоров в Музее курсоров.",
          category="Чат и мемы", emote="amazed", secret=False, target=220, reward="Мышиный король"),
     dict(id="ending_1", title="Одна история закрыта", desc="Увидеть любую концовку после победы.",
@@ -101,8 +99,6 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Бой", emote="sleepy", secret=False, target=600, reward="Ветеран арены"),
     dict(id="moral_decay_600", title="Абсолютный моральный распад", desc="10 минут чистого геймплея: без пауз, рулеток и тиктоков. Только ты и Сергей.",
          category="Секреты", emote="dead", secret=True, target=600, reward="Морально разложившийся"),
-    dict(id="secret_skull", title="Ты нажимал на череп?", desc="В «Галерее эмоций» пооткрывать частицы и особо усердствовать с черепом.",
-         category="Секреты", emote="skull", secret=True, target=25, reward="Друг черепа"),
     dict(id="secret_lemon", title="Кислая любовь", desc="Настоять в кислых лужах лимона суммарно 20 секунд.",
          category="Секреты", emote="gross", secret=True, target=20, reward="Человек-лимон"),
     dict(id="low_mana_win", title="Ни капли синего", desc="Победить босса, потратив за весь бой не больше 40 единиц маны.",
@@ -149,7 +145,6 @@ STAT_ACHIEVEMENTS = {
     "damage_100k": ("damage_dealt", None),
     "burger_dodge": ("burgers_dodged", None),
     "tiktok_1": ("tiktoks_watched", None),
-    "museum_20": ("museum_distinct_sounds", None),
     "seconds_600": ("battle_seconds", None),
     # Скрытая сестра/двойник: та же статистика чистого геймплея (`battle_seconds` растёт
     # только в активном бою — паузы, рулетка, ТикТок и экраны смерти её не двигают):

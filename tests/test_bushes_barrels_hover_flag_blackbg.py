@@ -164,5 +164,14 @@ def test_ground_disk_cache_roundtrip(app):
     while time.time() < deadline and not p.exists():
         time.sleep(0.05)
     assert p.exists(), "кэш земли не сохранился на диск"
-    w2 = ArenaWorld(app.assets)
+    # Проверяем, что это настоящий PNG (а не TGA из-за `.png.tmp`!) и повторная загрузка не перепекает землю:
+    assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", "кэш земли должен быть настоящим PNG"
+    bake_called = []
+    orig_bake = ArenaWorld._bake_ground
+    ArenaWorld._bake_ground = lambda self: (bake_called.append(1) or orig_bake(self))
+    try:
+        w2 = ArenaWorld(app.assets)
+    finally:
+        ArenaWorld._bake_ground = orig_bake
+    assert not bake_called, "кэш земли не загрузился с диска и был перепечён заново"
     assert w2.ground_cache.get_size() == (ARENA_RADIUS * 2, ARENA_RADIUS * 2)

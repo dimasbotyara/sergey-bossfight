@@ -249,9 +249,12 @@ def test_emotes_gallery_48_emotes_and_25_skull_clicks_secret(app):
     step(app, 3)
     es2.draw(app.canvas)
     skull_rect = next(r for r, nm in es2._card_rects if nm == "skull")
+    before_clicks = int(app.profile.stat("emotion_skull_clicks"))
     for _ in range(25):
         click_pos(app, skull_rect.center)
-    assert app.profile.is_unlocked("secret_skull"), f"после 25 кликов по черепу должна выдаваться secret_skull! clicks={app.profile.stat('emotion_skull_clicks')}"
+    assert int(app.profile.stat("emotion_skull_clicks")) == before_clicks + 25
+    from game.data.achievements import ACHIEVEMENT_MAP
+    assert "secret_skull" not in ACHIEVEMENT_MAP
 
 
 def test_cursors_220_grid_38_empty_cannot_be_equipped_and_settings_drive_cursor(app):
@@ -325,7 +328,9 @@ def test_sounds_museum_80_items_museum_20_and_stop_all_keeps_music_unpaused(app)
             click_pos(app, r.center)
             heard.add(key)
     assert len(heard) == 80, f"должны быть доступны все 80 мем-звуков, кликом сработали {len(heard)}"
-    assert app.profile.is_unlocked("museum_20")
+    assert int(app.profile.data["stats"]["museum_distinct_sounds"]) == 80
+    from game.data.achievements import ACHIEVEMENT_MAP
+    assert "museum_20" not in ACHIEVEMENT_MAP
 
     # `stop_all()` музея останавливает звуки, НО НЕ ставит `music` на паузу (музыка музея продолжает идти!):
     sm.stop_all()

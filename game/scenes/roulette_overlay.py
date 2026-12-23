@@ -46,7 +46,7 @@ import pygame
 
 from game.assets.sprite_lib import ensure_srcalpha
 from game.core.config import asset
-from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
+from game.core.utils import apply_alpha_safe, draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
 from game.data.drink_data import DRINKS
 from game.game.sobriety import required_drinks
 from game.game.roulette import (
@@ -822,17 +822,16 @@ class RouletteOverlay:
         # Розоватая аура выбранной/проверенной рюмки:
         if selected or hovered or checked:
             halo = get_glow_surface(78, (255, 110, 199))
-            hal = halo.copy()
-            hal.set_alpha(max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
+            hal = apply_alpha_safe(halo, max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
             surf.blit(hal, hal.get_rect(center=(eff_cx, draw_base - h // 2)))
 
         if (w, h) == sprite.get_size() and use_alpha == 255:
             img = sprite
         else:
-            img = pygame.transform.smoothscale(sprite, (w, h)) if (w, h) != sprite.get_size() else sprite.copy()
+            img = pygame.transform.smoothscale(sprite, (w, h)) if (w, h) != sprite.get_size() else sprite
             img = ensure_srcalpha(img)
             if use_alpha < 255:
-                img.set_alpha(max(0, min(255, use_alpha)))
+                img = apply_alpha_safe(img, max(0, min(255, use_alpha)))
         surf.blit(img, (eff_cx - w // 2, draw_base - h))
 
         if checked:

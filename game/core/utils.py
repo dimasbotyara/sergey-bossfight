@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import OrderedDict
 from functools import lru_cache
 from typing import Iterable, Sequence
 
@@ -195,6 +196,33 @@ def add_white_flash(surface: pygame.Surface, alpha: int) -> pygame.Surface:
     return out
 
 
+_PANEL_SHADOW_CACHE: OrderedDict[tuple[int, int, int], pygame.Surface] = OrderedDict()
+_WRAP_TEXT_CACHE: OrderedDict[tuple, tuple[str, ...]] = OrderedDict()
+_OUTLINE_OFFSETS_CACHE: dict[int, tuple[tuple[int, int], ...]] = {}
+_TEXT_COMPOSITE_CACHE: OrderedDict[tuple, tuple[pygame.Surface, int, int, int, int]] = OrderedDict()
+
+
+def _outline_offsets(outline: int) -> tuple[tuple[int, int], ...]:
+    cached = _OUTLINE_OFFSETS_CACHE.get(outline)
+    if cached is not None:
+        return cached
+    lim = outline * outline + 1
+    offs = tuple(
+        (dx, dy)
+        for dx in range(-outline, outline + 1)
+        for dy in range(-outline, outline + 1)
+        if dx * dx + dy * dy <= lim and (dx or dy)
+    )
+    _OUTLINE_OFFSETS_CACHE[outline] = offs
+    return offs
+
+
+def _fast_color_key(c) -> tuple:
+    if isinstance(c, tuple):
+        return (c[0], c[1], c[2], 255) if len(c) == 3 else c
+    return tuple(pygame.Color(c))
+
+
 def draw_round_panel(
     surf: pygame.Surface,
     rect: pygame.Rect | tuple[int, int, int, int],
@@ -206,8 +234,16 @@ def draw_round_panel(
 ) -> None:
     r = pygame.Rect(rect)
     if shadow:
-        sh = pygame.Surface((r.w + 16, r.h + 16), pygame.SRCALPHA)
-        pygame.draw.rect(sh, (0, 0, 0, 95), sh.get_rect(), border_radius=radius + 3)
+        skey = (r.w, r.h, radius)
+        sh = _PANEL_SHADOW_CACHE.get(skey)
+        if sh is None:
+            sh = pygame.Surface((r.w + 16, r.h + 16), pygame.SRCALPHA)
+            pygame.draw.rect(sh, (0, 0, 0, 95), sh.get_rect(), border_radius=radius + 3)
+            if len(_PANEL_SHADOW_CACHE) >= 256:
+                _PANEL_SHADOW_CACHE.popitem(last=False)
+            _PANEL_SHADOW_CACHE[skey] = sh
+        else:
+            _PANEL_SHADOW_CACHE.move_to_end(skey)
         surf.blit(sh, (r.x - 8, r.y - 5 + 5))
     pygame.draw.rect(surf, fill, r, border_radius=radius)
     if border is not None and width > 0:
@@ -227,6 +263,30 @@ def make_vertical_gradient(size: tuple[int, int], top: Color, bottom: Color) -> 
         )
         pygame.draw.line(surf, c, (0, y), (w, y))
     return surf
+
+
+def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
+    """Кроссплатформенно умножает прозрачность SRCALPHA-поверхности без `set_alpha()`.
+
+    На Linux (SDL 2.32 / sdl2-compat поверх SDL3) вызов `set_alpha()` на поверхности
+    с попиксельной альфой (`SRCALPHA`) может сбрасывать маску прозрачности в чёрный
+    прямоугольник или игнорировать глобальную альфу. Запись альфы прямо в RGBA-буфер
+    через `frombuffer().convert_alpha()` одинаково работает на Windows, Linux и macOS.
+    """
+    a = max(0, min(255, int(alpha)))
+    if a >= 255:
+        return surf
+    w, h = surf.get_size()
+    if a <= 0 or w <= 0 or h <= 0:
+        return pygame.Surface((max(1, w), max(1, h)), pygame.SRCALPHA)
+    import numpy as np
+    buf = np.frombuffer(pygame.image.tobytes(surf, "RGBA"), dtype=np.uint8).reshape((h, w, 4)).copy()
+    buf[:, :, 3] = ((buf[:, :, 3].astype(np.uint16) * a) // 255).astype(np.uint8)
+    out = pygame.image.frombuffer(buf.tobytes(), (w, h), "RGBA")
+    try:
+        return out.convert_alpha()
+    except pygame.error:
+        return out
 
 
 @lru_cache(maxsize=256)
@@ -273,6 +333,11 @@ def wrap_text(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
     """Аккуратный перенос по словам с запасным разрывом очень длинного слова."""
     if max_width <= 10:
         return [text]
+    wkey = (getattr(font, "_serial", id(font)), text, max_width)
+    cached = _WRAP_TEXT_CACHE.get(wkey)
+    if cached is not None:
+        _WRAP_TEXT_CACHE.move_to_end(wkey)
+        return list(cached)
     result: list[str] = []
     for paragraph in text.split("\n"):
         paragraph = paragraph.strip()
@@ -305,6 +370,9 @@ def wrap_text(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
                 line = word
         if line:
             result.append(line)
+    if len(_WRAP_TEXT_CACHE) >= 2048:
+        _WRAP_TEXT_CACHE.popitem(last=False)
+    _WRAP_TEXT_CACHE[wkey] = tuple(result)
     return result
 
 
@@ -320,20 +388,54 @@ def draw_text(
     outline_color: Color = (12, 14, 24),
 ) -> pygame.Rect:
     """Отрисовка текста с якорем (topleft, center, midtop, midbottom, topright...)."""
-    img = font.render(text, True, color)
-    rect = img.get_rect()
-    setattr(rect, anchor, (int(round(pos[0])), int(round(pos[1]))))
+    render_fn = getattr(font, "render_cached", font.render)
+    if not shadow and outline <= 0:
+        img = render_fn(text, True, color)
+        rect = img.get_rect()
+        setattr(rect, anchor, (int(round(pos[0])), int(round(pos[1]))))
+        surf.blit(img, rect)
+        return rect
+
+    f_serial = getattr(font, "_serial", id(font))
+    ckey = (
+        f_serial,
+        text,
+        _fast_color_key(color),
+        shadow,
+        outline,
+        _fast_color_key(outline_color) if outline > 0 else None,
+    )
+    entry = _TEXT_COMPOSITE_CACHE.get(ckey)
+    if entry is not None:
+        _TEXT_COMPOSITE_CACHE.move_to_end(ckey)
+        comp, pad_l, pad_t, base_w, base_h = entry
+        rect = pygame.Rect(0, 0, base_w, base_h)
+        setattr(rect, anchor, (int(round(pos[0])), int(round(pos[1]))))
+        surf.blit(comp, (rect.x - pad_l, rect.y - pad_t))
+        return rect
+
+    img = render_fn(text, True, color)
+    base_w, base_h = img.get_size()
+    pad_l = outline
+    pad_t = outline
+    pad_r = max(outline, 2 if shadow else 0)
+    pad_b = max(outline, 3 if shadow else 0)
+    comp = pygame.Surface((base_w + pad_l + pad_r, base_h + pad_t + pad_b), pygame.SRCALPHA)
     if shadow:
-        sh = font.render(text, True, (0, 0, 0))
-        surf.blit(sh, rect.move(2, 3))
+        sh = render_fn(text, True, (0, 0, 0))
+        comp.blit(sh, (pad_l + 2, pad_t + 3))
     if outline > 0:
-        oc = outline_color
-        for dx in range(-outline, outline + 1):
-            for dy in range(-outline, outline + 1):
-                if dx * dx + dy * dy <= outline * outline + 1 and (dx or dy):
-                    oimg = font.render(text, True, oc)
-                    surf.blit(oimg, rect.move(dx, dy))
-    surf.blit(img, rect)
+        oimg = render_fn(text, True, outline_color)
+        for dx, dy in _outline_offsets(outline):
+            comp.blit(oimg, (pad_l + dx, pad_t + dy))
+    comp.blit(img, (pad_l, pad_t))
+    if len(_TEXT_COMPOSITE_CACHE) >= 2048:
+        _TEXT_COMPOSITE_CACHE.popitem(last=False)
+    _TEXT_COMPOSITE_CACHE[ckey] = (comp, pad_l, pad_t, base_w, base_h)
+
+    rect = pygame.Rect(0, 0, base_w, base_h)
+    setattr(rect, anchor, (int(round(pos[0])), int(round(pos[1]))))
+    surf.blit(comp, (rect.x - pad_l, rect.y - pad_t))
     return rect
 
 

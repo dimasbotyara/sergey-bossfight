@@ -7,7 +7,7 @@ import math
 
 import pygame
 
-from game.core.utils import ease_out_cubic, make_vertical_gradient
+from game.core.utils import apply_alpha_safe, ease_out_cubic, make_vertical_gradient
 from game.scenes.splash.art import (DROP, SplashVariant, beat, load_sticker,
                                     progress, shake, veil)
 
@@ -150,9 +150,9 @@ class CrusherVariant(SplashVariant):
             img = self.letter_imgs[i]
             if abs(angle) > 0.3:
                 img = pygame.transform.rotate(img, angle)
-            img.set_alpha(int(255 * p))
+            if p < 1.0:
+                img = apply_alpha_safe(img, int(255 * p))
             surf.blit(img, img.get_rect(center=(rect.centerx + 3 + dx, rect.centery + 3 + dy)))
-            img.set_alpha(255)
 
         # Курсор набора
         if TYPE_FROM - 0.25 <= t < 3.0 and (t < 1.95 or int(t * 3.2) % 2 == 0):

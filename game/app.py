@@ -112,13 +112,13 @@ class App:
             else:
                 initial_flags = pygame.RESIZABLE
         try:
-            self.screen = pygame.display.set_mode(initial_size, initial_flags)
+            self.screen = self._set_display_mode(initial_size, initial_flags)
         except pygame.error:
             self.settings.data["display_mode"] = "windowed"
             self.settings.data["fullscreen"] = False
             self.settings.data["resolution"] = [CANVAS_W, CANVAS_H]
-            self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
-        self._applied_size = self.screen.get_size()
+            self.screen = self._set_display_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
+        self._applied_size = initial_size if getattr(self, "_scaled_active", False) else self.screen.get_size()
         self._blit_rect = self._compute_blit_rect()
         self._current_window_title = f"{WINDOW_TITLE_BASE} — димас ботяра против Сергея"
         pygame.display.set_caption(self._current_window_title)
@@ -610,8 +610,59 @@ class App:
             return self._desktop_size(fallback=manual)
         return self.auto_resolution(mode) if self.settings.get("resolution_auto", True) else manual
 
+    def _use_scaled_renderer(self) -> bool:
+        """Можно ли использовать аппаратный SDL2/GPU вывод (`pygame.SCALED`)."""
+        if not bool(self.settings.get("hw_accel", True)) or self.headless:
+            return False
+        try:
+            driver = pygame.display.get_driver()
+        except pygame.error:
+            return False
+        return driver != "dummy"
+
+    def _apply_render_scale_quality(self) -> None:
+        # "1" = аппаратное билинейное сглаживание GPU, "0" = чёткий nearest.
+        os.environ["SDL_RENDER_SCALE_QUALITY"] = "1" if self.settings.get("smooth_scaling", False) else "0"
+
+    @staticmethod
+    def _call_set_mode(size: tuple[int, int], flags: int, vsync: int) -> pygame.Surface:
+        try:
+            return pygame.display.set_mode(size, flags, vsync=vsync)
+        except (pygame.error, TypeError):
+            if vsync:
+                return pygame.display.set_mode(size, flags)
+            raise
+
+    def _resize_sdl_window(self, size: tuple[int, int], center: bool = False) -> None:
+        try:
+            from pygame._sdl2.video import Window
+            win = Window.from_display_module()
+            win.size = (int(size[0]), int(size[1]))
+            if center:
+                dw, dh = self._desktop_size(fallback=size)
+                win.position = (max(0, (dw - size[0]) // 2), max(0, (dh - size[1]) // 2))
+        except Exception:
+            pass
+
+    def _set_display_mode(self, size: tuple[int, int], flags: int) -> pygame.Surface:
+        vsync = 1 if bool(self.settings.get("vsync", False)) else 0
+        self._scaled_active = False
+        if flags != 0 and self._use_scaled_renderer():
+            self._apply_render_scale_quality()
+            try:
+                surf = self._call_set_mode((CANVAS_W, CANVAS_H), flags | pygame.SCALED, vsync)
+            except (pygame.error, TypeError):
+                surf = None
+            if surf is not None and (surf.get_flags() & pygame.SCALED):
+                self._scaled_active = True
+                # В оконном режиме выставляем физический размер окна, оставляя логический холст 1280×720 на GPU:
+                if (flags & pygame.RESIZABLE) and tuple(size) != (CANVAS_W, CANVAS_H):
+                    self._resize_sdl_window(size, center=True)
+                return surf
+        return self._call_set_mode(size, flags, vsync)
+
     def apply_display_settings(self) -> bool:
-        """Применяет сохранённые режим окна/разрешение без пересоздания сцен и холста игры."""
+        """Применяет сохранённые режим окна/разрешение/vsync без пересоздания сцен и холста игры."""
         mode = self.settings.get("display_mode", "windowed")
         if mode not in ("windowed", "fullscreen", "borderless"):
             mode = "windowed"
@@ -629,11 +680,11 @@ class App:
             flags = pygame.RESIZABLE
 
         try:
-            self.screen = pygame.display.set_mode(size, flags)
+            self.screen = self._set_display_mode(size, flags)
         except pygame.error:
             # Не оставляем игрока с чёрным экраном при неподдержанном эксклюзивном режиме:
             try:
-                self.screen = pygame.display.set_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
+                self.screen = self._set_display_mode((CANVAS_W, CANVAS_H), pygame.RESIZABLE)
             except pygame.error:
                 return False
             self.settings.data["display_mode"] = "windowed"
@@ -642,10 +693,12 @@ class App:
             self.settings.save()
             mode = "windowed"
 
-        self._applied_size = self.screen.get_size()
+        self._applied_size = size if getattr(self, "_scaled_active", False) else self.screen.get_size()
         self._blit_rect = self._compute_blit_rect()
+        backend = "GPU/SDL2 SCALED" if getattr(self, "_scaled_active", False) else "CPU software"
         self._emit_debug(
-            f"Применены настройки экрана: режим {mode}, размер окна {size[0]}x{size[1]} (холст игры 1280x720)",
+            f"Применены настройки экрана: режим {mode}, размер окна {size[0]}x{size[1]}, "
+            f"VSync {'вкл' if self.settings.get('vsync', False) else 'выкл'}, вывод: {backend} (холст игры 1280x720)",
             tag="VIDEO",
             tag_color=Colors.CYAN,
             text_color=Colors.BRIGHT_WHITE,
@@ -705,7 +758,9 @@ class App:
                         # Запись на диск будет при выходе/следующем выборе.
                         self.settings.data["resolution"] = [w, h]
                         self.settings.data["resolution_auto"] = False
-                    self.screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
+                    # В режиме SCALED нельзя вызывать set_mode((w, h)), иначе сменится логический холст 1280×720.
+                    if not getattr(self, "_scaled_active", False):
+                        self.screen = self._set_display_mode((w, h), pygame.RESIZABLE)
                     self._applied_size = (w, h)
                 self._blit_rect = self._compute_blit_rect()
                 self.refresh_window_context(force=True)
@@ -782,8 +837,11 @@ class App:
     def draw(self, surf: pygame.Surface | None = None) -> pygame.Surface:
         """Рисует один кадр на `surf` (по умолчанию на `self.canvas`). Курсор и тосты — всегда поверх."""
         target = self.canvas if surf is None else surf
-        target.fill((14, 18, 30))
         from game.game.battle import BattleScene
+
+        # В бою `arena.draw_ground` сам полностью перекрывает/заливает холст — экономим лишний fill 1280×720.
+        if not isinstance(self.scene, BattleScene):
+            target.fill((14, 18, 30))
 
         if self.scene is not None:
             self.scene.draw(target)
@@ -850,14 +908,40 @@ class App:
 
     def present(self) -> None:
         """Выводит холст 1280×720 на окно с сохранением пропорций и вызывает `pygame.display.flip()`."""
-        if self.screen.get_size() != (CANVAS_W, CANVAS_H):
-            self._blit_rect = self._compute_blit_rect()
-            self.screen.fill((0, 0, 0))
+        screen_size = self.screen.get_size()
+        if screen_size != (CANVAS_W, CANVAS_H):
+            br = self._compute_blit_rect()
+            self._blit_rect = br
+            sw, sh = screen_size
+            # Заливаем чёрным только полосы letterbox/pillarbox, если они вообще есть:
+            if br.x > 0:
+                self.screen.fill((0, 0, 0), (0, 0, br.x, sh))
+                self.screen.fill((0, 0, 0), (br.right, 0, sw - br.right, sh))
+            if br.y > 0:
+                self.screen.fill((0, 0, 0), (0, 0, sw, br.y))
+                self.screen.fill((0, 0, 0), (0, br.bottom, sw, sh - br.bottom))
             # При уменьшении «пиксельный» режим выбрасывает строки и рвёт тонкие буквы — тогда сглаживаем всегда.
-            smooth = self.settings.get("smooth_scaling", False) or self._blit_rect.w < CANVAS_W
+            smooth = self.settings.get("smooth_scaling", False) or br.w < CANVAS_W
             scaler = pygame.transform.smoothscale if smooth else pygame.transform.scale
-            scaled = scaler(self.canvas, (self._blit_rect.w, self._blit_rect.h))
-            self.screen.blit(scaled, self._blit_rect)
+            target_size = (br.w, br.h)
+            if br.x == 0 and br.y == 0 and target_size == screen_size:
+                # Масштабируем сразу в экранный буфер без промежуточной аллокации 8–15 МБ и лишнего blit!
+                try:
+                    scaler(self.canvas, target_size, self.screen)
+                except (ValueError, pygame.error):
+                    scaled = getattr(self, "_present_buf", None)
+                    if scaled is None or scaled.get_size() != target_size or scaled.get_bitsize() != self.canvas.get_bitsize():
+                        scaled = pygame.Surface(target_size, 0, self.canvas)
+                        self._present_buf = scaled
+                    scaler(self.canvas, target_size, scaled)
+                    self.screen.blit(scaled, br)
+            else:
+                scaled = getattr(self, "_present_buf", None)
+                if scaled is None or scaled.get_size() != target_size or scaled.get_bitsize() != self.canvas.get_bitsize():
+                    scaled = pygame.Surface(target_size, 0, self.canvas)
+                    self._present_buf = scaled
+                scaler(self.canvas, target_size, scaled)
+                self.screen.blit(scaled, br)
         else:
             self.screen.blit(self.canvas, (0, 0))
         pygame.display.flip()

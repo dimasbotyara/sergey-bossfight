@@ -80,9 +80,17 @@ class ArenaWorld:
         try:
             im = pygame.image.load(str(p))
             if im.get_size() == (ARENA_RADIUS * 2, ARENA_RADIUS * 2):
+                try:
+                    im = im.convert()
+                except pygame.error:
+                    pass
                 return im
         except Exception:
-            pass
+            # Битый / старый не-PNG кэш (ранее `.png.tmp` сохранялся как TGA) — удаляем, чтобы перезаписать:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
         return None
 
     def _save_ground_to_disk_async(self, surf: pygame.Surface) -> None:
@@ -100,8 +108,10 @@ class ArenaWorld:
 
         def _write() -> None:
             try:
-                tmp = p.with_suffix(".png.tmp")
-                pygame.image.save(snapshot, str(tmp))
+                # ВАЖНО: расширение временного файла должно быть `.png` (+ явный name_hint="PNG"),
+                # иначе pygame.image.save() на `.png.tmp` пишет несжатый TGA, который потом не грузится!
+                tmp = p.with_name(f"{p.stem}.tmp.png")
+                pygame.image.save(snapshot, str(tmp), "PNG")
                 tmp.replace(p)   # атомарно: битый/недописанный кэш при крэше не достанется загрузке
             except Exception:
                 pass
@@ -397,7 +407,6 @@ class ArenaWorld:
     def draw_ground(self, surf: pygame.Surface, camera) -> None:
         """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир."""
         sw, sh = surf.get_size()
-        surf.fill((64, 108, 52))
         # Переводим экранный прямоугольник видимой области в мировые координаты:
         wx0, wy0 = camera.screen_to_world_xy(0, 0)
         wx1, wy1 = camera.screen_to_world_xy(sw, sh)
@@ -411,12 +420,16 @@ class ArenaWorld:
         gy1 = int(math.ceil(wyb + ARENA_RADIUS))
         src_r = pygame.Rect(gx0, gy0, max(1, gx1 - gx0), max(1, gy1 - gy0)).clip(pygame.Rect(0, 0, S, S))
         if src_r.w <= 0 or src_r.h <= 0:
+            surf.fill((64, 108, 52))
             return
         piece = self.ground_cache.subsurface(src_r)
         z = camera.zoom
         # Экранные координаты верхнего левого угла выбранного куска (мировая точка = src_r.left - ARENA_RADIUS):
         ex, ey = camera.world_to_screen_xy(src_r.left - ARENA_RADIUS, src_r.top - ARENA_RADIUS)
         dw, dh = max(1, int(math.ceil(src_r.w * z))), max(1, int(math.ceil(src_r.h * z)))
+        # Заливаем фон только если кусок земли не перекрывает весь экран:
+        if ex > 0 or ey > 0 or ex + dw < sw or ey + dh < sh:
+            surf.fill((64, 108, 52))
         if (dw, dh) != piece.get_size():
             piece = pygame.transform.scale(piece, (dw, dh))
         surf.blit(piece, (ex, ey))

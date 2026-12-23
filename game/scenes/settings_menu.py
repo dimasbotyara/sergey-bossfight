@@ -153,15 +153,19 @@ class SettingsScene(BaseScene):
                     self._display_mode_cb(mode), style="normal", font_size=17,
                     button_id=f"graphics_mode_{mode}"))
             self.body_buttons.extend([
-                Button((842, 251, 368, 46), "", self._open_resolution, style="normal", font_size=17,
+                Button((842, 235, 368, 42), "", self._open_resolution, style="normal", font_size=16,
                        button_id="graphics_resolution"),
-                Button((824, 346, 52, 44), "−", self._fps_cycle_cb(-1), style="dark", font_size=21,
+                Button((824, 297, 52, 42), "−", self._fps_cycle_cb(-1), style="dark", font_size=21,
                        button_id="graphics_fps_prev"),
-                Button((1110, 346, 52, 44), "+", self._fps_cycle_cb(1), style="dark", font_size=21,
+                Button((1110, 297, 52, 42), "+", self._fps_cycle_cb(1), style="dark", font_size=21,
                        button_id="graphics_fps_next"),
-                Button((842, 435, 368, 46), "", self._simple_toggle_cb("smooth_scaling"), style="normal", font_size=16,
+                Button((842, 359, 368, 42), "", self._vsync_toggle_cb, style="normal", font_size=16,
+                       button_id="graphics_vsync"),
+                Button((842, 421, 368, 42), "", self._hw_accel_toggle_cb, style="normal", font_size=16,
+                       button_id="graphics_hw_accel"),
+                Button((842, 483, 368, 42), "", self._smooth_scaling_toggle_cb, style="normal", font_size=16,
                        button_id="graphics_smooth_scaling"),
-                Button((842, 525, 368, 46), "", self._simple_toggle_cb("show_fps"), style="normal", font_size=16,
+                Button((842, 545, 368, 42), "", self._simple_toggle_cb("show_fps"), style="normal", font_size=16,
                        button_id="graphics_show_fps"),
             ])
 
@@ -251,6 +255,28 @@ class SettingsScene(BaseScene):
             self._flash(f"Ограничение частоты кадров: {label}")
             self.app.sounds.play_synth("ui_toggle", volume=0.8)
         return _run
+
+    def _vsync_toggle_cb(self) -> None:
+        nxt = not bool(self.app.settings.get("vsync", False))
+        self.app.settings.set("vsync", nxt)
+        self.app.apply_display_settings()
+        self._flash(f"Вертикальная синхронизация (VSync): {'ВКЛ' if nxt else 'ВЫКЛ'}")
+        self.app.sounds.play_synth("ui_toggle", volume=0.8)
+
+    def _hw_accel_toggle_cb(self) -> None:
+        nxt = not bool(self.app.settings.get("hw_accel", True))
+        self.app.settings.set("hw_accel", nxt)
+        self.app.apply_display_settings()
+        mode_txt = "ВКЛ (GPU/SDL2)" if nxt else "ВЫКЛ (CPU)"
+        self._flash(f"Аппаратный вывод: {mode_txt}")
+        self.app.sounds.play_synth("ui_toggle", volume=0.8)
+
+    def _smooth_scaling_toggle_cb(self) -> None:
+        nxt = not bool(self.app.settings.get("smooth_scaling", False))
+        self.app.settings.set("smooth_scaling", nxt)
+        if getattr(self.app, "_scaled_active", False):
+            self.app.apply_display_settings()
+        self.app.sounds.play_synth("ui_toggle", volume=0.85)
 
     def _open_difficulty(self):
         self.difficulty_overlay = DifficultyOverlay(self.app)
@@ -568,10 +594,10 @@ class SettingsScene(BaseScene):
                 b.style = "primary" if b.id == f"graphics_mode_{mode}" else "normal"
 
         # Разрешение применяется к оконному и полноэкранному режимам; borderless всегда берёт desktop.
-        draw_round_panel(surf, (32, 236, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Разрешение экрана", (54, 252), th["text"])
-        draw_text(surf, fm.current(13), "«Авто» подбирает размер под твой монитор. Нажми кнопку, чтобы выбрать самому.",
-                  (54, 280), th["muted"])
+        draw_round_panel(surf, (32, 228, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Разрешение экрана", (54, 236), th["text"])
+        draw_text(surf, fm.current(12), "«Авто» подбирает размер под твой монитор. Нажми кнопку, чтобы выбрать самому.",
+                  (54, 259), th["muted"])
         button = next((b for b in self.body_buttons if b.id == "graphics_resolution"), None)
         if button is not None:
             if self.app.settings.get("resolution_auto", True):
@@ -581,19 +607,41 @@ class SettingsScene(BaseScene):
                 raw = self.app.settings.get("resolution", [1280, 720])
                 button.text = f"{int(raw[0])} × {int(raw[1])}  ▼"
 
-        draw_round_panel(surf, (32, 326, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Ограничение FPS", (54, 342), th["text"])
-        draw_text(surf, fm.current(13), "0 — без лимита; частота измеряется по реальному циклу кадров.", (54, 370), th["muted"])
+        draw_round_panel(surf, (32, 290, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Ограничение FPS", (54, 298), th["text"])
+        draw_text(surf, fm.current(12), "0 — без лимита; частота измеряется по реальному циклу кадров.", (54, 321), th["muted"])
         cap = int(self.app.settings.get("fps_limit", 0))
-        draw_text(surf, fm.current(18, bold=True), "Без лимита" if cap == 0 else f"{cap} FPS",
-                  (970, 369), th["text"], anchor="center")
+        draw_text(surf, fm.current(17, bold=True), "Без лимита" if cap == 0 else f"{cap} FPS",
+                  (993, 318), th["text"], anchor="center")
 
-        draw_round_panel(surf, (32, 416, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Фильтр масштабирования", (54, 432), th["text"])
-        draw_text(surf, fm.current(13), "Пиксельное — чётче; плавное — мягче на больших разрешениях.", (54, 460), th["muted"])
+        draw_round_panel(surf, (32, 352, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Вертикальная синхронизация (VSync)", (54, 360), th["text"])
+        draw_text(surf, fm.current(12), "Синхронизирует кадры с частотой монитора и убирает разрывы картинки.", (54, 383), th["muted"])
+
+        draw_round_panel(surf, (32, 414, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Аппаратный вывод (GPU / SDL2)", (54, 422), th["text"])
+        hw_on = bool(self.app.settings.get("hw_accel", True))
+        if getattr(self.app, "_scaled_active", False):
+            hw_sub = "Активен GPU-рендерер SDL2 (SCALED): масштабирование идёт на видеокарте."
+        elif hw_on:
+            hw_sub = "Включено; на текущем драйвере автоматически используется CPU fallback."
+        else:
+            hw_sub = "Выключено: используется программное масштабирование на CPU."
+        draw_text(surf, fm.current(12), hw_sub, (54, 445), th["muted"])
+
+        draw_round_panel(surf, (32, 476, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Фильтр масштабирования", (54, 484), th["text"])
+        draw_text(surf, fm.current(12), "Пиксельное — чётче; плавное — мягче на больших разрешениях.", (54, 507), th["muted"])
+        vsync_on = bool(self.app.settings.get("vsync", False))
         smooth = bool(self.app.settings.get("smooth_scaling", False))
         for b in self.body_buttons:
-            if b.id == "graphics_smooth_scaling":
+            if b.id == "graphics_vsync":
+                b.text = f"VSync: {'ВКЛ' if vsync_on else 'ВЫКЛ'}"
+                b.style = "primary" if vsync_on else "normal"
+            elif b.id == "graphics_hw_accel":
+                b.text = f"GPU-вывод: {'ВКЛ' if hw_on else 'ВЫКЛ'}"
+                b.style = "primary" if hw_on else "normal"
+            elif b.id == "graphics_smooth_scaling":
                 b.text = f"Сглаживание: {'ВКЛ' if smooth else 'ВЫКЛ'}"
                 b.style = "primary" if smooth else "normal"
             elif b.id == "graphics_show_fps":
@@ -601,14 +649,14 @@ class SettingsScene(BaseScene):
                 b.text = f"Счётчик FPS: {'ВКЛ' if show else 'ВЫКЛ'}"
                 b.style = "primary" if show else "normal"
 
-        draw_round_panel(surf, (32, 506, 1220, 76), fill=th["panel"], border=th["border"], radius=12, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Счётчик производительности", (54, 522), th["text"])
-        draw_text(surf, fm.current(13), "FPS рисуется поверх игры и меню; лимит кадров настраивается выше.", (54, 550), th["muted"])
+        draw_round_panel(surf, (32, 538, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
+        draw_text(surf, fm.current(16, bold=True), "Счётчик производительности", (54, 546), th["text"])
+        draw_text(surf, fm.current(12), "FPS рисуется поверх игры и меню; лимит кадров настраивается выше.", (54, 569), th["muted"])
 
         desktop = self.app._desktop_size(fallback=self.app.screen.get_size())
         note = (f"Без рамки использует размер рабочего стола: {desktop[0]}×{desktop[1]}. "
                 "F11 переключает оконный / fullscreen; кнопки применяются сразу.")
-        draw_text_lines(surf, fm.current(13), note, (44, 607), 1180, color=(200, 224, 255), line_height=19, max_lines=2)
+        draw_text_lines(surf, fm.current(13), note, (44, 604), 1180, color=(200, 224, 255), line_height=18, max_lines=2)
         draw_buttons(surf, self.body_buttons, self.app)
 
     def _draw_theme_tab(self, surf, th, fm) -> None:

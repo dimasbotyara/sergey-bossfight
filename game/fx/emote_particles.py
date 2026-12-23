@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import OrderedDict
 
 import pygame
 
@@ -66,7 +67,8 @@ class EmoteSystem:
         # Кэш преобразованных (масштаб+поворот, premultiplied) базовых поверхностей частиц:
         # раньше каждая частица каждый кадр рождала новые поверхности scale/rotate/copy —
         # на сотнях частиц это заметные спайки кадра. Ключ держит ссылку на базовый спрайт.
-        self._xform_cache: dict[tuple, pygame.Surface] = {}
+        self._xform_cache: OrderedDict[tuple, pygame.Surface] = OrderedDict()
+        self._alpha_cache: OrderedDict[tuple, pygame.Surface] = OrderedDict()
 
     def clear(self) -> None:
         self.particles.clear()
@@ -194,40 +196,60 @@ class EmoteSystem:
         self.particles = keep
 
     def draw(self, surf: pygame.Surface, camera=None, screen_layer: bool | None = None) -> None:
+        sw, sh = surf.get_size()
         for p in self.particles:
             # Разделение слоёв: в бою сначала частицы мира (camera != None, flicker False), потом экранные
             if screen_layer is True and not p.flicker:
                 continue
             if screen_layer is False and p.flicker:
                 continue
+            pos = (p.x, p.y)
+            if camera is not None and not p.flicker:
+                pos = camera.world_to_screen_xy(p.x, p.y)
+            px, py = int(pos[0]), int(pos[1])
             life_ratio = max(0.0, min(1.0, p.life / p.max_life))
             # Быстрое появление и мягкое растворение в конце
             appear = min(1.0, (p.max_life - p.life) / 0.15 + 0.05)
             alpha = int(255 * min(1.0, life_ratio * 2.2) * appear)
+            if alpha <= 0:
+                continue
             sc = p.scale0 + (p.scale1 - p.scale0) * (1.0 - life_ratio)
             # Масштаб/поворот квантуем (0.05 / 1°) и берём из кэша premultiplied-базу:
             sc_q = max(0.05, round(sc * 20) / 20.0)
             ang_q = int(round(p.rot)) if (p.rot and abs(p.rot) > 1.0) else 0
-            _bw = max(6, int(p.surf.get_width() * sc_q)); _bh = max(6, int(p.surf.get_height() * sc_q))
+            _bw = max(6, int(p.surf.get_width() * sc_q))
+            _bh = max(6, int(p.surf.get_height() * sc_q))
+            # Отсекаем частицы за пределами экрана ДО scale/rotate/copy/BLEND_RGBA_MULT:
+            margin = max(_bw, _bh)
+            if px + margin < 0 or px - margin > sw or py + margin < 0 or py - margin > sh:
+                continue
             _key = (p.surf, _bw, _bh, ang_q)
             img = self._xform_cache.get(_key)
             if img is None:
                 base = ensure_srcalpha(p.surf)
-                if ( _bw, _bh) != base.get_size():
+                if (_bw, _bh) != base.get_size():
                     base = pygame.transform.scale(base, (_bw, _bh))
                 if ang_q:
                     base = pygame.transform.rotate(base, float(ang_q))
                 # Premultiplied один раз при создании базы: прозрачные чёрные пиксели не темнят фон,
                 # а интерполяция scale/rotate не даёт чёрной каймы (главный источник «чёрного фона»).
                 img = ensure_srcalpha(base).premul_alpha()
-                if len(self._xform_cache) > 512:
-                    self._xform_cache.clear()
+                while len(self._xform_cache) >= 1024:
+                    self._xform_cache.popitem(last=False)
                 self._xform_cache[_key] = img
+            else:
+                self._xform_cache.move_to_end(_key)
             if alpha < 255:
-                img = img.copy()
-                img.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-            pos = (p.x, p.y)
-            if camera is not None and not p.flicker:
-                pos = camera.world_to_screen_xy(p.x, p.y)
-            r = img.get_rect(center=(int(pos[0]), int(pos[1])))
+                akey = (_key, alpha)
+                aimg = self._alpha_cache.get(akey)
+                if aimg is None:
+                    aimg = img.copy()
+                    aimg.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                    while len(self._alpha_cache) >= 1024:
+                        self._alpha_cache.popitem(last=False)
+                    self._alpha_cache[akey] = aimg
+                else:
+                    self._alpha_cache.move_to_end(akey)
+                img = aimg
+            r = img.get_rect(center=(px, py))
             surf.blit(img, r, special_flags=pygame.BLEND_PREMULTIPLIED)

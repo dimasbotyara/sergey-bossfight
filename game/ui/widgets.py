@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Callable
 
 import pygame
@@ -16,12 +17,25 @@ def current_theme(settings) -> dict:
     return UI_THEMES.get(tid, UI_THEMES["bar"])
 
 
+_FIT_FONT_CACHE: OrderedDict[tuple, int] = OrderedDict()
+
+
 def fit_font(fonts, text: str, base_size: int, max_w: int, bold: bool = False) -> pygame.font.Font:
-    size = int(base_size)
+    fid = fonts.settings.get("font_id", "pixeloid") if getattr(fonts, "settings", None) is not None else "pixeloid"
+    bsize = int(base_size)
+    key = (fid, text, bsize, int(max_w), bool(bold))
+    cached_size = _FIT_FONT_CACHE.get(key)
+    if cached_size is not None:
+        _FIT_FONT_CACHE.move_to_end(key)
+        return fonts.current(cached_size, bold=bold)
+    size = bsize
     f = fonts.current(size, bold=bold)
     while size > 10 and f.size(text)[0] > max_w:
         size -= 1
         f = fonts.current(size, bold=bold)
+    if len(_FIT_FONT_CACHE) >= 2048:
+        _FIT_FONT_CACHE.popitem(last=False)
+    _FIT_FONT_CACHE[key] = size
     return f
 
 

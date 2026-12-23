@@ -223,16 +223,38 @@ class SharpFont(pygame.font.Font):
     def __init__(self, path: str | Path, size: int) -> None:
         super().__init__(str(path), size)
         self._serial = next(_SERIALS)
+        self._size_cache: dict[str, tuple[int, int]] = {}
+
+    def size(self, text: str) -> tuple[int, int]:
+        cached = self._size_cache.get(text)
+        if cached is not None:
+            return cached
+        res = super().size(text)
+        if len(self._size_cache) >= 4096:
+            self._size_cache.clear()
+        self._size_cache[text] = res
+        return res
+
+    @staticmethod
+    def _color_key(color) -> tuple:
+        if isinstance(color, tuple):
+            n = len(color)
+            if n == 3:
+                return (color[0], color[1], color[2], 255)
+            if n == 4:
+                return color
+        return tuple(pygame.Color(color))
 
     def _key(self, text, color, background) -> tuple:
-        return (self._serial, text, tuple(pygame.Color(color)),
-                None if background is None else tuple(pygame.Color(background)))
+        return (self._serial, text, self._color_key(color),
+                None if background is None else self._color_key(background))
 
     def _keep(self, key: tuple, image: pygame.Surface) -> pygame.Surface:
-        """Кладёт строку в кэш и отдаёт копию: вызывающий вправе менять свою поверхность."""
-        return _CACHE.put(key, image, image.get_width() * image.get_height() * 4).copy()
+        """Кладёт строку в кэш и отдаёт готовую поверхность (read-only для внутренних вызовов)."""
+        return _CACHE.put(key, image, image.get_width() * image.get_height() * 4)
 
-    def render(self, text, antialias, color, background=None) -> pygame.Surface:
+    def render_cached(self, text, antialias, color, background=None) -> pygame.Surface:
+        """Быстрый рендер без `.copy()` для внутренних вызовов, которые не меняют поверхность."""
         if not antialias:
             if background is None:
                 return super().render(text, False, color)
@@ -240,7 +262,7 @@ class SharpFont(pygame.font.Font):
         key = self._key(text, color, background)
         cached = _CACHE.get(key)
         if cached is not None:
-            return cached.copy()
+            return cached
         image = super().render(text, True, color)
         if image.get_masks()[3]:
             alpha = pygame.surfarray.pixels_alpha(image)
@@ -252,6 +274,13 @@ class SharpFont(pygame.font.Font):
             flat.blit(image, (0, 0))
             image = flat
         return self._keep(key, image)
+
+    def render(self, text, antialias, color, background=None) -> pygame.Surface:
+        if not antialias:
+            if background is None:
+                return super().render(text, False, color)
+            return super().render(text, False, color, background)
+        return self.render_cached(text, antialias, color, background).copy()
 
 
 class PixelFont(SharpFont):
@@ -360,14 +389,14 @@ class PixelFont(SharpFont):
                 mask[top:bottom, x:x + bitmap.shape[1]] |= bitmap[top - y:bottom - y]
         return _CACHE.put((self._serial, text), mask, mask.nbytes)
 
-    def render(self, text, antialias, color, background=None) -> pygame.Surface:
+    def render_cached(self, text, antialias, color, background=None) -> pygame.Surface:
         key = self._key(text, color, background)
         cached = _CACHE.get(key)
         if cached is not None:
-            return cached.copy()
+            return cached
         mask = self._line_mask(text) if text and self._row_edges is not None and isinstance(text, str) else None
         if mask is None:                # меньше родного кегля или редкий значок
-            return super().render(text, antialias, color, background)
+            return super().render_cached(text, antialias, color, background)
         height, width = mask.shape
         image = pygame.Surface((width, height), pygame.SRCALPHA)
         image.fill((*key[2][:3], 0))
@@ -380,3 +409,6 @@ class PixelFont(SharpFont):
             flat.blit(image, (0, 0))
             image = flat
         return self._keep(key, image)
+
+    def render(self, text, antialias, color, background=None) -> pygame.Surface:
+        return self.render_cached(text, antialias, color, background).copy()
