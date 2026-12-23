@@ -8,7 +8,7 @@
 5. `CursorsScene` — все 220 слотов курсоров из Kenney сразу на одной сетке (38 пустых слотов помечены и подписаны по номерам!).
 6. `SoundsMuseumScene` — 80 мем-звуков из пака (запускаются только из `.ogg` через `SoundBank.play_meme`).
 7. `EvidenceScene` — 5 реальных скринов переписки Telegram (`fat-лох`, `king-of-ai`, `lowkeyatsundere`, `okak`, `wtf`) с точными цитатами.
-8. `CinemaScene` — все 9 видео (8 со звуком + `homelander` строго БЕЗ звука и `vlad_z` с приглушённым звуком и предупреждением).
+8. `CinemaScene` — все видео пака `VIDEO_IDS` (сейчас 26: 24 со звуком + `homelander` строго БЕЗ звука и `vlad_z` с приглушённым звуком и предупреждением; сетка листается страницами по 9).
 
 Во всех музеях (если они открыты из меню, а не поверх паузы боя) играет ТОЛЬКО `Sketchbook` (.ogg).
 """
@@ -1055,15 +1055,18 @@ class EvidenceScene(BaseScene):
         draw_buttons(surf, [self.close_modal_btn], self.app)
 
 
-class CinemaScene(BaseScene):
-    """Видео-кинотеатр на 9 видео из пака (превью первого кадра, название, звуковые бейджи — homelander СТРОГО без звука!)."""
+class CinemaScene(PagedButtonsMixin, BaseScene):
+    """Видео-кинотеатр на все видео пака `VIDEO_IDS` (страницы по 9: превью первого кадра, название,
+    звуковые бейджи — homelander СТРОГО без звука!)."""
 
     name = "cinema"
 
     def __init__(self, app, on_back=None) -> None:
-        super().__init__(app, title="Мем-кинотеатр — 9 видео из пака", on_back=on_back)
-        from game.video_player import VIDEO_IDS, load_video_manifest, VideoStream
+        from game.video_player import VIDEO_IDS
+        super().__init__(app, title=f"Мем-кинотеатр — {len(VIDEO_IDS)} видео из пака", on_back=on_back)
+        from game.video_player import VideoStream, load_video_manifest
         self.video_ids = list(VIDEO_IDS)
+        self._init_pager(max(1, len(self.video_ids)), per_page=9, y=686)
         self.manifest = load_video_manifest()
         self._thumbs: dict[str, pygame.Surface | None] = {}
         for vid in self.video_ids:
@@ -1115,6 +1118,7 @@ class CinemaScene(BaseScene):
                 self.cancel_vlad_modal()
             return
         handle_buttons([self.back_btn], self.app)
+        self._update_pager(inp)
         if inp.mouse_pressed(1):
             mx, my = inp.mouse_pos
             for r, vid in self._card_rects:
@@ -1132,10 +1136,11 @@ class CinemaScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(232, 140, 214), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        _museum_header_texts(surf, self.app, "Мем-кинотеатр: 9 видео из пака", "Музыка меню ставится на паузу", (214, 232, 255), (255, 214, 242))
+        _museum_header_texts(surf, self.app, f"Мем-кинотеатр: {len(self.video_ids)} видео из пака", "Музыка меню ставится на паузу", (214, 232, 255), (255, 214, 242))
 
         self._card_rects = []
-        for i, vid in enumerate(self.video_ids):
+        _start = self.page * self.per_page
+        for i, vid in enumerate(self.video_ids[_start:_start + self.per_page]):
             col, row = i % 3, i // 3
             r = pygame.Rect(22 + col * 412, 82 + row * 198, 402, 188)
             self._card_rects.append((r, vid))
@@ -1181,6 +1186,8 @@ class CinemaScene(BaseScene):
             # Заметка о видео — в свободном правом нижнем прямоугольнике (y+110..y+178), ПРАВЕЕ кнопки «▶ Смотреть»:
             note = VIDEO_NOTES.get(vid, "Из папки видео друзей — классика чата.")
             draw_text_lines(surf, fm.current(11), note, (tx, r.y + 112), tw_max, color=(210, 220, 244), line_height=14, max_lines=4)
+
+        self._draw_pager(surf)
 
         # Модалка «ВНИМАНИЕ: ЗВУК ВЛАДА» для z.mp4 в кинотеатре — поверх сетки, не пропускает клики на карточки:
         if self.vlad_warn_modal:

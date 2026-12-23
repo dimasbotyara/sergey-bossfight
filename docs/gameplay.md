@@ -683,8 +683,8 @@ Since v0.1.1 **hitboxes exactly match the drawn telegraphs**: ground zones hit e
 A TikTok invasion is a battle `VideoOverlay` in `"tiktok"` mode: a vertical “phone” (`324×548`) with a pack clip, over a slightly darkened arena (`veil (12, 8, 24, 155)` in frame), a reactions column on the right and a skip button at the bottom. While it is open, `BattleScene.update` goes into the `tiktok.update` branch and **the battle clock, boss, projectiles and song all stand still** — only the video track on the `CH_VIDEO` channel sounds; after closing `_tiktok_finish()` runs (the song smoothly returns already in battle, Sergey throws the line “Так, видосы посмотрели — продолжаем получать! Сюда иди!”).
 
 **Which videos and where they come from:**
-- The pack holds 9 videos in total (`VIDEO_IDS` — see the museums/`sec-museums` breakdown).
-- Only **8** of them burst into battles — `TIKTOK_VIDEO_IDS` = all **except `vlad_z`** (Vlad's video is reserved for the museum and the Vlad-call button!). Frames are taken from the pack's `.bin` frames via `pygame.image.load(BytesIO(...), "frame.jpg")` — no ffmpeg needed at runtime (see the cinema below).
+- The pack holds 26 videos in total (`VIDEO_IDS`: the 7 classic `.ogv` clips + 17 fresh TikToks `tt1`–`tt17` from `assets/videos/*.mp4` + `homelander` and `vlad_z` — see the museums/`sec-museums` breakdown).
+- Only **24** of them burst into battles — `TIKTOK_VIDEO_IDS` = all **except `vlad_z` and `homelander`** (Vlad's video is reserved for the museum and the Vlad-call button; Homelander is just 2.1 s long — too short for the 10 s watch rule!). Frames are taken from the pack's `.bin` frames via `pygame.image.load(BytesIO(...), "frame.jpg")` — no ffmpeg needed at runtime (see the cinema below).
 
 **When an invasion arrives and the “one per round” limit:**
 - The battle's first timer: `tiktok_timer = rng.uniform(38.0, 52.0)` s (set in `__init__` and again in `_respawn_fight_state` after Re:Zero!).

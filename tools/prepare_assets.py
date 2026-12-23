@@ -19,7 +19,7 @@ imageio-ffmpeg разрешены ТОЛЬКО на этапе подготов�
    - Фоновая тема меню `Sketchbook 2024-08-01_EXTENDED.ogg` уже в формате `.ogg` — игра берёт её напрямую из `assets/mainmenu/`.
 4. Синтезированные эффекты из `game.audio.synth` -> заранее отрисованные `.ogg` файлы в
    `assets/generated/audio/synth/` (чтобы в рантайме звуки грузились за миллисекунды через `Sound` на `Channel`).
-5. Все 9 видео -> покадровые потоки готовых JPEG кадров (`assets/generated/videos/frames/<vid>.bin`,
+5. Все 26 видео -> покадровые потоки готовых JPEG кадров (`assets/generated/videos/frames/<vid>.bin`,
    12 fps, высота ~256 px, размер кадра и смещения/длины каждого кадра записаны в `manifest.json`)
    + аудиодорожки в `.ogg` (`assets/generated/videos/audio/<vid>.ogg`) для видео, у которых звук ЕСТЬ.
    `homelander-laugh.mp4` строго `audio: null` (в рантайме играет без звука). `friend-vlad/z.mp4`
@@ -356,6 +356,24 @@ VIDEO_SPECS = [
     ("17", "assets/videos/17.ogv", True, False),
     ("homelander", "assets/videos/homelander-laugh.mp4", False, False),  # СТРОГО без звука!
     ("vlad_z", "assets/friend-vlad/z.mp4", True, True),                  # Очень громкий!
+    # Тиктоки из `assets/videos/*.mp4` (id tt1..tt17 по сортировке имён файлов):
+    ("tt1", "assets/videos/#AnimeSe #CapCut #fyp #benjaminnetanyahu #israel  [7686901639411764493].mp4", True, False),
+    ("tt2", "assets/videos/#creatorsearchinsights #mermaidgoddesspainting  подправил #fyp #школа... [7711334682582895892].mp4", True, False),
+    ("tt3", "assets/videos/#notsatire  [7701418615291022622].mp4", True, False),
+    ("tt4", "assets/videos/#лунтик #rytp #пуп #рутп #офники👿 #офник #fake #офник  [7697235986886987016].mp4", True, False),
+    ("tt5", "assets/videos/Bobby Theo von 😭🔥‼️ #xbycba #memes #triplet #fyp #foryou  [7598255233155812638].mp4", True, False),
+    ("tt6", "assets/videos/Bro said heath bar #lamesj #podcast  [7679962770338532639].mp4", True, False),
+    ("tt7", "assets/videos/Japan is turning talking Santa into electricity  [7717549572226125070].mp4", True, False),
+    ("tt8", "assets/videos/Lil bro doesn’t know…. #333 #larp #sinister #symbols #larping @𝖿𝗋౿౿ડო... [7690470103007169805].mp4", True, False),
+    ("tt9", "assets/videos/MO HATE NO CRUELTY LOVE EVERYONE  [7695375449039424781].mp4", True, False),
+    ("tt10", "assets/videos/Same shirt btw ｜ SONG： NAVA CAIDO - Slowed by Minx #tompearl #heyselc... [7698390497269746974].mp4", True, False),
+    ("tt11", "assets/videos/nick eh 30 tribute #nickeh30 #gta #gta6 #rockstargames #edit  [7716448020950289694].mp4", True, False),
+    ("tt12", "assets/videos/ts tik tok for da BOİZZZZ ☠️🥶👌 [7719738538987621645].mp4", True, False),
+    ("tt13", "assets/videos/буква z это движуха #движуха #троекратноеура  #путин  [7710574702653181197].mp4", True, False),
+    ("tt14", "assets/videos/было потненько #мопс #Roblox #семья #мем #УкрадиЯйцо #fyp #динозавры ... [7694317623886105887].mp4", True, False),
+    ("tt15", "assets/videos/какой милашка💕💕#Путин #путин #Россия #цундере #милашка #мили #эдитор ... [7700595508871531790].mp4", True, False),
+    ("tt16", "assets/videos/песня тамам для фанатов человечности #человечность  #мем [7686044157068021006].mp4", True, False),
+    ("tt17", "assets/videos/это ровно #марат #словопацана #настоящий #балди #эдит #красавамарат #... [7688069218952072455].mp4", True, False),
 ]
 
 FPS = 12.0

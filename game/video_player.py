@@ -28,14 +28,20 @@ from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format
 from game.ui.widgets import fit_font
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
-# Все 9 видео в порядке их показа в музее видео:
+# Все 26 видео (9 классических + 17 свежих тиктоков tt1..tt17 из assets/videos/*.mp4)
+# в порядке их показа в музее видео (новые тиктоки — между «17» и homelander):
 TIKTOK_REACTIONS = ("eyes-hearts", "laughing", "drunk", "yay")
 TIKTOK_SKIP_AFTER = 10.0
 # Скрытая механика: каждая реакция на видео срезает 0.5 с обязательного просмотра.
 # В игре это НИГДЕ не объясняется — игрок лишь видит всплывающий «-0.5с» в момент клика:
 TIKTOK_REACTION_SKIP_BONUS = 0.5
 
-VIDEO_IDS: tuple[str, ...] = ("5", "9", "10", "14", "15", "16", "17", "homelander", "vlad_z")
+VIDEO_IDS: tuple[str, ...] = (
+    "5", "9", "10", "14", "15", "16", "17",
+    "tt1", "tt2", "tt3", "tt4", "tt5", "tt6", "tt7", "tt8", "tt9",
+    "tt10", "tt11", "tt12", "tt13", "tt14", "tt15", "tt16", "tt17",
+    "homelander", "vlad_z",
+)
 # ТикТок-вторжения в бою: `vlad_z` остаётся только в кинотеатре, а `homelander`
 # (2.1 с) слишком короткий для обязательного просмотра 10 с — он тоже только в кинотеатре.
 TIKTOK_VIDEO_IDS: tuple[str, ...] = tuple(vid for vid in VIDEO_IDS if vid not in ("vlad_z", "homelander"))
@@ -48,6 +54,23 @@ VIDEO_TITLES: dict[str, str] = {
     "15": "Вставка №15 — когда Сергей пишет «окакъ»",
     "16": "Вставка №16 — эмоции зашкаливают",
     "17": "Вставка №17 — классика вечерних чатов",
+    "tt1": '#AnimeSe #CapCut #fyp #benjaminnetanyahu #israel',
+    "tt2": '#creatorsearchinsights #mermaidgoddesspainting подправил #fyp…',
+    "tt3": '#notsatire',
+    "tt4": '#лунтик #rytp #пуп #рутп #офники👿 #офник #fake #офник',
+    "tt5": 'Bobby Theo von 😭🔥‼️ #xbycba #memes #triplet #fyp #foryou',
+    "tt6": 'Bro said heath bar #lamesj #podcast',
+    "tt7": 'Japan is turning talking Santa into electricity',
+    "tt8": 'Lil bro doesn’t know…. #333 #larp #sinister #symbols #larping…',
+    "tt9": 'MO HATE NO CRUELTY LOVE EVERYONE',
+    "tt10": 'Same shirt btw ｜ SONG： NAVA CAIDO - Slowed by Minx #tompearl…',
+    "tt11": 'nick eh 30 tribute #nickeh30 #gta #gta6 #rockstargames #edit',
+    "tt12": 'ts tik tok for da BOİZZZZ ☠️🥶👌',
+    "tt13": 'буква z это движуха #движуха #троекратноеура #путин',
+    "tt14": 'было потненько #мопс #Roblox #семья #мем #УкрадиЯйцо #fyp…',
+    "tt15": 'какой милашка💕💕#Путин #путин #Россия #цундере #милашка #мили…',
+    "tt16": 'песня тамам для фанатов человечности #человечность #мем',
+    "tt17": 'это ровно #марат #словопацана #настоящий #балди #эдит…',
     "homelander": "Смех Хоумлендера — БЕЗ ЗВУКА (строго)",
     "vlad_z": "Влад прислал видос z.mp4",
 }
