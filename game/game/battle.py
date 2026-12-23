@@ -4536,9 +4536,9 @@ class BattleScene:
         variants = None
         try:
             import numpy as np
-            base = pygame.image.load(str(asset("rpgiab_icon_pack_v1.3", "32x32", "music.png")))
-            if base.get_bitsize() < 32 or not (base.get_flags() & pygame.SRCALPHA):
-                base = base.convert_alpha()
+            # Как загрузка спрайтов игры (_safe_load в sprite_lib): convert_alpha() пинит
+            # настоящий альфа-формат независимо от дисплея.
+            base = pygame.image.load(str(asset("rpgiab_icon_pack_v1.3", "32x32", "music.png"))).convert_alpha()
             rgb_yx = np.transpose(pygame.surfarray.array3d(base).astype("float32"), (1, 0, 2))
             alpha_yx = np.transpose(pygame.surfarray.array_alpha(base).copy(), (1, 0))
             lum = (rgb_yx[:, :, 0] * 0.299 + rgb_yx[:, :, 1] * 0.587 + rgb_yx[:, :, 2] * 0.114) / 255.0
@@ -4556,8 +4556,8 @@ class BattleScene:
 
     def _note_surface(self, color, angle_deg: float, scale: float, alpha255: int) -> pygame.Surface | None:
         """Готовая поверхность ноты: ближайший угол-вариант + масштаб + затухание.
-        Собирается на явной SRCALPHA-поверхности surfarray-записями — без transform-вызовов
-        pygame, поэтому альфа не теряется ни на SDL 2.28, ни на 2.32."""
+        Собирается через make_surface+convert_alpha (пинит настоящий ARGB-канал, как у всех
+        спрайтов игры) + запись альфы surfarray — без transform-вызовов pygame."""
         import numpy as np
         variants = self._note_variant_arrays(color)
         if variants is None:
@@ -4565,10 +4565,11 @@ class BattleScene:
         arr = min(variants, key=lambda p: abs(p[0] - angle_deg))[1]
         if abs(scale - 1.0) > 0.02:
             arr = self._resize_rgba_nearest(arr, scale)
-        surf = pygame.Surface((arr.shape[1], arr.shape[0]), pygame.SRCALPHA)
-        rgb_view = pygame.surfarray.pixels3d(surf)
-        rgb_view[:, :, :] = np.transpose(arr[:, :, :3], (1, 0, 2))
-        del rgb_view
+        # НЕ Surface(SRCALPHA): на XRGB-дисплеях (Linux) у неё есть флаг, но НЕТ канала
+        # альфы в масках формата — записи сурфarray-альфы уходят в неиспользуемый байт,
+        # и blit рисует чёрные квадраты (спрайты игры так не страдают: они на convert_alpha).
+        surf = pygame.surfarray.make_surface(
+            np.ascontiguousarray(np.transpose(arr[:, :, :3], (1, 0, 2)))).convert_alpha()
         alpha_view = pygame.surfarray.pixels_alpha(surf)
         alpha_view[:, :] = np.transpose(arr[:, :, 3], (1, 0))
         del alpha_view
