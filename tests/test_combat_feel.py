@@ -275,6 +275,7 @@ def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
     # теряет SRCALPHA → чёрные квадраты): проверяем готовую поверхность как видит её blit.
     icon = b._note_surface((255, 80, 130), 20, 1.1, 220)
     assert icon is not None and icon.get_flags() & pygame.SRCALPHA, "нота обязана быть SRCALPHA (иначе чёрный фон)"
+    assert icon.get_masks()[3] != 0, "у ноты обязан быть НАСТОЯЩИЙ канал альфы в масках формата (Surface(SRCALPHA) на XRGB его не даёт)"
     assert icon.get_at((0, 0))[3] == 0, "угол повёрнутой ноты прозрачный, а не чёрный квадрат"
     import numpy as _np
     assert int(_np.max(pygame.surfarray.array_alpha(icon))) == 255, "тело ноты непрозрачное"
