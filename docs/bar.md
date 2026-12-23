@@ -47,7 +47,7 @@ How the scales move over time:
 
 **Blackout (`s <= 0`) — drink first, fall after.** There is no instant death at zero sobriety anymore:
 
-1. **Inside the bar the player finishes the drink**: the `glass → gap → video → wait → result` animation plays to the end, the sobriety bar eases to its new value. No death inside the open roulette window at all.
+1. **Inside the bar the player finishes the drink**: the `glass → famsul_pause → famsul1 → famsul2 → gap → video → wait → result` animation plays to the end (after your glass, Famsul takes the two remaining ones one by one — `0.4` s pause, then `0.5` s per glass, left to right), the sobriety bar eases to its new value. No death inside the open roulette window at all.
 2. **Phase `break`** (only when sobriety hit 0): the sobriety bar literally shatters into 9 pieces (`shatter` sound), the panel exits, the window closes. No next round starts at zero sobriety.
 3. **In the fight — the last 10 seconds** (`BLACKOUT_GRACE` in `sobriety.py`, ticked by `_tick_blackout` from `_update_player`): "ДО ОТКЛЮЧКИ N" burns under the boss bar, movement is slowed by 70% (`BLACKOUT_SLOW_MULT = 0.3`). The bar cannot be opened during these seconds (`start_roulette` returns `None`) — you cannot sober up with the next glass.
 4. **Killed the boss within the 10 seconds — the death is cancelled** (victory is also checked inside the blackout tick itself). Otherwise `_death_cause = "blackout"`, `player_hp = 0`, `_enter_death()`.
@@ -120,6 +120,7 @@ While the window is open, `world_paused()` is true (`roulette is not None`), and
 **Window animation (exact times from `roulette_overlay.py`):**
 - entrance from above with a bounce — **`ENTER_DURATION = 0.65` s**, and for the first `0.65` s input is fully blocked (clicks and keys do not work yet!);
 - after Lock In the result is shown for **`RESULT_DURATION = 2.0` s**;
+- your glass animates first (`glass`, `0.6` s), then **Famsul takes the two remaining glasses one by one**: **`FAMSUL_TAKE_DELAY = 0.4` s** pause, then **`FAMSUL_TAKE_DURATION = 0.5` s** per glass (`famsul1`, `famsul2`, left to right; each taken glass lifts, drifts left toward Famsul and leaves the counter) — so the player sees that she drank the other two instead of two dead glasses standing until the result panel;
 - in the last **`EXIT_DURATION = 0.35` s** of the result the panel exits upward with acceleration (`p*p`) — that is why on a closing-moment frame the window has already partly flown upward.
 - The choice-round timer is **`DEFAULT_ROUND_SECONDS = 28.0` s** (`Таймер: 28с` on frame `13` — no space before the “с”!); it reddens at `<= 10` s. On timeout `round.update` calls `lock_in(self.selected)` — **with the slot passed**, so `lock_reason` comes out **`"lock_in"`**, not `"auto"` (the `"auto"` value happens only on a bare `lock_in()` call with no argument! Older descriptions wrote this wrongly — fixed per code: `lock_reason = "lock_in" if slot is not None else "auto"`).
 

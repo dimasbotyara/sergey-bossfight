@@ -18,6 +18,10 @@
   сгорает при смерти в бою.
 - Анимация питья после выбора (фазы `phase`):
     `glass` (0.6 с: рюмка взлетает, сужается, вытягивается и пропадает)
+    -> `famsul_pause` (0.4 с) -> `famsul1` -> `famsul2` (по 0.5 с каждая:
+    Фам Суль по очереди берёт две оставшиеся рюмки слева направо — чтобы
+    игрок не путался, что те две рюмки тоже «выпила» она, а не стоят мёртвыми
+    на стойке до панели результатов)
     -> `gap` (0.4 с) -> `video` (анимация
     `drink-cheers-and-drink-but-kinda-faster` на весь экран с прозрачным фоном,
     рука игрока справа внизу; без чёрного/белого прямоугольника под ней)
@@ -83,6 +87,8 @@ class RouletteOverlay:
     # --- Фазы анимации питья (см. шапку модуля) ---
     GLASS_ANIM_DURATION = 0.6     # взлёт + сужение/вытягивание + исчезновение рюмки
     GLASS_TO_VIDEO_DELAY = 0.4    # пауза после анимации рюмки, до видео
+    FAMSUL_TAKE_DELAY = 0.4       # пауза после рюмки игрока: Фам Суль берёт первую оставшуюся
+    FAMSUL_TAKE_DURATION = 0.5    # анимация взятия одной рюмки Фам Суль (вторая — ещё через 0.5 с)
     VIDEO_FALLBACK_DURATION = 2.2  # длительность webm-анимации, если кадр не загрузился
     AFTER_VIDEO_DELAY = 0.5       # пауза после видео, до панели результатов
     RESULT_BAR_ANIM_DURATION = 1.2  # плавная анимация бара трезвости внутри панели
@@ -149,9 +155,10 @@ class RouletteOverlay:
         self._hovered_sin: dict | None = None
         self._hovered_trick: dict | None = None
         # Состояние анимации питья:
-        self.phase = "idle"  # idle | glass | gap | video | wait | result | break | result_exit | done
+        self.phase = "idle"  # idle | glass | famsul_pause | famsul1 | famsul2 | gap | video | wait | result | break | result_exit | done
         self.phase_t = 0.0
         self._chosen_slot: int | None = None
+        self._famsul_order: list[int] = []   # оставшиеся рюмки в порядке взятия Фам Суль (слева направо)
         self._sobriety_before: float | None = None
         self._sobriety_after: float | None = None
         self._display_sobriety = max(0.0, min(100.0, 100.0 - self.round.player_drunk))
@@ -253,7 +260,8 @@ class RouletteOverlay:
 
     def total_locked_duration(self) -> float:
         """Сколько секунд от выбора рюмки до возврата к геймплею (все фазы подряд)."""
-        total = (self.GLASS_ANIM_DURATION + self.GLASS_TO_VIDEO_DELAY + self._video_duration()
+        total = (self.GLASS_ANIM_DURATION + self.FAMSUL_TAKE_DELAY + 2 * self.FAMSUL_TAKE_DURATION
+                 + self.GLASS_TO_VIDEO_DELAY + self._video_duration()
                  + self.AFTER_VIDEO_DELAY + self.RESULT_HOLD_DURATION
                  + self.RESULT_EXIT_DURATION + self.DONE_DELAY)
         if self.round.player_drunk >= 100.0:
@@ -275,6 +283,18 @@ class RouletteOverlay:
         alpha = int(round(255 * (1.0 - _smoothstep((p - 0.8) / 0.2))))
         return lift, scale_x, scale_y, max(0, min(255, alpha))
 
+    @staticmethod
+    def _famsul_glass_transform(progress: float) -> tuple[float, float, float, float, int]:
+        """(подъём px, сдвиг влево px, масштаб X, масштаб Y, альфа) для фазы `famsul1`/`famsul2`.
+
+        Рюмка взлетает и сужается как рюмка игрока, но дополнительно уезжает влево
+        в сторону мини-Фам Суль на левой панели и тает в самом конце полёта.
+        """
+        p = _clamp01(progress)
+        lift, scale_x, scale_y, alpha = RouletteOverlay._glass_anim_transform(p)
+        drift_x = -120.0 * _smoothstep(p)
+        return lift, drift_x, scale_x, scale_y, alpha
+
     def _begin_lock_animation(self) -> None:
         """Стартует цепочку анимаций питья после Lock In (логика уже применена)."""
         if self.phase != "idle" or not self.round.locked:
@@ -294,6 +314,8 @@ class RouletteOverlay:
         if self._famsul_before > self._famsul_after:
             self._famsul_before = self._famsul_after
         self._display_famsul = float(self._famsul_before)
+        # Фам Суль заберёт оставшиеся рюмки по очереди слева направо:
+        self._famsul_order = [k for k in range(len(self.round.glasses)) if k != self._chosen_slot]
         self.phase = "glass"
         self.phase_t = 0.0
         self._trick_armed = False
@@ -303,6 +325,13 @@ class RouletteOverlay:
     def _set_phase(self, phase: str) -> None:
         self.phase = phase
         self.phase_t = 0.0
+        if phase == "famsul_pause":
+            self.info_msg = "Твоя рюмка ушла! Теперь Фам Суль по очереди берёт две оставшиеся."
+        elif phase in ("famsul1", "famsul2"):
+            _k = 0 if phase == "famsul1" else 1
+            if _k < len(self._famsul_order):
+                self.info_msg = f"Фам Суль берёт рюмку №{self._famsul_order[_k] + 1}..."
+            self.app.sounds.play_synth("potion", volume=0.6)
         if phase == "video":
             self._video_t = 0.0
             if self._drink_video is None:
@@ -332,6 +361,9 @@ class RouletteOverlay:
     def _phase_duration(self, phase: str) -> float:
         return {
             "glass": self.GLASS_ANIM_DURATION,
+            "famsul_pause": self.FAMSUL_TAKE_DELAY,
+            "famsul1": self.FAMSUL_TAKE_DURATION,
+            "famsul2": self.FAMSUL_TAKE_DURATION,
             "gap": self.GLASS_TO_VIDEO_DELAY,
             "video": self._video_duration(),
             "wait": self.AFTER_VIDEO_DELAY,
@@ -372,6 +404,12 @@ class RouletteOverlay:
                 break
             remaining -= left_in_phase
             if self.phase == "glass":
+                self._set_phase("famsul_pause")
+            elif self.phase == "famsul_pause":
+                self._set_phase("famsul1")
+            elif self.phase == "famsul1":
+                self._set_phase("famsul2")
+            elif self.phase == "famsul2":
                 self._set_phase("gap")
             elif self.phase == "gap":
                 self._set_phase("video")
@@ -430,6 +468,7 @@ class RouletteOverlay:
         self.phase = "idle"
         self.phase_t = 0.0
         self._chosen_slot = None
+        self._famsul_order = []
         self._sobriety_before = None
         self._sobriety_after = None
         self._display_sobriety = max(0.0, min(100.0, 100.0 - self.round.player_drunk))
@@ -760,9 +799,13 @@ class RouletteOverlay:
             tongue(fx, top_y + 52, 30.0 * flick + 6.0, 13.0, 3.0 * math.sin(t * 9.0 + side))
 
     def _draw_glass(self, surf: pygame.Surface, g: dict, cx: int, base_y: int, selected: bool, hovered: bool = False,
-                    lift: float = 0.0, scale_x: float = 1.0, scale_y: float = 1.0, alpha: int = 255) -> None:
-        """Рисует ОДИН И ТОТ ЖЕ спрайт рюмки для любого напитка (drink.png, с альфой)."""
+                    lift: float = 0.0, drift_x: float = 0.0, scale_x: float = 1.0, scale_y: float = 1.0, alpha: int = 255) -> None:
+        """Рисует ОДИН И ТОТ ЖЕ спрайт рюмки для любого напитка (drink.png, с альфой).
+
+        `drift_x` сдвигает саму рюмку (и ауру/пламя) влево-вправо — тень на столе
+        при этом остаётся на месте слота."""
         sprite = self._drink_sprite()
+        eff_cx = int(round(cx + drift_x))
         draw_base = int(round(base_y - lift))
         w = max(8, int(round(sprite.get_width() * scale_x)))
         h = max(8, int(round(sprite.get_height() * scale_y)))
@@ -780,7 +823,7 @@ class RouletteOverlay:
             halo = get_glow_surface(78, (255, 110, 199))
             hal = halo.copy()
             hal.set_alpha(max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
-            surf.blit(hal, hal.get_rect(center=(cx, draw_base - h // 2)))
+            surf.blit(hal, hal.get_rect(center=(eff_cx, draw_base - h // 2)))
 
         if (w, h) == sprite.get_size() and use_alpha == 255:
             img = sprite
@@ -789,10 +832,10 @@ class RouletteOverlay:
             img = ensure_srcalpha(img)
             if use_alpha < 255:
                 img.set_alpha(max(0, min(255, use_alpha)))
-        surf.blit(img, (cx - w // 2, draw_base - h))
+        surf.blit(img, (eff_cx - w // 2, draw_base - h))
 
         if checked:
-            self._draw_check_flames(surf, cx, draw_base - h, w)
+            self._draw_check_flames(surf, eff_cx, draw_base - h, w)
 
     # ------------------------------------------------------------------
     def _visual_offset(self, height: int) -> int:
@@ -1207,8 +1250,28 @@ class RouletteOverlay:
 
             hov_g = (self._hovered_glass == i)
             tag_col = (255, 230, 120) if sel else ((255, 200, 240) if hov_g else (220, 205, 235))
+            # Рюмки Фам Суль: какая по счёту она берёт, уже ли ушла и какая — следующая:
+            fam_idx = self._famsul_order.index(i) if i in self._famsul_order else -1
+            fam_anim = ("famsul1" if fam_idx == 0 else "famsul2") if fam_idx >= 0 else None
+            _after_famsul = ("famsul2", "gap", "video", "wait", "result", "break", "result_exit", "done")
+            fam_taken = bool(fam_idx >= 0 and ((fam_idx == 0 and self.phase in _after_famsul)
+                                               or (fam_idx == 1 and self.phase in _after_famsul[1:])))
+            fam_gone = bool(self.round.locked and fam_taken)
+            fam_next = bool((fam_idx == 0 and self.phase == "famsul_pause")
+                            or (fam_idx == 1 and self.phase == "famsul1"))
             if self.round.locked and i == chosen:
                 tag = "Рюмка №{} — ТВОЯ РЮМКА".format(i + 1)
+            elif self.round.locked and fam_idx >= 0:
+                if self.phase == fam_anim:
+                    tag = f"Рюмка №{i + 1} — Фам Суль берёт!"
+                    tag_col = (255, 170, 230)
+                elif fam_taken:
+                    tag = f"Рюмка №{i + 1} — уже у Фам Суль"
+                    tag_col = (255, 170, 230)
+                elif fam_next:
+                    tag = f"Рюмка №{i + 1} — Фам Суль: следующая"
+                else:
+                    tag = f"Рюмка №{i + 1} — Фам Суль"
             elif sel and not self.round.locked:
                 tag = f"Рюмка №{i + 1} — ВЫБРАНА!"
             elif hov_g:
@@ -1217,8 +1280,6 @@ class RouletteOverlay:
                 tag = f"Рюмка №{i + 1}  · клик — проверить!"
             else:
                 tag = f"Рюмка №{i + 1}  (клик — пить)"
-            draw_text(surf, self.app.fonts.current(15, bold=True), tag, (cx, slot_box.y + 7), tag_col, anchor="center")
-
             # Hover-«приподнимание» бокала под курсором на 10px; выбранная взлетает в фазе `glass`:
             base_y = plank_y + 34 - (10 if hov_g else 0)
             if self.round.locked and i == chosen:
@@ -1228,18 +1289,33 @@ class RouletteOverlay:
                         self._draw_glass(surf, g, cx, base_y, sel, hovered=False, lift=lift, scale_x=sx, scale_y=sy, alpha=alpha)
                 elif self.phase == "idle":
                     self._draw_glass(surf, g, cx, base_y, sel, hovered=False)
-                # В фазах gap/video/wait/result/result_exit/done рюмка уже «взята» — её нет.
+                # После фазы `glass` рюмка уже «выпита» — её нет на стойке.
+            elif self.round.locked and fam_idx >= 0:
+                if self.phase == fam_anim:
+                    # Фам Суль берёт именно эту рюмку: взлетает и уезжает влево к ней.
+                    lift, drift_x, sx, sy, alpha = self._famsul_glass_transform(self.phase_t / self.FAMSUL_TAKE_DURATION)
+                    if alpha > 0:
+                        self._draw_glass(surf, g, cx, base_y, True, hovered=False, lift=lift, drift_x=drift_x, scale_x=sx, scale_y=sy, alpha=alpha)
+                elif self.phase in ("glass", "famsul_pause", "idle") or (fam_idx == 1 and self.phase == "famsul1"):
+                    # Ещё стоит на стойке; «следующую» подсвечиваем розовой аурой.
+                    self._draw_glass(surf, g, cx, base_y, sel, hovered=fam_next)
+                # Иначе Фам Суль её уже забрала — рюмки на стойке больше нет.
             else:
                 self._draw_glass(surf, g, cx, base_y, sel, hovered=hov_g)
 
+            # Тег слота — ПОСЛЕ рюмки, иначе взлетающая рюмка перекрывает свою подпись;
+            # fit_font: длинные теги Фам Суль уже соседних слотов не налезают на них.
+            draw_text(surf, fit_font(self.app.fonts, tag, 15, self._card_w - 14, bold=True), tag,
+                      (cx, slot_box.y + 7), tag_col, anchor="center")
+
             # Над проверенной рюмкой — розовая плашка с крепостью (само пламя рисует _draw_glass):
-            if g.get("checked"):
+            if g.get("checked") and not fam_gone:
                 pill = pygame.Rect(cx - 72, slot_box.y + 30, 144, 30)
                 draw_round_panel(surf, pill, fill=(92, 24, 78), border=(255, 120, 210), radius=9, width=2, shadow=True)
                 draw_text(surf, self.app.fonts.current(17, bold=True), f"{g['abv']} ABV", (cx, pill.y + 5), (255, 245, 255), anchor="center")
-            elif i in self.round.revealed_abv:
+            elif i in self.round.revealed_abv and not fam_gone:
                 draw_text(surf, self.app.fonts.current(14, bold=True), f"ГОРДЫНЯ: ABV = {g['abv']}", (cx, slot_box.y + 32), (120, 255, 150), anchor="center", outline=2)
-            if i in self.round.marked_danger:
+            if i in self.round.marked_danger and not fam_gone:
                 draw_text(surf, self.app.fonts.current(12, bold=True), "ЗАВИСТЬ: ЗДЕСЬ САМАЯ КРЕПКАЯ!", (cx, slot_box.bottom - 26), (255, 140, 140), anchor="center", outline=2)
 
         # Сообщение в msg_r (или всплывающая подсказка при наведении на карту/трюк — ниже):
