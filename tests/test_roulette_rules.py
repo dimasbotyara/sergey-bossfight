@@ -104,6 +104,7 @@ def test_overflow_40_of_40_deals_240_damage_and_stun_to_sergey_only_and_zero_to_
     # БОСС Сергей получил ровно 240 урона (плюс возможного штрафа? Нет, `if not overflow` в RouletteRound — только 240!):
     assert b.boss_hp == pytest.approx(boss_hp_before - 240.0, abs=0.01), f"Сергей должен получить ровно 240 урона! {b.boss_hp} vs {boss_hp_before}"
     assert b.boss_stun >= 5.0, f"Сергей должен быть оглушён на несколько секунд! stun={b.boss_stun}"
+    assert b._stun_source == "алкоголь", "HUD должен подписать стан как «оглушён (алкоголь)»"
     # ИГРОК получил 0 урона!
     assert b.player_hp == hp_before, f"при переполнении Фам Суль игрок получил урон! {b.player_hp} != {hp_before}"
     assert b.companion_hp == b.companion_max_hp
@@ -217,7 +218,8 @@ def test_only_pride_and_envy_sins_remain_and_each_can_be_used_once():
     # Оставшиеся работают по одному разу:
     res1 = r.use_sin("pride")
     assert res1["ok"] is True
-    assert 0 in r.revealed_abv, "Гордыня должна раскрывать истинный ABV выбранной рюмки!"
+    assert 1 in r.revealed_abv, "Гордыня должна раскрывать истинный ABV центральной рюмки!"
+    assert 0 not in r.revealed_abv, "выбранная рюмка Гордыней больше не раскрывается"
     res2 = r.use_sin("pride")
     assert res2["ok"] is False, "одну и ту же карту греха нельзя сыграть дважды за визит!"
     res3 = r.use_sin("envy")

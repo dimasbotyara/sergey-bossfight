@@ -87,8 +87,8 @@ SIN_CARDS: list[dict] = [
         "orig": "Pride",
         "color": (236, 196, 82),
         "emote": "rizz",
-        "desc": "Раскрывает истинный ABV выбранной рюмки.",
-        "short": "Показать настоящий ABV выбранной рюмки",
+        "desc": "Раскрывает истинный ABV центральной рюмки.",
+        "short": "Показать настоящий ABV центральной рюмки",
     },
     {
         "id": "envy",
@@ -410,9 +410,11 @@ class RouletteRound:
         msg = ""
 
         if sin_id == "pride":
-            self.glasses[self.selected]["revealed"] = True
-            abv_now = self.glasses[self.selected]["abv"]
-            msg = f"Гордыня: настоящая крепость выбранной рюмки — {abv_now} ABV!"
+            # Гордыня раскрывает ЦЕНТРАЛЬНУЮ рюмку стойки (не выбранную игроком):
+            center = len(self.glasses) // 2
+            self.glasses[center]["revealed"] = True
+            abv_now = self.glasses[center]["abv"]
+            msg = f"Гордыня: настоящая крепость центральной рюмки — {abv_now} ABV!"
 
         elif sin_id == "envy":
             self.envy_revealed = True
