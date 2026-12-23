@@ -4490,39 +4490,89 @@ class BattleScene:
         if active:
             draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
 
-    _note_icon_cache: dict = {}
+    _note_variant_cache: dict = {}
 
-    def _music_note_tinted(self, color) -> pygame.Surface | None:
-        """Крашеная копия иконки ноты из rpgiab-пакa (`32x32/music.png` — серая):
-        яркость исходника умножается на цвет палитры дропа (тёмная обводка сохраняется).
-        Кэш по цвету; при любой проблеме загрузки — None (вызывающий нарисует глиф «♪»)."""
+    @staticmethod
+    def _warp_rotate_rgba(rgba_yx, angle_deg: float):
+        """Поворот RGBA-массива [y][x] обратным отображением (nearest, без расширения углов).
+        Свой поворот вместо pygame.transform.rotozoom: на SDL 2.32 результат rotozoom теряет
+        флаг SRCALPHA, и blit рисует чёрные квадраты вместо прозрачности вокруг нот."""
+        import numpy as np
+        h, w = rgba_yx.shape[:2]
+        th = math.radians(angle_deg)
+        cos_r, sin_r = math.cos(th), math.sin(th)
+        nw = int(math.ceil(w * abs(cos_r) + h * abs(sin_r)))
+        nh = int(math.ceil(w * abs(sin_r) + h * abs(cos_r)))
+        xs, ys = np.meshgrid(np.arange(nw), np.arange(nh))
+        dx = xs - (nw - 1) / 2.0
+        dy = ys - (nh - 1) / 2.0
+        sx = cos_r * dx + sin_r * dy + (w - 1) / 2.0
+        sy = -sin_r * dx + cos_r * dy + (h - 1) / 2.0
+        ix = np.round(sx).astype(int)
+        iy = np.round(sy).astype(int)
+        valid = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+        out = np.zeros((nh, nw, rgba_yx.shape[2]), dtype=np.uint8)
+        out[valid] = rgba_yx[iy[valid], ix[valid]]
+        return out
+
+    @staticmethod
+    def _resize_rgba_nearest(rgba_yx, scale: float):
+        """Nearest-ресайз RGBA [y][x] — свой, без pygame.transform (см. _warp_rotate_rgba)."""
+        import numpy as np
+        h, w = rgba_yx.shape[:2]
+        nw = max(1, int(round(w * scale)))
+        nh = max(1, int(round(h * scale)))
+        ix = np.clip((np.arange(nw) / scale).astype(int), 0, w - 1)
+        iy = np.clip((np.arange(nh) / scale).astype(int), 0, h - 1)
+        return rgba_yx[np.ix_(iy, ix)]
+
+    def _note_variant_arrays(self, color) -> list | None:
+        """Варианты крашеной ноты из rpgiab-пакa (`32x32/music.png` — серая, красится по яркости)
+        под углами -45..45°: [(angle, RGBA [y][x]), ...]; None при недоступном паке. Кэш по цвету."""
         key = tuple(color)
-        cache = type(self)._note_icon_cache
+        cache = type(self)._note_variant_cache
         if key in cache:
             return cache[key]
-        surf = None
+        variants = None
         try:
             import numpy as np
-            base = pygame.image.load(str(asset("rpgiab_icon_pack_v1.3", "32x32", "music.png"))).convert_alpha()
-            rgb = pygame.surfarray.array3d(base).astype("float32")          # индексы [x][y]
-            alpha = pygame.surfarray.array_alpha(base).copy()
-            lum = (rgb[:, :, 0] * 0.299 + rgb[:, :, 1] * 0.587 + rgb[:, :, 2] * 0.114) / 255.0
+            base = pygame.image.load(str(asset("rpgiab_icon_pack_v1.3", "32x32", "music.png")))
+            if base.get_bitsize() < 32 or not (base.get_flags() & pygame.SRCALPHA):
+                base = base.convert_alpha()
+            rgb_yx = np.transpose(pygame.surfarray.array3d(base).astype("float32"), (1, 0, 2))
+            alpha_yx = np.transpose(pygame.surfarray.array_alpha(base).copy(), (1, 0))
+            lum = (rgb_yx[:, :, 0] * 0.299 + rgb_yx[:, :, 1] * 0.587 + rgb_yx[:, :, 2] * 0.114) / 255.0
             factor = np.clip(lum * 2.4, 0.0, 1.0)
-            out = np.empty_like(rgb)
+            rgba = np.empty((*alpha_yx.shape, 4), dtype=np.uint8)
             for ch in range(3):
-                out[:, :, ch] = float(color[ch]) * factor
-            # Явно SRCALPHA-поверхность + surfarray-записи: convert_alpha() зависит от
-            # формата дисплея и на части машин теряет альфу (чёрные квадраты вокруг нот!).
-            surf = pygame.Surface(base.get_size(), pygame.SRCALPHA)
-            rgb_view = pygame.surfarray.pixels3d(surf)
-            rgb_view[:, :, :] = np.clip(out, 0, 255).astype("uint8")
-            del rgb_view
-            alpha_view = pygame.surfarray.pixels_alpha(surf)
-            alpha_view[:, :] = alpha
-            del alpha_view
+                rgba[:, :, ch] = np.clip(float(color[ch]) * factor, 0, 255).astype("uint8")
+            rgba[:, :, 3] = alpha_yx
+            variants = [(ang, self._warp_rotate_rgba(rgba, float(ang)))
+                        for ang in (-45, -30, -15, 0, 15, 30, 45)]
         except Exception:
-            surf = None
-        cache[key] = surf
+            variants = None
+        cache[key] = variants
+        return variants
+
+    def _note_surface(self, color, angle_deg: float, scale: float, alpha255: int) -> pygame.Surface | None:
+        """Готовая поверхность ноты: ближайший угол-вариант + масштаб + затухание.
+        Собирается на явной SRCALPHA-поверхности surfarray-записями — без transform-вызовов
+        pygame, поэтому альфа не теряется ни на SDL 2.28, ни на 2.32."""
+        import numpy as np
+        variants = self._note_variant_arrays(color)
+        if variants is None:
+            return None
+        arr = min(variants, key=lambda p: abs(p[0] - angle_deg))[1]
+        if abs(scale - 1.0) > 0.02:
+            arr = self._resize_rgba_nearest(arr, scale)
+        surf = pygame.Surface((arr.shape[1], arr.shape[0]), pygame.SRCALPHA)
+        rgb_view = pygame.surfarray.pixels3d(surf)
+        rgb_view[:, :, :] = np.transpose(arr[:, :, :3], (1, 0, 2))
+        del rgb_view
+        alpha_view = pygame.surfarray.pixels_alpha(surf)
+        alpha_view[:, :] = np.transpose(arr[:, :, 3], (1, 0))
+        del alpha_view
+        surf.set_alpha(max(0, min(255, int(alpha255))))
         return surf
 
     def _draw_drop_rainbow_ring(self, surf: pygame.Surface) -> None:
@@ -4575,15 +4625,14 @@ class BattleScene:
             frac = age / nt["life"]
             nx = nt["x0"] + nt["vx"] * age + math.sin(age * 5.0 + nt["phase"]) * 12
             ny = nt["y0"] - nt["vy"] * age
-            img = self._music_note_tinted(nt["color"])
+            scale = nt["size"] * (0.9 + 0.25 * math.sin(age * 9.0 + nt["phase"]))
+            img = self._note_surface(nt["color"], nt["ang"] + age * 30.0,
+                                     max(0.5, scale), int(245 * (1.0 - frac * frac)))
             if img is None:  # пак недоступен — честный текстовый глиф
                 draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "♪",
                           (int(nx), int(ny)), nt["color"], anchor="center", outline=2)
                 continue
-            scale = nt["size"] * (0.9 + 0.25 * math.sin(age * 9.0 + nt["phase"]))
-            rot = pygame.transform.rotozoom(img, nt["ang"] + age * 30.0, max(0.5, scale))
-            rot.set_alpha(int(245 * (1.0 - frac * frac)))
-            surf.blit(rot, rot.get_rect(center=(int(nx), int(ny))))
+            surf.blit(img, img.get_rect(center=(int(nx), int(ny))))
         self._groove_notes = alive_notes
 
     # ------------------------------------------------------------------

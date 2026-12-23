@@ -268,13 +268,16 @@ def test_vlad_sends_red_sound_waves_into_sergey(app):
 def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
     b = _battle(app, MODE_FAMSUL)
     app.music.song_time = 20.0  # внутри окна дропа №1 (17.30–31.66)
-    icon = b._music_note_tinted((255, 80, 130))
-    assert icon is not None and icon.get_size() == (32, 32), "нота из rpgiab-пакa должна краситься и кэшироваться"
-    assert b._music_note_tinted((255, 80, 130)) is icon
-    assert icon.get_flags() & pygame.SRCALPHA, "нота обязана быть SRCALPHA (иначе чёрный фон вокруг)"
-    assert icon.get_at((0, 0))[3] == 0, "угол иконки прозрачный, а не чёрный квадрат"
-    rot = pygame.transform.rotozoom(icon, 20, 1.1)
-    assert rot.get_at((0, 0))[3] == 0, "после поворота прозрачность не теряется"
+    variants = b._note_variant_arrays((255, 80, 130))
+    assert variants is not None and len(variants) == 7, "нота из rpgiab-пакa должна краситься в угловые варианты"
+    assert b._note_variant_arrays((255, 80, 130)) is variants, "варианты кэшируются по цвету"
+    # Повёрнутая+отмасштабированная нота собирается БЕЗ pygame.transform (rotozoom на SDL 2.32
+    # теряет SRCALPHA → чёрные квадраты): проверяем готовую поверхность как видит её blit.
+    icon = b._note_surface((255, 80, 130), 20, 1.1, 220)
+    assert icon is not None and icon.get_flags() & pygame.SRCALPHA, "нота обязана быть SRCALPHA (иначе чёрный фон)"
+    assert icon.get_at((0, 0))[3] == 0, "угол повёрнутой ноты прозрачный, а не чёрный квадрат"
+    import numpy as _np
+    assert int(_np.max(pygame.surfarray.array_alpha(icon))) == 255, "тело ноты непрозрачное"
     surf = pygame.Surface(app.canvas.get_size())
     b._draw_drop_rainbow_ring(surf)
     assert b._groove_notes, "на бите взлетают нотки-иконки"
