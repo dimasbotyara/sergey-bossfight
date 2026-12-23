@@ -129,7 +129,7 @@ While the window is open, `world_paused()` is true (`roulette is not None`), and
 - **A mouse click on a glass** or the **`1`/`2`/`3`** keys (digit scancodes, working in any layout) — that is NOT “select”, it is immediately `select(i)` + `do_lock_in()`: the glass is drunk in the same frame!
 - **Arrow keys `←`/`→`** move only the `selected` highlight (initially `1` — the middle glass #2, golden-framed on solely glass #2 with the caption `Рюмка №2 — ВЫБРАНА!` on frame `13`), drinking nothing.
 - **`Enter`/`Space`** or the **`LOCK IN — ПИТЬ! [Enter]`** button drinks the arrow-selected glass.
-- **`C`** or the **`Change — БЕСПЛАТНО [C]`** button — reshuffle the glasses (below).
+- **`C`** or the **`Реролл — БЕСПЛАТНО [C]`** button — replace the glasses' contents entirely (below).
 - **`F1`–`F7`** or a click on a bottom sin card — apply a sin (only before Lock In; after locking the cards answer “Выбор уже зафиксирован — карты грехов применяются до Lock In!”).
 
 **What is honest and what is a trap (color vs smell):**
@@ -150,7 +150,7 @@ While the window is open, `world_paused()` is true (`roulette is not None`), and
 | `cherry_ember` | Вишнёвый огонь | 6 | `+18` player drunk (**sobriety −18%**) | `+26` on Famsul's bar | RGB(178, 48, 60) | `glencairn` | Пахнет терпкой вишней. |
 | `blue_night` | Синяя ночь | 7 | `+21` player drunk (**sobriety −21%**) | `+29.6` on Famsul's bar | RGB(51, 115, 209) | `flask_shot` | Пахнет черникой и лавандой. |
 
-**`Change` (`C`) — a reshuffle paid in drunk:** after the free use the button turns into `Change (+4 хмеля) [C]`, but it actually adds `+4` to `player_drunk` (PLAYER drunkenness! −4% sobriety — the button caption is honest as can be!). Mechanics: a random `rng.shuffle(order)` permutation, and if the identity order `[0,1,2]` happens to roll it is forcibly replaced by `[1,2,0]` (the order is guaranteed to change!). Glass dicts are reshuffled **whole** — with liquid, smell, ABV and the `revealed`/`pre_drunk` marks (a Pride-revealed glass and a Gluttony-emptied glass ride along with the glass!). The free Change (`free_changes_left = 1`) is granted **fresh on every new deal inside the visit** (unlike sins!).
+**`Реролл` (`C`, formerly the English `Change`) — full contents reroll paid in drunk:** after the free use the button turns into `Реролл (+4 хмеля) [C]`, but it actually adds `+4` to `player_drunk` (PLAYER drunkenness! −4% sobriety — the button caption is honest as can be!). Mechanics: a brand-new trio of three distinct drinks is rolled (`_roll_ids()`, respecting `strong_bias`), guaranteed **not** to be the same set that was standing before (re-rolled up to 16 times if it coincidentally matches), in random order. Checks do **not** work on the new glasses: `checked`/`revealed` burn away with the old contents (a Check- or Pride-revealed glass is forgotten), the Envy strongest-glass mark burns too, and the Check trick is **blocked for this set** (`checks_blocked`) — check cards are NOT spent and carry over to the next set. The free reroll (`free_changes_left = 1`) is granted **fresh on every new deal inside the visit** (unlike sins!).
 
 | `F` key (or card click) | Sin name | ID in `SIN_CARDS` | Caption on the bottom card (`short` — verbatim RU) | What `RouletteRound.use_sin` actually does in code |
 |---|---|---|---|---|

@@ -211,7 +211,7 @@ tests/test_display_and_fonts.py          tests/test_combat_feel.py
   - на экранах смерти и победы нет летящих эмоций, а на экране смерти — атак и снарядов; Сергей может сказать `кликаешь=лох` в пузыре, когда по нему кликаешь.
 - **Трезвость, отражения, рулетка и смерть (`test_sobriety_and_reflect.py`, `test_reflection_animation_femboy.py`, `test_roulette_rules.py`, `test_death_scenario.py`, `test_retry_audio_and_visual_regressions.py`):**
   - шкала трезвости и её пороги в `sobriety.py`, доплата маны при `s <= 60`, разброс прицела, рефлект снарядов (включая условие возраста снаряда `REFLECT_MIN_AGE = 0.5` с и исчезновение синей рамки);
-  - формулы выпивания и взвешивания напитков, грехи, `Change`, переполнение `40/40`, перенос `player_drunk`/`famsul_drunk`/`used_sins` между выборами визита;
+  - формулы выпивания и взвешивания напитков, грехи, `Реролл`, переполнение `40/40`, перенос `player_drunk`/`famsul_drunk`/`used_sins` между выборами визита;
   - точные фазы смерти (`corpse`, `vhs`, `disappointed` в `death_timing.py`), срабатывание `press_retry` и тайминги белого экрана / Re:Zero / салюта / возврата музыки, а также визуальные регрессии кадров рестарта.
 - **TikTok-вторжения (`test_tiktok_reaction_skip_and_arena_refresh.py`):**
   - кнопки пропуска, срезание `0.5` с с порога пропуска за клики по реакциям (`TIKTOK_REACTIONS`), лимит один раз в раунд, пауза часов боя и честное обновление арены после закрытия.
@@ -559,7 +559,7 @@ sergey-bossfight/
 │   ├── assets/              # sprite_lib.py (загрузка паков, EMPTY_CURSOR_INDICES, курсоры Kenney)
 │   ├── fx/                  # эффекты/частицы ударов и волн
 │   ├── game/                # battle.py (бой целиком), arena.py, dialogue_system.py (интро/диалоги победы),
-│   │                        # roulette.py (раунд/грехи/Change/переполнение), sobriety.py (трезвость/надбавка),
+│   │                        # roulette.py (раунд/грехи/Реролл/переполнение), sobriety.py (трезвость/надбавка),
 │   │                        # subtitles.py (102 LRC cue, hidden-интервалы), death_timing.py (фазы смерти/Re:Zero),
 │   │                        # tutorial.py (19 этапов STAGES, PRACTICE_ATTACKS демо-атак)
 │   ├── scenes/              # main_menu.py (10 кнопок сетки + окт/подсказка okak), intro.py (CHOICE_REACTIONS),

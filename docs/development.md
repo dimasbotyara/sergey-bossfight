@@ -212,7 +212,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - no emotes fly on the death and victory screens, no attacks or projectiles remain on the death screen; Sergey can say `кликаешь=лох` in the poke bubble when clicked.
 - **Sobriety, reflection, roulette and death (`test_sobriety_and_reflect.py`, `test_reflection_animation_femboy.py`, `test_roulette_rules.py`, `test_death_scenario.py`, `test_retry_audio_and_visual_regressions.py`):**
   - the sobriety scale and its thresholds in `sobriety.py`, the mana surcharge at `s <= 60`, aim spread, projectile reflection (including the `REFLECT_MIN_AGE = 0.5` s age gate and blue-outline disappearance);
-  - drink formulas and deal weighting, sins, `Change`, `40/40` overflow, carrying `player_drunk`/`famsul_drunk`/`used_sins` between choices of a visit;
+  - drink formulas and deal weighting, sins, `Реролл`, `40/40` overflow, carrying `player_drunk`/`famsul_drunk`/`used_sins` between choices of a visit;
   - exact death phases (`corpse`, `vhs`, `disappointed` in `death_timing.py`), `press_retry` firing and white-screen / Re:Zero / salute / music-return timings, plus restart-frame visual regressions.
 - **TikTok invasions (`test_tiktok_reaction_skip_and_arena_refresh.py`):**
   - skip buttons, cutting `0.5` s off the skip threshold per reaction click (`TIKTOK_REACTIONS`), one-per-round limit, battle-clock pause and honest arena refresh after closing.
@@ -560,7 +560,7 @@ sergey-bossfight/
 │   ├── assets/              # sprite_lib.py (pack loading, EMPTY_CURSOR_INDICES, Kenney cursors)
 │   ├── fx/                  # hit/wave effects and particles
 │   ├── game/                # battle.py (the whole battle), arena.py, dialogue_system.py (intro/victory dialogues),
-│   │                        # roulette.py (round/sins/Change/overflow), sobriety.py (sobriety/surcharge),
+│   │                        # roulette.py (round/sins/Reroll/overflow), sobriety.py (sobriety/surcharge),
 │   │                        # subtitles.py (102 LRC cues, hidden intervals), death_timing.py (death phases/Re:Zero),
 │   │                        # tutorial.py (19 STAGES stages, PRACTICE_ATTACKS demo attacks)
 │   ├── scenes/              # main_menu.py (10 grid buttons + poke/okak hint), intro.py (CHOICE_REACTIONS),
