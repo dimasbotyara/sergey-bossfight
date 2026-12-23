@@ -202,7 +202,7 @@ tests/test_display_and_fonts.py          tests/test_combat_feel.py
   - урон и сложности (`story`…`nightmare`: HP Сергея от `2400` до `21600`, множители урона игроку и скорости снарядов, число атак разом и несовместимые пары, пересчёт HP при смене сложности в бою), спасение щитом, лечение и пикапы на лугу;
   - поведение компаньонок (неуязвимость от игрока за счёт перехвата Сергеем, прятание за спину и бросание помидоров), ящики/бочки, кусты/флаг/чёрный фон фембой-режима, фаза и частота атак.
 - **Кодекс и атаки Сергея (`test_codex_23_attacks.py`, `test_new_attacks_67.py`, `test_new_drinks_gas.py`, `test_song_script_attacks.py`):**
-  - наборы ID в Кодексе (`CODEX_LIST` = 43, `COMMON_CODEX_IDS` = 32, `ALL_CODEX_IDS`), реальное открытие карточек через `discover` при исполнении атаки;
+  - наборы ID в Кодексе (`CODEX_LIST` = 44, `COMMON_CODEX_IDS` = 32, `ALL_CODEX_IDS`), реальное открытие карточек через `discover` при исполнении атаки;
   - новые мем-атаки (`67 OKAK`, лазеры, пробки, орбы, разделяющиеся шары и др.), атаки по газу, скриптовые атаки Фам Суль по `SONG_SCRIPT_CUES` (`t` тайминги песни): ровно в свою секунду, поверх идущих атак и во время оглушения.
 - **Ощущение боя (`test_combat_feel.py`):**
   - блинк прыгает к курсору (не дальше `230` px), а не в сторону ходьбы: быстрый тап срабатывает, потеря ввода не кидает игрока, при удержании проявляется полупрозрачный круг;
@@ -552,7 +552,7 @@ sergey-bossfight/
 │   │                        # logger.py (ANSI-лог), sysinfo.py (железо/GPU), context.py (kind/label/log_label/заголовок),
 │   │                        # screenshots.py (F12 в data_dir/screenshots), save_manager.py (ProfileData),
 │   │                        # achievements.py (grant/refresh/STAT_ACHIEVEMENTS), input_state.py (скан-коды), camera.py, fonts.py, session.py, utils.py
-│   ├── data/                # achievements.py (51 деф), codex_data.py (43 приёма), dialogue_lines.py (интро/концовки),
+│   ├── data/                # achievements.py (51 деф), codex_data.py (44 приёма), dialogue_lines.py (интро/концовки),
 │   │                        # drink_data.py (10 напитков/формулы), lyrics_translation.py (RU субтитры), video_meta.py
 │   ├── audio/               # music_director.py (.ogg треки по экранам), music_timing.py (DROP_WINDOWS 6, SONG_SCRIPT_CUES 8, PRACTICE_DROP_PRESETS 7),
 │   │                        # sound_bank.py (каналы, meme .ogg, play_video_audio с loud-приглушением)
