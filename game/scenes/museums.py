@@ -499,10 +499,9 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
         if is_new:
             lst.append(name)
         self.selected_key = name
-        # Секрет 25 кликов по черепу `skull` — строго по описанию «Ты нажимал на череп?» (цель 25):
+        # Счётчик кликов по черепу `skull` (статистика сохраняется в профиле):
         if name == "skull":
-            n = prof.add_stat("emotion_skull_clicks", 1, save=False)
-            self.app.achievements.give_progress("secret_skull", min(25.0, n))
+            prof.add_stat("emotion_skull_clicks", 1, save=False)
             self.app.sounds.play_synth("hit_mana", volume=0.65, cooldown=0.06)
         else:
             self.app.sounds.play_synth("ui_hover", volume=0.5, cooldown=0.05)
@@ -823,7 +822,7 @@ class SoundsMuseumScene(PagedButtonsMixin, BaseScene):
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
         draw_text(surf, fm.get("pixeloid_bold", 24), f"Музей звуков: {len(self.sounds_keys)} мемов", (164, 20), th["text"])
-        draw_text(surf, fm.current(14, bold=True), f"Услышано разных: {len(known)} / {len(self.sounds_keys)} (ачивка за 20!)", (1246, 26), (255, 222, 120), anchor="topright")
+        draw_text(surf, fm.current(14, bold=True), f"Услышано разных: {len(known)} / {len(self.sounds_keys)}", (1246, 26), (255, 222, 120), anchor="topright")
 
         self._card_rects = []
         start = self.page * self.per_page

@@ -25,6 +25,10 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
     assert "python -m pytest -q" in text
     # Параллельный прогон (pytest-xdist): CI из минут превращается в ~минуту.
     assert "pytest-xdist" in text and "-n auto" in text
+    # Windows — прямой .exe, Linux — .tar.gz с сохранением +x.
+    assert "sergey-bossfight-*.exe" in text
+    assert "sergey-bossfight-*.tar.gz" in text
+    assert ".zip" not in text
     # Диагностика падений Windows-билда: отдельный smoke-шаг и лог артефактом.
     assert "--smoke-only" in text
     assert "build-log" in text
@@ -46,4 +50,6 @@ def test_release_build_script_bundles_assets_for_windows_or_linux():
     assert "reconfigure" in text
     assert "PYTHONUTF8" in text
     assert "windows" in text and "linux" in text
+    assert "tarfile" in text and "0o755" in text
+    assert ".exe" in text and ".tar.gz" in text
     assert "macos" not in text.lower() and "darwin" not in text.lower()

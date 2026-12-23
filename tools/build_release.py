@@ -3,7 +3,10 @@
 """Релизная сборка «Сергей Боссфайт» через PyInstaller (только Windows и Linux).
 
 Скрипт собирает onedir-вариант в ``dist/SergeyBossfight`` и сразу упаковывает его
-в zip рядом: ``dist/sergey-bossfight-<версия>-<платформа>-<архитектура>.zip``.
+Собирает игру в один самодостаточный исполняемый файл (`--onefile`,
+ассеты и pygame внутри):
+- Windows: ``dist/sergey-bossfight-<версия>-windows-x64.exe`` (сразу готов к запуску);
+- Linux:   ``dist/sergey-bossfight-<версия>-linux-x64.tar.gz`` (сохраняет флаг +x).
 Весь каталог ``assets`` вкладывается в сборку, а пути в игре уже умеют читать
 ресурсы из PyInstaller ``_MEIPASS`` (см. ``game.core.config.resource_path``).
 
@@ -23,11 +26,12 @@ import os
 import platform
 import re
 import shutil
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import traceback
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -184,10 +188,15 @@ def build(version: str, smoke_seconds: float) -> Path:
     if importlib.util.find_spec("PyInstaller") is None:
         raise SystemExit("PyInstaller не установлен. Поставь его: pip install pyinstaller")
 
+    plat = platform_label()
+    arch = arch_label()
     dist_dir = ROOT / "dist"
     work_dir = ROOT / "build"
     target_exe = _find_exe()
-    artifact = dist_dir / f"sergey-bossfight-{version}-{platform_label()}-{arch_label()}.zip"
+    if plat == "windows":
+        artifact = dist_dir / f"sergey-bossfight-{version}-{plat}-{arch}.exe"
+    else:
+        artifact = dist_dir / f"sergey-bossfight-{version}-{plat}-{arch}.tar.gz"
 
     if target_exe.exists():
         target_exe.unlink()
@@ -224,14 +233,23 @@ def build(version: str, smoke_seconds: float) -> Path:
     if smoke_seconds > 0:
         _run_smoke(exe, smoke_seconds)
 
-    # onefile: исполняемый файл самодостаточен (ассеты внутри него), в архив
-    # кладём только его — игрок запускает один файл после распаковки.
-    with zipfile.ZipFile(artifact, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        zf.write(exe, exe.name)
-    _log_line("ZIP_OK")
-
-    print(f"Готово: {exe} ({exe.stat().st_size / 1024 / 1024:.1f} МБ, onefile)")
-    print(f"Архив релиза: {artifact} ({artifact.stat().st_size / 1024 / 1024:.1f} МБ)")
+    # onefile: исполняемый файл самодостаточен (ассеты внутри него).
+    # Windows — кладём голый .exe (скачал и сразу запустил без распаковки);
+    # Linux — упаковываем в .tar.gz с правами 0755, чтобы не терялся бит +x.
+    if plat == "windows":
+        shutil.copy2(exe, artifact)
+        _log_line("EXE_OK")
+        print(f"Готово: {exe} ({exe.stat().st_size / 1024 / 1024:.1f} МБ, onefile)")
+        print(f"Релизный exe: {artifact} ({artifact.stat().st_size / 1024 / 1024:.1f} МБ)")
+    else:
+        with tarfile.open(artifact, "w:gz") as tf:
+            info = tf.gettarinfo(str(exe), arcname=exe.name)
+            info.mode = 0o755
+            with open(exe, "rb") as fh:
+                tf.addfile(info, fh)
+        _log_line("TARGZ_OK")
+        print(f"Готово: {exe} ({exe.stat().st_size / 1024 / 1024:.1f} МБ, onefile)")
+        print(f"Архив релиза: {artifact} ({artifact.stat().st_size / 1024 / 1024:.1f} МБ)")
     _log_line("BUILD_OK")
     return artifact
 

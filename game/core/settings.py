@@ -35,6 +35,7 @@ DEFAULT_SETTINGS: dict = {
     "show_fps": False,
     "dynamic_window_title": True,     # менять заголовок окна под текущий экран / бой / настройки / смерть
     "vsync": False,
+    "hw_accel": True,                 # аппаратный SDL2/GPU вывод (pygame.SCALED с авто-fallback)
     # Доступность и эффекты
     "screen_shake": 1.0,
     "drop_fx_intensity": 1.0,
@@ -155,6 +156,8 @@ class SettingsManager:
             fps_limit = 0
         merged["fps_limit"] = 0 if fps_limit == 0 else max(15, min(360, fps_limit))
         merged["smooth_scaling"] = bool(merged.get("smooth_scaling", False))
+        merged["vsync"] = bool(merged.get("vsync", False))
+        merged["hw_accel"] = bool(merged.get("hw_accel", True))
         if merged.get("font_id") not in FONT_OPTIONS:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:
@@ -211,7 +214,7 @@ class SettingsManager:
             "audio": (
                 "master_volume", "music_volume", "sfx_volume", "meme_volume", "ui_volume", "video_volume",
             ),
-            "video": ("display_mode", "resolution_auto", "resolution", "fullscreen", "fps_limit", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
+            "video": ("display_mode", "resolution_auto", "resolution", "fullscreen", "fps_limit", "vsync", "hw_accel", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
             "font": ("font_id", "ui_scale", "show_subtitles", "subtitle_size"),
             "cursor": ("custom_cursor", "cursor_menu_id", "cursor_crosshair_id", "cursor_scale", "cursor_trail"),
             "fx": ("drop_fx_intensity", "show_damage_numbers", "emote_density"),

@@ -298,9 +298,12 @@ class MainMenuScene(BaseScene):
             draw_round_panel(surf, hp_rect, fill=th["bg"], border=col, radius=10, width=1, shadow=False)
             draw_text(surf, hf, hp_txt, hp_rect.center, th["text"], anchor="center")
 
-            # Постамент под спрайтами
-            plat = pygame.Surface((260, 34), pygame.SRCALPHA)
-            pygame.draw.ellipse(plat, (0, 0, 0, 95), (0, 0, 260, 34))
+            # Постамент под спрайтами (кэш)
+            plat = getattr(self, "_plat_cache", None)
+            if plat is None:
+                plat = pygame.Surface((260, 34), pygame.SRCALPHA)
+                pygame.draw.ellipse(plat, (0, 0, 0, 95), (0, 0, 260, 34))
+                self._plat_cache = plat
             surf.blit(plat, plat.get_rect(center=(r.centerx, r.y + 230)))
 
             band_bottom = r.y + 234
@@ -311,14 +314,32 @@ class MainMenuScene(BaseScene):
                 sim = a.sergey.get("tryingnottolaugh")
                 cim = a.famsul_sprite_frame(self.time)
 
+            sprite_cache = getattr(self, "_sprite_scale_cache", None)
+            if sprite_cache is None:
+                sprite_cache = {}
+                self._sprite_scale_cache = sprite_cache
             if sim is not None:
                 sc = min(116.0 / max(1, sim.get_width()), 128.0 / max(1, sim.get_height()))
                 sw, sh = max(1, int(sim.get_width() * sc)), max(1, int(sim.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(sim, (sw, sh)), (r.centerx - 62 - sw // 2, band_bottom - sh))
+                skey = (sim, sw, sh)
+                s_scaled = sprite_cache.get(skey)
+                if s_scaled is None:
+                    if len(sprite_cache) >= 64:
+                        sprite_cache.clear()
+                    s_scaled = pygame.transform.smoothscale(sim, (sw, sh))
+                    sprite_cache[skey] = s_scaled
+                surf.blit(s_scaled, (r.centerx - 62 - sw // 2, band_bottom - sh))
             if cim is not None:
                 sc = min(108.0 / max(1, cim.get_width()), 128.0 / max(1, cim.get_height()))
                 cw, ch = max(1, int(cim.get_width() * sc)), max(1, int(cim.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(cim, (cw, ch)), (r.centerx + 64 - cw // 2, band_bottom - ch))
+                ckey = (cim, cw, ch)
+                c_scaled = sprite_cache.get(ckey)
+                if c_scaled is None:
+                    if len(sprite_cache) >= 64:
+                        sprite_cache.clear()
+                    c_scaled = pygame.transform.smoothscale(cim, (cw, ch))
+                    sprite_cache[ckey] = c_scaled
+                surf.blit(c_scaled, (r.centerx + 64 - cw // 2, band_bottom - ch))
 
         # --- ПРАВАЯ ЗОНА: ЧИСТАЯ СЦЕНА ДЛЯ СЕРГЕЯ ---
         rp = pygame.Rect(800, 128, 452, 480)
@@ -355,25 +376,38 @@ class MainMenuScene(BaseScene):
             for i, ln in enumerate(lines):
                 draw_text(surf, qf, ln, (bub.centerx, y0 + i * lh + lh // 2), th["text"], anchor="center")
 
-        # Мягкая подсветка за Сергеем
-        glow = pygame.Surface((280, 280), pygame.SRCALPHA)
-        for rad, alpha in ((130, 18), (96, 28), (64, 38)):
-            pygame.draw.circle(glow, (*th["accent2"], alpha), (140, 140), rad)
-        surf.blit(glow, glow.get_rect(center=(self.poke_rect.centerx, self.poke_rect.centery + 12)))
+        # Мягкая подсветка за Сергеем (кэш по цвету акцента)
+        glow_col = tuple(th["accent2"])
+        glow_cache = getattr(self, "_glow_cache", None)
+        if glow_cache is None or glow_cache[0] != glow_col:
+            glow = pygame.Surface((280, 280), pygame.SRCALPHA)
+            for rad, alpha in ((130, 18), (96, 28), (64, 38)):
+                pygame.draw.circle(glow, (*glow_col, alpha), (140, 140), rad)
+            self._glow_cache = (glow_col, glow)
+        surf.blit(self._glow_cache[1], self._glow_cache[1].get_rect(center=(self.poke_rect.centerx, self.poke_rect.centery + 12)))
 
-        # Травяной эллипс под ногами Сергея
-        grass_oval = pygame.Surface((276, 52), pygame.SRCALPHA)
-        pygame.draw.ellipse(grass_oval, (42, 92, 54, 235), (0, 0, 276, 52))
-        pygame.draw.ellipse(grass_oval, (108, 196, 102, 255), (14, 7, 248, 38))
+        # Травяной эллипс под ногами Сергея (кэш)
+        grass_oval = getattr(self, "_grass_oval_cache", None)
+        if grass_oval is None:
+            grass_oval = pygame.Surface((276, 52), pygame.SRCALPHA)
+            pygame.draw.ellipse(grass_oval, (42, 92, 54, 235), (0, 0, 276, 52))
+            pygame.draw.ellipse(grass_oval, (108, 196, 102, 255), (14, 7, 248, 38))
+            self._grass_oval_cache = grass_oval
         surf.blit(grass_oval, grass_oval.get_rect(center=(self.poke_rect.centerx, self.poke_rect.bottom - 2)))
 
-        # Стикер Сергея
+        # Стикер Сергея (кэш по поверхности и размеру)
         sim = a.sergey_big.get(self.sergey_stem) or a.sergey_big["areyouserious"]
         sc = min(232.0 / max(1, sim.get_width()), 256.0 / max(1, sim.get_height()))
         if self.poke_flash > 0.05:
             sc *= 1.0 + 0.07 * self.poke_flash
         dw, dh = max(1, int(sim.get_width() * sc)), max(1, int(sim.get_height() * sc))
-        draw_im = pygame.transform.smoothscale(sim, (dw, dh))
+        bkey = (sim, dw, dh)
+        draw_im = sprite_cache.get(bkey)
+        if draw_im is None:
+            if len(sprite_cache) >= 64:
+                sprite_cache.clear()
+            draw_im = pygame.transform.smoothscale(sim, (dw, dh))
+            sprite_cache[bkey] = draw_im
         dx = int(math.sin(self.time * 18.0) * 3) if self.poke_flash > 0 else int(math.sin(self.time * 1.4) * 2)
         surf.blit(draw_im, draw_im.get_rect(midbottom=(self.poke_rect.centerx + dx, self.poke_rect.bottom)))
 

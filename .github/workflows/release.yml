@@ -104,11 +104,13 @@ jobs:
       - name: Smoke-прогон exe
         run: python tools/build_release.py --smoke-only --smoke-seconds 3
 
-      - name: Загрузить архив билда
+      - name: Загрузить артефакт билда
         uses: actions/upload-artifact@v4
         with:
           name: sergey-bossfight-${{ env.RELEASE_VERSION }}-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/*.zip
+          path: |
+            dist/sergey-bossfight-*.exe
+            dist/sergey-bossfight-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -165,7 +167,7 @@ jobs:
         shell: bash
         run: |
           cd release-assets
-          sha256sum ./*.zip > SHA256SUMS.txt
+          sha256sum ./sergey-bossfight-*.exe ./sergey-bossfight-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Опубликовать GitHub Release
@@ -178,5 +180,6 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            release-assets/*.zip
+            release-assets/sergey-bossfight-*.exe
+            release-assets/sergey-bossfight-*.tar.gz
             release-assets/SHA256SUMS.txt

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import OrderedDict
 from typing import Optional
 
 import pygame
@@ -57,6 +58,7 @@ from game.core.config import (
     asset,
 )
 from game.core.utils import (
+    apply_alpha_safe,
     clamp,
     clamp_to_arena,
     draw_bar,
@@ -117,14 +119,30 @@ from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, load_video_manifes
 from game.game.dialogue_system import DialogueController
 from game.data.dialogue_lines import DRINK_CHALLENGE_REACT
 
+_GROUND_ELLIPSE_CACHE: OrderedDict[tuple, pygame.Surface] = OrderedDict()
+_FIT_FONT_V_CACHE: OrderedDict[tuple, int] = OrderedDict()
+
+
 # Мягкие тени кругов на земле — рисуем плоскими эллипсами (псевдо-3D вид сверху):
 def draw_ground_ellipse(surf: pygame.Surface, sx: int, sy: int, rx: int, ry: int, col, border=None, bw: int = 2) -> None:
-    tmp = pygame.Surface((max(4, rx * 2 + 8), max(4, ry * 2 + 8)), pygame.SRCALPHA)
-    c = (tmp.get_width() // 2, tmp.get_height() // 2)
-    pygame.draw.ellipse(tmp, col, (4, 4, max(2, rx * 2), max(2, ry * 2)))
-    if border is not None:
-        pygame.draw.ellipse(tmp, border, (4, 4, max(2, rx * 2), max(2, ry * 2)), width=bw)
-    surf.blit(tmp, (int(sx - c[0]), int(sy - c[1])))
+    rx_i = int(rx)
+    ry_i = int(ry)
+    col_k = tuple(col) if isinstance(col, (tuple, list)) else tuple(pygame.Color(col))
+    border_k = None if border is None else (tuple(border) if isinstance(border, (tuple, list)) else tuple(pygame.Color(border)))
+    bw_i = int(bw) if border_k is not None else 0
+    key = (rx_i, ry_i, col_k, border_k, bw_i)
+    tmp = _GROUND_ELLIPSE_CACHE.get(key)
+    if tmp is None:
+        tmp = pygame.Surface((max(4, rx_i * 2 + 8), max(4, ry_i * 2 + 8)), pygame.SRCALPHA)
+        pygame.draw.ellipse(tmp, col_k, (4, 4, max(2, rx_i * 2), max(2, ry_i * 2)))
+        if border_k is not None:
+            pygame.draw.ellipse(tmp, border_k, (4, 4, max(2, rx_i * 2), max(2, ry_i * 2)), width=bw_i)
+        if len(_GROUND_ELLIPSE_CACHE) >= 512:
+            _GROUND_ELLIPSE_CACHE.popitem(last=False)
+        _GROUND_ELLIPSE_CACHE[key] = tmp
+    else:
+        _GROUND_ELLIPSE_CACHE.move_to_end(key)
+    surf.blit(tmp, (int(sx - tmp.get_width() // 2), int(sy - tmp.get_height() // 2)))
 
 
 def draw_mini_flag(surf: pygame.Surface, rect: pygame.Rect) -> None:
@@ -148,10 +166,21 @@ def draw_mini_flag(surf: pygame.Surface, rect: pygame.Rect) -> None:
 
 
 def fit_font_v(fm, text, size, max_w, bold=False):
-    f = fm.current(size, bold=bold)
-    while size > 11 and f.size(text)[0] > max_w:
-        size -= 1
-        f = fm.current(size, bold=bold)
+    fid = fm.settings.get("font_id", "pixeloid") if getattr(fm, "settings", None) is not None else "pixeloid"
+    bsize = int(size)
+    key = (fid, text, bsize, int(max_w), bool(bold))
+    cached = _FIT_FONT_V_CACHE.get(key)
+    if cached is not None:
+        _FIT_FONT_V_CACHE.move_to_end(key)
+        return fm.current(cached, bold=bold)
+    cur = bsize
+    f = fm.current(cur, bold=bold)
+    while cur > 11 and f.size(text)[0] > max_w:
+        cur -= 1
+        f = fm.current(cur, bold=bold)
+    if len(_FIT_FONT_V_CACHE) >= 2048:
+        _FIT_FONT_V_CACHE.popitem(last=False)
+    _FIT_FONT_V_CACHE[key] = cur
     return f
 
 
@@ -4516,7 +4545,7 @@ class BattleScene:
                         glow = retry_ui_glow_at(self.retry_t, self.retry_tl)
                         if glow > 0:
                             hud.fill((glow // 3, glow // 2, glow, 0), special_flags=pygame.BLEND_RGB_ADD)
-                        hud.set_alpha(ui_alpha)
+                        hud = apply_alpha_safe(hud, ui_alpha)
                         surf.blit(hud, (0, 0))
         elif self.state == "victory":
             self._draw_victory_overlay(surf)
@@ -4550,28 +4579,86 @@ class BattleScene:
         s = self.sobriety
         w, h = surf.get_size()
         reduce = bool(self.app.settings.get("reduce_flashes", False))
-        if s <= 65:
-            source = surf.copy()
-            strength = 4 if s > 40 else 9
-            for y in range(0, h, 24):
-                offset = int(math.sin(y * 0.018 + self.time * 2.2) * strength)
-                surf.blit(source, (offset, y), (0, y, w, min(24, h - y)))
-        if s <= 55:
-            ghost = surf.copy()
-            ghost.set_alpha(55 if s > 15 else 70)
-            surf.blit(ghost, (8, 0))
-            if s <= 15:
-                surf.blit(ghost, (-8, 0))
+        if s <= 65 or s <= 55:
+            scratch = getattr(self, "_sobriety_scratch", None)
+            if scratch is None or scratch.get_size() != (w, h) or scratch.get_bitsize() != surf.get_bitsize():
+                scratch = pygame.Surface((w, h), 0, surf)
+                self._sobriety_scratch = scratch
+            scratch.blit(surf, (0, 0))
+            if s <= 65:
+                strength = 4 if s > 40 else 9
+                for y in range(0, h, 24):
+                    offset = int(math.sin(y * 0.018 + self.time * 2.2) * strength)
+                    surf.blit(scratch, (offset, y), (0, y, w, min(24, h - y)))
+            if s <= 55:
+                # Переиспользуем отдельный буфер для ghost (если нужен wave+ghost):
+                if s <= 65:
+                    ghost = getattr(self, "_sobriety_ghost", None)
+                    if ghost is None or ghost.get_size() != (w, h) or ghost.get_bitsize() != surf.get_bitsize():
+                        ghost = pygame.Surface((w, h), 0, surf)
+                        self._sobriety_ghost = ghost
+                    ghost.blit(surf, (0, 0))
+                else:
+                    ghost = scratch
+                ghost.set_alpha(55 if s > 15 else 70)
+                surf.blit(ghost, (8, 0))
+                if s <= 15:
+                    surf.blit(ghost, (-8, 0))
         alpha = 38 if s > 70 else 65 if s > 50 else 90 if s > 30 else 112 if s > 25 else 140
         if reduce:
             alpha = min(alpha, 30)
-        tint = pygame.Surface((w, h), pygame.SRCALPHA)
-        tint.fill((170, 72, 154, alpha))
+        tint_cache = getattr(self, "_sobriety_tint_cache", None)
+        if tint_cache is None:
+            tint_cache = {}
+            self._sobriety_tint_cache = tint_cache
+        tkey = (w, h, alpha)
+        tint = tint_cache.get(tkey)
+        if tint is None:
+            tint = pygame.Surface((w, h), pygame.SRCALPHA)
+            tint.fill((170, 72, 154, alpha))
+            if len(tint_cache) >= 12:
+                tint_cache.clear()
+            tint_cache[tkey] = tint
         surf.blit(tint, (0, 0))
         if s <= 30:
-            bloom = pygame.Surface((w, h), pygame.SRCALPHA)
-            pygame.draw.ellipse(bloom, (255, 180, 225, 15 if reduce else 65), (-120, -100, w + 240, h + 200), 40)
-            surf.blit(bloom, (0, 0))
+            bloom_a = 15 if reduce else 65
+            bloom_cache = getattr(self, "_sobriety_bloom_cache", None)
+            if bloom_cache is None:
+                bloom_cache = {}
+                self._sobriety_bloom_cache = bloom_cache
+            bkey = (w, h, bloom_a)
+            strips = bloom_cache.get(bkey)
+            if strips is None:
+                bloom = pygame.Surface((w, h), pygame.SRCALPHA)
+                pygame.draw.ellipse(bloom, (255, 180, 225, bloom_a), (-120, -100, w + 240, h + 200), 40)
+                bbox = bloom.get_bounding_rect()
+                # Максимальный вписанный прямоугольник полностью прозрачных пикселей вокруг центра:
+                cx, cy = w // 2, h // 2
+                rx = max(0, w // 2 - 40)
+                ry = max(0, h // 2 - 40)
+                inner = pygame.Rect(0, 0, 0, 0)
+                if bbox.w > 0 and bbox.h > 0 and rx > 40 and ry > 40:
+                    cand = pygame.Rect(cx - rx, cy - ry, rx * 2, ry * 2)
+                    while cand.w > 80 and cand.h > 80:
+                        if not pygame.surfarray.array_alpha(bloom.subsurface(cand)).any():
+                            inner = cand
+                            break
+                        cand.inflate_ip(-40, -24)
+                if inner.w > 0 and inner.h > 0:
+                    rects = [
+                        pygame.Rect(0, 0, w, inner.top),
+                        pygame.Rect(0, inner.bottom, w, h - inner.bottom),
+                        pygame.Rect(0, inner.top, inner.left, inner.h),
+                        pygame.Rect(inner.right, inner.top, w - inner.right, inner.h),
+                    ]
+                    strips = [(bloom.subsurface(rr).copy(), (rr.x, rr.y)) for rr in rects if rr.w > 0 and rr.h > 0]
+                else:
+                    strips = [(bloom, (0, 0))]
+                if len(bloom_cache) >= 8:
+                    bloom_cache.clear()
+                bloom_cache[bkey] = strips
+            for strip_s, pos_s in strips:
+                surf.blit(strip_s, pos_s)
 
 
     # ------------------------------------------------------------------
@@ -4581,7 +4668,12 @@ class BattleScene:
 
         rush = self.anya_rush if self.state == "fight" else None
         if rush is not None and rush["phase"] in ("windup", "dash"):
-            trail = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            trail = getattr(self, "_rush_trail_buf", None)
+            if trail is None or trail.get_size() != (sw, sh):
+                trail = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                self._rush_trail_buf = trail
+            else:
+                trail.fill((0, 0, 0, 0))
             if rush["phase"] == "windup":
                 start, end = rush["start"], rush["end"]
                 x1, y1 = cam.world_to_screen_xy(start.x, start.y - 24.0)
@@ -4955,6 +5047,7 @@ class BattleScene:
             draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
 
     _note_variant_cache: dict = {}
+    _note_surface_cache: OrderedDict = OrderedDict()
 
     @staticmethod
     def _warp_rotate_rgba(rgba_yx, angle_deg: float):
@@ -5030,25 +5123,50 @@ class BattleScene:
         variants = self._note_variant_arrays(color)
         if variants is None:
             return None
-        arr = min(variants, key=lambda p: abs(p[0] - angle_deg))[1]
-        if abs(scale - 1.0) > 0.02:
-            arr = self._resize_rgba_nearest(arr, scale)
+        ang, arr = min(variants, key=lambda p: abs(p[0] - angle_deg))
+        do_scale = abs(scale - 1.0) > 0.02
+        nw = max(1, int(round(arr.shape[1] * scale))) if do_scale else arr.shape[1]
+        nh = max(1, int(round(arr.shape[0] * scale))) if do_scale else arr.shape[0]
         fade = max(0, min(255, int(alpha255)))
+        sc_key = (tuple(color), ang, nw, nh, fade)
+        ncache = type(self)._note_surface_cache
+        cached = ncache.get(sc_key)
+        if cached is not None:
+            ncache.move_to_end(sc_key)
+            return cached
+        if do_scale:
+            arr = self._resize_rgba_nearest(arr, scale)
         if fade != 255:
             arr = arr.copy()
             arr[:, :, 3] = (arr[:, :, 3].astype("float32") * (fade / 255.0)).astype("uint8")
-        return pygame.image.frombuffer(
+        surf_out = pygame.image.frombuffer(
             np.ascontiguousarray(arr).tobytes(), (arr.shape[1], arr.shape[0]), "RGBA").convert_alpha()
+        if len(ncache) >= 1024:
+            ncache.popitem(last=False)
+        ncache[sc_key] = surf_out
+        return surf_out
 
     def _draw_drop_rainbow_ring(self, surf: pygame.Surface) -> None:
         cam = self.camera
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
         cols = ((255, 80, 130), (255, 190, 60), (120, 245, 95), (80, 215, 255), (175, 100, 255))
         beat = (self.app.music.song_time % 255.28) * (128.0 / 60.0)  # ~128 BPM DEMON'S SHOT
+        ring_cache = getattr(self, "_drop_ring_cache", None)
+        if ring_cache is None:
+            ring_cache = OrderedDict()
+            self._drop_ring_cache = ring_cache
         for i, col in enumerate(cols):
             rr = int(46 + i * 17 + 8 * math.sin(self.time * 5.0 - i * 0.8))
-            tmp = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
-            pygame.draw.ellipse(tmp, (*col, 125), (4, 4, rr * 2, max(8, rr)))
+            rkey = (rr, col)
+            tmp = ring_cache.get(rkey)
+            if tmp is None:
+                tmp = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
+                pygame.draw.ellipse(tmp, (*col, 125), (4, 4, rr * 2, max(8, rr)))
+                if len(ring_cache) >= 512:
+                    ring_cache.popitem(last=False)
+                ring_cache[rkey] = tmp
+            else:
+                ring_cache.move_to_end(rkey)
             surf.blit(tmp, (sx - rr - 4, sy - rr // 2 - 4))
         # Ритмичное биение в такт: белый ореол + расходящееся кольцо на земле,
         # а на каждый бит от игрока взлетают крашеные нотки-иконки из rpgiab-пакa.
@@ -5126,13 +5244,39 @@ class BattleScene:
             return self._anya_scaled_cache
         return a.famsul_battle_surface(self.time)
 
+    def _get_smooth_scaled(self, src: pygame.Surface, w: int, h: int) -> pygame.Surface:
+        cache = getattr(self, "_smooth_scaled_cache", None)
+        if cache is None:
+            cache = {}
+            self._smooth_scaled_cache = cache
+        key = (src, w, h)
+        out = cache.get(key)
+        if out is None:
+            if len(cache) >= 64:
+                cache.clear()
+            out = pygame.transform.smoothscale(src, (w, h))
+            cache[key] = out
+        return out
+
     def _draw_depth_sorted_actors(self, surf: pygame.Surface) -> None:
         a = self.app.assets
         cam = self.camera
+        sw_scr, sh_scr = surf.get_size()
         items: list[tuple[float, str, object]] = []
         for pr in self.arena.props:
-            if pr.alive:
-                items.append((pr.y, "prop", pr))
+            if not pr.alive:
+                continue
+            # Отсекаем невидимые пропы за пределами экрана ДО сортировки и отрисовки теней:
+            sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+            im = pr.surf
+            hw = max(pr.radius + 16, im.get_width() // 2 + 12)
+            if sx + hw < 0 or sx - hw > sw_scr:
+                continue
+            top_y = sy + 12 - im.get_height()
+            bot_y = sy + 12 + int((pr.radius + 10) * 0.4) + 12
+            if bot_y < 0 or top_y > sh_scr:
+                continue
+            items.append((pr.y, "prop", pr))
         comp_sort_y = (self.boss_pos.y - 1.0) if self.companion_hiding else self.companion_pos.y
         items.append((self.boss_pos.y, "boss", self.boss_pos))
         items.append((comp_sort_y, "comp", self.companion_pos))
@@ -5167,8 +5311,12 @@ class BattleScene:
                 sx, sy = cam.world_to_screen_xy(obj.x, obj.y)
                 draw_ground_ellipse(surf, sx, sy, 42, 16, (30, 62, 32), border=None, bw=0)
                 vs = a.vlad_sticker
-                vs_s = pygame.transform.smoothscale(vs, (128, 128))
-                vs_s.set_alpha(int(255 * min(1.0, (8.0 - self._vlad_active_t) / 0.8)))
+                vs_base = self._get_smooth_scaled(vs, 128, 128)
+                v_alpha = int(255 * min(1.0, (8.0 - self._vlad_active_t) / 0.8))
+                if v_alpha < 255:
+                    vs_s = apply_alpha_safe(vs_base, v_alpha)
+                else:
+                    vs_s = vs_base
                 vr = vs_s.get_rect(midbottom=(sx, int(sy + math.sin(self.time * 6) * 5)))
                 surf.blit(vs_s, vr)
                 self._last_vlad_rect = vr
@@ -5180,25 +5328,25 @@ class BattleScene:
             if pf["id"] == "selfie_flash":
                 sim = a.sergey.get("selfie")
                 if sim is not None:
-                    sim2 = pygame.transform.smoothscale(sim, (int(sim.get_width() * 0.85), int(sim.get_height() * 0.85)))
+                    sim2 = self._get_smooth_scaled(sim, int(sim.get_width() * 0.85), int(sim.get_height() * 0.85))
                     draw_round_panel(surf, pygame.Rect(bx + 58, by - 210, sim2.get_width() + 14, sim2.get_height() + 22), fill=(34, 36, 58), border=(140, 235, 255), radius=16, width=3)
                     surf.blit(sim2, (bx + 65, by - 200))
             elif pf["id"] == "turn_right_wave":
                 tim = a.sergey.get("turn-right")
                 if tim is not None:
-                    ts = pygame.transform.smoothscale(tim, (int(tim.get_width() * 0.9), int(tim.get_height() * 0.9)))
+                    ts = self._get_smooth_scaled(tim, int(tim.get_width() * 0.9), int(tim.get_height() * 0.9))
                     surf.blit(ts, ts.get_rect(center=(bx + 135, by - 165)))
             elif pf["id"] == "lemon_puddles" or pf["id"] == "lemon_coupon":
                 lim = a.sergey.get("withlemon")
                 if lim is not None and getattr(self, "_lemon_sign_t", 0.0) > 0.0:
-                    lim2 = pygame.transform.smoothscale(lim, (96, int(96 * lim.get_height() / max(1, lim.get_width()))))
+                    lim2 = self._get_smooth_scaled(lim, 96, int(96 * lim.get_height() / max(1, lim.get_width())))
                     surf.blit(lim2, lim2.get_rect(center=(bx - 115, by - 150)))
         # Плавающая карточка лимона сразу после запуска `lemon_puddles` (4 с):
         if getattr(self, "_lemon_sign_t", 0.0) > 0.0:
             lim = a.sergey.get("withlemon")
             bx, by = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
             if lim is not None:
-                lim2 = pygame.transform.smoothscale(lim, (int(lim.get_width() * 1.15), int(lim.get_height() * 1.15)))
+                lim2 = self._get_smooth_scaled(lim, int(lim.get_width() * 1.15), int(lim.get_height() * 1.15))
                 draw_round_panel(surf, pygame.Rect(bx + 70, by - 230, lim2.get_width() + 12, lim2.get_height() + 12), fill=(248, 244, 176), border=(255, 255, 255), radius=14, width=3)
                 surf.blit(lim2, (bx + 76, by - 224))
 
@@ -5242,16 +5390,23 @@ class BattleScene:
         stem = self.boss_stem if self.boss_stem in a.sergey else "areyouserious"
         im = a.sergey[stem]
         if self.state == "dead":
-            im = pygame.transform.smoothscale(im, (int(im.get_width() * 1.85), int(im.get_height() * 1.85)))
+            im = self._get_smooth_scaled(im, int(im.get_width() * 1.85), int(im.get_height() * 1.85))
         sx, sy = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
 
         # Тень на траве и красное свечение в фазе 3 / оглушение:
         draw_ground_ellipse(surf, sx, sy, 46, 18, (26, 58, 28), border=None, bw=0)
         if self.boss_phase == 3 or self.perfs:
             col_g = (255, 70, 90) if self.boss_phase == 3 else (255, 160, 90)
-            g = get_glow_surface(72, col_g)
-            gg = g.copy()
-            gg.set_alpha(70 if self.boss_stun <= 0 else 25)
+            g_alpha = 70 if self.boss_stun <= 0 else 25
+            g_cache = getattr(self, "_boss_glow_cache", None)
+            if g_cache is None:
+                g_cache = {}
+                self._boss_glow_cache = g_cache
+            gkey = (col_g, g_alpha)
+            gg = g_cache.get(gkey)
+            if gg is None:
+                gg = apply_alpha_safe(get_glow_surface(72, col_g), g_alpha)
+                g_cache[gkey] = gg
             surf.blit(gg, gg.get_rect(center=(sx, sy - 60)))
         if self.boss_stun > 0:
             pass  # звёзды рисуем ПОСЛЕ спрайта — крупно и поверх головы (см. ниже)
@@ -5299,8 +5454,7 @@ class BattleScene:
                     alpha_c = int(70 + 130 * min(1.0, pf.get("stage_t", 0.0) / max(0.1, pf.get("warn_dur", 0.85))))
                 else:
                     alpha_c = 205
-                cim2 = cim.copy()
-                cim2.set_alpha(alpha_c)
+                cim2 = apply_alpha_safe(cim, alpha_c)
                 surf.blit(cim2, cim2.get_rect(midbottom=(int(round(csx)), int(round(csy + math.sin(self.time * 7.0) * 4)))))
                 draw_text(surf, self.app.fonts.current(13, bold=True), "ФАНТОМ", (csx, csy - 185), (255, 150, 235), anchor="center", outline=3)
 
@@ -5418,9 +5572,7 @@ class BattleScene:
 
         # Мерцание во время рывка или короткой неуязвимости:
         if self.invuln_timer > 0 and int(self.time * 22) % 2 == 0:
-            tmp = im.copy()
-            tmp.set_alpha(165)
-            im = tmp
+            im = apply_alpha_safe(im, 165)
         if self.mode == MODE_FAMSUL and self.state == "fight" and self.sobriety <= 90:
             # Пьяное покачивание вращаем в PREMULTIPLIED пространстве: обычная интерполяция
             # к прозрачным ЧЁРНЫМ угловым пикселям даёт тёмную/чёрную кайму вокруг спрайта
@@ -6048,7 +6200,14 @@ class BattleScene:
             if dimg is not None:
                 source.blit(dimg, dimg.get_rect(center=(sw // 2, sh // 2)))
         low = pygame.transform.scale(source, (max(1, sw // 2), max(1, sh // 2)))
-        frame = pygame.transform.scale(low, (sw, sh))
+        frame_scaled = pygame.transform.scale(low, (sw, sh))
+        # Гарантируем непрозрачный RGB-кадр без SRCALPHA, чтобы set_alpha/BLEND_RGB_MULT
+        # работали одинаково на Windows SDL 2.28 и Linux SDL 2.32 / SDL3:
+        if frame_scaled.get_flags() & pygame.SRCALPHA:
+            frame = pygame.Surface((sw, sh))
+            frame.blit(frame_scaled, (0, 0))
+        else:
+            frame = frame_scaled
         tint = pygame.Surface((sw, sh), pygame.SRCALPHA)
         tint.fill((7, 8, 24, 86))
         frame.blit(tint, (0, 0))
@@ -6080,11 +6239,13 @@ class BattleScene:
         surf.blit(cyan_ghost, (-3, 1))
 
         # Не полосы, а мелкозернистый цветной шум: сначала рисуем его в низком разрешении.
+        # Альфу (множитель 112/255) вшиваем сразу в цвет точек — БЕЗ `noise.set_alpha(112)`
+        # на SRCALPHA-поверхности (на Linux SDL 2.32/SDL3 это давало чёрные квадраты и сломанный VHS).
         noise = pygame.Surface((max(1, sw // 4), max(1, sh // 4)), pygame.SRCALPHA)
         nw, nh = noise.get_size()
         for i in range(520):
             v = rng.randrange(70, 256)
-            alpha = rng.randrange(38, 155)
+            alpha = (rng.randrange(38, 155) * 112) // 255
             if i % 9 == 0:
                 color = (v, max(0, v // 3), min(255, v + 20), alpha)
             elif i % 13 == 0:
@@ -6094,7 +6255,6 @@ class BattleScene:
             pygame.draw.rect(noise, color,
                              (rng.randrange(nw), rng.randrange(nh), rng.choice((1, 1, 2)), rng.choice((1, 2))))
         noise = pygame.transform.scale(noise, (sw, sh))
-        noise.set_alpha(112)
         surf.blit(noise, (0, 0))
 
         # Частые scanlines + яркая бегущая полоса трекинга с рваными кусками помех.

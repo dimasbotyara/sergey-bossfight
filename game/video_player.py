@@ -24,7 +24,7 @@ from pathlib import Path
 import pygame
 
 from game.core.config import asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock, wrap_text
+from game.core.utils import apply_alpha_safe, draw_round_panel, draw_text, draw_text_lines, format_clock, wrap_text
 from game.ui.widgets import fit_font
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
@@ -434,7 +434,7 @@ class VideoOverlay:
             for fl in self._reaction_floaters:
                 k = fl["t"] / 0.9
                 txt = self.app.fonts.current(14, bold=True).render("-0.5с", True, (140, 240, 170))
-                txt.set_alpha(max(0, int(255 * (1.0 - k))))
+                txt = apply_alpha_safe(txt, max(0, int(255 * (1.0 - k))))
                 surf.blit(txt, txt.get_rect(center=(int(fl["x"]), int(fl["y"] - 30 * k))))
             skip_rect = self._skip_rect(sw, sh)
             remaining = max(0.0, self.skip_threshold() - self.elapsed_real)

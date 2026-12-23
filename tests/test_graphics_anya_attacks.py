@@ -25,7 +25,8 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
     assert {
         "graphics_mode_windowed", "graphics_mode_fullscreen", "graphics_mode_borderless",
         "graphics_resolution",
-        "graphics_fps_prev", "graphics_fps_next", "graphics_smooth_scaling", "graphics_show_fps",
+        "graphics_fps_prev", "graphics_fps_next", "graphics_vsync", "graphics_hw_accel",
+        "graphics_smooth_scaling", "graphics_show_fps",
     } <= ids
     scene.draw(app.canvas)
 
@@ -35,7 +36,7 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
     set_mode_calls = []
 
     def set_mode_spy(size, flags=0, *args, **kwargs):
-        set_mode_calls.append((tuple(size), flags))
+        set_mode_calls.append((tuple(size), flags, kwargs.get("vsync")))
         return original_set_mode(size, flags, *args, **kwargs)
 
     monkeypatch.setattr(pygame.display, "set_mode", set_mode_spy)
@@ -57,6 +58,15 @@ def test_graphics_tab_exposes_modes_resolution_fps_and_scaling(app, monkeypatch)
     fps_button.callback()
     assert app.settings.get("fps_limit") == 30
     assert app.settings.get("fps_limit") in FPS_OPTIONS
+
+    assert app.settings.get("vsync") is False
+    vsync_button = next(b for b in scene.body_buttons if b.id == "graphics_vsync")
+    vsync_button.callback()
+    assert app.settings.get("vsync") is True
+    assert set_mode_calls[-1][2] == 1
+    vsync_button.callback()
+    assert app.settings.get("vsync") is False
+    assert set_mode_calls[-1][2] == 0
 
     resolutions = scene._available_resolutions()
     next(b for b in scene.body_buttons if b.id == "graphics_resolution").callback()
@@ -98,6 +108,89 @@ def test_graphics_settings_migrate_old_fullscreen_and_sanitize_values(tmp_path):
     assert reloaded.get("display_mode") == "windowed"
     assert reloaded.get("resolution") == [1280, 720]
     assert reloaded.get("fps_limit") == 15
+    assert reloaded.get("vsync") is False
+
+
+def test_vsync_fallback_when_driver_rejects_vsync(app, monkeypatch):
+    orig = pygame.display.set_mode
+    calls = []
+
+    def flaky_set_mode(size, flags=0, *args, **kwargs):
+        calls.append(kwargs.get("vsync"))
+        if kwargs.get("vsync") == 1:
+            raise pygame.error("vsync unsupported")
+        return orig(size, flags)
+
+    monkeypatch.setattr(pygame.display, "set_mode", flaky_set_mode)
+    app.settings.set("vsync", True)
+    assert app.apply_display_settings() is True
+    assert calls == [1, None]
+
+
+def test_hw_accel_scaled_renderer_and_fallback(app, monkeypatch):
+    import os
+    from game.core.config import CANVAS_W, CANVAS_H
+
+    # На dummy-драйвере аппаратный вывод автоматически не активируется:
+    assert app.settings.get("hw_accel") is True
+    assert app._use_scaled_renderer() is False
+
+    # Имитируем реальный GPU-драйвер, поддерживающий pygame.SCALED:
+    monkeypatch.setattr(app, "headless", False)
+    monkeypatch.setattr(pygame.display, "get_driver", lambda: "windows")
+    calls = []
+    resized = []
+
+    class FakeScaledSurface:
+        def __init__(self, size, flags):
+            self._size = tuple(size)
+            self._flags = int(flags)
+        def get_size(self):
+            return self._size
+        def get_flags(self):
+            return self._flags
+        def blit(self, src, pos):
+            pass
+
+    def fake_set_mode(size, flags=0, *args, **kwargs):
+        calls.append((tuple(size), flags, kwargs.get("vsync"), os.environ.get("SDL_RENDER_SCALE_QUALITY")))
+        return FakeScaledSurface(size, flags)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_set_mode)
+    monkeypatch.setattr(app, "_resize_sdl_window", lambda size, center=False: resized.append((tuple(size), center)))
+    app.settings.data.update(display_mode="windowed", resolution_auto=False, resolution=[1920, 1080], smooth_scaling=True)
+    assert app.apply_display_settings() is True
+    assert app._scaled_active is True
+    assert calls[-1] == ((CANVAS_W, CANVAS_H), pygame.RESIZABLE | pygame.SCALED, 0, "1")
+    assert resized[-1] == ((1920, 1080), True)
+    assert app._applied_size == (1920, 1080)
+
+    # Переключение сглаживания пересоздаёт текстуру с nearest ("0"):
+    scene = app.open_section("settings")
+    next(b for b in scene.tab_buttons if b.id == "set_tab_3").callback()
+    next(b for b in scene.body_buttons if b.id == "graphics_smooth_scaling").callback()
+    assert app.settings.get("smooth_scaling") is False
+    assert calls[-1][3] == "0"
+
+    # Если драйвер «срезает» флаг SCALED — авто-fallback на классический set_mode(size, flags):
+    calls.clear()
+    monkeypatch.setattr(pygame.display, "set_mode", lambda size, flags=0, *a, **kw: (
+        calls.append((tuple(size), flags)) or FakeScaledSurface(size, flags & ~pygame.SCALED)
+    ))
+    assert app.apply_display_settings() is True
+    assert app._scaled_active is False
+    assert calls == [((CANVAS_W, CANVAS_H), pygame.RESIZABLE | pygame.SCALED), ((1920, 1080), pygame.RESIZABLE)]
+
+    # Выключение hw_accel в настройках сразу переходит на CPU-режим:
+    calls.clear()
+    next(b for b in scene.body_buttons if b.id == "graphics_hw_accel").callback()
+    assert app.settings.get("hw_accel") is False
+    assert app._scaled_active is False
+    assert calls == [((1920, 1080), pygame.RESIZABLE)]
+
+    # Восстанавливаем настоящую поверхность окна для последующих тестов фикстуры:
+    monkeypatch.undo()
+    app.apply_display_settings()
 
 
 def test_run_loop_uses_selected_fps_cap(app):
