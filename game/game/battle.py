@@ -54,6 +54,7 @@ from game.core.config import (
     PLAYER_RADIUS,
     PLAYER_SPEED,
     difficulty_preset,
+    asset,
 )
 from game.core.utils import (
     clamp,
@@ -301,6 +302,8 @@ class BattleScene:
         self._boss_z = 0.0                          # высота прыжки Сергея (приземление), рисуется только визуально
         self._stun_nod_t = 0.0                      # таймер кивков головой в стане
         self._drop_groove_last = 0.0              # бит песни, на который попал последний "грув дропа"
+        self._groove_notes: list[dict] = []         # летящие нотки-иконки из rpgiab (music.png), красятся в палитру дропа
+        self._groove_ring_t0 = -10.0                # момент последнего бита (раскрывающееся кольцо на земле)
 
         self.femboy_timer = 0.0
         self.femboy_time_left_total = 0.0
@@ -314,6 +317,7 @@ class BattleScene:
         self.boss_stem = "areyouserious"            # один из чистых 11 стикеров SERGEY_BODY_STICKERS
         self.boss_idle_stems = ["areyouserious", "nerd", "ohhiunderstanditnow", "shocked", "tryingnottolaugh", "areyouserious"]
         self.boss_stun = 0.0
+        self._stun_source = ""   # чем оглушён Сергей: «алкоголь» / «Влад» / «парирование» (подпись в HUD)
         self.boss_attack_cd = 2.6
         self._field_attacks: list[dict] = []   # расставленные на поле атаки: {"id", "left"}
         self._vortex_blast_t = -10.0           # `time` последнего взрыва вихря по игроку
@@ -1024,7 +1028,7 @@ class BattleScene:
         smack = self._attack("melee_smack")
         if smack and smack.get("phase") == "strike" and self.boss_pos.distance_to(self.player_pos) < 210:
             smack["done_missed"] = True
-            self.boss_stun = max(self.boss_stun, 1.3)
+            self._apply_stun(1.3, "парирование")
             self._end_attack(smack)
             self._boss_melee_missed(parried_by_parry=True)
         return True
@@ -1590,6 +1594,17 @@ class BattleScene:
         self.perfs = [pf for pf in self.perfs if pf.get("scripted")]
         self._boss_z = 0.0
         self._beam_tick_t = 0.0
+
+    def _apply_stun(self, seconds: float, source: str = "") -> None:
+        """Накладывает оглушение Сергея с подписью ИСТОЧНИКА для HUD («оглушён (алкоголь)»).
+
+        Источник запоминается, только если новый стан не короче текущего: показывать
+        надо причину того стана, который реально идёт прямо сейчас.
+        """
+        if seconds >= self.boss_stun:
+            self.boss_stun = float(seconds)
+            if source:
+                self._stun_source = source
 
     def _update_boss(self, dt: float) -> None:
         # Фаза по HP босса:
@@ -2242,7 +2257,7 @@ class BattleScene:
                     if self.parry_timer > 0:
                         # Парирование отражает самого Сергея — он оглушается и промахивается!
                         pf["done_missed"] = True
-                        self.boss_stun = max(self.boss_stun, 1.5)
+                        self._apply_stun(1.5, "парирование")
                         self.parry_count += 1
                         self._end_attack(pf)
                         self._boss_melee_missed(parried_by_parry=True)
@@ -3410,7 +3425,7 @@ class BattleScene:
                 stun = float(ev.get("stun_seconds", 5.5))
                 self.famsul_overflow_count += 1
                 self.app.profile.add_stat("famsul_drunk_out", 1, save=True)
-                self.boss_stun = max(self.boss_stun, stun + 1.2)
+                self._apply_stun(stun + 1.2, "алкоголь")
                 self._interrupt_boss()
                 summary["sergey_dmg"] += self.damage_boss(dmg, crit=True, source="famsul_overflow")
                 self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 50, "phosphor", scale=1.4)
@@ -3511,7 +3526,7 @@ class BattleScene:
             self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=6000)
         # Влад орёт Сергею в наушник: тот оглушён, а урон идёт по чуть-чуть в `_update_vlad`.
         if deal_damage:
-            self.boss_stun = max(self.boss_stun, VLAD_STUN)
+            self._apply_stun(VLAD_STUN, "Влад")
             self._interrupt_boss()
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (255, 66, 80), 10))
         self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
@@ -4475,6 +4490,36 @@ class BattleScene:
         if active:
             draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
 
+    _note_icon_cache: dict = {}
+
+    def _music_note_tinted(self, color) -> pygame.Surface | None:
+        """Крашеная копия иконки ноты из rpgiab-пакa (`32x32/music.png` — серая):
+        яркость исходника умножается на цвет палитры дропа (тёмная обводка сохраняется).
+        Кэш по цвету; при любой проблеме загрузки — None (вызывающий нарисует глиф «♪»)."""
+        key = tuple(color)
+        cache = type(self)._note_icon_cache
+        if key in cache:
+            return cache[key]
+        surf = None
+        try:
+            import numpy as np
+            base = pygame.image.load(str(asset("rpgiab_icon_pack_v1.3", "32x32", "music.png"))).convert_alpha()
+            rgb = pygame.surfarray.array3d(base).astype("float32")          # индексы [x][y]
+            alpha = pygame.surfarray.array_alpha(base).copy()
+            lum = (rgb[:, :, 0] * 0.299 + rgb[:, :, 1] * 0.587 + rgb[:, :, 2] * 0.114) / 255.0
+            factor = np.clip(lum * 2.4, 0.0, 1.0)
+            out = np.empty_like(rgb)
+            for ch in range(3):
+                out[:, :, ch] = float(color[ch]) * factor
+            surf = pygame.surfarray.make_surface(np.clip(out, 0, 255).astype("uint8")).convert_alpha()
+            view = pygame.surfarray.pixels_alpha(surf)
+            view[:, :] = alpha
+            del view
+        except Exception:
+            surf = None
+        cache[key] = surf
+        return surf
+
     def _draw_drop_rainbow_ring(self, surf: pygame.Surface) -> None:
         cam = self.camera
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
@@ -4483,24 +4528,58 @@ class BattleScene:
         for i, col in enumerate(cols):
             rr = int(46 + i * 17 + 8 * math.sin(self.time * 5.0 - i * 0.8))
             tmp = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
-            pygame.draw.ellipse(tmp, (*col, 95), (4, 4, rr * 2, max(8, rr)))
+            pygame.draw.ellipse(tmp, (*col, 125), (4, 4, rr * 2, max(8, rr)))
             surf.blit(tmp, (sx - rr - 4, sy - rr // 2 - 4))
-        # Ритмичное биение в такт + летающие нотки по битам:
+        # Ритмичное биение в такт: белый ореол + расходящееся кольцо на земле,
+        # а на каждый бит от игрока взлетают крашеные нотки-иконки из rpgiab-пакa.
+        beat_i = math.floor(beat)
+        if not hasattr(self, "_groove_notes"):
+            self._groove_notes = []
+        if beat_i != self._drop_groove_last:
+            self._drop_groove_last = beat_i
+            self._groove_ring_t0 = self.time
+            for k in range(2):
+                self._groove_notes.append({
+                    "born": self.time, "life": 1.15,
+                    "x0": sx + self.rng.uniform(-26, 26), "y0": sy - 34,
+                    "vx": self.rng.uniform(-24, 24), "vy": self.rng.uniform(72, 112),
+                    "phase": self.rng.uniform(0, math.tau),
+                    "ang": self.rng.uniform(-24, 24),
+                    "color": cols[(beat_i + k) % len(cols)],
+                    "size": self.rng.uniform(0.95, 1.32),
+                })
         pulse = math.exp(-((beat % 1.0)) * 6.0)
         if pulse > 0.08:
             rr = int(118 + 34 * pulse)
             tmp2 = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
             pygame.draw.ellipse(tmp2, (255, 255, 220, int(90 * pulse)), (4, 4, rr * 2, max(8, rr)))
             surf.blit(tmp2, (sx - rr - 4, sy - rr // 2 - 4))
-            beat_i = math.floor(beat)
-            if getattr(self, "_drop_groove_last", 0.0) != beat_i:
-                self._drop_groove_last = beat_i
-                for k in range(3):
-                    ang = self.time * 3.0 + k * 2.1
-                    nx = sx + math.cos(ang) * 150
-                    ny = sy - 40 + math.sin(ang * 1.3) * 30 - k * 18
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 18), "♪",
-                              (int(nx), int(ny)), cols[k % len(cols)], anchor="center", outline=2)
+        ring_age = self.time - getattr(self, "_groove_ring_t0", -10.0)
+        if ring_age < 0.5:
+            rr = int(64 + ring_age * 300)
+            alpha_r = int(170 * (1.0 - ring_age / 0.5))
+            tmp3 = pygame.Surface((rr * 2 + 8, int(rr * 1.24) + 8), pygame.SRCALPHA)
+            pygame.draw.ellipse(tmp3, (255, 246, 190, alpha_r), (4, 4, rr * 2, max(8, int(rr * 1.24))), 3)
+            surf.blit(tmp3, (sx - rr - 4, sy - int(rr * 0.62) - 4))
+        alive_notes = []
+        for nt in self._groove_notes:
+            age = self.time - nt["born"]
+            if age >= nt["life"]:
+                continue
+            alive_notes.append(nt)
+            frac = age / nt["life"]
+            nx = nt["x0"] + nt["vx"] * age + math.sin(age * 5.0 + nt["phase"]) * 12
+            ny = nt["y0"] - nt["vy"] * age
+            img = self._music_note_tinted(nt["color"])
+            if img is None:  # пак недоступен — честный текстовый глиф
+                draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "♪",
+                          (int(nx), int(ny)), nt["color"], anchor="center", outline=2)
+                continue
+            scale = nt["size"] * (0.9 + 0.25 * math.sin(age * 9.0 + nt["phase"]))
+            rot = pygame.transform.rotozoom(img, nt["ang"] + age * 30.0, max(0.5, scale))
+            rot.set_alpha(int(245 * (1.0 - frac * frac)))
+            surf.blit(rot, rot.get_rect(center=(int(nx), int(ny))))
+        self._groove_notes = alive_notes
 
     # ------------------------------------------------------------------
     def _draw_pickups(self, surf: pygame.Surface) -> None:
@@ -5295,7 +5374,11 @@ class BattleScene:
         draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=panel_border, radius=14, width=3, shadow=True)
         boss_name = "Сергей (в стане)" if stunned else "Сергей"
         draw_text(surf, fm.get("pixeloid_bold", 20), boss_name, (322, 18), (255, 230, 90) if stunned else (255, 156, 176))
-        st_phrase = "оглушён!" if stunned else f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
+        if stunned:
+            _src = getattr(self, "_stun_source", "")
+            st_phrase = f"оглушён ({_src})" if _src else "оглушён!"
+        else:
+            st_phrase = f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
         draw_text(surf, fm.get("pixeloid", 14), st_phrase, (958, 24), (255, 230, 140) if stunned else (255, 204, 218), anchor="topright")
         bar_fill = (255, 214, 40) if stunned else (240, 66, 98)
         bar_bg = (96, 78, 10) if stunned else (54, 26, 40)

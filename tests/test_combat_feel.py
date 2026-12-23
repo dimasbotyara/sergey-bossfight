@@ -259,9 +259,23 @@ def test_vlad_sends_red_sound_waves_into_sergey(app):
     for _ in range(60):
         app.step(1 / 60)
     assert red_pixels() > 200
+    assert b._stun_source == "Влад", "HUD должен подписать стан как «оглушён (Влад)»"
     for _ in range(300):
         app.step(1 / 60)
     assert b._vlad_active_t > 0 and red_pixels() == 0, "волны кончаются вместе с оглушением"
+
+
+def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
+    b = _battle(app, MODE_FAMSUL)
+    app.music.song_time = 20.0  # внутри окна дропа №1 (17.30–31.66)
+    icon = b._music_note_tinted((255, 80, 130))
+    assert icon is not None and icon.get_size() == (32, 32), "нота из rpgiab-пакa должна краситься и кэшироваться"
+    assert b._music_note_tinted((255, 80, 130)) is icon
+    surf = pygame.Surface(app.canvas.get_size())
+    b._draw_drop_rainbow_ring(surf)
+    assert b._groove_notes, "на бите взлетают нотки-иконки"
+    palette = ((255, 80, 130), (255, 190, 60), (120, 245, 95), (80, 215, 255), (175, 100, 255))
+    assert all(n["color"] in palette for n in b._groove_notes)
 
 
 def test_vlad_leaves_when_the_player_dies(app):

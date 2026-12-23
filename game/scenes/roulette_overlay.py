@@ -1024,6 +1024,45 @@ class RouletteOverlay:
         draw_text(surf, _footer_font, _footer_text, _footer_r.center, (210, 200, 240), anchor="center")
 
 
+    def _draw_counter_top(self, surf: pygame.Surface, counter_r: pygame.Rect, plank_y: int) -> None:
+        """Столешница стойки: доски с вертикальным градиентом, волокнами дерева, стыками
+        и сучками, верхней кромкой-бликом, нижней фаской и мягкой тенью под рюмками.
+        Всё детерминировано от координат (без RNG на кадр — текстура не «дышит»)."""
+        x0, x1 = counter_r.x + 12, counter_r.right - 12
+        w, h = x1 - x0, 46
+        pygame.draw.rect(surf, (104, 58, 36), (x0, plank_y, w, h), border_radius=7)
+        bands = 6
+        for i in range(bands):
+            t = i / max(1, bands - 1)
+            col = (int(142 - 54 * t), int(86 - 40 * t), int(54 - 26 * t))
+            by = plank_y + int(i * h / bands)
+            bh = int((i + 1) * h / bands) - int(i * h / bands)
+            radius = 7 if i in (0, bands - 1) else 0
+            pygame.draw.rect(surf, col, (x0 + 2, by, w - 4, bh), border_radius=radius)
+        tex = pygame.Surface((w, h), pygame.SRCALPHA)
+        plank_w = 172
+        for px in range(x0 + plank_w, x1 - 8, plank_w):  # стыки досок: тень + блик рядом
+            lx = px - x0
+            pygame.draw.line(tex, (66, 36, 20, 200), (lx, 3), (lx, h - 4), 2)
+            pygame.draw.line(tex, (176, 118, 72, 120), (lx + 3, 3), (lx + 3, h - 4), 1)
+        for k in range(30):  # волны волокон дерева
+            gy = 5 + (k * 37) % max(6, h - 10)
+            col_k = (74, 42, 24, 130) if k % 2 else (168, 108, 64, 90)
+            pts = [(wx, gy + math.sin(wx * 0.045 + k * 1.7) * 1.6) for wx in range(6, w - 6, 26)]
+            if len(pts) > 1:
+                pygame.draw.lines(tex, col_k, False, pts, 2)
+        for k in range(4):  # сучки дерева
+            kx = 60 + (k * 317 + 91) % max(80, w - 160)
+            ky = 12 + (k * 13) % max(6, h - 24)
+            for rr, cc in ((9, (70, 40, 22, 170)), (6, (96, 56, 32, 180)), (3, (58, 32, 18, 200))):
+                pygame.draw.ellipse(tex, cc, (kx - rr, ky - rr // 2, rr * 2, rr))
+        for cx in self._card_centers:  # мягкая тень под каждой рюмкой
+            lx = cx - x0
+            pygame.draw.ellipse(tex, (24, 12, 6, 120), (lx - 58, h - 13, 116, 10))
+        surf.blit(tex, (x0, plank_y))
+        pygame.draw.line(surf, (198, 140, 92), (x0 + 10, plank_y + 2), (x1 - 10, plank_y + 2), 2)
+        pygame.draw.rect(surf, (58, 30, 18), (x0 + 4, plank_y + h - 7, w - 8, 5), border_radius=3)
+
     def _draw_content(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         sw, sh = surf.get_width(), surf.get_height()
@@ -1049,7 +1088,7 @@ class RouletteOverlay:
         y = left_panel.y + 12
         draw_text(surf, self.app.fonts.current(16, bold=True), "Шкала Фам Суль (0–40)", (left_panel.x + 14, y), (255, 172, 226))
         draw_bar(surf, (left_panel.x + 14, y + 24, left_panel.w - 28, 20), disp_famsul / FAMSUL_DRUNK_MAX, (216, 74, 196), (44, 22, 52), border=(255, 170, 240))
-        draw_text(surf, self.app.fonts.current(15, bold=True), f"{disp_famsul:.1f} / 40", (left_panel.centerx, y + 50), (255, 230, 250), anchor="center")
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"{disp_famsul:.1f} / 40", (left_panel.centerx, y + 34), (255, 230, 255), anchor="center", outline=2)
         draw_text_lines(surf, self.app.fonts.current(11), "Переполнение 40/40 оглушает и бьёт ТОЛЬКО Сергея!", (left_panel.x + 14, y + 70), left_panel.w - 28, color=(232, 210, 250), line_height=14, max_lines=2)
 
         y += 112
@@ -1057,7 +1096,7 @@ class RouletteOverlay:
         y += 10
         draw_text(surf, self.app.fonts.current(17, bold=True), "Твоя трезвость", (left_panel.x + 14, y), (130, 228, 255))
         draw_bar(surf, (left_panel.x + 14, y + 24, left_panel.w - 28, 20), disp_sobriety / PLAYER_DRUNK_MAX, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
-        draw_text(surf, self.app.fonts.current(15, bold=True), f"Трезвость: {math.ceil(disp_sobriety)}%", (left_panel.centerx, y + 50), (220, 246, 255), anchor="center")
+        draw_text(surf, self.app.fonts.current(15, bold=True), f"Трезвость: {math.ceil(disp_sobriety)}%", (left_panel.centerx, y + 34), (255, 255, 255), anchor="center", outline=2)
         draw_text_lines(surf, self.app.fonts.current(11), "Вода лечит и восстанавливает трезвость.", (left_panel.x + 14, y + 70), left_panel.w - 28, color=(210, 228, 246), line_height=14, max_lines=2)
 
         y += 112
@@ -1069,7 +1108,7 @@ class RouletteOverlay:
         for i, abv in enumerate(self.round.present_abvs()):
             row = pygame.Rect(left_panel.x + 14, rows_y + i * 28, left_panel.w - 28, 24)
             draw_round_panel(surf, row, fill=(52, 32, 66), border=(255, 170, 236), radius=7, width=1, shadow=False)
-            draw_text(surf, self.app.fonts.current(14, bold=True), f"{abv} ABV", (row.centerx, row.y + 3), (255, 240, 255), anchor="center")
+            draw_text(surf, self.app.fonts.current(14, bold=True), f"{abv} ABV", (row.centerx, row.centery), (255, 240, 255), anchor="center")
         draw_text_lines(surf, self.app.fonts.current(11), "Порядок рюмок неизвестен!",
                         (left_panel.x + 14, rows_y + len(self.round.present_abvs()) * 28 + 4), left_panel.w - 28,
                         color=(232, 210, 250), line_height=14, max_lines=2)
@@ -1115,10 +1154,7 @@ class RouletteOverlay:
 
         # 2) Деревянная столешница под бокалами (поверх фонов слотов, ПОД бокалами):
         plank_y = self._plank_y
-        pygame.draw.rect(surf, (104, 58, 36), (counter_r.x + 12, plank_y, counter_r.w - 24, 46), border_radius=7)
-        pygame.draw.rect(surf, (136, 82, 50), (counter_r.x + 12, plank_y, counter_r.w - 24, 10), border_radius=5)
-        for py in (plank_y + 18, plank_y + 32):
-            pygame.draw.line(surf, (76, 42, 26), (counter_r.x + 16, py), (counter_r.right - 16, py), 2)
+        self._draw_counter_top(surf, counter_r, plank_y)
 
         # 3) Одинаковые рюмки (спрайт drink.png) + подписи. Никаких запахов/цветов/имён ДО питья:
         chosen = self._chosen_slot if self.round.locked else None

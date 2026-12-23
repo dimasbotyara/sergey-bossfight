@@ -348,7 +348,7 @@ def test_tricks_button_opens_real_cards_and_pride_plays_once(app):
     click_pos(app, pride_rect.center)
     assert ro._tricks_open is False
     assert "pride" in ro.round.used_sins
-    assert ro.round.glasses[water_slot]["revealed"] is True
+    assert ro.round.revealed_abv == {len(ro.round.glasses) // 2}, "Гордыня раскрывает именно ЦЕНТРАЛЬНУЮ рюмку (не выбранную)"
     # Повторно та же карта в этом визите сыграна быть не может:
     click_pos(app, ro._tricks_button_rect.center)
     assert ro._tricks_open is True
