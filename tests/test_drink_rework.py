@@ -249,6 +249,9 @@ def test_full_drink_animation_timeline_reveals_only_at_result_panel(app):
     step(app, 1)
     # Тайминги ровно как в ТЗ:
     assert ro.GLASS_TO_VIDEO_DELAY == pytest.approx(0.4)
+    # Фам Суль берёт оставшиеся рюмки: пауза 0.4 с, затем по 0.5 с на каждую.
+    assert ro.FAMSUL_TAKE_DELAY == pytest.approx(0.4)
+    assert ro.FAMSUL_TAKE_DURATION == pytest.approx(0.5)
     assert ro.AFTER_VIDEO_DELAY == pytest.approx(0.5)
     assert ro.RESULT_HOLD_DURATION == pytest.approx(2.0)
     assert ro.RESULT_EXIT_DURATION == pytest.approx(0.5)
@@ -263,6 +266,8 @@ def test_full_drink_animation_timeline_reveals_only_at_result_panel(app):
     assert b.player_drunk == 23.0
     assert ro._display_sobriety == 80.0
     assert ro.phase == "glass"
+    # Оставшиеся две рюмки Фам Суль заберёт по очереди слева направо:
+    assert ro._famsul_order == [k for k in range(3) if k != slot]
 
     seen_phases = [ro.phase]
     snapped_video = {}
@@ -279,7 +284,7 @@ def test_full_drink_animation_timeline_reveals_only_at_result_panel(app):
         if ro.phase == "video" and "corner" not in snapped_video:
             # Кадры видео поверх бара: в прозрачном углу виден сам бар, а не чёрный фон.
             snapped_video["corner"] = app.canvas.get_at((30, 30))
-    assert seen_phases == ["glass", "gap", "video", "wait", "result", "result_exit", "done"]
+    assert seen_phases == ["glass", "famsul_pause", "famsul1", "famsul2", "gap", "video", "wait", "result", "result_exit", "done"]
     assert snapped_video["has_stream"] is True
     assert snapped_video["duration"] == pytest.approx(2.2, abs=0.05)
     corner = snapped_video["corner"]
