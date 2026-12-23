@@ -16,7 +16,7 @@
   ульта фембоя на 16 с (спрайт ~142px против ~46px у Боба — в разы больше и сильнее, розовая аура).
 - Босс Сергей: HP и число атак разом зависят от сложности (`DIFFICULTY_PRESETS`), ходит по арене и атакует стикерами Сергея. Лазеры берутся строго из точек глаз
   стикеров `lasers` / `lasers2` через `assets.sergey_eye_positions(stem, img.get_rect(midbottom=...))`.
-- 25 уникальных атак кодекса (`profile.discover_attack(id)` при реальном применении).
+- 43 уникальных атак кодекса (`profile.discover_attack(id)` при реальном применении).
 - Парирование (`parry`, по умолчанию клавиша `R`) отражает снаряды (`reflected=True` — добивание
   отражённым открывает `reflect_kill`) и ближний удар. При промахе ближнего удара Сергея звучит
   `parry-ultrakill` (+20% шанс дополнительно `deko-ono-ne-regaet`), растут статы промахов/парирований.
@@ -1646,6 +1646,7 @@ class BattleScene:
         self.projectiles = [p for p in self.projectiles if p.get("from_player")]
         self.hazards.clear()
         self.boss_stem = "scaryface"
+        self.discover("dozer")
         self.perfs.append({
             "id": "dozer", "t": 0.0, "dur": DOZER_EYES_AT + DOZER_OPEN_DUR,
             "angle": 0.0, "next_nod": DOZER_SWAY_PERIOD, "eyes_open": False,
@@ -1875,6 +1876,11 @@ class BattleScene:
         if att_id in ("anya_tomatoes", "anya_rush", "anya_zone_control") \
                 and self.mode != MODE_ANYA:
             return False
+        if att_id == "dozer":
+            # Дозер стартует своим путём (`_start_dozer`, он же открывает карточку кодекса):
+            # лимит 2 за бой и гейты по времени боя живут в `_cast_next_attack`.
+            self._start_dozer()
+            return True
 
         if proximity_melee:
             if att_id != "melee_smack" or self._attack("melee_smack") is not None or self._boss_z > 1.0:

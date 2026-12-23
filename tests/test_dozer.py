@@ -167,3 +167,13 @@ def test_dozer_drawn_above_trees(app, fight):
     s.draw(surf)
     px = surf.get_at((640, 195))   # центр смайлика чуть выше середины экрана
     assert px.r > 150 and px.g > 150, f"Дозер оказался под деревом: {px}"
+
+
+def test_dozer_in_codex_and_discovered_on_appearance(app, fight):
+    from game.data.codex_data import ALL_CODEX_IDS, COMMON_CODEX_IDS, CODEX_MAP
+    assert "dozer" in ALL_CODEX_IDS and CODEX_MAP["dozer"]["title"] == "Дозер"
+    assert "dozer" not in COMMON_CODEX_IDS   # спец-атака вне случайного пула
+    assert "dozer" not in app.profile.data["discovered_attacks"]
+    _start_dozer(fight)                      # реальное появление в бою открывает карточку
+    assert "dozer" in app.profile.data["discovered_attacks"]
+    assert fight.trigger_attack("dozer")     # и через штатный запуск — без ошибок
