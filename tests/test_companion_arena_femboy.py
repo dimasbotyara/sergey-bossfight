@@ -146,7 +146,17 @@ def test_baked_ground_is_varied_meadow_not_flat_color(app):
     # кэш поднят до v3, а запекание усилено; этот тест стережёт контраст земли.
     from game.game.arena import GROUND_CACHE_VERSION
 
-    assert GROUND_CACHE_VERSION >= 3
+    assert GROUND_CACHE_VERSION >= 4
+    # Сама плитка тоже обязана быть живой (регрессия 0.1.1: grass_patch была на 89%
+    # одним RGB, и даже богатая запеканка поверх читалась как статичная заливка):
+    tile = app.assets.grass_base
+    assert tile is not None and tile.get_size() == (64, 64)
+    tile_cols = {tile.get_at((x, y))[:3] for y in range(64) for x in range(64)}
+    assert len(tile_cols) >= 10, f"плитка травы почти одноцветная: {len(tile_cols)} оттенков"
+    tile_gs = [tile.get_at((x, y)).g for y in range(64) for x in range(64)]
+    t_mean = sum(tile_gs) / len(tile_gs)
+    t_var = sum((g - t_mean) ** 2 for g in tile_gs) / len(tile_gs)
+    assert t_var ** 0.5 >= 12.0, f"σ зелёного плитки слишком мала: {t_var ** 0.5:.1f}"
     b = app.start_battle(MODE_ANYA, skip_intro=True)
     gc = b.arena.ground_cache
     assert gc is not None
