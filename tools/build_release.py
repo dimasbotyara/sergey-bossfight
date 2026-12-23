@@ -208,6 +208,10 @@ def build(version: str, smoke_seconds: float) -> Path:
         "--collect-all", "pygame",
         "--collect-submodules", "game",
     ]
+    # Windows: оконная подсистема (--windowed) — игра открывается без чёрной консоли.
+    # На Linux флага просто нет: консольного окна там и так не бывает.
+    if sys.platform == "win32":
+        cmd.append("--windowed")
     cmd.append(str(ROOT / "main.py"))
 
     _run(cmd, cwd=ROOT)

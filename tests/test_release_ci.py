@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Релизный CI: билды только Windows/Linux через PyInstaller, версия 0.1.2."""
+"""Релизный CI: билды только Windows/Linux через PyInstaller, версия 0.1.3."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,9 +33,12 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
 
 def test_release_build_script_bundles_assets_for_windows_or_linux():
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
-    assert __version__ == "0.1.2"
+    assert __version__ == "0.1.3"
     # Сборка одним файлом (onefile): игрок запускает один самодостаточный exe.
     assert '"--onefile"' in text
+    # Windows-билд оконный (--windowed только на win32): игра без чёрной консоли.
+    assert '"--windowed"' in text
+    assert '"win32"' in text
     assert "os.pathsep" in text
     assert '"assets"' in text or "'assets'" in text
     assert '"--collect-all", "pygame"' in text
