@@ -110,19 +110,12 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
         app.step(.1)
         if STAGES[b.stage][3] == 'blink_tap': break
     assert STAGES[b.stage][3] == 'blink_tap'
-    # Блинк срабатывает на отпускании клавиши, поэтому нужен кадр и после него:
-    tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
-    assert STAGES[b.stage][3] == 'blink_hold'
-    # Удержание E дольше 0,5 с показывает круг, затем отпускание прыгает:
-    app.input.pressed_scancodes.add(pygame.KSCAN_E)
-    app.input.held_scancodes.add(pygame.KSCAN_E)
-    for _ in range(10): app.step(.1)
-    assert b._blink_hold is not None and b._blink_hold >= 0.5
-    app.input.held_scancodes.discard(pygame.KSCAN_E)
-    app.input.pressed_scancodes.discard(pygame.KSCAN_E)
-    app.input.released_scancodes.add(pygame.KSCAN_E)
-    app.step(.016)
-    app.input.begin_frame()
+    # Блинк мгновенный по нажатию: тап прыгает к курсору сразу:
+    tap(app, pygame.K_e, pygame.KSCAN_E)
+    assert STAGES[b.stage][3] == 'blink_far'
+    # Этап дальности: курсор далеко → прыжок на максимальный ренж в его сторону:
+    app.input.mouse_pos = (1200, 360)
+    tap(app, pygame.K_e, pygame.KSCAN_E)
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
     assert STAGES[b.stage][3] == 'ult_attack'

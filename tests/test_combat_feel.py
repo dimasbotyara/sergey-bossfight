@@ -36,15 +36,15 @@ def _aim(b, monkeypatch, x, y):
 def test_blink_goes_to_the_cursor_not_where_the_player_walks(app, monkeypatch, cursor):
     b = _battle(app)
     _aim(b, monkeypatch, *cursor)
-    app.input.held_scancodes.add(pygame.KSCAN_A)               # идём влево, курсор справа
-    _key(app, pygame.KEYDOWN)
+    app.input.held_scancodes.add(pygame.KSCAN_A)               # идём влево — блинк не требует разворота
     app.step(1 / 60)
-    assert b.blink_cd == 0.0, "пока кнопку держат, прыжка нет"
+    assert b.blink_cd == 0.0, "без нажатия блинка нет"
     before = pygame.Vector2(b.player_pos)
     assert before.x < 0.0
-    _key(app, pygame.KEYUP)
+    app.input.held_scancodes.discard(pygame.KSCAN_A)
+    _key(app, pygame.KEYDOWN)                                   # блинк мгновенный по нажатию
     app.step(0.0)
-    assert b.blink_cd == pytest.approx(3.6)
+    assert b.blink_cd == pytest.approx(3.6), "прыжок случился в кадре нажатия"
     step_to_cursor = pygame.Vector2(cursor) - before
     if step_to_cursor.length() > BLINK_RANGE:                  # далеко — на всю дальность в его сторону
         step_to_cursor.scale_to_length(BLINK_RANGE)
@@ -60,15 +60,16 @@ def test_quick_tap_inside_one_frame_still_blinks(app, monkeypatch):
     assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5)
 
 
-def test_losing_input_while_holding_blink_does_not_jump(app, monkeypatch):
+def test_blink_fires_on_press_so_losing_input_afterwards_does_not_matter(app, monkeypatch):
     b = _battle(app)
     _aim(b, monkeypatch, 100.0, 0.0)
     _key(app, pygame.KEYDOWN)
     app.step(1 / 60)
-    app.input.clear_all()                                      # окно свернули: отпускания не было
+    assert b.blink_cd == pytest.approx(3.6), "прыжок уже случился по нажатию"
+    assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5)
+    app.input.clear_all()                                      # окно свернули ПОСЛЕ нажатия
     app.step(1 / 60)
-    assert b.blink_cd == 0.0 and b.player_mana == pytest.approx(100.0)
-    assert tuple(b.player_pos) == (0.0, 0.0)
+    assert tuple(b.player_pos) == pytest.approx((100.0, 0.0), abs=0.5), "второго прыжка нет"
 
 
 def test_holding_blink_fades_in_a_translucent_green_ring(app):

@@ -131,7 +131,7 @@ def _run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> Non
 
 def _find_exe() -> Path:
     suffix = ".exe" if sys.platform.startswith("win") else ""
-    return ROOT / "dist" / APP_NAME / f"{APP_NAME}{suffix}"
+    return ROOT / "dist" / f"{APP_NAME}{suffix}"
 
 
 def _run_smoke(exe: Path, smoke_seconds: float) -> None:
@@ -186,11 +186,11 @@ def build(version: str, smoke_seconds: float) -> Path:
 
     dist_dir = ROOT / "dist"
     work_dir = ROOT / "build"
-    app_dir = dist_dir / APP_NAME
+    target_exe = _find_exe()
     artifact = dist_dir / f"sergey-bossfight-{version}-{platform_label()}-{arch_label()}.zip"
 
-    if app_dir.exists():
-        shutil.rmtree(app_dir)
+    if target_exe.exists():
+        target_exe.unlink()
     if artifact.exists():
         artifact.unlink()
 
@@ -198,7 +198,7 @@ def build(version: str, smoke_seconds: float) -> Path:
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onedir",
+        "--onefile",
         "--noupx",
         "--name", APP_NAME,
         "--distpath", str(dist_dir),
@@ -220,14 +220,13 @@ def build(version: str, smoke_seconds: float) -> Path:
     if smoke_seconds > 0:
         _run_smoke(exe, smoke_seconds)
 
+    # onefile: исполняемый файл самодостаточен (ассеты внутри него), в архив
+    # кладём только его — игрок запускает один файл после распаковки.
     with zipfile.ZipFile(artifact, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for path in sorted(p for p in app_dir.rglob("*") if p.is_file()):
-            if path.suffix == ".pyc" or "__pycache__" in path.parts:
-                continue
-            zf.write(path, path.relative_to(dist_dir).as_posix())
+        zf.write(exe, exe.name)
     _log_line("ZIP_OK")
 
-    print(f"Готово: {app_dir} ({exe.stat().st_size / 1024 / 1024:.1f} МБ исполняемый файл)")
+    print(f"Готово: {exe} ({exe.stat().st_size / 1024 / 1024:.1f} МБ, onefile)")
     print(f"Архив релиза: {artifact} ({artifact.stat().st_size / 1024 / 1024:.1f} МБ)")
     _log_line("BUILD_OK")
     return artifact

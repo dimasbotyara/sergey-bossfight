@@ -81,11 +81,11 @@ def test_song_script_cues_fire_on_song_time_only_in_famsul(app):
     assert not script_only.intersection(picks)
 
     b.invuln_timer = 9999.0
-    app.music.song_time = 17.0
+    app.music.song_time = 16.0
     b._song_script_prev = None
     b._update_song_script(0.016)                    # инициализация prev, без срабатываний
     assert not _corks(b)
-    app.music.song_time = 17.35                     # пересечение cue 17.30 (старт дропа №1)
+    app.music.song_time = 16.35                     # пересечение ТРИГГЕРА cue 17.30 минус 1 с = 16.30 (старт дропа №1)
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "cork_salute"
     assert len(_corks(b)) == 3
@@ -113,8 +113,8 @@ def test_song_cue_fires_at_once_on_top_of_active_attacks(app):
     b.cheat_god = True
     assert b.trigger_attack("eye_lasers")
     assert b.trigger_attack("bullet_ring")
-    b._song_script_prev = 17.0
-    app.music.song_time = 17.35                     # cue 17.30 — салют, пока идут две атаки
+    b._song_script_prev = 16.0
+    app.music.song_time = 16.35                     # триггер cue 17.30 (минус 1 с) — салют, пока идут две атаки
     b._update_song_script(0.016)
     assert len(_corks(b)) == 3
     assert [pf["id"] for pf in b.perfs] == ["eye_lasers", "bullet_ring", "cork_salute"]
@@ -126,8 +126,8 @@ def test_song_cue_attacks_do_not_wait_for_stun(app):
     b.cheat_god = True
     assert b.trigger_attack("bullet_ring")
     b.boss_stun = 5.0
-    b._song_script_prev = 75.90
-    app.music.song_time = 76.02
+    b._song_script_prev = 74.90
+    app.music.song_time = 75.02                     # триггер cue 75.95 минус 1 с = 74.95 пересечён
     b._update_song_script(0.016)
     b._update_boss(0.1)
     # Отсчёт идёт по музыке, а обычная атака оглушённого Сергея стоит на паузе:
@@ -138,15 +138,15 @@ def test_song_cue_attacks_do_not_wait_for_stun(app):
 
 def test_song_script_no_catchup_when_starting_mid_song(app):
     # Практика с оффсетом 100с: пройденные cue (17.3, 78.02) задним числом не прилетают,
-    # ближайший следующий (108.57 — лимонадный потоп) срабатывает по-честному:
+    # ближайший следующий (108.57 минус 1 с = 107.57 — лимонадный потоп) срабатывает по-честному:
     b = app.start_battle(MODE_FAMSUL, skip_intro=True, start_song_offset=100.0)
     b.invuln_timer = 9999.0
     b._update_song_script(0.016)
     assert b.perfs == [] and b.hazards == []
-    app.music.song_time = 108.4
+    app.music.song_time = 107.4
     b._update_song_script(0.016)
     assert b.perfs == [] and b.hazards == []
-    app.music.song_time = 108.7
+    app.music.song_time = 107.7
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "lemonade_flood"
     assert any(h.get("kind") == "lemonade" for h in b.hazards)
@@ -186,20 +186,20 @@ def test_new_events_fire_on_their_song_cues_and_only_in_famsul(app):
     assert cue_times["countdown_slams"] == pytest.approx(75.95)
     assert cue_times["rave_spiral"] == pytest.approx(232.0)
 
-    # Новый отсчёт — ровно по музыкальному cue 75.95, не раньше:
+    # Новый отсчёт — ЗА СЕКУНДУ до музыкального cue 75.95 (триггер 74.95), не раньше:
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    b._song_script_prev = 75.90
-    app.music.song_time = 75.94
+    b._song_script_prev = 74.90
+    app.music.song_time = 74.94
     b._update_song_script(0.016)
     assert b.perf is None
-    app.music.song_time = 76.02
+    app.music.song_time = 75.02
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "countdown_slams"
 
-    # Новая спираль — только на финальном cue 232.0; первый тик выпускает две цветные руки:
+    # Новая спираль — на финальном cue 232.0 минус 1 с (триггер 231.0); первый тик выпускает две цветные руки:
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
-    b._song_script_prev = 231.90
-    app.music.song_time = 232.04
+    b._song_script_prev = 230.90
+    app.music.song_time = 231.04
     b._update_song_script(0.016)
     assert b.perf is not None and b.perf["id"] == "rave_spiral"
     b._tick_performance(0.08)
