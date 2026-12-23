@@ -298,7 +298,9 @@ class BattleScene:
         self.hurt_flash = 0.0
         self.blind_flash = 0.0                      # вспышка после селфи Сергея
         self._beam_tick_t = 0.0                     # накопитель честного DPS лазеров (тики раз в 0.25 с, а не каждый кадр!)
-        self._boss_z = 0.0                          # высота прыжка Сергея (приземление), рисуется только визуально
+        self._boss_z = 0.0                          # высота прыжки Сергея (приземление), рисуется только визуально
+        self._stun_nod_t = 0.0                      # таймер кивков головой в стане
+        self._drop_groove_last = 0.0              # бит песни, на который попал последний "грув дропа"
 
         self.femboy_timer = 0.0
         self.femboy_time_left_total = 0.0
@@ -872,30 +874,31 @@ class BattleScene:
             self.shield_hp = 45.0
             self.app.sounds.play_synth("shield", volume=0.9)
 
-        # Блинк срабатывает на ОТПУСКАНИИ: короткий тап прыгает сразу, а удержание
-        # сначала показывает круг дальности (`_draw_blink_range`).
+        # Блинк срабатывает СРАЗУ по нажатию: телепорт в сторону курсора,
+        # дальше дальности — на максимальную ренжу, ближайшую к курсору.
         if inp.action_pressed(bindings, "blink"):
-            self._blink_hold = 0.0
-        if self._blink_hold is not None:
-            if inp.action_down(bindings, "blink"):
-                self._blink_hold += dt
-            else:
-                # Без отпускания (ввод сбросился: свернули окно, открыли паузу) прыжка нет.
-                if inp.action_released(bindings, "blink") or inp.action_pressed(bindings, "blink"):
-                    self.try_blink()
-                self._blink_hold = None
+            self.try_blink()
 
         # Мягкое пассивное здоровье за пережитые окна дропов обрабатывается в `_update_music_drops`.
 
     # --- Публичные боевые действия игрока (можно вызывать и клавишами, и из тестов) ---
     def try_blink(self, target_pos: tuple[float, float] | None = None) -> bool:
         """Телепорт к курсору; если он дальше `BLINK_RANGE` — на всю дальность в его сторону."""
-        if self.blink_cd > 0 or not self._spend_ability(12):
+        if self.blink_cd > 0:
             return False
+        if not self._spend_ability(12):
+            # Маны нет: прыжок всё равно делаем (на полдальности), иначе кнопка
+            # наживается «в пустоту» и игрок не понимает, почему не телепортируется.
+            self.fx.damage_text(self.player_pos.x, self.player_pos.y - 50,
+                                "нет маны — пол-прыжка!", (120, 210, 255), crit=False)
+            self._blink_half = True
+        else:
+            self._blink_half = False
         self.blink_cd = 3.6
         step = pygame.Vector2(target_pos or self.mouse_world_pos()) - self.player_pos
-        if step.length() > BLINK_RANGE:
-            step.scale_to_length(BLINK_RANGE)
+        rng_range = BLINK_RANGE * 0.5 if getattr(self, "_blink_half", False) else BLINK_RANGE
+        if step.length() > rng_range:
+            step.scale_to_length(rng_range)
         self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
         self.player_pos += step
         if not self.cheat_noclip:
@@ -1608,6 +1611,7 @@ class BattleScene:
         if self.boss_stun > 0:
             self.boss_stun = max(0.0, self.boss_stun - dt)
             if self.boss_stun > 0:
+                self._stun_nod_t = getattr(self, "_stun_nod_t", 0.0) + dt
                 # Оглушённый Сергей стоит, плачет и пускает эмоции (и не атакует!):
                 if self.rng.random() < dt * 4.0:
                     self.emote_sys.emit("dizzy" if "dizzy" in self.app.assets.emotes else "headache", self.boss_pos.x, self.boss_pos.y - 160, count=1, world_space=True)
@@ -1796,8 +1800,11 @@ class BattleScene:
                 rr = self.rng.uniform(90.0, 330.0)
                 pos = clamp_to_arena(p + pygame.Vector2(math.cos(ang) * rr, math.sin(ang) * rr), margin=60.0)
                 self.hazards.append({
-                    "kind": "lemon", "x": pos.x, "y": pos.y, "t": 0.0, "dur": 14.0, "r": 92.0, "tick_dmg_t": 0.0,
+                    "kind": "lemon", "x": pos.x, "y": pos.y, "t": -1.0, "warn_dur": 1.0,
+                    "dur": 14.0, "r": 92.0, "tick_dmg_t": 0.0,
                 })
+            self.fx.notice("ЛИМОННЫЕ ЛУЖИ!", (255, 226, 90), duration=1.6,
+                           sub="Жёлтые круги сейчас станут кислотой — успей уйти!")
             self.app.sounds.play_synth("puddle_splat", volume=0.95)
             self.app.sounds.play_meme("message_2", volume=0.45, cooldown=2.0)
             self._lemon_sign_t = 5.0
@@ -2987,16 +2994,17 @@ class BattleScene:
 
             elif k == "lemon":
                 hz["t"] += dt
-                if hz["t"] >= hz["dur"]:
-                    continue
-                if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62):
-                    in_lemon_this_frame = True
-                    hz["tick_dmg_t"] = hz.get("tick_dmg_t", 0.0) + dt
-                    if hz["tick_dmg_t"] >= 0.55:
-                        hz["tick_dmg_t"] = 0.0
-                        self._hurt_player(3.0, source="lemon")
-                        self.app.sounds.play_synth("hurt", volume=0.35, cooldown=0.2)
-                keep.append(hz)
+                if hz["t"] < 0:
+                    keep.append(hz)
+                elif hz["t"] < hz["dur"]:
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62):
+                        in_lemon_this_frame = True
+                        hz["tick_dmg_t"] = hz.get("tick_dmg_t", 0.0) + dt
+                        if hz["tick_dmg_t"] >= 0.55:
+                            hz["tick_dmg_t"] = 0.0
+                            self._hurt_player(3.0, source="lemon")
+                            self.app.sounds.play_synth("hurt", volume=0.35, cooldown=0.2)
+                    keep.append(hz)
 
             elif k == "lemonade":
                 # Лимонадный потоп: предупреждение 0.9с (т<warn — только телеграф),
@@ -3249,7 +3257,7 @@ class BattleScene:
     def _update_song_script(self, dt: float) -> None:
         """Скриптовые атаки по таймингу DEMON'S SHOT (`SONG_SCRIPT_CUES`, только Фам Суль).
 
-        Cue срабатывает в момент пересечения его секунды позицией песни — включая
+        Cue срабатывает ЗА СЕКУНДУ ДО момента строки из `SONG_SCRIPT_CUES` — включая
         переход через границу лупа (255.28 → 0) — сразу, поверх уже идущих атак.
         Во время паузы, рулетки и видео музыка стоит, поэтому cue не теряются.
         Старт боя с середины трека (практика) НЕ догоняет уже пройденные cue:
@@ -3262,13 +3270,17 @@ class BattleScene:
         if prev is None or pos == prev:
             return
         wrapped = pos < prev
+        # Срабатываем ЗА 1 секунду до слова песни: отметка в SONG_SCRIPT_CUES — это
+        # момент самого слова, а атака обязана стартовать пораньше, чтобы у игрока
+        # было время уйти из телеграфа до «взрыва строки».
         crossed = [cue for cue in SONG_SCRIPT_CUES
-                   if ((cue["t"] > prev or cue["t"] <= pos) if wrapped else prev < cue["t"] <= pos)]
+                   if ((((cue["t"] - 1.0) % DEMONS_DURATION) > prev or ((cue["t"] - 1.0) % DEMONS_DURATION) <= pos)
+                       if wrapped else prev < (cue["t"] - 1.0) <= pos)]
         if not crossed:
             return
         # Отметки стоят не ближе двух секунд, так что за кадр проходит одна. Если пропущено
         # несколько (подвисло окно), залпом они не прилетают — играет только самая свежая.
-        cue = min(crossed, key=lambda c: (pos - c["t"]) % DEMONS_DURATION)
+        cue = min(crossed, key=lambda c: (pos - (c["t"] - 1.0)) % DEMONS_DURATION)
         self.fx.notice(cue["label"], (255, 190, 90), duration=2.2,
                        sub="Атака по скрипту песни — DEMON'S SHOT!")
         self.trigger_attack(cue["attack"])
@@ -4138,6 +4150,17 @@ class BattleScene:
                     surf.blit(cloud, (sx - r - 10, sy - r // 2 - 25))
 
             elif k == "lemon":
+                if hz["t"] < 0:  # телеграф: красное пульсирующее кольцо, лужи ещё нет
+                    sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                    rx = int(hz["r"])
+                    ry = int(rx * 0.62)
+                    pulse = 0.5 + 0.5 * math.sin(self.time * 12.0)
+                    draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 110, 60, int(70 + 60 * pulse)),
+                                        border=(255, 200, 90), bw=3)
+                    pygame.draw.ellipse(surf, (255, 170, 90), (sx - rx, sy - ry, rx * 2, ry * 2), 2)
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОН!", (sx, sy - 8),
+                              (255, 214, 120), anchor="center", outline=2)
+                    continue
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
                 rx = int(hz["r"])
                 ry = int(rx * 0.62)
@@ -4456,11 +4479,28 @@ class BattleScene:
         cam = self.camera
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
         cols = ((255, 80, 130), (255, 190, 60), (120, 245, 95), (80, 215, 255), (175, 100, 255))
+        beat = (self.app.music.song_time % 255.28) * (128.0 / 60.0)  # ~128 BPM DEMON'S SHOT
         for i, col in enumerate(cols):
             rr = int(46 + i * 17 + 8 * math.sin(self.time * 5.0 - i * 0.8))
             tmp = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
             pygame.draw.ellipse(tmp, (*col, 95), (4, 4, rr * 2, max(8, rr)))
             surf.blit(tmp, (sx - rr - 4, sy - rr // 2 - 4))
+        # Ритмичное биение в такт + летающие нотки по битам:
+        pulse = math.exp(-((beat % 1.0)) * 6.0)
+        if pulse > 0.08:
+            rr = int(118 + 34 * pulse)
+            tmp2 = pygame.Surface((rr * 2 + 8, rr + 8), pygame.SRCALPHA)
+            pygame.draw.ellipse(tmp2, (255, 255, 220, int(90 * pulse)), (4, 4, rr * 2, max(8, rr)))
+            surf.blit(tmp2, (sx - rr - 4, sy - rr // 2 - 4))
+            beat_i = math.floor(beat)
+            if getattr(self, "_drop_groove_last", 0.0) != beat_i:
+                self._drop_groove_last = beat_i
+                for k in range(3):
+                    ang = self.time * 3.0 + k * 2.1
+                    nx = sx + math.cos(ang) * 150
+                    ny = sy - 40 + math.sin(ang * 1.3) * 30 - k * 18
+                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 18), "♪",
+                              (int(nx), int(ny)), cols[k % len(cols)], anchor="center", outline=2)
 
     # ------------------------------------------------------------------
     def _draw_pickups(self, surf: pygame.Surface) -> None:
@@ -4616,24 +4656,38 @@ class BattleScene:
             gg.set_alpha(70 if self.boss_stun <= 0 else 25)
             surf.blit(gg, gg.get_rect(center=(sx, sy - 60)))
         if self.boss_stun > 0:
-            # Оглушённые звёздочки над Сергеем:
-            for k in range(4):
-                ang = self.time * 4.0 + math.tau * k / 4.0
-                px = sx + math.cos(ang) * 38
-                py = sy - 160 + math.sin(ang) * 12
-                pygame.draw.circle(surf, (255, 232, 90), (int(px), int(py)), 6)
-                pygame.draw.circle(surf, (140, 92, 12), (int(px), int(py)), 6, width=2)
+            pass  # звёзды рисуем ПОСЛЕ спрайта — крупно и поверх головы (см. ниже)
 
         # Приземление: Сергей в воздухе — спрайт поднят на _boss_z, тень остаётся на траве:
         jump_z = float(getattr(self, "_boss_z", 0.0)) if self._attack("boss_landing") else 0.0
         # В небе мерцание/уменьшение при ветре не нужно — стикер босса в полном размере!
         bob = math.sin(self.time * 5.0) * (5.0 if self.boss_stun <= 0 else 1.0)
+        # Оглушённый Сергей периодически кивает головой (дёрг ок. 0.35с) — заметный
+        # «звёзды в глазах» маркер стана поверх спрайта рисуется ниже.
+        if self.boss_stun > 0:
+            nod_t = getattr(self, "_stun_nod_t", 0.0)
+            phase = nod_t % 1.8
+            if phase < 0.35:
+                bob += 9.0 * math.sin(phase / 0.35 * math.pi)
+        else:
+            self._stun_nod_t = 0.0
         img_rect = im.get_rect(midbottom=(int(round(sx)), int(round(sy + bob - jump_z))))
         if self.boss_stun > 0 and int(self.time * 10) % 2 == 0:
             surf.blit(im, img_rect.move(3, 0))
         surf.blit(im, img_rect)
         self._last_boss_rect = img_rect
         self._last_boss_stem = stem
+        if self.boss_stun > 0:
+            # Крупные звёзды поверх головы оглушённого Сергея (прицел «он в стане!»):
+            bx = img_rect.centerx
+            by = img_rect.top + 26 + int(bob * 0.35)
+            for k in range(5):
+                ang = self.time * 3.2 + math.tau * k / 5.0
+                px = bx + math.cos(ang) * 62
+                py = by + math.sin(ang) * 20
+                pygame.draw.circle(surf, (255, 214, 40), (int(px), int(py)), 13)
+                pygame.draw.circle(surf, (150, 100, 10), (int(px), int(py)), 13, width=3)
+                pygame.draw.circle(surf, (255, 246, 160), (int(px) - 4, int(py) - 4), 4)
 
         # Фантом-клон (`phantom_clone`): полупрозрачный двойник — проявляется в warn и несётся в dash:
         pf = self._attack("phantom_clone")
@@ -5236,11 +5290,16 @@ class BattleScene:
         mx, my = self.app.input.mouse_pos
 
         # --- ВЕРХНЯЯ БОЛЬШАЯ ПОЛОСА HP СЕРГЕЯ: ---
-        draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=(255, 108, 138), radius=14, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 20), "Сергей", (322, 18), (255, 156, 176))
-        st_phrase = "оглушён!" if self.boss_stun > 0 else f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
-        draw_text(surf, fm.get("pixeloid", 14), st_phrase, (958, 24), (255, 204, 218), anchor="topright")
-        draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), (240, 66, 98), (54, 26, 40), border=(255, 214, 222), radius=6)
+        stunned = self.boss_stun > 0
+        panel_border = (255, 214, 60) if stunned else (255, 108, 138)
+        draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=panel_border, radius=14, width=3, shadow=True)
+        boss_name = "Сергей (в стане)" if stunned else "Сергей"
+        draw_text(surf, fm.get("pixeloid_bold", 20), boss_name, (322, 18), (255, 230, 90) if stunned else (255, 156, 176))
+        st_phrase = "оглушён!" if stunned else f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
+        draw_text(surf, fm.get("pixeloid", 14), st_phrase, (958, 24), (255, 230, 140) if stunned else (255, 204, 218), anchor="topright")
+        bar_fill = (255, 214, 40) if stunned else (240, 66, 98)
+        bar_bg = (96, 78, 10) if stunned else (54, 26, 40)
+        draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), bar_fill, bar_bg, border=(255, 214, 222), radius=6)
         draw_text(surf, fm.get("pixeloid_bold", 16), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
 
         # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: режим и подсказка управления / пауза ---

@@ -7,7 +7,6 @@ import copy
 import pygame
 
 from game.core.achievements import AchievementService
-from game.core.config import BLINK_RING_DELAY
 from game.core.input_state import InputState
 from game.core.utils import clamp_to_arena, draw_bar, draw_round_panel, draw_text, draw_text_lines
 from game.game.battle import BattleScene
@@ -24,7 +23,7 @@ STAGES = (
     ('Парирование', 'Подожди, пока снаряд подлетит и синяя обводка исчезнет, затем парируй рядом с собой.', 'Сергей: «А теперь парируй!»', 'parry'),
     ('Щит', 'Включи щит и прими им выстрел Сергея. Щит поглощает урон, но тратит ману.', 'Сергей: «Защищайся!»', 'shield'),
     ('Телепорт (тап)', 'Наведи курсор и быстро нажми E (тап): прыгнешь к нему и ненадолго станешь неуязвимым.', 'Сергей: «Куда пропал?!»', 'blink_tap'),
-    ('Телепорт (удержание)', 'Удержи E, чтобы увидеть зелёный круг дальности, затем отпусти: прыгнешь в сторону курсора на всю дальность.', 'Сергей: «Вижу круг!»', 'blink_hold'),
+    ('Телепорт (дальность)', 'Наведи курсор ДАЛЕКО и нажми E: прыгнешь на максимальную дальность в его сторону.', 'Сергей: «Далековато!»', 'blink_far'),
     ('Особая форма', 'Активируй фембой-прилив: выстрелы станут веером сердечек, а мана восстанавливается быстрее.', 'Сергей: «Вот это превращение!»', 'ult'),
     ('Выстрел в форме', 'Пока действует фембой-прилив (15 с статично), выстрели: вместо одного снаряда полетит веер сердечек. После выстрела таймер переключится на 3 с.', 'Сергей: «Сразу три?!»', 'ult_attack'),
     ('Зелье маны', 'Подбери синее зелье на земле: оно восстанавливает ману. Красное зелье лечит.', 'Сергей: «Подбирай припасы!»', 'pickup'),
@@ -61,7 +60,7 @@ HINTS = {
     'parry': 'Подсказка: парируй готовый снаряд рядом с игроком.',
     'shield': 'Подсказка: включи щит и дождись попадания снаряда.',
     'blink_tap': 'Подсказка: наведи курсор и быстро нажми E (тап).',
-    'blink_hold': 'Подсказка: удержи E дольше 0,5 с, чтобы увидеть круг, затем отпусти.',
+    'blink_far': 'Подсказка: наведи курсор подальше и нажми E — прыгнет на всю дальность.',
     'ult': 'Подсказка: активируй особую форму назначенной клавишей.',
     'ult_attack': 'Подсказка: стреляй в форме; таймер статичен до выстрела, затем 3 с.',
     'pickup': 'Подсказка: подойди к синему зелью на земле.',
@@ -98,7 +97,7 @@ class TutorialScene(BattleScene):
         self.shot_timer = 1.0
         self.completed = False
         self._demo_next = 0.0
-        self._blink_hold_max = 0.0
+        self._blink_far_dist = 0.0
         self._props_targets: list = []
         self._laser_demo_idx = 0
         self._target_pickup = None
@@ -283,7 +282,7 @@ class TutorialScene(BattleScene):
         # Ману не доливаем до максимума: в обучении она специально низкая (30),
         # чтобы зелья были заметны. Только подтягиваем до 30, если совсем пусто.
         self.player_mana = min(self.max_player_mana, max(self.player_mana, 30.0))
-        self._blink_hold_max = 0.0
+        self._blink_far_dist = 0.0
         if STAGES[self.stage][3] == 'ult':
             self.femboy_timer = 0
             self.ult_cd = 0
@@ -292,10 +291,9 @@ class TutorialScene(BattleScene):
             # до первого выстрела он не отсчитывается, после выстрела станет 3 с.
             self.femboy_timer = 15.0
             self.shot_cd = 0
-        if STAGES[self.stage][3] in ('blink_tap', 'blink_hold'):
+        if STAGES[self.stage][3] in ('blink_tap', 'blink_far'):
             self.blink_cd = 0
-            self._blink_hold = None
-            self._blink_hold_max = 0.0
+            self._blink_far_dist = 0.0
         if STAGES[self.stage][3] == 'vlad':
             self._vlad_cd = 0
         if STAGES[self.stage][3] in ('pickup', 'health_pickup'):
@@ -377,17 +375,14 @@ class TutorialScene(BattleScene):
         self._update_vlad(dt)
         old_pos = self.player_pos.copy()
         before = (self.dash_cd, self.shield_timer, self.blink_cd, self.femboy_timer)
-        hold_before = self._blink_hold
         real_profile, real_achievements = self.app.profile, self.app.achievements
         self.app.profile, self.app.achievements = self._training_profile, self._training_achievements
         try:
             if inp.scancode_pressed(pygame.KSCAN_V):
                 self.trigger_vlad_voice()
             self._update_player(dt, inp)
-            if hold_before is not None:
-                self._blink_hold_max = max(self._blink_hold_max, float(hold_before))
-            if self._blink_hold is not None:
-                self._blink_hold_max = max(self._blink_hold_max, float(self._blink_hold))
+            if before[2] <= 0 and self.blink_cd > 0:
+                self._blink_far_dist = max(self._blink_far_dist, self.player_pos.distance_to(old_pos))
             if stage == 'ult_attack' and self.stage_femboy_shots == 0:
                 # Базовый бой успел отнять dt от таймера — возвращаем статичные 15 с:
                 # отсчёт начнётся только после первого выстрела (там появятся 3 с).
@@ -433,7 +428,7 @@ class TutorialScene(BattleScene):
             'parry': self.stage_reflections > 0,
             'shield': self.stage_shield_blocks > 0,
             'blink_tap': before[2] <= 0 and self.blink_cd > 0,
-            'blink_hold': before[2] <= 0 and self.blink_cd > 0 and self._blink_hold_max >= BLINK_RING_DELAY,
+            'blink_far': before[2] <= 0 and self.blink_cd > 0 and self._blink_far_dist >= 200.0,
             'ult': before[3] <= 0 and self.femboy_timer > 0,
             'pickup': all(p is not self._target_pickup for p in self.pickups) if stage == 'pickup' else False,
             'health_pickup': all(p is not self._target_pickup for p in self.pickups) if stage == 'health_pickup' else False,
@@ -519,7 +514,7 @@ class TutorialScene(BattleScene):
         if action == 'practice_laser' and self._laser_demo_idx > 0:
             cur = PRACTICE_ATTACKS['practice_laser'][0][min(self._laser_demo_idx - 1, 3)]
             draw_text(surf, fm.current(14, bold=True), f'Сейчас: {LASER_NAMES.get(cur, cur)}', (1000, 378), (255, 220, 110), outline=1)
-        binding_action = 'attack' if action == 'ult_attack' else ('blink' if action in ('blink_tap', 'blink_hold') else action)
+        binding_action = 'attack' if action == 'ult_attack' else ('blink' if action in ('blink_tap', 'blink_far') else action)
         if binding_action in self.app.settings.bindings:
             labels = [InputState.describe_binding(b) for b in self.app.settings.bindings[binding_action]]
             draw_text_lines(surf, fm.current(14, bold=True), 'Кнопка: ' + ', '.join(labels), (1000, 402), 246, color=th['accent2'], line_height=20, max_lines=2)

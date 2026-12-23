@@ -18,7 +18,9 @@ For those who read code: installation and flags, the test suite and screenshot g
 <a id="sec-new"></a>
 ## ✨ What is new and polished in v0.1.0
 
-The version in code is **`0.1.1`** (`game/__init__.py` → `__version__ = "0.1.1"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.1`**.
+The version in code is **`0.1.2`** (`game/__init__.py` → `__version__ = "0.1.2"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.2`**.
+
+**v0.1.2 highlights:** releases now ship as **single-file (onefile)** executables — unzip and run one file; Sergey's stun is unmissable (whole HP bar turns yellow, name reads «Сергей (в стане)», big stars circle his head); lemon puddles telegraph before they spill; blink fires **instantly on press** towards the cursor (max-range point if the cursor is farther, half-range without mana); DEMON'S-SHOT scripted attacks now trigger **1 s before** their lyric line; the drop groove pulses harder on the beat.
 
 **v0.1.1 highlights:** the «Пандемониум» bar now plays real drink animations with **trick cards** («Проверка»/Гордыня/Зависть — the other sins are gone), Sergey charges a **proximity melee** when you stand close (over the attack limit, fair 0.72 s windup), **hitboxes exactly match the drawn telegraphs**, and the arena grass is finally **lively**: richer baked meadows with tone patches, tall tufts and flowers — the disk ground cache moved to **v3**, so a stale flat-color cache from older builds is discarded automatically. All 23 reference screenshots were re-shot for this release.
 
@@ -84,17 +86,17 @@ python main.py
 
 ### Release builds (Windows/Linux, PyInstaller)
 
-Release builds are published **only for Windows and Linux** via PyInstaller (not as raw source). The GitHub Actions workflow `.github/workflows/release.yml` runs the tests, builds on `windows-latest` and `ubuntu-latest` with `tools/build_release.py`, smoke-tests the executable, and publishes a GitHub Release with zip archives plus `SHA256SUMS.txt`.
+Release builds are published **only for Windows and Linux** via PyInstaller (not as raw source). The GitHub Actions workflow `.github/workflows/release.yml` runs the tests, builds on `windows-latest` and `ubuntu-latest` with `tools/build_release.py`, smoke-tests the executable, and publishes a GitHub Release with zip archives (each containing a single **onefile** executable) plus `SHA256SUMS.txt`.
 
 Local build (for your current OS):
 
 ```bash
 pip install pyinstaller
 python tools/build_release.py --smoke-seconds 3
-# Result: dist/sergey-bossfight-0.1.1-windows-x64.zip or ...-linux-x64.zip
+# Result: dist/sergey-bossfight-0.1.2-windows-x64.zip or ...-linux-x64.zip (each holds one onefile executable)
 ```
 
-To cut `v0.1.1`: `git tag v0.1.1 && git push origin v0.1.1`, or run the workflow manually from the Actions tab.
+To cut `v0.1.2`: `git tag v0.1.2 && git push origin v0.1.2`, or run the workflow manually from the Actions tab.
 
 On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 
