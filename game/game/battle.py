@@ -4511,10 +4511,15 @@ class BattleScene:
             out = np.empty_like(rgb)
             for ch in range(3):
                 out[:, :, ch] = float(color[ch]) * factor
-            surf = pygame.surfarray.make_surface(np.clip(out, 0, 255).astype("uint8")).convert_alpha()
-            view = pygame.surfarray.pixels_alpha(surf)
-            view[:, :] = alpha
-            del view
+            # Явно SRCALPHA-поверхность + surfarray-записи: convert_alpha() зависит от
+            # формата дисплея и на части машин теряет альфу (чёрные квадраты вокруг нот!).
+            surf = pygame.Surface(base.get_size(), pygame.SRCALPHA)
+            rgb_view = pygame.surfarray.pixels3d(surf)
+            rgb_view[:, :, :] = np.clip(out, 0, 255).astype("uint8")
+            del rgb_view
+            alpha_view = pygame.surfarray.pixels_alpha(surf)
+            alpha_view[:, :] = alpha
+            del alpha_view
         except Exception:
             surf = None
         cache[key] = surf
