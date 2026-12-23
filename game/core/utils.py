@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 import random
+import weakref
 from collections import OrderedDict
 from functools import lru_cache
 from typing import Iterable, Sequence
 
+import numpy as np
 import pygame
 
 Color = tuple[int, int, int]
@@ -265,13 +267,45 @@ def make_vertical_gradient(size: tuple[int, int], top: Color, bottom: Color) -> 
     return surf
 
 
+_SMOOTH_SCALE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_ALPHA_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def get_smooth_scaled(surf: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
+    """Кэширует `smoothscale` по слабой ссылке на исходную поверхность (без утечек и id()-коллизий).
+
+    Возвращаемую поверхность нельзя изменять на месте (read-only для blit).
+    """
+    w = max(1, int(size[0]))
+    h = max(1, int(size[1]))
+    if surf.get_size() == (w, h):
+        return surf
+    try:
+        sub = _SMOOTH_SCALE_CACHE.get(surf)
+        if sub is None:
+            sub = OrderedDict()
+            _SMOOTH_SCALE_CACHE[surf] = sub
+        key = (w, h)
+        cached = sub.get(key)
+        if cached is not None:
+            sub.move_to_end(key)
+            return cached
+        out = pygame.transform.smoothscale(surf, key)
+        if len(sub) >= 16:
+            sub.popitem(last=False)
+        sub[key] = out
+        return out
+    except TypeError:
+        return pygame.transform.smoothscale(surf, (w, h))
+
+
 def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
     """Кроссплатформенно умножает прозрачность SRCALPHA-поверхности без `set_alpha()`.
 
     На Linux (SDL 2.32 / sdl2-compat поверх SDL3) вызов `set_alpha()` на поверхности
     с попиксельной альфой (`SRCALPHA`) может сбрасывать маску прозрачности в чёрный
     прямоугольник или игнорировать глобальную альфу. Запись альфы прямо в RGBA-буфер
-    через `frombuffer().convert_alpha()` одинаково работает на Windows, Linux и macOS.
+    одинаково работает на Windows, Linux и macOS.
     """
     a = max(0, min(255, int(alpha)))
     if a >= 255:
@@ -279,14 +313,51 @@ def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
     w, h = surf.get_size()
     if a <= 0 or w <= 0 or h <= 0:
         return pygame.Surface((max(1, w), max(1, h)), pygame.SRCALPHA)
-    import numpy as np
-    buf = np.frombuffer(pygame.image.tobytes(surf, "RGBA"), dtype=np.uint8).reshape((h, w, 4)).copy()
-    buf[:, :, 3] = ((buf[:, :, 3].astype(np.uint16) * a) // 255).astype(np.uint8)
-    out = pygame.image.frombuffer(buf.tobytes(), (w, h), "RGBA")
+    out = surf.copy()
+    if not (out.get_flags() & pygame.SRCALPHA):
+        try:
+            out = out.convert_alpha()
+        except pygame.error:
+            pass
     try:
-        return out.convert_alpha()
-    except pygame.error:
+        px = pygame.surfarray.pixels_alpha(out)
+        px[:] = ((px.astype(np.uint16) * a) // 255).astype(np.uint8)
+        del px
         return out
+    except (ValueError, pygame.error):
+        buf = np.frombuffer(pygame.image.tobytes(surf, "RGBA"), dtype=np.uint8).reshape((h, w, 4)).copy()
+        buf[:, :, 3] = ((buf[:, :, 3].astype(np.uint16) * a) // 255).astype(np.uint8)
+        fallback = pygame.image.frombuffer(buf.tobytes(), (w, h), "RGBA")
+        try:
+            return fallback.convert_alpha()
+        except pygame.error:
+            return fallback
+
+
+def apply_alpha_cached(surf: pygame.Surface, alpha: int) -> pygame.Surface:
+    """Кэшированная обёртка над `apply_alpha_safe` для неизменяемых спрайтов (без утечек).
+
+    Возвращаемую поверхность нельзя изменять на месте (read-only для blit).
+    """
+    a = max(0, min(255, int(alpha)))
+    if a >= 255:
+        return surf
+    try:
+        sub = _ALPHA_CACHE.get(surf)
+        if sub is None:
+            sub = OrderedDict()
+            _ALPHA_CACHE[surf] = sub
+        cached = sub.get(a)
+        if cached is not None:
+            sub.move_to_end(a)
+            return cached
+        out = apply_alpha_safe(surf, a)
+        if len(sub) >= 32:
+            sub.popitem(last=False)
+        sub[a] = out
+        return out
+    except TypeError:
+        return apply_alpha_safe(surf, a)
 
 
 @lru_cache(maxsize=256)

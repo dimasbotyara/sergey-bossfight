@@ -84,6 +84,9 @@ ARENA_SAFE_RADIUS = 1235.0  # радиус безопасного игровог
 
 # Параметры персонажа игрока
 PLAYER_MAX_HP = 140
+# Базовый множитель урона вражеских снарядов, лучей и атак по игроку
+# (применяется до множителя сложности из DIFFICULTY_PRESETS).
+ENEMY_DAMAGE_BASE_MULT = 0.60
 PLAYER_MAX_MANA = 100
 PLAYER_MANA_REGEN = 3.0  # пассивный прирост маны: ровно 3 в секунду!
 PLAYER_SPEED = 270.0
@@ -177,6 +180,11 @@ FONT_OPTIONS = {
         "name": "Departure Mono",
         "path": ("fonts", "departure-mono", "DepartureMono-Regular.otf"),
         "desc": "Узкий терминальный моноширинный шрифт с кириллицей.",
+    },
+    "fira_code": {
+        "name": "Fira Code",
+        "path": ("fonts", "fira-code", "FiraCode-VF.ttf"),
+        "desc": "Чёткий моноширинный шрифт для кода с кириллицей и лигатурами.",
     },
 }
 

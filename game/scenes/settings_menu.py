@@ -175,10 +175,10 @@ class SettingsScene(BaseScene):
                 b = Button((34 + i * 304, 156, 292, 54), UI_THEMES[tid]["name"], self._theme_cb(tid), style="normal",
                            font_size=17, button_id=f"theme_{tid}")
                 self.body_buttons.append(b)
-            # 3 варианта шрифта:
+            # Варианты шрифта (в ряд, как и 4 темы выше):
             for i, fid in enumerate(list(FONT_OPTIONS.keys())):
-                b = Button((34 + i * 405, 260, 390, 54), FONT_OPTIONS[fid]["name"], self._font_cb(fid), style="normal",
-                           font_size=17, button_id=f"font_{fid}")
+                b = Button((34 + i * 304, 260, 292, 54), FONT_OPTIONS[fid]["name"], self._font_cb(fid), style="normal",
+                           font_size=16, button_id=f"font_{fid}")
                 self.body_buttons.append(b)
             # Настройки указателя мыши остаются рядом с темами:
             self.body_buttons.append(Button((34, 440, 390, 50), "", self._simple_toggle_cb("custom_cursor"), style="dark",
@@ -684,5 +684,7 @@ class SettingsScene(BaseScene):
         draw_round_panel(surf, sample_r, fill=th["panel"], border=th["accent"], radius=12, width=2, shadow=False)
         sample_t = "Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!"
         draw_text(surf, fit_font(fm, sample_t, 20, sample_r.w - 44, bold=True), sample_t, (sample_r.x + 22, sample_r.y + 22), th["text"])
-        sample_t2 = "Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы Pixeloid."
+        cur_fid = self.app.settings.get("font_id", "pixeloid")
+        cur_fname = FONT_OPTIONS.get(cur_fid, FONT_OPTIONS["pixeloid"])["name"]
+        sample_t2 = f"Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы ({cur_fname})."
         draw_text(surf, fit_font(fm, sample_t2, 17, sample_r.w - 44), sample_t2, (sample_r.x + 22, sample_r.y + 68), th["muted"])

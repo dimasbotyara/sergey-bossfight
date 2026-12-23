@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pygame
 
-from game.core.utils import apply_alpha_safe, draw_bar, draw_round_panel, draw_text, draw_text_lines, format_clock
+from game.core.utils import apply_alpha_cached, draw_bar, draw_round_panel, draw_text, draw_text_lines, format_clock, get_smooth_scaled
 from game.data.achievements import ACHIEVEMENT_DEFS, STAT_ACHIEVEMENTS
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
@@ -64,7 +64,7 @@ class CodexScene(PagedButtonsMixin, BaseScene):
             if st_surf is not None:
                 im = st_surf if unlocked else _dark_silhouette(st_surf)
                 sc = min(1.0, 190.0 / max(1, im.get_height()), 110.0 / max(1, im.get_width()))
-                im2 = pygame.transform.smoothscale(im, (max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc)))) if sc < 1 else im
+                im2 = get_smooth_scaled(im, (max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc)))) if sc < 1 else im
                 surf.blit(im2, im2.get_rect(center=(pad_r.centerx, pad_r.centery)))
             if not unlocked:
                 draw_text(surf, fm.get("pixeloid_bold", 32), "?", (pad_r.centerx, pad_r.bottom - 40), (220, 230, 255), anchor="center", outline=3)
@@ -160,7 +160,7 @@ class AchievementsScene(PagedButtonsMixin, BaseScene):
             # Эмоция ачивки:
             em = self.app.assets.emote_surf(d.get("emote", "yay"), 2)
             if not unlocked:
-                em = apply_alpha_safe(em, 115)
+                em = apply_alpha_cached(em, 115)
             surf.blit(em, (r.x + 12, r.y + 14))
 
             tx = r.x + 70

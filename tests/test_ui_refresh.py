@@ -14,6 +14,7 @@ def click(app, pos):
 
 def test_difficulty_modal_from_menu_and_settings(app):
     menu = app.scene
+    menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
     click(app, menu.difficulty_btn.rect.center)
     assert menu.difficulty_overlay is not None
@@ -62,6 +63,7 @@ def test_theme_default_preserves_saved_choice_and_buttons_adapt(app, tmp_path):
 
 def test_museums_overlay_from_main_menu_and_removed_menus(app):
     menu = app.scene
+    menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
     ids = {b.id for b in menu.all_buttons}
     assert "menu_museums" in ids

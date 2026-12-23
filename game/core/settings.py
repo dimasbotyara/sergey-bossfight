@@ -57,6 +57,7 @@ DEFAULT_SETTINGS: dict = {
     "show_intro_on_retry": False,
     # Тема интерфейса и сложность по умолчанию
     "ui_theme": "bar",
+    "audio_setup_done": False,
     "tutorial_completed": False,
     "console_language": "ru",  # пока интерфейс игры существует только на русском
     "difficulty": "normal",
@@ -158,6 +159,7 @@ class SettingsManager:
         merged["smooth_scaling"] = bool(merged.get("smooth_scaling", False))
         merged["vsync"] = bool(merged.get("vsync", False))
         merged["hw_accel"] = bool(merged.get("hw_accel", True))
+        merged["audio_setup_done"] = bool(merged.get("audio_setup_done", False))
         if merged.get("font_id") not in FONT_OPTIONS:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:

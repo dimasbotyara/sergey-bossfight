@@ -658,6 +658,36 @@ COMMANDS_DOC: dict[str, dict] = {
         "args": [("[имя_файла]", "Необязательное безопасное имя файла (латиница, кириллица, цифры, - и _)", "Optional safe filename (letters, digits, - and _)")],
         "examples": [("screenshot", "Сохранить скрин с автоматическим именем по времени", "Save screenshot with timestamp name"), ("скриншот my_win", "Сохранить как my_win.png", "Save as my_win.png")],
     },
+    "unlockall": {
+        "cat": "cheats",
+        "usage": ("unlockall", "unlockall"),
+        "short": ("Разблокировать все достижения сразу", "Unlock all achievements at once"),
+        "desc": (
+            "Мгновенно открывает все достижения игры в текущем профиле, выставляет им полный прогресс "
+            "и сохраняет профиль на диск без спама из 49 отдельных уведомлений.",
+            "Immediately unlocks every achievement in the current profile with full progress "
+            "and saves the profile to disk without spamming 49 separate toast popups.",
+        ),
+        "args": [],
+        "examples": [("unlockall", "Открыть все достижения", "Unlock all achievements"), ("все_ачивки", "То же на русском", "Same using Russian alias")],
+    },
+    "wipedata": {
+        "cat": "general",
+        "usage": ("wipedata", "wipedata"),
+        "short": ("Удалить все конфиги и данные игры и выйти (с подтверждением)", "Delete all game configs/data and quit (with confirmation)"),
+        "desc": (
+            "Закрывает консоль и открывает модальное окно подтверждения. "
+            "Само удаление не происходит, пока вы явно не нажмёте «Удалить всё и выйти». "
+            "При подтверждении удаляет каталоги настроек, сохранений, достижений, истории консоли и кэша игры, "
+            "затем закрывает игру без повторного сохранения файлов.",
+            "Closes the console and opens a confirmation modal overlay. "
+            "Nothing is deleted until you explicitly click the confirm button. "
+            "Once confirmed, removes the game's config, save, achievement, console history, and cache directories, "
+            "then quits without re-saving any files.",
+        ),
+        "args": [],
+        "examples": [("wipedata", "Открыть окно подтверждения удаления данных", "Open wipe data confirmation overlay"), ("удалить_данные", "То же на русском", "Same using Russian alias")],
+    },
 }
 
 # Понятные описания всех настроек из словаря `SETTINGS` (используются в `help <ключ>` и `settings`):

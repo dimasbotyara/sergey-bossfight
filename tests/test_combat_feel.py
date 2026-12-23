@@ -7,7 +7,7 @@ import math
 import pygame
 import pytest
 
-from game.core.config import BLINK_RANGE, BLINK_RING_DELAY, MODE_ANYA, MODE_FAMSUL, PLAYER_RADIUS
+from game.core.config import BLINK_RANGE, BLINK_RING_DELAY, ENEMY_DAMAGE_BASE_MULT, MODE_ANYA, MODE_FAMSUL, PLAYER_RADIUS
 from game.game.battle import CORK_AIM_MIN_DIST, CORK_AIM_SPREAD, VORTEX_RADIUS
 from game.scenes.main_menu import POKE_PHRASES
 from tests.helpers import capture_rendered_texts
@@ -183,7 +183,7 @@ def _run_vortex(app, *, dash_at=None, blink_at=None):
 def test_vortex_cannot_be_left_on_foot_or_with_only_one_jump(app, escape):
     # dash_at=3.7: рывок в момент взрыва даёт неуязвимость, но из воронки не спасает.
     _, lost = _run_vortex(app, **escape)
-    assert lost == pytest.approx(20.0), escape
+    assert lost == pytest.approx(20.0 * ENEMY_DAMAGE_BASE_MULT), escape
 
 
 @pytest.mark.parametrize("dash_at, blink_at", [(1.2, 1.4), (1.7, 1.5), (3.0, 3.2)])
@@ -205,7 +205,7 @@ def test_two_overlapping_vortexes_blow_up_as_one_hit(app):
     b.invuln_timer = 0.0
     hp = b.player_hp
     b._update_hazards(1 / 60)
-    assert hp - b.player_hp == pytest.approx(20.0)
+    assert hp - b.player_hp == pytest.approx(20.0 * ENEMY_DAMAGE_BASE_MULT)
 
 
 # --------------------------------------------------------------- Влад

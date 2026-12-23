@@ -46,7 +46,15 @@ import pygame
 
 from game.assets.sprite_lib import ensure_srcalpha
 from game.core.config import asset
-from game.core.utils import apply_alpha_safe, draw_bar, draw_round_panel, draw_text, draw_text_lines, get_glow_surface
+from game.core.utils import (
+    apply_alpha_cached,
+    draw_bar,
+    draw_round_panel,
+    draw_text,
+    draw_text_lines,
+    get_glow_surface,
+    get_smooth_scaled,
+)
 from game.data.drink_data import DRINKS
 from game.game.sobriety import required_drinks
 from game.game.roulette import (
@@ -822,16 +830,16 @@ class RouletteOverlay:
         # Розоватая аура выбранной/проверенной рюмки:
         if selected or hovered or checked:
             halo = get_glow_surface(78, (255, 110, 199))
-            hal = apply_alpha_safe(halo, max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
+            hal = apply_alpha_cached(halo, max(0, min(180, int((110 if selected else 80) * use_alpha / 255))))
             surf.blit(hal, hal.get_rect(center=(eff_cx, draw_base - h // 2)))
 
         if (w, h) == sprite.get_size() and use_alpha == 255:
             img = sprite
         else:
-            img = pygame.transform.smoothscale(sprite, (w, h)) if (w, h) != sprite.get_size() else sprite
+            img = get_smooth_scaled(sprite, (w, h)) if (w, h) != sprite.get_size() else sprite
             img = ensure_srcalpha(img)
             if use_alpha < 255:
-                img = apply_alpha_safe(img, max(0, min(255, use_alpha)))
+                img = apply_alpha_cached(img, max(0, min(255, use_alpha)))
         surf.blit(img, (eff_cx - w // 2, draw_base - h))
 
         if checked:
@@ -856,7 +864,12 @@ class RouletteOverlay:
         if offset == 0:
             self._draw_content(surf)
         else:
-            layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            layer = getattr(self, "_anim_layer", None)
+            if layer is None or layer.get_size() != surf.get_size():
+                layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+                self._anim_layer = layer
+            else:
+                layer.fill((0, 0, 0, 0))
             self._draw_content(layer)
             surf.blit(layer, (0, offset))
 
@@ -1044,7 +1057,7 @@ class RouletteOverlay:
                 sprite = self._drink_sprite()
                 sprite_h = 118
                 sprite_w = max(8, int(round(sprite_h * sprite.get_width() / max(1, sprite.get_height()))))
-                img = ensure_srcalpha(pygame.transform.smoothscale(sprite, (sprite_w, sprite_h)))
+                img = ensure_srcalpha(get_smooth_scaled(sprite, (sprite_w, sprite_h)))
                 top_y = art.bottom - 14 - sprite_h
                 surf.blit(img, (art.centerx - sprite_w // 2, top_y))
                 self._draw_check_flames(surf, art.centerx, top_y, sprite_w)
@@ -1053,7 +1066,7 @@ class RouletteOverlay:
                 if em is not None:
                     # Эмоцию — крупной в центр окна (и вверх, и вниз под ~104px по высоте):
                     sc = min(104 / max(1, em.get_height()), 220 / max(1, em.get_width()))
-                    em = ensure_srcalpha(pygame.transform.smoothscale(
+                    em = ensure_srcalpha(get_smooth_scaled(
                         em, (max(8, int(round(em.get_width() * sc))), max(8, int(round(em.get_height() * sc))))))
                     surf.blit(em, em.get_rect(center=art.center))
             if used:
@@ -1151,8 +1164,11 @@ class RouletteOverlay:
         sw, sh = surf.get_width(), surf.get_height()
         mx, my = self.app.input.mouse_pos
 
-        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        veil.fill((24, 10, 38, 222))
+        veil = getattr(self, "_veil_cache", None)
+        if veil is None or veil.get_size() != (sw, sh):
+            veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            veil.fill((24, 10, 38, 222))
+            self._veil_cache = veil
         surf.blit(veil, (0, 0))
 
         # Шапка (таймера больше НЕТ — спешить некуда):
@@ -1199,7 +1215,7 @@ class RouletteOverlay:
         # Маленькая стоящая Фам Суль внизу левой панели + эмоция состояния:
         fam_surf = self.app.assets.famsul_battle_surface(self.t)
         if fam_surf is not None:
-            fs = pygame.transform.smoothscale(fam_surf, (62, int(62 * fam_surf.get_height() / fam_surf.get_width())))
+            fs = get_smooth_scaled(fam_surf, (62, int(62 * fam_surf.get_height() / fam_surf.get_width())))
             surf.blit(fs, fs.get_rect(midbottom=(left_panel.centerx - 36, left_panel.bottom - 8)))
         em_name = "SOshocked" if disp_famsul >= 32 else ("kiss" if disp_famsul >= 20 else "drunk")
         em = self.app.assets.emote_surf(em_name, 2)

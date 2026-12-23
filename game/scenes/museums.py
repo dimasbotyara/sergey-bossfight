@@ -20,7 +20,7 @@ import random
 import pygame
 
 from game.core.config import MODE_FAMSUL
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock, get_smooth_scaled
 from game.assets.sprite_lib import EMPTY_CURSOR_INDICES
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
 import pygame as _pygame_m
@@ -178,7 +178,7 @@ class SergeyStickersScene(BaseScene):
                 # Стикер строго внутри своей полосы между номером «N/17» сверху и ником снизу:
                 sc = min(66.0 / max(1, im.get_height()), 114.0 / max(1, im.get_width()))
                 w2, h2 = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-                draw_im = pygame.transform.smoothscale(im, (w2, h2))
+                draw_im = get_smooth_scaled(im, (w2, h2))
                 surf.blit(draw_im, draw_im.get_rect(midbottom=(r.centerx, r.bottom - 40)))
             nick = STICKER_NICKS.get(stem, stem)
             draw_text(surf, fit_font(fm, nick, 14, r.w - 14, bold=True), nick, (r.centerx, r.bottom - 20), (255, 234, 160) if sel else (234, 240, 255), anchor="center")
@@ -192,7 +192,7 @@ class SergeyStickersScene(BaseScene):
         if im is not None:
             sc = min(210.0 / max(1, im.get_width()), 200.0 / max(1, im.get_height()))
             w2, h2 = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-            big = pygame.transform.smoothscale(im, (w2, h2))
+            big = get_smooth_scaled(im, (w2, h2))
             # Мягкая тень-эллипс под ногами (не квадрат!):
             sh = pygame.Surface((h2 + 80, 36), pygame.SRCALPHA)
             pygame.draw.ellipse(sh, (8, 12, 24, 100), (0, 0, sh.get_width(), 36))
@@ -262,7 +262,7 @@ class AnyaMuseumScene(BaseScene):
             if im is not None:
                 sc = min((area.w - 12) / max(1, im.get_width()), (area.h - 12) / max(1, im.get_height()))
                 dw, dh = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-                pic = pygame.transform.smoothscale(im, (dw, dh))
+                pic = get_smooth_scaled(im, (dw, dh))
                 surf.blit(pic, pic.get_rect(center=area.center))
 
             # Большие читаемые бейджи «ФОТОШОП» / «ИИ» ПОД картинкой, чтобы лицо не перекрывать:
@@ -386,13 +386,13 @@ class VladMuseumScene(BaseScene):
         if vs is not None:
             sc = min(220.0 / max(1, vs.get_width()), 220.0 / max(1, vs.get_height()))
             w2, h2 = max(1, int(vs.get_width() * sc)), max(1, int(vs.get_height() * sc))
-            im = pygame.transform.smoothscale(vs, (w2, h2))
+            im = get_smooth_scaled(vs, (w2, h2))
             sh = pygame.Surface((w2 + 50, 30), pygame.SRCALPHA)
             pygame.draw.ellipse(sh, (6, 10, 20, 110), (0, 0, sh.get_width(), 30))
             surf.blit(sh, sh.get_rect(center=(lp.centerx - 50, lp.y + 290)))
             surf.blit(im, im.get_rect(midbottom=(lp.centerx - 50, lp.y + 288)))
         if a.vlad_card is not None:
-            vc = pygame.transform.smoothscale(a.vlad_card, (160, 160))
+            vc = get_smooth_scaled(a.vlad_card, (160, 160))
             surf.blit(vc, vc.get_rect(center=(lp.right - 112, lp.y + 216)))
 
         info_y = lp.y + 304
@@ -416,7 +416,7 @@ class VladMuseumScene(BaseScene):
             # Превью в верхней части prev_area — под ним чистая чёрная полоса под подпись кадра:
             sc = min((prev_area.w - 16) / self._thumb.get_width(), (prev_area.h - 46) / self._thumb.get_height())
             tw, thh = int(self._thumb.get_width() * sc), int(self._thumb.get_height() * sc)
-            surf.blit(pygame.transform.smoothscale(self._thumb, (tw, thh)), (prev_area.centerx - tw // 2, prev_area.y + 7))
+            surf.blit(get_smooth_scaled(self._thumb, (tw, thh)), (prev_area.centerx - tw // 2, prev_area.y + 7))
         draw_text(surf, fm.current(12), "Настоящий кадр из z.mp4 (2.4 с)", (prev_area.centerx, prev_area.bottom - 24), (240, 244, 255), anchor="midtop", outline=2)
 
         # Карточка параметров звука справа от кадра:
@@ -675,29 +675,36 @@ class CursorsScene(BaseScene):
         bcur = int(self.app.settings.get("cursor_crosshair_id", 122))
         _museum_header_texts(surf, self.app, "Музей курсоров: 220 слотов (20 × 11)", f"Меню: №{mcur} · Прицел: №{bcur}", (255, 220, 120), th["text"])
 
-        # Рисуем полную сетку 20×11 = 220 слотов. Номер ВНИЗУ ячейки, сам курсор СВЕРХУ — они не пересекаются!
-        for row in range(11):
-            for col in range(20):
-                cid = row * 20 + col
-                cx = 16 + col * 50
-                cy = 88 + row * 46
-                is_empty = cid in EMPTY_CURSOR_INDICES
-                sel = (cid == self.selected)
-                cell_fill = (16, 18, 28) if is_empty else (32, 38, 58)
-                bcol = (255, 224, 96) if sel else ((38, 42, 60) if is_empty else (62, 72, 104))
-                pygame.draw.rect(surf, cell_fill, (cx + 1, cy + 1, 48, 44), border_radius=4)
-                pygame.draw.rect(surf, bcol, (cx + 1, cy + 1, 48, 44), width=2 if sel else 1, border_radius=4)
-                # Подсветка текущего меню/прицела маленькой точкой слева:
-                if cid == mcur and cid not in EMPTY_CURSOR_INDICES:
-                    pygame.draw.circle(surf, (110, 255, 150), (cx + 7, cy + 8), 3)
-                if cid == bcur and cid not in EMPTY_CURSOR_INDICES:
-                    pygame.draw.circle(surf, (120, 210, 255), (cx + 14, cy + 8), 3)
-                if is_empty:
-                    # Пустой слот показываем честной рамкой-пунктиром/заглушкой, без ложной иконки, и подписываем номер:
-                    pygame.draw.rect(surf, (56, 62, 86), (cx + 17, cy + 6, 16, 16), width=1)
-                else:
-                    surf.blit(a.cursor_surface(cid, 28), (cx + 11, cy + 1))
-                draw_text(surf, fm.current(10), str(cid), (cx + 25, cy + 31), (118, 126, 152) if is_empty else (206, 218, 242), anchor="center")
+        # Рисуем полную сетку 20×11 = 220 слотов в кэшированный слой (перерисовывается только при смене выбора/курсора/шрифта).
+        grid_key = (self.selected, mcur, bcur, self.app.settings.get("font_id", "pixeloid"))
+        grid_cache = getattr(self, "_grid_cache", None)
+        if grid_cache is None or getattr(self, "_grid_cache_key", None) != grid_key:
+            grid_w, grid_h = 20 * 50, 11 * 46
+            grid_surf = pygame.Surface((grid_w, grid_h), pygame.SRCALPHA)
+            for row in range(11):
+                for col in range(20):
+                    cid = row * 20 + col
+                    cx = col * 50
+                    cy = row * 46
+                    is_empty = cid in EMPTY_CURSOR_INDICES
+                    sel = (cid == self.selected)
+                    cell_fill = (16, 18, 28) if is_empty else (32, 38, 58)
+                    bcol = (255, 224, 96) if sel else ((38, 42, 60) if is_empty else (62, 72, 104))
+                    pygame.draw.rect(grid_surf, cell_fill, (cx + 1, cy + 1, 48, 44), border_radius=4)
+                    pygame.draw.rect(grid_surf, bcol, (cx + 1, cy + 1, 48, 44), width=2 if sel else 1, border_radius=4)
+                    if cid == mcur and cid not in EMPTY_CURSOR_INDICES:
+                        pygame.draw.circle(grid_surf, (110, 255, 150), (cx + 7, cy + 8), 3)
+                    if cid == bcur and cid not in EMPTY_CURSOR_INDICES:
+                        pygame.draw.circle(grid_surf, (120, 210, 255), (cx + 14, cy + 8), 3)
+                    if is_empty:
+                        pygame.draw.rect(grid_surf, (56, 62, 86), (cx + 17, cy + 6, 16, 16), width=1)
+                    else:
+                        grid_surf.blit(a.cursor_surface(cid, 28), (cx + 11, cy + 1))
+                    draw_text(grid_surf, fm.current(10), str(cid), (cx + 25, cy + 31), (118, 126, 152) if is_empty else (206, 218, 242), anchor="center")
+            self._grid_cache = grid_surf
+            self._grid_cache_key = grid_key
+            grid_cache = grid_surf
+        surf.blit(grid_cache, (16, 88))
 
         # Подписи под сеткой — чётко и без пересечений:
         draw_text(surf, fm.current(13, bold=True),
@@ -998,7 +1005,7 @@ class EvidenceScene(BaseScene):
             if s is not None:
                 sc = min((mini_box.w - 10) / max(1, s.get_width()), (mini_box.h - 8) / max(1, s.get_height()))
                 tw, thh = max(1, int(s.get_width() * sc)), max(1, int(s.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(s, (tw, thh)), (mini_box.centerx - tw // 2, mini_box.centery - thh // 2))
+                surf.blit(get_smooth_scaled(s, (tw, thh)), (mini_box.centerx - tw // 2, mini_box.centery - thh // 2))
 
             tx = r.x + 256
             draw_text(surf, fit_font(fm, f"Вещдок №{i + 1} · {item['title']}", 17, 820, bold=True),
@@ -1155,7 +1162,7 @@ class CinemaScene(PagedButtonsMixin, BaseScene):
             if th_s is not None:
                 sc = min((pv.w - 6) / th_s.get_width(), (pv.h - 6) / th_s.get_height())
                 tw, thh = max(1, int(th_s.get_width() * sc)), max(1, int(th_s.get_height() * sc))
-                surf.blit(pygame.transform.smoothscale(th_s, (tw, thh)), (pv.centerx - tw // 2, pv.centery - thh // 2))
+                surf.blit(get_smooth_scaled(th_s, (tw, thh)), (pv.centerx - tw // 2, pv.centery - thh // 2))
             pygame.draw.rect(surf, bcol, pv, width=1, border_radius=8)
 
             br = pygame.Rect(r.x + 12, r.y + 136, 116, 34)

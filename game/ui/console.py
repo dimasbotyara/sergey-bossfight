@@ -66,6 +66,8 @@ ALIASES = {
     'screenshot': ['скриншот', 'снимок'],
     'title': ['заголовок'],
     'version': ['версия'],
+    'unlockall': ['все_ачивки', 'ачивки_все', 'всеачивки', 'unlock_all', 'allachievements'],
+    'wipedata': ['удалить_данные', 'удалитьданные', 'стереть_данные', 'удалить_конфиги', 'удалитьконфиги', 'resetall', 'wipe'],
 }
 
 # Имена для `help <команд>` (обратно-совместимый публичный словарь для внешних вызовов/тестов):
@@ -888,6 +890,10 @@ class GameConsole:
                 self.app.running = False
                 self.app.quit_requested = True
                 get_logger().warning('Выход из игры инициирован командой консоли quit.', tag='QUIT')
+            elif cmd == 'unlockall':
+                self._cmd_unlockall()
+            elif cmd == 'wipedata':
+                self._cmd_wipedata()
             elif cmd == 'status':
                 s = self.app.scene
                 state = getattr(s, 'state', None)
@@ -1164,6 +1170,48 @@ class GameConsole:
             get_logger().error(f"Исключение в консоли при выполнении «{text}»: {type(e).__name__}: {e}", tag='CONSOLE')
 
     # ------------------------------------------------------------------ команды-обёртки
+    def _cmd_unlockall(self):
+        from game.data.achievements import ACHIEVEMENT_DEFS
+        prof = self.app.profile
+        newly = 0
+        prev_auto = prof.autosave
+        prof.autosave = False
+        try:
+            for d in ACHIEVEMENT_DEFS:
+                aid = d["id"]
+                target = float(d.get("target", 1))
+                if not prof.is_unlocked(aid):
+                    newly += 1
+                prof.set_progress(aid, target, target, save=False)
+                prof.unlock(aid)
+        finally:
+            prof.autosave = prev_auto
+        prof.save()
+        total = len(ACHIEVEMENT_DEFS)
+        self.app.sounds.play_synth("achievement", volume=0.95, category="ui")
+        self.app.emote_sys.emit_burst(
+            ["yay", "wink", "rizz"], 640, 260,
+            count=28, radius_speed=300, life=1.8, scale=1.0, screen=True,
+        )
+        self.log(self.tr(
+            f"[OK] Разблокированы все достижения: +{newly} новых (итого {total}/{total}).",
+            f"[OK] Unlocked all achievements: +{newly} new ({total}/{total} total).",
+        ))
+        get_logger().warning(f"Консоль: разблокированы все достижения (+{newly}, всего {total}).", tag="ACH")
+
+    def _cmd_wipedata(self):
+        from game.ui.wipe_confirm import WipeConfirmOverlay
+        # Закрываем консоль и показываем модальное окно подтверждения поверх игры.
+        if self.is_open:
+            self.close()
+        self.app.wipe_confirm_overlay = WipeConfirmOverlay(self.app)
+        self.app.sounds.play_synth("ui_error", volume=0.75, category="ui")
+        self.log(self.tr(
+            "[WARN] Открыто окно подтверждения удаления всех данных игры.",
+            "[WARN] Opened confirmation overlay to wipe all game data.",
+        ))
+        get_logger().warning("Консоль: запрошено удаление всех данных игры (открыто подтверждение).", tag="QUIT")
+
     def _cmd_history(self, args):
         if args and args[0].lower() in ('clear', 'очистить', 'reset'):
             self.clear_history()

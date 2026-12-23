@@ -12,6 +12,8 @@ from tests.helpers import step, click_button, press_key
 def test_settings_from_menu_starts_on_sound_tab_and_volume_buttons_work(app):
     app.go_main_menu()
     m = app.scene
+    m.dismiss_audio_setup()
+    m.dismiss_tutorial()
     st_btn = next(b for b in m.all_buttons if b.id == "menu_settings")
     click_button(app, st_btn)
     s = app.scene
