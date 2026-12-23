@@ -303,3 +303,42 @@ def test_removed_greed_does_not_buff_water():
     assert r.player_drunk == 31
     assert result['player_drink_delta'] == -9
     assert any(e['type'] == 'player_heal' and e['amount'] == 8 for e in r.events)
+
+
+def test_ghost_trail_is_longer_denser_and_brighter(app):
+    from game.game.battle import GHOST_TRAIL_ALPHA, GHOST_TRAIL_LIFE, GHOST_TRAIL_MAX
+    b = app.start_battle(MODE_FAMSUL, skip_intro=True)
+    b.boss_attack_cd = b.comp_attack_cd = b.tiktok_timer = b.roulette_auto_timer = 9999.0
+    b.arena.props.clear()
+    b.boss_pos.update(-700.0, 0.0)
+    b.companion_pos.update(-760.0, 0.0)
+    b.player_pos.update(0.0, 0.0)
+    b.player_drunk = 70.0                       # sobriety 30: призраки активны
+    app.input.held_scancodes.add(pygame.KSCAN_D)
+    for _ in range(90):                         # 1.5 с движения вправо
+        app.step(1 / 60)
+    app.input.held_scancodes.discard(pygame.KSCAN_D)
+    assert 7 < len(b._ghost_trail) <= GHOST_TRAIL_MAX   # длиннее и плотнее старого капа в 7 копий
+    ages = [b.time - born for _p, _d, born in b._ghost_trail]
+    assert max(ages) <= GHOST_TRAIL_LIFE + 0.05 and min(ages) < 0.1
+    # свежая копия заметно ярче старой: тот же пиксель спрайта при age≈0 почти не просвечивает фоном
+    ghost_pos = b.player_pos + pygame.Vector2(-170, 0)   # в стороне: настоящего игрока там нет
+    surf_new = pygame.Surface((1280, 720)); surf_new.fill((100, 160, 90))
+    b._ghost_trail = [(ghost_pos.copy(), "down", b.time)]
+    b.camera.setup_surface(surf_new)
+    b._draw_player(surf_new)
+    gx, gy = b.camera.world_to_screen_xy(ghost_pos.x, ghost_pos.y)
+    sprite = app.assets.bob_sprite("down", True, b.time)
+    probe = (gx, gy - sprite.get_height() // 2)
+    fresh = surf_new.get_at(probe)[:3]
+    surf_old = pygame.Surface((1280, 720)); surf_old.fill((100, 160, 90))
+    b._ghost_trail = [(ghost_pos.copy(), "down", b.time - GHOST_TRAIL_LIFE * 0.92)]
+    b._draw_player(surf_old)
+    stale = surf_old.get_at(probe)[:3]
+    assert sum(abs(fresh[i] - stale[i]) for i in range(3)) > 25, f"свежий призрак неотличим от старого: {fresh} vs {stale}"
+    assert GHOST_TRAIL_ALPHA > 110
+    # трейл полностью затухает, когда движение прекратилось и время жизни вышло
+    b._ghost_trail = [(b.player_pos.copy(), "down", b.time)]
+    for _ in range(int((GHOST_TRAIL_LIFE + 1.5) * 60)):   # инерция пьяного шага затухнет, потом вымрут и копии
+        app.step(1 / 60)
+    assert b._ghost_trail == []

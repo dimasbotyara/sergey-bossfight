@@ -208,6 +208,11 @@ DOZER_EYES_AT = 1.5               # через сколько секунд по�
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
 DOZER_SWAY_PERIOD = 0.25          # каждые 0.25 с наклон меняется на новый случайный
+# Пьяный призрачный след (при трезвости <= 40): копии игрока остаются позади при движении.
+GHOST_TRAIL_LIFE = 1.0             # секунд живёт каждая копия-призрак
+GHOST_TRAIL_SPAWN = 0.08           # интервал появления копий при движении (плотность ленты)
+GHOST_TRAIL_MAX = 14               # максимум копий в трейле одновременно
+GHOST_TRAIL_ALPHA = 150            # пиковая альфа свежей копии (дальше — линейный фейд в 0)
 VLAD_DAMAGE = 240.0
 VLAD_WAVE_SPEED = 560.0      # px/с
 VLAD_WAVE_GAP = 62.0         # px между гребнями
@@ -879,9 +884,10 @@ class BattleScene:
         if self.sobriety <= 40 and self.player_moving:
             self._ghost_timer -= dt
             if self._ghost_timer <= 0:
-                self._ghost_timer = 0.11
+                self._ghost_timer = GHOST_TRAIL_SPAWN
                 self._ghost_trail.append((self.player_pos.copy(), self.player_dir, self.time))
-        self._ghost_trail = [g for g in self._ghost_trail if self.time - g[2] < 0.65 and self.sobriety <= 40][-7:]
+        self._ghost_trail = [g for g in self._ghost_trail
+                             if self.time - g[2] < GHOST_TRAIL_LIFE and self.sobriety <= 40][-GHOST_TRAIL_MAX:]
 
         # Толкание из твёрдых ящиков/деревьев и удержание в круге арены (`ARENA_SAFE_RADIUS`):
         if not self.cheat_noclip:
@@ -5102,7 +5108,8 @@ class BattleScene:
                 if ghost.get_height() != target_h:
                     ghost = pygame.transform.scale(ghost, (max(1, round(ghost.get_width() * target_h / ghost.get_height())), target_h))
                 ghost = ensure_srcalpha(ghost).copy()
-                alpha = max(0, min(255, int(110 * (1 - (self.time - born) / 0.65))))
+                # кривая **0.75: хвост трейла затухает медленнее линейного — лента читается длиннее
+                alpha = max(0, min(255, int(GHOST_TRAIL_ALPHA * (1 - (self.time - born) / GHOST_TRAIL_LIFE) ** 0.75)))
                 ghost.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
                 ghost = ghost.premul_alpha()
                 gx, gy = cam.world_to_screen_xy(pos.x, pos.y)
