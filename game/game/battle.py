@@ -208,6 +208,24 @@ DOZER_EYES_AT = 1.5               # через сколько секунд по�
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
 DOZER_SWAY_PERIOD = 0.25          # каждые 0.25 с наклон меняется на новый случайный
+# Вирус-вымогатель: редчайшая атака (ролл в `_cast_next_attack`, максимум 1 за бой).
+# Сергей «шифрует файлы» игрока: за VIRUS_TIME секунд нужно собрать VIRUS_COINS_TOTAL
+# золотых монет с арены, пока Сергей продолжает атаковать. Успел — 100 урона и стан
+# Сергею + окно «СПАСИБО»; не успел — 80 урона игроку и блокировка всех навыков на 3 с.
+VIRUS_CHANCE = 0.03
+VIRUS_MAX_PER_BATTLE = 1
+VIRUS_CAST_DURATION = 1.6       # сколько Сергей «кастует» вирус (perf атаки)
+VIRUS_TIME = 30.0               # секунд на сбор монет
+VIRUS_COINS_TOTAL = 25
+VIRUS_PILES = 4                 # куч по VIRUS_PILE_SIZE монет + одиночные до VIRUS_COINS_TOTAL
+VIRUS_PILE_SIZE = 3
+VIRUS_COIN_RADIUS = 44.0        # радиус подбора монеты (в фембой-форме — 62, как у пикапов)
+VIRUS_FAIL_DAMAGE = 80.0
+VIRUS_SKILL_LOCK = 3.0
+VIRUS_BOSS_DAMAGE = 100.0
+VIRUS_BOSS_STUN = 3.0
+VIRUS_THANKS_DURATION = 2.0     # окно «СПАСИБО» после успеха
+VIRUS_FAIL_DURATION = 1.2       # окно «ВРЕМЯ ВЫШЛО!» после провала
 # Пьяный призрачный след (при трезвости <= 40): копии игрока остаются позади при движении.
 GHOST_TRAIL_LIFE = 1.0             # секунд живёт каждая копия-призрак
 GHOST_TRAIL_SPAWN = 0.08           # интервал появления копий при движении (плотность ленты)
@@ -333,6 +351,10 @@ class BattleScene:
         self._stun_source = ""   # чем оглушён Сергей: «алкоголь» / «Влад» / «парирование» (подпись в HUD)
         self._death_cause = ""   # источник смертельного удара (для VHS-экрана смерти: «dozer»)
         self._dozer_count = 0    # сколько раз Дозер уже приходил в этом бою (максимум 2)
+        self._virus_count = 0    # сколько раз вирус-вымогатель уже приходил в этом бою (максимум 1)
+        self._virus: dict | None = None   # {"t_left", "collected", "phase", "phase_t"} или None
+        self._virus_coins: list[dict] = []
+        self._skill_lock_t = 0.0  # остаток блокировки всех навыков после провала вируса
         self.boss_attack_cd = 2.6
         self._field_attacks: list[dict] = []   # расставленные на поле атаки: {"id", "left"}
         self._vortex_blast_t = -10.0           # `time` последнего взрыва вихря по игроку
@@ -694,6 +716,7 @@ class BattleScene:
         if self.state != "fight":
             return
         self._update_pickups(dt)
+        self._update_virus(dt)
         self.arena.update(dt)
         self.fx.update(dt)
         self.camera.update_shake(dt)
@@ -854,7 +877,7 @@ class BattleScene:
             self._spawn_player_emotes(["eyes-hearts", "inloved"], count=1)
 
         # Рывок (Space / Shift):
-        if inp.action_pressed(bindings, "dash") and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0):
+        if inp.action_pressed(bindings, "dash") and not self._skills_blocked() and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0):
             self.dash_timer = 0.15
             self.dash_cd = 1.05
             self.invuln_timer = max(self.invuln_timer, 0.26)
@@ -918,7 +941,7 @@ class BattleScene:
         if inp.action_pressed(bindings, "parry"):
             self.do_parry()
 
-        if inp.action_pressed(bindings, "shield") and self.shield_timer <= 0.5 and self._spend_ability(20):
+        if inp.action_pressed(bindings, "shield") and not self._skills_blocked() and self.shield_timer <= 0.5 and self._spend_ability(20):
             self.shield_timer = 3.5
             self.shield_hp = 45.0
             self._dozer_note_action()
@@ -926,7 +949,7 @@ class BattleScene:
 
         # Блинк: зажал E — круг дальности виден (см. `_draw_blink_range`), отпустил — прыжок
         # к курсору (дальше дальности — на максимальную ренжу). Тап в один кадр — прыжок тут же.
-        if inp.action_pressed(bindings, "blink") and self._blink_hold is None:
+        if inp.action_pressed(bindings, "blink") and self._blink_hold is None and not self._skills_blocked():
             self._blink_hold = 0.0
         if self._blink_hold is not None:
             if inp.action_down(bindings, "blink"):
@@ -940,7 +963,7 @@ class BattleScene:
     # --- Публичные боевые действия игрока (можно вызывать и клавишами, и из тестов) ---
     def try_blink(self, target_pos: tuple[float, float] | None = None) -> bool:
         """Телепорт к курсору; если он дальше `BLINK_RANGE` — на всю дальность в его сторону."""
-        if self.blink_cd > 0:
+        if self._skills_blocked() or self.blink_cd > 0:
             return False
         if not self._spend_ability(12):
             # Маны нет: прыжок всё равно делаем (на полдальности), иначе кнопка
@@ -967,7 +990,7 @@ class BattleScene:
         return True
 
     def try_shoot_mana(self, target_pos: tuple[float, float] | None = None) -> bool:
-        if self.shot_cd > 0:
+        if self._skills_blocked() or self.shot_cd > 0:
             return False
         fem = self.femboy_timer > 0
         cost = self._ability_cost(5.0 if fem else 2.5)
@@ -1015,7 +1038,7 @@ class BattleScene:
         return True
 
     def do_slash(self) -> bool:
-        if self.slash_cd > 0 or not self._spend_ability(0):
+        if self._skills_blocked() or self.slash_cd > 0 or not self._spend_ability(0):
             return False
         self.slash_cd = 0.42 if self.femboy_timer <= 0 else 2.5
         self._dozer_note_action()
@@ -1062,7 +1085,7 @@ class BattleScene:
         return True
 
     def do_parry(self) -> bool:
-        if self.parry_cd > 0 or not self._spend_ability(0):
+        if self._skills_blocked() or self.parry_cd > 0 or not self._spend_ability(0):
             return False
         self.parry_cd = 0.85
         self._dozer_note_action()
@@ -1090,7 +1113,7 @@ class BattleScene:
         return True
 
     def try_femboy_ult(self) -> bool:
-        if self.femboy_timer > 0.5 or self.ult_cd > 0.0 or not self._spend_ability(0):
+        if self._skills_blocked() or self.femboy_timer > 0.5 or self.ult_cd > 0.0 or not self._spend_ability(0):
             return False
         self.femboy_timer = float(FEMBOY_DURATION)  # 16 секунд!
         self.ult_cd = 25.0
@@ -1625,6 +1648,11 @@ class BattleScene:
             self.boss_stem = beam.get("eyes_stem", "nerd")
 
     def _cast_next_attack(self) -> None:
+        # Вирус-вымогатель: ещё реже Дозера и максимум 1 раз за бой.
+        if self._virus_can_occur() and self.rng.random() < VIRUS_CHANCE:
+            self.trigger_attack("ransomware")
+            self.boss_attack_cd = ATTACK_GAP
+            return
         # Дозер: очень редкая подмена обычной атаки (максимум DOZER_MAX_PER_BATTLE за бой).
         if self._dozer_can_occur() and self.rng.random() < DOZER_CHANCE:
             self._start_dozer()
@@ -1718,6 +1746,278 @@ class BattleScene:
         rot = ensure_srcalpha(pygame.transform.rotate(img, float(pf.get("angle", 0.0))))
         sw, sh = surf.get_size()
         surf.blit(rot, rot.get_rect(center=(sw // 2, int(sh * 0.5) - 165)))
+
+    # ------------------------------------------------------------------
+    # Вирус-вымогатель («ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!»): редкая атака, максимум 1 за бой.
+    # Бой при этом НЕ встаёт на паузу: Сергей продолжает атаковать, а игрок бегает
+    # по арене и собирает золотые монеты (одиночные и кучи по 3).
+    # ------------------------------------------------------------------
+    def _skills_blocked(self) -> bool:
+        """Все навыки игрока заблокированы вирусом (3 с после провала): рывок, блинк,
+        выстрелы, слэш, парирование, щит, ульта и бар недоступны — гейты стоят
+        в самих действиях и во вводе, движение остаётся."""
+        return getattr(self, "_skill_lock_t", 0.0) > 0.0
+
+    def _virus_can_occur(self) -> bool:
+        """Вирус не приходит в первые секунды боя, в обучении, под станом босса,
+        поверх Дозера и чаще одного раза за жизнь."""
+        return (self.state == "fight"
+                and type(self).__name__ != "TutorialScene"
+                and getattr(self, "_virus_count", 0) < VIRUS_MAX_PER_BATTLE
+                and self._virus is None
+                and self.battle_time >= 25.0
+                and self.player_hp > 0
+                and self.boss_stun <= 0.0
+                and self._attack("dozer") is None)
+
+    def _start_virus(self) -> bool:
+        """Сергей запускает вирус: окно с таймером, монеты по арене, карточка кодекса.
+        Perf атаки короткий (каст), дальше событие живёт параллельно обычным атакам."""
+        if self._virus is not None:
+            return False
+        self._virus_count = getattr(self, "_virus_count", 0) + 1
+        self.discover("ransomware")
+        self._virus = {"t_left": VIRUS_TIME, "collected": 0, "phase": "collect", "phase_t": 0.0}
+        self._spawn_virus_coins()
+        self.perfs.append({"id": "ransomware", "t": 0.0, "dur": VIRUS_CAST_DURATION})
+        if "nerd" in self.app.assets.sergey:
+            self.boss_stem = "nerd"
+        self.app.sounds.play_synth("warn_beep", volume=0.9)
+        self.fx.notice("ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!", (255, 80, 80), duration=2.5,
+                       sub=f"Собери {VIRUS_COINS_TOTAL} золотых монет за {int(VIRUS_TIME)} секунд!")
+        self.app.profile.add_stat("virus_events", 1, save=False)
+        return True
+
+    def _spawn_virus_coins(self) -> None:
+        """Монеты в случайных точках круга арены: кучи по VIRUS_PILE_SIZE и одиночные,
+        всего ровно VIRUS_COINS_TOTAL. Не спавнятся под игроком и под Сергеем."""
+        self._virus_coins = []
+        spots: list[pygame.Vector2] = []
+
+        def _free_spot() -> pygame.Vector2:
+            pos = pygame.Vector2(self.boss_pos.x + 300.0, self.boss_pos.y)
+            for _try in range(24):
+                ang = self.rng.uniform(0.0, math.tau)
+                rr = 160.0 + math.sqrt(self.rng.random()) * (ARENA_SAFE_RADIUS * 0.62 - 160.0)
+                pos = pygame.Vector2(math.cos(ang) * rr, math.sin(ang) * rr)
+                if pos.distance_to(self.player_pos) < 240.0:
+                    continue
+                if pos.distance_to(self.boss_pos) < 170.0:
+                    continue
+                if any(pos.distance_to(s) < 130.0 for s in spots):
+                    continue
+                break
+            pos = clamp_to_arena(pos, margin=80.0)
+            if not self.cheat_noclip:
+                pos = self.arena.push_out(pos, 36.0)
+            spots.append(pos.copy())
+            return pos
+
+        for _pile in range(VIRUS_PILES):
+            centre = _free_spot()
+            for k in range(VIRUS_PILE_SIZE):
+                ang = math.tau * k / VIRUS_PILE_SIZE + self.rng.uniform(-0.3, 0.3)
+                mp = clamp_to_arena(centre + pygame.Vector2(math.cos(ang), math.sin(ang)) * 30.0, margin=70.0)
+                self._virus_coins.append({"x": mp.x, "y": mp.y, "t": self.rng.uniform(0.0, 6.28), "pile": True})
+        for _single in range(VIRUS_COINS_TOTAL - len(self._virus_coins)):
+            _free_spot()
+            mp = spots[-1]
+            self._virus_coins.append({"x": mp.x, "y": mp.y, "t": self.rng.uniform(0.0, 6.28), "pile": False})
+
+    def _update_virus(self, dt: float) -> None:
+        """Тикает блокировка навыков и событие вируса: таймер, подбор монет, исходы."""
+        if self._skill_lock_t > 0.0:
+            self._skill_lock_t = max(0.0, self._skill_lock_t - dt)
+        v = self._virus
+        if v is None:
+            return
+        if self.state != "fight":
+            self._virus = None
+            self._virus_coins = []
+            return
+        v["phase_t"] += dt
+        if v["phase"] == "collect":
+            v["t_left"] -= dt
+            radius = 62.0 if self.femboy_timer > 0 else VIRUS_COIN_RADIUS
+            keep = []
+            for cn in self._virus_coins:
+                if math.hypot(cn["x"] - self.player_pos.x, cn["y"] - self.player_pos.y) <= radius:
+                    v["collected"] += 1
+                    self.app.sounds.play_synth("potion", volume=0.55, cooldown=0.06)
+                    self.fx.hit_burst(cn["x"], cn["y"] - 10, color=(255, 210, 80), count=8, speed=150)
+                else:
+                    keep.append(cn)
+            self._virus_coins = keep
+            if v["collected"] >= VIRUS_COINS_TOTAL:
+                self._virus_success()
+            elif v["t_left"] <= 0.0:
+                self._virus_fail()
+        elif v["phase"] == "thanks":
+            if v["phase_t"] >= VIRUS_THANKS_DURATION:
+                self._virus = None
+        elif v["phase"] == "failed":
+            if v["phase_t"] >= VIRUS_FAIL_DURATION:
+                self._virus = None
+
+    def _virus_success(self) -> None:
+        """Все монеты собраны: вирус исчезает, Сергей получает 100 урона и стан,
+        а окно показывает «СПАСИБО»."""
+        v = self._virus
+        if v is None:
+            return
+        v["phase"] = "thanks"
+        v["phase_t"] = 0.0
+        self._virus_coins = []
+        self.damage_boss(VIRUS_BOSS_DAMAGE, source="ransomware")
+        self._apply_stun(VIRUS_BOSS_STUN, "вирус")
+        self.app.sounds.play_synth("achievement", volume=0.9)
+        self.app.profile.add_stat("virus_defeated", 1, save=False)
+
+    def _virus_fail(self) -> None:
+        """Время вышло: 80 урона игроку (через щит — но рывок/парирование не спасают)
+        и блокировка всех навыков на 3 с."""
+        v = self._virus
+        if v is None:
+            return
+        v["phase"] = "failed"
+        v["phase_t"] = 0.0
+        self._virus_coins = []
+        self._skill_lock_t = VIRUS_SKILL_LOCK
+        self._blink_hold = None
+        self._hurt_player(VIRUS_FAIL_DAMAGE, source="ransomware", pierce_dodge=True)
+        self.app.sounds.play_synth("warn_beep", volume=1.0)
+        self.app.profile.add_stat("virus_failed", 1, save=False)
+
+    def _draw_virus_coins(self, surf: pygame.Surface) -> None:
+        """Золотые монеты на арене (мировые координаты, покачивание как у пикапов)."""
+        cam = self.camera
+        for cn in self._virus_coins:
+            sx, sy = cam.world_to_screen_xy(cn["x"], cn["y"])
+            bob = math.sin(self.time * 5.0 + cn.get("t", 0.0)) * 5.0
+            draw_ground_ellipse(surf, int(sx), int(sy), 16, 7, (64, 52, 14), border=None, bw=0)
+            cx, cy = int(sx), int(sy - 14 - bob)
+            pygame.draw.circle(surf, (255, 196, 52), (cx, cy), 13)
+            pygame.draw.circle(surf, (255, 228, 128), (cx, cy), 9)
+            pygame.draw.circle(surf, (176, 128, 18), (cx, cy), 13, width=2)
+            pygame.draw.circle(surf, (255, 250, 210), (cx - 4, cy - 4), 3)
+        # Стрелки-подсказки к ближайшим монетам за краем экрана (иначе на 25 монет
+        # по всей арене за 30 секунд игрок просто не успеет их найти):
+        sw, sh = surf.get_size()
+        offscreen = []
+        for cn in self._virus_coins:
+            sx, sy = cam.world_to_screen_xy(cn["x"], cn["y"])
+            if 24 <= sx <= sw - 24 and 130 <= sy <= sh - 24:
+                continue
+            d = math.hypot(cn["x"] - self.player_pos.x, cn["y"] - self.player_pos.y)
+            offscreen.append((d, sx, sy))
+        offscreen.sort(key=lambda t: t[0])
+        psx, psy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+        for _d, sx, sy in offscreen[:5]:
+            ex = max(24.0, min(sw - 24.0, sx))
+            ey = max(130.0, min(sh - 24.0, sy))
+            ang = math.atan2(sy - psy, sx - psx)
+            tip = (ex + math.cos(ang) * 15.0, ey + math.sin(ang) * 15.0)
+            perp = ang + math.pi / 2.0
+            base_c = (ex - math.cos(ang) * 6.0, ey - math.sin(ang) * 6.0)
+            p1 = (base_c[0] + math.cos(perp) * 10.0, base_c[1] + math.sin(perp) * 10.0)
+            p2 = (base_c[0] - math.cos(perp) * 10.0, base_c[1] - math.sin(perp) * 10.0)
+            pygame.draw.polygon(surf, (255, 200, 60), [tip, p1, p2])
+            pygame.draw.polygon(surf, (140, 100, 10), [tip, p1, p2], width=2)
+
+    _virus_face_cache: dict = {}
+
+    @staticmethod
+    def _make_virus_face(src: pygame.Surface) -> pygame.Surface:
+        """Лицо с верха `chill2.jpg`: берём верхнюю половину кадра (лицо — в самом верху,
+        1124x2560 -> 1124x1280; оригинал не трогаем) и красим в красно-чёрный монохром:
+        белый -> красный, чёрный -> чёрный, полутона — тёмно-красные."""
+        import numpy as np
+        w, h = src.get_size()
+        top_h = max(1, h // 2) if h >= 2 else h
+        top = src.subsurface((0, 0, w, top_h)).copy().convert()
+        arr = pygame.surfarray.pixels3d(top)  # (width, height, 3), порядок RGB
+        lum = arr.astype(np.float32).mean(axis=2)
+        lum = np.clip((lum - 18.0) * 1.15, 0.0, 255.0)  # лёгкий контраст: тени к чёрному
+        out = np.zeros(arr.shape, dtype=np.uint8)
+        out[:, :, 0] = lum.astype(np.uint8)  # красный канал = яркость, зелень/синь — в ноль
+        return ensure_srcalpha(pygame.surfarray.make_surface(out).convert_alpha())
+
+    def _virus_face_surface(self) -> pygame.Surface | None:
+        """Красно-чёрное лицо из `assets/sergey/chill2.jpg` (кэш на класс, строится один раз)."""
+        cache = type(self)._virus_face_cache
+        if "face" in cache:
+            return cache["face"]
+        img = None
+        path = asset("sergey", "chill2.jpg")
+        if path.exists():
+            try:
+                img = self._make_virus_face(pygame.image.load(str(path)))
+            except Exception:
+                img = None
+        cache["face"] = img
+        return img
+
+    def _draw_virus_window(self, surf: pygame.Surface) -> None:
+        """Окно вируса в стиле старых Windows-вирусов: красные рамки на чёрном,
+        «ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!», таймер «ОСТАЛОСЬ: X сек», «ЗОЛОТО: a / 25»
+        и красно-чёрное лицо. Бой не на паузе — окно полупрозрачное."""
+        v = self._virus
+        fm = self.app.fonts
+        if v is None:
+            # После провала окно уже закрылось, а лок ещё идёт — маленькая плашка-предупреждение:
+            if self._skill_lock_t > 0.0 and self.state == "fight":
+                txt = f"НАВЫКИ ЗАБЛОКИРОВАНЫ · {self._skill_lock_t:.1f} с"
+                font = fm.current(16, bold=True)
+                tw = font.size(txt)[0] + 28
+                r = pygame.Rect(surf.get_width() // 2 - tw // 2, 104, tw, 34)
+                draw_round_panel(surf, r, fill=(40, 8, 12), border=(255, 60, 60), radius=8, width=2, shadow=True)
+                draw_text(surf, font, txt, r.center, (255, 120, 120), anchor="center")
+            return
+        if self.state != "fight":
+            return
+        sw = surf.get_width()
+        win_w = min(660, sw - 24)
+        win = pygame.Rect(sw // 2 - win_w // 2, 104, win_w, 186)
+        panel = pygame.Surface(win.size, pygame.SRCALPHA)
+        panel.fill((12, 2, 6, 208))
+        surf.blit(panel, win.topleft)
+        pygame.draw.rect(surf, (255, 40, 40), win, 3, border_radius=10)
+        pygame.draw.rect(surf, (150, 10, 20), win.inflate(-8, -8), 1, border_radius=7)
+
+        if v["phase"] == "thanks":
+            draw_text(surf, fm.current(44, bold=True), "СПАСИБО", win.center, (255, 215, 90), anchor="center", outline=3)
+            draw_text(surf, fm.current(15, bold=True), "ВИРУС УДАЛЁН · СЕРГЕЙ ОГЛУШЁН", (win.centerx, win.center[1] + 44), (255, 150, 150), anchor="center")
+            return
+        if v["phase"] == "failed":
+            draw_text(surf, fm.current(36, bold=True), "ВРЕМЯ ВЫШЛО!", (win.centerx, win.y + 52), (255, 70, 70), anchor="center", outline=3)
+            draw_text(surf, fm.current(16, bold=True), "-80 HP · НАВЫКИ ЗАБЛОКИРОВАНЫ НА 3 С", (win.centerx, win.y + 108), (255, 170, 170), anchor="center")
+            return
+
+        draw_text(surf, fm.current(25, bold=True), "ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!", (win.centerx, win.y + 10), (255, 70, 70), anchor="center", outline=2)
+        # Красно-чёрное лицо справа (верхняя половина chill2.jpg):
+        text_right = win.right - 18
+        face = self._virus_face_surface()
+        if face is not None:
+            fh = 118
+            fw = max(8, int(round(face.get_width() * fh / max(1, face.get_height()))))
+            img = face if face.get_height() == fh else ensure_srcalpha(pygame.transform.smoothscale(face, (fw, fh)))
+            fr = pygame.Rect(win.right - 14 - fw, win.y + 48, fw, fh)
+            surf.blit(img, fr.topleft)
+            pygame.draw.rect(surf, (255, 40, 40), fr, 2, border_radius=4)
+            text_right = fr.x - 14
+        left_x = win.x + 18
+        secs = max(0, math.ceil(v["t_left"]))
+        # Последние 10 секунд таймер мигает красным:
+        tcol = (255, 70, 70) if (secs <= 10 and int(self.time * 2) % 2 == 0) else (255, 190, 90)
+        draw_text(surf, fm.current(30, bold=True), f"ОСТАЛОСЬ: {secs} сек", (left_x, win.y + 52), tcol, outline=2)
+        draw_text(surf, fm.current(24, bold=True), f"ЗОЛОТО: {v['collected']} / {VIRUS_COINS_TOTAL}", (left_x, win.y + 92), (255, 215, 90), outline=2)
+        bar = pygame.Rect(left_x, win.y + 126, max(40, text_right - left_x), 16)
+        pygame.draw.rect(surf, (30, 24, 24), bar, border_radius=6)
+        fill_w = int(round(bar.w * v["collected"] / VIRUS_COINS_TOTAL))
+        if fill_w > 0:
+            pygame.draw.rect(surf, (255, 200, 60), pygame.Rect(bar.x, bar.y, fill_w, bar.h), border_radius=6)
+        pygame.draw.rect(surf, (255, 90, 90), bar, 1, border_radius=6)
+        draw_text(surf, fm.current(12), "Собери монеты на арене! Не успел — -80 HP и лок на 3 с.", (left_x, win.y + 152), (255, 170, 170))
 
     def _try_proximity_melee(self, dt: float) -> bool:
         """Ближний удар в упор ПОВЕРХ лимита одновременных атак.
@@ -1887,6 +2187,10 @@ class BattleScene:
             # лимит 2 за бой и гейты по времени боя живут в `_cast_next_attack`.
             self._start_dozer()
             return True
+        if att_id == "ransomware":
+            # Вирус стартует своим путём (`_start_virus`, он же открывает карточку кодекса):
+            # максимум 1 за бой и гейты живут в `_cast_next_attack`.
+            return self._start_virus()
 
         if proximity_melee:
             if att_id != "melee_smack" or self._attack("melee_smack") is not None or self._boss_z > 1.0:
@@ -3544,6 +3848,8 @@ class BattleScene:
             return None
         if getattr(self, "_blackout_t", None) is not None:
             return None   # отключачка уже идёт: отрезветь следующей рюмкой нельзя
+        if self._skills_blocked():
+            return None   # вирус заблокировал все навыки, включая бар
         if self.sobriety <= 0 and not self.cheat_god:
             self._blackout_t = BLACKOUT_GRACE
             return None
@@ -3871,6 +4177,10 @@ class BattleScene:
         self.boss_stun = 0.0
         self._death_cause = ""
         self._dozer_count = 0
+        self._virus_count = 0
+        self._virus = None
+        self._virus_coins = []
+        self._skill_lock_t = 0.0
         self.perf = None
         self._field_attacks.clear()
         self._blink_hold = None
@@ -4153,6 +4463,7 @@ class BattleScene:
 
         # 3. Подбираемые зелья маны и сердечки:
         self._draw_pickups(surf)
+        self._draw_virus_coins(surf)
 
         # 4. Собираем объекты глубины по Y (деревья/ящики/компаньонка/Сергей/димас) и рисуем:
         self._last_vlad_rect = None
@@ -4182,6 +4493,9 @@ class BattleScene:
 
         # Дозер — экранный смайлик ПОВЕРХ мира: кусты/деревья/актёры уже нарисованы, HUD ещё нет.
         self._draw_dozer(surf)
+
+        # Окно вируса-вымогателя — экранный элемент поверх мира (бой при этом НЕ на паузе!).
+        self._draw_virus_window(surf)
 
         # 10. Эмоции мира и экрана рисует `app.draw` единым проходом (чтобы не дублировать!):
 
@@ -5441,6 +5755,8 @@ class BattleScene:
         rb = getattr(self, "roulette_btn_rect", None)
         if rb is not None:
             rects.append(pygame.Rect(rb).inflate(16, 14))
+        if getattr(self, "_virus", None) is not None:
+            rects.append(pygame.Rect(sw // 2 - 330, 100, 660, 196))
         if self.mode == MODE_FAMSUL:
             rects.append(pygame.Rect(1006, 174, 266, 28))
         from game.ui.widgets import fit_font as _fit_n

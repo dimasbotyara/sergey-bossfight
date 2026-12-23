@@ -50,7 +50,7 @@ CODEX_ID_MIGRATIONS: dict[str, str] = {
     "anya_carrot_mines": "anya_zone_control",
 }
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_rush", "anya_zone_control", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral", "dozer")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_rush", "anya_zone_control", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral", "dozer", "ransomware")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -122,6 +122,7 @@ CODEX_LIST: list[dict] = [
     dict(id="rave_spiral", title="Неоновый рейв-спираль", hint="На финальном рейве DEMON'S SHOT Сергей запускает две разноцветные спирали орбов от себя. Следи за вращением и двигайся по дуге; все орбы можно отбить парированием [R]. Только по таймкоду 3:52, вне случайной ротации.", sticker="lasers3", mode=MODE_FAMSUL, mode_label="Только с Фам Суль (DEMON'S SHOT, скрипт песни)", emote="evil"),
     # Дозер — спец-атака вне случайного пула (ролл в `_cast_next_attack`, до 2 раз за бой): поэтому id живёт в ALL_CODEX_IDS, а НЕ в COMMON_CODEX_IDS.
     dict(id="dozer", title="Дозер", hint="Жёлтый смайлик в центре экрана покачивается с закрытыми глазами, а через 1.5 секунды открывает глаза. В открытую секунду замри: не двигайся и не применяй способности (рывок, щит, блинк, выстрелы) — иначе смерть через 0.6 с. Курсор двигать и поворачиваться можно. Переживёшь — откроется скрытая ачивка «rip grace»!", sticker="scaryface", mode="both", mode_label="Оба режима (очень редко, максимум 2 раза за бой)", emote="dead"),
+    dict(id="ransomware", title="Вирус-вымогатель", hint="Окно вируса «ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!» с таймером: за 30 секунд собери 25 золотых монет с арены (одиночные и кучи по три), уворачиваясь от атак Сергея. Успел — вирус исчезает: Сергей получает 100 урона и стан, а потом появляется «СПАСИБО». Не успел — минус 80 HP и все навыки заблокированы на 3 секунды.", sticker="nerd", mode="both", mode_label="Оба режима (очень редко, максимум 1 раз за бой)", emote="skull"),
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}

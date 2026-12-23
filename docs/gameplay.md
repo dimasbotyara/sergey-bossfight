@@ -2,14 +2,14 @@
 
 > 🇬🇧/🇷🇺 <a href="gameplay.ru.md">🇷🇺 Русская версия</a> · <a href="../README.md">⬆️ Main README</a>
 
-Battle basics: the arena, controls and abilities, Vlad, companions and the 43-move Codex, song drops and TikTok invasions.
+Battle basics: the arena, controls and abilities, Vlad, companions and the 44-move Codex, song drops and TikTok invasions.
 
 ## 📑 In this file
 
 - [🎮 Gameplay, music, modes and 6 drops of DEMON'S-SHOT](gameplay.md#sec-gameplay)
 - [⚔️ Sergey's attacks: the queue, clashing pairs and the song](gameplay.md#sec-attacks)
 - [⌨️ Controls and abilities of `димас ботяра` (scancode-based — works in Russian keyboard layout!)](gameplay.md#sec-controls)
-- [🤝 Companion rules (Аня and Фам Суль) and Sergey's 43-move Codex](gameplay.md#sec-codex)
+- [🤝 Companion rules (Аня and Фам Суль) and Sergey's 44-move Codex](gameplay.md#sec-codex)
 - [📺 TikTok invasions straight into battle (8 videos, battle and song freeze)](gameplay.md#sec-tiktok)
 
 ---
@@ -158,7 +158,7 @@ The `SONG_SCRIPT_CUES` list in `game/audio/music_timing.py` is these **8 dicts w
 
 How this script works in `battle.py` (`_update_song_script`):
 - It tracks the `DEMON'S-SHOT` song second only in Famsul battle, and fires when the song position crosses the `t` value (correctly handling the loop boundary `255.28 → 0` when the song wraps around again!).
-- Script-list moves get a special Codex card `mode_label` with the song note — e.g. `Только с Фам Суль (DEMON'S SHOT, скрипт песни)` (note: inside `mode_label` the words are `DEMON'S SHOT` with a space, not a hyphen — in our 43-move table below those lines are shown verbatim from the dict!). That is why those Codex moves cannot be opened by a lucky random attack roll — you must endure them in Famsul mode under the music at the right song seconds!
+- Script-list moves get a special Codex card `mode_label` with the song note — e.g. `Только с Фам Суль (DEMON'S SHOT, скрипт песни)` (note: inside `mode_label` the words are `DEMON'S SHOT` with a space, not a hyphen — in our 44-move table below those lines are shown verbatim from the dict!). That is why those Codex moves cannot be opened by a lucky random attack roll — you must endure them in Famsul mode under the music at the right song seconds!
 - The attack starts **at once, with no queue**: on top of active attacks and during Sergey's stun. The music stands still on pause, in the roulette and during TikTok, so cues are not lost: they fire when the song moves on.
 - Re:Zero reset: the previous song position is forgotten and the script tracks the restarted song from where it now is, so cues left behind do not arrive all at once.
 
@@ -428,7 +428,7 @@ In the battle screen's bottom-left corner, right above the player's green `HP` b
 ---
 
 <a id="sec-codex"></a>
-### 🤝 Companion rules (Аня and Фам Суль) and Sergey's 43-move Codex
+### 🤝 Companion rules (Аня and Фам Суль) and Sergey's 44-move Codex
 
 The boss Codex holds exactly **42 move cards** — the **`CODEX_LIST`** list of dicts in `game/data/codex_data.py`. Each dict has keys `id`, `title`, `hint`, `sticker`, `mode`, `mode_label` and `emote`. Note the exact field names: a move's card description is stored in the **`hint`** field (the `CODEX_LIST` dicts have no `desc` key!), and the full identifier list for profile recording is the `ALL_CODEX_IDS` constant (verified in Python: `len(ALL_CODEX_IDS) == 42` and `set(ALL_CODEX_IDS)` exactly equals the set of all `id`s from `CODEX_LIST`, with no duplicates and no ghosts!).
 
@@ -583,8 +583,8 @@ Now the opened-vs-locked difference, line by line from the `if unlocked:` branch
 
 #### Codex composition by `mode` and `mode_label` — tables counted in Python from `CODEX_LIST`
 
-- **Shared moves of both modes (`mode == 'both'`) — 33 pieces:** `triple_charge`, `telegram_cards`, `neuro_orbs`, `split_orbs`, `boss_landing`, `phantom_clone`, `vortex_67`, `gas_cloud`, `gas_trail`, `zigzag_fan`, `crossfire`, `split_fan`, `melee_smack`, `eye_lasers`, `laser_sweep`, `burgers_rain`, `lemon_puddles`, `sky_bombs_frag`, `cluster_bombs`, `phosphor_carpet`, `air_raid_hymn`, `rocket_warning`, `tnt_chain`, `shmup_fan`, `spiral_mana`, `charge_dash`, `bullet_ring`, `flag_barrage`, `selfie_flash`, `nerd_beam`, `turn_right_wave`, `companion_intercept`, `dozer`.
-  Verified programmatically: the ID set of all `mode == 'both'` cards equals the `COMMON_CODEX_IDS` set from `codex_data.py` (32 IDs) **plus `dozer`** — the rare special attack cast by its own roll in `_cast_next_attack` (max 2 per fight), deliberately kept out of the random pick pool.
+- **Shared moves of both modes (`mode == 'both'`) — 34 pieces:** `triple_charge`, `telegram_cards`, `neuro_orbs`, `split_orbs`, `boss_landing`, `phantom_clone`, `vortex_67`, `gas_cloud`, `gas_trail`, `zigzag_fan`, `crossfire`, `split_fan`, `melee_smack`, `eye_lasers`, `laser_sweep`, `burgers_rain`, `lemon_puddles`, `sky_bombs_frag`, `cluster_bombs`, `phosphor_carpet`, `air_raid_hymn`, `rocket_warning`, `tnt_chain`, `shmup_fan`, `spiral_mana`, `charge_dash`, `bullet_ring`, `flag_barrage`, `selfie_flash`, `nerd_beam`, `turn_right_wave`, `companion_intercept`, `dozer`, `ransomware`.
+  Verified programmatically: the ID set of all `mode == 'both'` cards equals the `COMMON_CODEX_IDS` set from `codex_data.py` (32 IDs) **plus `dozer` and `ransomware`** — rare special attacks cast by their own rolls in `_cast_next_attack` (Dozer max 2 per fight, the virus max 1), deliberately kept out of the random pick pool.
 - **Moves of «Сергей + Аня» mode only (`mode == 'anya'`, `mode_label` «Только с Аней») — 3 pieces:** `anya_tomatoes`, `anya_rush`, `anya_zone_control`.
   Exactly Anya's three companion moves analyzed above (her tomato volley, her rush and her three neon barriers)! To meet and unlock them you must fight in Anya mode.
 - **Moves of «Сергей + Фам Суль» mode only (`mode == 'famsul'`) — 7 pieces:** `famsul_heads`, `shot_roulette_drink`, `famsul_corks`, `cork_salute`, `lemonade_flood`, `countdown_slams`, `rave_spiral`.
@@ -602,10 +602,11 @@ Now the opened-vs-locked difference, line by line from the `if unlocked:` branch
 | `Оба режима (фаза 3 — злее наводка)` | 1 |
 | `Оба режима (чаще с Аней)` | 1 |
 | `Оба режима (очень редко, максимум 2 раза за бой)` | 1 |
+| `Оба режима (очень редко, максимум 1 раз за бой)` | 1 |
 
-Checking the `Counter` arithmetic: the second table's sum is exactly **`43`** (`27` plain `Оба режима` + `6` singletons for the six qualified `Оба режима (...)` strings = `33` shared + `4` song-script cards + `3` plain `Только с Фам Суль` = `7` Famsul + `3` `Только с Аней`!). Notice how our counts line up with `SONG_SCRIPT_CUES`: we found exactly **4 different `attack` IDs** in `SONG_SCRIPT_CUES` (`cork_salute`, `countdown_slams`, `lemonade_flood`, `rave_spiral`) — and the Codex holds exactly **4 cards** with the special `mode_label` `Только с Фам Суль (DEMON'S SHOT, скрипт песни)`! Each of these 4 unique script attacks appears in `SONG_SCRIPT_CUES` (where `cork_salute` repeats 4 times at different bar moments), but in the Codex there is **one page per its unique ID** — to open that page you must survive the move itself, not four different moves! (For `codex_all` at `43/43` you need to see all 4 different script IDs — so you will have to live to the final `3:52` (`232` s) for Sergey to unleash his last scripted move `rave_spiral` — `Неоновый рейв-спираль` at the `3:52` timestamp, whose `hint` literally says “Только по таймкоду 3:52, вне случайной ротации”!)
+Checking the `Counter` arithmetic: the second table's sum is exactly **`44`** (`27` plain `Оба режима` + `7` singletons for the seven qualified `Оба режима (...)` strings = `34` shared + `4` song-script cards + `3` plain `Только с Фам Суль` = `7` Famsul + `3` `Только с Аней`!). Notice how our counts line up with `SONG_SCRIPT_CUES`: we found exactly **4 different `attack` IDs** in `SONG_SCRIPT_CUES` (`cork_salute`, `countdown_slams`, `lemonade_flood`, `rave_spiral`) — and the Codex holds exactly **4 cards** with the special `mode_label` `Только с Фам Суль (DEMON'S SHOT, скрипт песни)`! Each of these 4 unique script attacks appears in `SONG_SCRIPT_CUES` (where `cork_salute` repeats 4 times at different bar moments), but in the Codex there is **one page per its unique ID** — to open that page you must survive the move itself, not four different moves! (For `codex_all` at `44/44` you need to see all 4 different script IDs — so you will have to live to the final `3:52` (`232` s) for Sergey to unleash his last scripted move `rave_spiral` — `Неоновый рейв-спираль` at the `3:52` timestamp, whose `hint` literally says “Только по таймкоду 3:52, вне случайной ротации”!)
 
-#### The full table of all 43 `CODEX_LIST` moves (generated in Python from the game dict!)
+#### The full table of all 44 `CODEX_LIST` moves (generated in Python from the game dict!)
 
 Columns are built straight from the `CODEX_LIST` dicts with no hand-retyping: `id`, `title`, `mode_label` (with no distorted quotes or brackets), the sticker key `sticker` and the full `hint` text (the hint field in data is named `hint`!):
 
@@ -654,6 +655,7 @@ Columns are built straight from the `CODEX_LIST` dicts with no hand-retyping: `i
 | 41 | `countdown_slams` | **Три — два — один: удар по биту** | Только с Фам Суль (DEMON'S SHOT, скрипт песни) | scaryface | За 2 секунды до дропа DEMON'S SHOT Фам Суль отсчитывает три удара по арене. Золотой круг и цифра показывают следующую точку: уходи из неё за 0,48с до взрыва! Ивент только по скрипту песни, не выпадает случайно. |
 | 42 | `rave_spiral` | **Неоновый рейв-спираль** | Только с Фам Суль (DEMON'S SHOT, скрипт песни) | lasers3 | На финальном рейве DEMON'S SHOT Сергей запускает две разноцветные спирали орбов от себя. Следи за вращением и двигайся по дуге; все орбы можно отбить парированием [R]. Только по таймкоду 3:52, вне случайной ротации. |
 | 43 | `dozer` | **Дозер** | Оба режима (очень редко, максимум 2 раза за бой) | scaryface | Жёлтый смайлик в центре экрана покачивается с закрытыми глазами, а через 1.5 секунды открывает глаза. В открытую секунду замри: не двигайся и не применяй способности (рывок, щит, блинк, выстрелы) — иначе смерть через 0.6 с. Курсор двигать и поворачиваться можно. Переживёшь — откроется скрытая ачивка «rip grace»! |
+| 44 | `ransomware` | **Вирус-вымогатель** | Оба режима (очень редко, максимум 1 раз за бой) | nerd | Окно вируса «ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!» с таймером: за 30 секунд собери 25 золотых монет с арены (одиночные и кучи по три), уворачиваясь от атак Сергея. Успел — вирус исчезает: Сергей получает 100 урона и стан, а потом появляется «СПАСИБО». Не успел — минус 80 HP и все навыки заблокированы на 3 секунды. |
 
 ### The two “lemons” in a Famsul battle — why `Кислый лимонад` and `Лимонадный потоп` must not be confused!
 

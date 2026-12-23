@@ -203,7 +203,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - damage and difficulties (`story`…`nightmare`: Sergey's HP from `2400` to `21600`, multipliers for player damage and projectile speed, attacks at once and clashing pairs, HP rescale when difficulty changes mid-battle), shield absorption, heals and meadow pickups;
   - companion behavior (invulnerable thanks to Sergey's interception, hiding behind his back, throwing tomatoes), crates/barrels, bushes/flag/black-background femboy visuals, boss phase and attack cadence.
 - **Codex and Sergey attacks (`test_codex_23_attacks.py`, `test_new_attacks_67.py`, `test_new_drinks_gas.py`, `test_song_script_attacks.py`):**
-  - ID sets in the Codex (`CODEX_LIST` = 43, `COMMON_CODEX_IDS` = 32, `ALL_CODEX_IDS`), real card opening via `discover` when an attack is performed;
+  - ID sets in the Codex (`CODEX_LIST` = 44, `COMMON_CODEX_IDS` = 32, `ALL_CODEX_IDS`), real card opening via `discover` when an attack is performed;
   - new meme attacks (`67 OKAK`, lasers, corks, orbs, splitting orbs, etc.), gas attacks, Famsul song-script attacks by `SONG_SCRIPT_CUES` (`t` timings).
 - **Combat feel (`test_combat_feel.py`):**
   - blink jumps to the cursor (at most `230` px), not where you walk: a quick tap still works, losing input does not fling the player, holding the key fades in a translucent ring;
@@ -553,7 +553,7 @@ sergey-bossfight/
 │   │                        # logger.py (ANSI log), sysinfo.py (hardware/GPU), context.py (kind/label/log_label/title),
 │   │                        # screenshots.py (F12 into data_dir/screenshots), save_manager.py (ProfileData),
 │   │                        # achievements.py (grant/refresh/STAT_ACHIEVEMENTS), input_state.py (scancodes), camera.py, fonts.py, session.py, utils.py
-│   ├── data/                # achievements.py (51 defs), codex_data.py (43 moves), dialogue_lines.py (intro/endings),
+│   ├── data/                # achievements.py (51 defs), codex_data.py (44 moves), dialogue_lines.py (intro/endings),
 │   │                        # drink_data.py (10 drinks/formulas), lyrics_translation.py (RU subtitles), video_meta.py
 │   ├── audio/               # music_director.py (.ogg tracks per screen), music_timing.py (DROP_WINDOWS 6, SONG_SCRIPT_CUES 8, PRACTICE_DROP_PRESETS 7),
 │   │                        # sound_bank.py (channels, meme .ogg, play_video_audio with loud muting)

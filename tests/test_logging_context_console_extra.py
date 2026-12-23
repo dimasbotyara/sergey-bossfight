@@ -274,7 +274,7 @@ def test_context_and_window_titles_across_game_states(app):
     app.go_main_menu()
     app.open_section("codex")
     app.refresh_window_context(force=True)
-    assert "43" in pygame.display.get_caption()[0]
+    assert "44" in pygame.display.get_caption()[0]
 
 
 def test_dynamic_window_title_setting_and_manual_override(app):
