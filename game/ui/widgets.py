@@ -80,6 +80,10 @@ class Button:
             "menu_settings": "settings_gear", "menu_help": "help", "quick_diff": "shield",
             "menu_tutorial": "book", "tutorial_yes": "accept", "tutorial_no": "delete",
             "tutorial_exit": "arrow_left", "tutorial_resume": "arrow_play",
+            "pause_resume": "arrow_play", "pause_restart": "arrow_refresh",
+            "pause_practice": "music", "pause_settings": "settings_gear", "pause_menu": "arrow_left",
+            "death_retry": "arrow_rotate_clockwise", "death_menu": "arrow_left",
+            "win_endings": "flag_blue", "win_replay": "arrow_refresh", "win_menu": "arrow_left",
         }
         icon_name = icon_map.get(self.id)
         if icon_name:

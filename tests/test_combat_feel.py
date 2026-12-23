@@ -271,11 +271,26 @@ def test_drop_groove_spawns_tinted_music_notes_from_rpgiab_pack(app):
     icon = b._music_note_tinted((255, 80, 130))
     assert icon is not None and icon.get_size() == (32, 32), "нота из rpgiab-пакa должна краситься и кэшироваться"
     assert b._music_note_tinted((255, 80, 130)) is icon
+    assert icon.get_flags() & pygame.SRCALPHA, "нота обязана быть SRCALPHA (иначе чёрный фон вокруг)"
+    assert icon.get_at((0, 0))[3] == 0, "угол иконки прозрачный, а не чёрный квадрат"
+    rot = pygame.transform.rotozoom(icon, 20, 1.1)
+    assert rot.get_at((0, 0))[3] == 0, "после поворота прозрачность не теряется"
     surf = pygame.Surface(app.canvas.get_size())
     b._draw_drop_rainbow_ring(surf)
     assert b._groove_notes, "на бите взлетают нотки-иконки"
     palette = ((255, 80, 130), (255, 190, 60), (120, 245, 95), (80, 215, 255), (175, 100, 255))
     assert all(n["color"] in palette for n in b._groove_notes)
+
+
+def test_pause_buttons_have_distinct_rpgiab_icons_like_main_menu(app):
+    from game.ui.widgets import Button
+    for bid, icon_name in (("pause_resume", "arrow_play"), ("pause_restart", "arrow_refresh"),
+                           ("pause_practice", "music"), ("pause_settings", "settings_gear"),
+                           ("pause_menu", "arrow_left")):
+        btn = Button((0, 0, 400, 44), "Кнопка", lambda: None, button_id=bid)
+        surf = pygame.Surface((420, 60), pygame.SRCALPHA)
+        btn.draw(surf, app)
+        assert Button._icons.get(icon_name) is not None, f"иконка {icon_name} для {bid} не загрузилась из пака"
 
 
 def test_vlad_leaves_when_the_player_dies(app):
