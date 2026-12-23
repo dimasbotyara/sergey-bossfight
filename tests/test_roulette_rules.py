@@ -179,18 +179,20 @@ def test_blind_guess_winrate_about_one_third_and_no_timer_limit():
         assert r.glasses[best]["abv"] == min(g["abv"] for g in r.glasses)
         assert r.change_cost() == 0.0 and r.free_changes_left == 1
         # Реролл заменяет СОДЕРЖИМОЕ целиком: новый набор гарантированно не тот же,
-        # а проверки на новые рюмки не работают (флаги сгорели вместе со старым содержимым):
+        # сведения о старом сгорели; баланс карт проверки реролл не трогает (ни выдачи, ни списания):
         before_ids = {g["drink_id"] for g in r.glasses}
+        cards_before = r.check_cards
         ch = r.change()
         assert ch["ok"] and ch["free"] and ch["rerolled"] is True
         assert {g["drink_id"] for g in r.glasses} != before_ids
         assert all(g["checked"] is False and g["revealed"] is False for g in r.glasses)
-        assert r.checks_blocked is True
-        # Второй Реролл уже платный (+4 к опьянению игрока), проверки всё ещё заблокированы:
+        assert r.check_cards == cards_before
+        # Второй Реролл уже платный (+4 к опьянению игрока), баланс карт опять не тронут:
         assert r.change_cost() == 4.0
         pd0 = r.player_drunk
         ch2 = r.change()
         assert ch2["ok"] and not ch2["free"]
+        assert r.check_cards == cards_before
         assert r.player_drunk == pytest.approx(min(100.0, pd0 + 4.0), abs=1e-3)
 
     # Таймера нет: хоть час думай — раунд сам не лочится:
@@ -253,10 +255,11 @@ def test_roulette_freezes_battle_time_and_song_time_and_keeps_famsul_music_not_s
     assert app.music.current_track == "famsul"
 
 
-def test_reroll_replaces_contents_and_blocks_checks():
+def test_reroll_replaces_contents_and_wipes_old_checks():
     """Реролл (бывший Change): содержимое меняется целиком и гарантированно не повторяет
-    прежний набор; проверки/раскрытия (Проверка, Гордыня) и метка Зависти сгорают;
-    трюк «Проверка» на новых рюмках не работает и карту НЕ тратит; свежий deal() всё чинит."""
+    прежний набор; сведения о старом содержимом стираются (проверки, Гордыня, метка Зависти),
+    но сам трюк не запрещён — новую рюмку можно проверить заново обычной тратой карты.
+    Сам реролл баланс карт не меняет: заряды выдаются за вызов бара и новые наборы, не за реролл."""
     r = RouletteRound(rng=random.Random(5), fixed_ids=["hellspirytus", "water", "hellmouth"],
                       check_cards=2, grant_check_cards=False)
     # Ставим «следы» познаний: проверка рюмки, Гордыня (центр), Зависть (метка сильнейшей):
@@ -273,25 +276,21 @@ def test_reroll_replaces_contents_and_blocks_checks():
     assert {g["drink_id"] for g in r.glasses} != before_ids  # содержимое — новый набор
     assert all(g["checked"] is False and g["revealed"] is False for g in r.glasses)
     assert r.marked_danger == set() and r.envy_revealed is False
-    assert r.checks_blocked is True
     assert r.present_abvs() == sorted(g["abv"] for g in r.glasses)
+    assert r.check_cards == cards_before  # реролл заряды не выдаёт и не списывает
 
-    # Проверка на новых рюмках не работает и карту не списывает:
-    blocked = r.use_check_trick(1)
-    assert blocked["ok"] is False
-    assert "не работает" in blocked["msg"]
-    assert r.check_cards == cards_before
+    # Новую рюмку можно проверить заново — карта спишется как обычно:
+    checked_new = r.use_check_trick(1)
+    assert checked_new["ok"] is True
+    assert r.glasses[1]["checked"] is True and r.glasses[1]["revealed"] is True
+    assert r.check_cards == cards_before - 1
 
-    # Второй реролл: платный, содержимое снова новое, блок сохраняется:
+    # Второй реролл: платный, содержимое снова новое, баланс карт опять не тронут:
     mid_ids = {g["drink_id"] for g in r.glasses}
     pd0 = r.player_drunk
+    cards_mid = r.check_cards
     res2 = r.change()
     assert res2["ok"] is True and res2["free"] is False
     assert r.player_drunk == pytest.approx(min(100.0, pd0 + 4.0), abs=1e-3)
     assert {g["drink_id"] for g in r.glasses} != mid_ids
-    assert r.checks_blocked is True
-
-    # Свежая раздача (следующий набор) — проверки снова работают:
-    r.deal(fixed_ids=["water", "hellmouth", "hellquila"])
-    assert r.checks_blocked is False
-    assert r.use_check_trick(2)["ok"] is True
+    assert r.check_cards == cards_mid
