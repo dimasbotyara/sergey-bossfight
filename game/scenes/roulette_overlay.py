@@ -23,6 +23,9 @@
     рука игрока справа внизу; без чёрного/белого прямоугольника под ней)
     -> `wait` (0.5 с) -> `result` (панель-разоблачение: напиток, крепость,
     плавно ползущий бар трезвости; висит 2 с)
+    -> `break` (только если трезвость рухнула в 0: бар трезвости буквально
+    ломается на осколки; смерти здесь НЕТ — отключачка начнётся в бою, когда
+    бар закроется)
     -> `result_exit` (панель плавно убирается, 0.5 с) -> `done` (ещё 0.5 с,
     сам бар уезжает вверх) -> следующий набор или закрытие.
   Игровая логика раунда применяется в момент выбора (как раньше), но ПОКАЗ
@@ -86,6 +89,8 @@ class RouletteOverlay:
     RESULT_HOLD_DURATION = RESULT_DURATION
     RESULT_EXIT_DURATION = 0.5    # панель плавно убирается
     DONE_DELAY = 0.5              # ещё 0.5 с — и сам бар уезжает, геймплей продолжается
+    BREAK_ANIM_DURATION = 1.15    # бар трезвости разлетается на осколки (трезвость — 0)
+    BREAK_SHARDS = 9              # на сколько кусков ломается бар
 
     _drink_sprite_cache: dict = {}
 
@@ -144,7 +149,7 @@ class RouletteOverlay:
         self._hovered_sin: dict | None = None
         self._hovered_trick: dict | None = None
         # Состояние анимации питья:
-        self.phase = "idle"  # idle | glass | gap | video | wait | result | result_exit | done
+        self.phase = "idle"  # idle | glass | gap | video | wait | result | break | result_exit | done
         self.phase_t = 0.0
         self._chosen_slot: int | None = None
         self._sobriety_before: float | None = None
@@ -153,6 +158,8 @@ class RouletteOverlay:
         self._famsul_before: float | None = None
         self._famsul_after: float | None = None
         self._display_famsul = float(self.round.famsul_drunk)
+        self._bar_shards: list[dict] = []   # осколки бара трезвости в фазе `break`
+        self._break_pending = False         # осколки ещё не рождены (rect бара известен только в draw)
         self._drink_video = None
         self._video_t = 0.0
         # Спрайт рюмки подгружаем сразу (и кэшируем на класс — открытие бара в тестах частое):
@@ -232,16 +239,6 @@ class RouletteOverlay:
             self.battle.famsul_drunk = max(0.0, min(FAMSUL_DRUNK_MAX, self.round.famsul_drunk))
             self.battle.check_trick_cards = int(self.round.check_cards)
 
-    def _check_drunk_death(self) -> bool:
-        if self.battle is not None and self.battle.mode == "famsul" and self.round.player_drunk >= 100:
-            # Смерть немедленная: нельзя сначала отрезветь за счёт следующей рюмки.
-            self.battle.player_drunk = 100.0
-            self.battle.player_hp = 0.0
-            self.round.drain_events()
-            self.battle._enter_death()
-            return True
-        return False
-
     # ------------------------------------------------------------------
     # Анимация питья: запуск и фазы
     # ------------------------------------------------------------------
@@ -256,9 +253,12 @@ class RouletteOverlay:
 
     def total_locked_duration(self) -> float:
         """Сколько секунд от выбора рюмки до возврата к геймплею (все фазы подряд)."""
-        return (self.GLASS_ANIM_DURATION + self.GLASS_TO_VIDEO_DELAY + self._video_duration()
-                + self.AFTER_VIDEO_DELAY + self.RESULT_HOLD_DURATION
-                + self.RESULT_EXIT_DURATION + self.DONE_DELAY)
+        total = (self.GLASS_ANIM_DURATION + self.GLASS_TO_VIDEO_DELAY + self._video_duration()
+                 + self.AFTER_VIDEO_DELAY + self.RESULT_HOLD_DURATION
+                 + self.RESULT_EXIT_DURATION + self.DONE_DELAY)
+        if self.round.player_drunk >= 100.0:
+            total += self.BREAK_ANIM_DURATION   # трезвость в 0: бар ещё и разлетится на осколки
+        return total
 
     @staticmethod
     def _glass_anim_transform(progress: float) -> tuple[float, float, float, int]:
@@ -314,6 +314,11 @@ class RouletteOverlay:
             # Панель разоблачения: бар стартует со старого значения и плывёт к новому.
             self._display_sobriety = float(self._sobriety_before if self._sobriety_before is not None else self._display_sobriety)
             self._display_famsul = float(self._famsul_before if self._famsul_before is not None else self._display_famsul)
+        elif phase == "break":
+            # Бар трезвости буквально ломается на кусочки; осколки родим в draw (там rect бара).
+            self._bar_shards = []
+            self._break_pending = True
+            self.app.sounds.play_synth("shatter", volume=1.0)
 
     def _close_drink_video(self) -> None:
         stream = self._drink_video
@@ -331,6 +336,7 @@ class RouletteOverlay:
             "video": self._video_duration(),
             "wait": self.AFTER_VIDEO_DELAY,
             "result": self.RESULT_HOLD_DURATION,
+            "break": self.BREAK_ANIM_DURATION,
             "result_exit": self.RESULT_EXIT_DURATION,
             "done": self.DONE_DELAY,
         }.get(phase, 0.0)
@@ -377,6 +383,11 @@ class RouletteOverlay:
             elif self.phase == "result":
                 self._display_sobriety = float(self._sobriety_after if self._sobriety_after is not None else self._display_sobriety)
                 self._display_famsul = float(self._famsul_after if self._famsul_after is not None else self._display_famsul)
+                if self._sobriety_after is not None and self._sobriety_after <= 0.0:
+                    self._set_phase("break")   # трезвость рухнула: сначала бар разлетится, потом закроемся
+                else:
+                    self._set_phase("result_exit")
+            elif self.phase == "break":
                 self._set_phase("result_exit")
             elif self.phase == "result_exit":
                 self._set_phase("done")
@@ -390,7 +401,8 @@ class RouletteOverlay:
         self.drinks_completed += 1
         if self.battle is not None:
             self.drinks_required = max(self.drinks_required, required_drinks(self.battle.sobriety))
-        if self.drinks_completed < self.drinks_required and self.battle is not None and self.battle.state == "fight":
+        if (self.drinks_completed < self.drinks_required and self.battle is not None
+                and self.battle.state == "fight" and self.battle.sobriety > 0):
             self._next_round()
         else:
             self.close("auto_done")
@@ -450,8 +462,6 @@ class RouletteOverlay:
         else:
             self.app.sounds.play_synth("ui_error", volume=0.7)
         self.info_timer = 4.5
-        if self._check_drunk_death():
-            return
         self._apply_live_events()
         self._sync_bars_to_battle()
         self._build_buttons()
@@ -460,8 +470,6 @@ class RouletteOverlay:
         if self.closed or self.round.locked:
             return
         self.round.lock_in(self.round.selected)
-        if self._check_drunk_death():
-            return
         self._apply_live_events()
         self._sync_bars_to_battle()
         if self.battle is not None:
@@ -710,8 +718,6 @@ class RouletteOverlay:
                             break
             if not self.closed and not self.round.locked:
                 self.round.update(dt)  # таймера нет — раунд сам не лочится, просто для совместимости
-                if self._check_drunk_death():
-                    return True
                 self._apply_live_events()
                 self._sync_bars_to_battle()
         else:
@@ -828,6 +834,37 @@ class RouletteOverlay:
             frame = ensure_srcalpha(pygame.transform.smoothscale(frame, (dw, dh)))
         surf.blit(frame, frame.get_rect(center=(sw // 2, sh // 2)))
 
+    def _draw_breaking_bar(self, surf: pygame.Surface, bar_r: pygame.Rect) -> None:
+        """Фаза `break`: бар трезвости буквально ломается на осколки и разлетается (трезвость — 0).
+
+        Осколки рождаются при первом draw фазы из rect бара; полёт детерминирован
+        от `phase_t`: начальный импульс вверх-в стороны + гравитация + вращение + затухание.
+        """
+        if self._break_pending:
+            self._break_pending = False
+            n = self.BREAK_SHARDS
+            seg_w = bar_r.w / n
+            self._bar_shards = []
+            for i in range(n):
+                self._bar_shards.append({
+                    "x": bar_r.x + seg_w * (i + 0.5), "y": float(bar_r.centery),
+                    "w": max(6.0, seg_w - 3.0), "h": float(bar_r.h),
+                    "vx": self.rng.uniform(-170.0, 170.0) + (i - (n - 1) / 2.0) * 30.0,
+                    "vy": self.rng.uniform(-270.0, -95.0),
+                    "rot": self.rng.uniform(-170.0, 170.0), "vr": self.rng.uniform(-380.0, 380.0),
+                    "fill": (110, 190, 255) if i % 3 else (170, 235, 255),
+                })
+        t = float(self.phase_t)
+        fade = max(0.0, 1.0 - t / self.BREAK_ANIM_DURATION)
+        grav = 640.0
+        for sh in self._bar_shards:
+            x = sh["x"] + sh["vx"] * t
+            y = sh["y"] + sh["vy"] * t + 0.5 * grav * t * t
+            piece = pygame.Surface((max(2, int(sh["w"])), max(2, int(sh["h"]))), pygame.SRCALPHA)
+            pygame.draw.rect(piece, sh["fill"] + (int(255 * fade),), piece.get_rect(), border_radius=3)
+            piece = ensure_srcalpha(pygame.transform.rotate(piece, sh["rot"] + sh["vr"] * t))
+            surf.blit(piece, piece.get_rect(center=(int(x), int(y))))
+
     def _draw_result_panel(self, surf: pygame.Surface) -> None:
         """Панель-разоблачение фазы `result`: напиток + крепость сверху, бар трезвости ниже."""
         res = self.round.last_result or {}
@@ -858,7 +895,10 @@ class RouletteOverlay:
         draw_text(surf, self.app.fonts.current(16, bold=True), f"{before:.0f}% -> {after:.0f}%  ({delta:+.0f}%)",
                   (panel.right - 28, y_bar), dcol, anchor="topright")
         bar_r = pygame.Rect(panel.x + 28, y_bar + 26, panel.w - 56, 28)
-        draw_bar(surf, bar_r, self._display_sobriety / 100.0, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
+        if self.phase == "break":
+            self._draw_breaking_bar(surf, bar_r)
+        else:
+            draw_bar(surf, bar_r, self._display_sobriety / 100.0, (110, 190, 255), (24, 34, 50), border=(170, 235, 255))
         draw_text(surf, self.app.fonts.current(15, bold=True), f"Трезвость: {math.ceil(self._display_sobriety)}%",
                   (panel.centerx, y_bar + 62), (220, 246, 255), anchor="center")
 
@@ -1237,7 +1277,7 @@ class RouletteOverlay:
             self._draw_tricks_menu(surf)
 
         # Панель-разоблачение после видео + само видео поверх бара:
-        if self.round.locked and self.phase in ("result", "result_exit"):
+        if self.round.locked and self.phase in ("result", "break", "result_exit"):
             self._draw_result_panel(surf)
         if self.phase == "video":
             self._draw_drink_video(surf)

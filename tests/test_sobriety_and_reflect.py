@@ -95,24 +95,44 @@ def test_strong_drinks_weighting_and_no_duplicates():
     assert strong / 1500 > .65
 
 
-def test_death_at_zero_sobriety_during_roulette(app):
+def test_blackout_after_bar_when_sobriety_hits_zero(app):
     b = app.start_battle(MODE_FAMSUL)
+    b.boss_attack_cd = b.comp_attack_cd = b.tiktok_timer = b.roulette_auto_timer = 9999.0
     b.player_drunk = 90
     o = b.start_roulette()
     o.round.deal(fixed_ids=['hellmouth','hellquila','hellspirytus'])
     o.round.select(o.round.drink_ids().index('hellspirytus'))
     o.do_lock_in()
-    assert b.state == 'dead' and b.player_hp == 0 and b.sobriety == 0
-    assert o.closed and b.roulette is None
-    app.step(.1)
-    assert b.state == 'dead'
+    # Сразу после Lock In игрок ЖИВ: идёт анимация питья, отключачка в баре не начинается.
+    assert b.state == 'fight' and b.sobriety == 0 and b._blackout_t is None
+    for _ in range(400):
+        app.step(.1)
+        if o.closed:
+            break
+    assert o.closed and b.roulette is None and b.state == 'fight'
+    for _ in range(40):
+        app.step(.1)
+        if b._blackout_t is not None:
+            break
+    assert b._blackout_t is not None and b._blackout_t <= 10.0
+    for _ in range(200):
+        app.step(.1)
+        if b.state == 'dead':
+            break
+    assert b.state == 'dead' and b._death_cause == 'blackout'
 
 
-def test_zero_sobriety_kills_before_passive_recovery(app):
+def test_zero_sobriety_starts_blackout_countdown_not_instant_death(app):
     b = app.start_battle(MODE_FAMSUL)
+    b.boss_attack_cd = b.comp_attack_cd = b.tiktok_timer = b.roulette_auto_timer = 9999.0
     b.player_drunk = 100
     app.step(.1)
-    assert b.state == 'dead' and b.player_hp == 0
+    assert b.state == 'fight' and b._blackout_t is not None and b._blackout_t <= 10.0
+    for _ in range(150):
+        app.step(.1)
+        if b.state == 'dead':
+            break
+    assert b.state == 'dead' and b.player_hp == 0 and b._death_cause == 'blackout'
 
 
 def test_mana_surcharge_only_at_threshold_for_all_actions(app, monkeypatch):
@@ -231,7 +251,8 @@ def test_zero_sobriety_cannot_enter_bar(app):
     b = app.start_battle(MODE_FAMSUL)
     b.player_drunk = 100
     assert b.start_roulette() is None
-    assert b.state == 'dead'
+    # В бар при трезвости 0 не пускают, но и не убивают мгновенно — идёт отключачка.
+    assert b.state == 'fight' and b._blackout_t is not None
 
 
 def test_surcharge_shield_blink_dash(app, monkeypatch):

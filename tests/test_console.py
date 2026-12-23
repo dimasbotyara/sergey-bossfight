@@ -121,6 +121,9 @@ def test_god_prevents_intoxication_death(app):
     assert b.state == 'fight' and b.player_hp > 0
     b.cheat_god = False
     b._update_player(.01, app.input)
+    assert b.state == 'fight' and b._blackout_t is not None   # отключачка: ещё ~10 секунд, не мгновенная смерть
+    b._blackout_t = 0.0
+    b._update_player(.01, app.input)
     assert b.state == 'dead'
 
 

@@ -36,7 +36,7 @@ That is, with Anya sobriety is always exactly `100` (and drunk effects never swi
 
 | Scale | Range and where it is stored | What the limit means |
 |---|---|---|
-| **Player drunk/sobriety** (`player_drunk` in battle and `round.player_drunk` in roulette, synced by `_sync_bars_to_battle`) | `player_drunk` `0..100`, sobriety `s = 100 − player_drunk`. In the HUD bottom-left an amber/red bar `Трезвость <ceil> %` (the number rounds **up** by `math.ceil`!); on the right music panel — the reverse counter `Хмель: N/100` | `PLAYER_DRUNK_MAX = 100` (`Трезвость 0%`) — death by drunkenness (see below) |
+| **Player drunk/sobriety** (`player_drunk` in battle and `round.player_drunk` in roulette, synced by `_sync_bars_to_battle`) | `player_drunk` `0..100`, sobriety `s = 100 − player_drunk`. In the HUD bottom-left an amber/red bar `Трезвость <ceil> %` (the number rounds **up** by `math.ceil`!); on the right music panel — the reverse counter `Хмель: N/100` | `PLAYER_DRUNK_MAX = 100` (`Трезвость 0%`) — **blackout**: the sobriety bar shatters into pieces, the menu closes, and 10 seconds of fighting remain at 70% slow (see below) |
 | **Famsul's own drunkenness** (`famsul_drunk` in battle / `round.famsul_drunk`) | `0..40`. In roulette on the left “Шкала Фам Суль (0–40)”, in the battle HUD on the right the tail `Фам Суль X.X/40` | `FAMSUL_DRUNK_MAX = 40` — the `40/40` overflow stuns **only Sergey** (`240` damage and a `6.7` s stun — see roulette!) |
 
 How the scales move over time:
@@ -45,9 +45,14 @@ How the scales move over time:
 
 #### Death by drunkenness (`s <= 0` / drunk `100`) — three verified paths
 
-1. **On the meadow outside roulette** (`_update_player`): `if mode == FAMSUL and sobriety <= 0 and state == "fight" and not cheat_god:` → `player_hp = 0.0`, `_enter_death()`. With `god` on, the meadow does not kill you.
-2. **Trying to open roulette already at zero sobriety** (`start_roulette`): `if sobriety <= 0 and not cheat_god:` → `player_hp = 0`, `_enter_death()`, returns `None`. With `god` roulette at `s = 0` would still open by this path (but see p.3!).
-3. **Inside the open roulette window** (`RouletteOverlay._check_drunk_death`): `if battle.mode == "famsul" and round.player_drunk >= 100:` → `battle.player_drunk = 100`, `battle.player_hp = 0`, `round.drain_events()`, `_enter_death()`, `True`. **There is no `cheat_god` check here** — inside roulette `100` drunk kills even with god mode! And exactly this `drain_events()` before `_apply_live_events()` explains why the `max_intoxication_reached` record stops at `99` in normal play: the result event is already erased at the moment of death (in detail — in the achievements table, the `drunk_max` row).
+**Blackout (`s <= 0`) — drink first, fall after.** There is no instant death at zero sobriety anymore:
+
+1. **Inside the bar the player finishes the drink**: the `glass → gap → video → wait → result` animation plays to the end, the sobriety bar eases to its new value. No death inside the open roulette window at all.
+2. **Phase `break`** (only when sobriety hit 0): the sobriety bar literally shatters into 9 pieces (`shatter` sound), the panel exits, the window closes. No next round starts at zero sobriety.
+3. **In the fight — the last 10 seconds** (`BLACKOUT_GRACE` in `sobriety.py`, ticked by `_tick_blackout` from `_update_player`): "ДО ОТКЛЮЧКИ N" burns under the boss bar, movement is slowed by 70% (`BLACKOUT_SLOW_MULT = 0.3`). The bar cannot be opened during these seconds (`start_roulette` returns `None`) — you cannot sober up with the next glass.
+4. **Killed the boss within the 10 seconds — the death is cancelled** (victory is also checked inside the blackout tick itself). Otherwise `_death_cause = "blackout"`, `player_hp = 0`, `_enter_death()`.
+
+With `god` on, the blackout never starts.
 
 #### How many glasses a visit requires (`required_drinks` in `sobriety.py`)
 
@@ -77,7 +82,7 @@ Inside a visit the target only grows: after every Lock In and after the result s
 | **`s <= 30`** (drunk from `70`) | **Pink edge glow:** a huge soft ellipse `(-120, -100, w+240, h+200)` with `40` thickness, alpha **`65`** (`15` with `reduce_flashes`). Plus tint step `112` in the `25 < s <= 30` band. |
 | **`s <= 25`** (drunk from `75`) | World tint reaches its maximum **`alpha = 140`** (clamped to `30` with `reduce_flashes`). Roulette requires **`5`** glasses (`required_drinks` at `s <= 25`). The second doubling ghost does **NOT** exist here yet — it starts only at `s <= 15`! |
 | **`s <= 15`** (drunk from `85`) | **Full triple doubling:** ghost alpha becomes **`70`**, and the world copy is blitted **twice** — `(+8, 0)` and `(-8, 0)`. Real world in the center, two phantom worlds offset by 8 px on both sides. |
-| **`s <= 0`** (drunk `100`) | **DEATH BY DRUNKNESS.** On the meadow: `sobriety <= 0 and state == 'fight' and not cheat_god` → `player_hp = 0`, `_enter_death()`. Trying to open roulette at zero sobriety: `start_roulette` with `sobriety <= 0 and not cheat_god` also kills and returns `None`; but inside the open roulette window the overlay `_check_drunk_death` at `player_drunk >= 100` kills **without any `cheat_god` check** (and `drain_events()` wipes the result — the `max_intoxication_reached` record stays at `99`, see the achievements table). |
+| **`s <= 0`** (drunk `100`) | **BLACKOUT.** In the bar: after the drinking animation the sobriety bar shatters into pieces (phase `break`) and the window closes. In the fight: 10 seconds of "ДО ОТКЛЮЧКИ N" with movement slowed by 70%; kill the boss in time — victory, otherwise death (`_death_cause = "blackout"`). |
 
 **Tint steps — strictly by the nested `if/else` chain in `_draw_sobriety_effect`:**
 
