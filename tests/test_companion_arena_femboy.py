@@ -146,7 +146,7 @@ def test_baked_ground_is_varied_meadow_not_flat_color(app):
     # кэш поднят до v3, а запекание усилено; этот тест стережёт контраст земли.
     from game.game.arena import GROUND_CACHE_VERSION
 
-    assert GROUND_CACHE_VERSION >= 4
+    assert GROUND_CACHE_VERSION >= 5
     # Сама плитка тоже обязана быть живой (регрессия 0.1.1: grass_patch была на 89%
     # одним RGB, и даже богатая запеканка поверх читалась как статичная заливка):
     tile = app.assets.grass_base
@@ -161,6 +161,10 @@ def test_baked_ground_is_varied_meadow_not_flat_color(app):
     gc = b.arena.ground_cache
     assert gc is not None
     cx = cy = gc.get_width() // 2
+    # Композит круга: углы — заливка подложки, центр — трава. Регрессия: на SDL 2.32
+    # BLEND_RGBA_MIN затирал траву внутри круга целиком (видна была только (64,108,52)):
+    assert gc.get_at((5, 5))[:3] == (64, 108, 52), "угол вне круга обязан быть заливкой подложки"
+    assert gc.get_at((cx, cy))[:3] != (64, 108, 52), "центр арены — заливка вместо травы (композит сломан?)"
     colors = set()
     greens = []
     flowerish = total = 0

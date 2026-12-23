@@ -22,7 +22,10 @@ from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 # v4: сама плитка grass_patch перегенерирована богатой (была почти одноцветной:
 # 89% пикселей одного RGB) — у части игроков даже v3-запеканка поверх неё читалась
 # как статичная заливка, поэтому кэш снова инвалидируем.
-GROUND_CACHE_VERSION = 4
+# v5: композит круговой маски переписан с BLEND_RGBA_MIN на numpy — на SDL 2.32+
+# старый blend обнулял траву внутри круга (видна была только заливка (64,108,52)),
+# и плоские v3/v4 кэши сохранялись на диск. Кэш снова инвалидируем.
+GROUND_CACHE_VERSION = 5
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
@@ -313,11 +316,38 @@ class ArenaWorld:
                 pygame.draw.rect(singles, col, (sx_, sy_ - 2, 2, 5))
         grass_layer.blit(singles, (0, 0))
 
-        # Строгая круговая альфа через BLEND_RGBA_MIN (внутри круга (255,255,255,255), снаружи (0,0,0,0)):
-        mask = pygame.Surface((S, S), pygame.SRCALPHA)
-        pygame.draw.circle(mask, (255, 255, 255, 255), (C, C), C)
-        grass_layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        ground.blit(grass_layer, (0, 0))
+        # Круговая обрезка травы — numpy-композитом, НЕ через BLEND_RGBA_MIN:
+        # на SDL 2.32+ BLEND_RGBA_MIN обнулял альфу травы внутри круга, и игрок
+        # видел только заливку подложки (64,108,52) одним цветом (при этом плоская
+        # картинка ещё и сохранялась в дисковый кэш). numpy не зависит от
+        # blend-семантики конкретной SDL — результат одинаков везде.
+        import numpy as _np
+
+        _xs = _np.arange(S)[:, None]
+        _ys = _np.arange(S)[None, :]
+        _inside = (_xs - C) ** 2 + (_ys - C) ** 2 <= C * C  # индексы [x, y] как у surfarray
+        _grass_rgb = pygame.surfarray.array3d(grass_layer)
+        _ground_rgb = pygame.surfarray.array3d(ground)
+        _ground_rgb[_inside] = _grass_rgb[_inside]
+        ground = pygame.surfarray.make_surface(_ground_rgb)
+        try:
+            ground = ground.convert()
+        except Exception:
+            pass
+        # Страховка: центр арены обязан быть травой, а не заливкой подложки.
+        # Если вдруг композит дал пусто — кладём плотную плитку без альфы и
+        # возвращаем заливку только снаружи круга (тоже numpy-мaской).
+        if ground.get_at((C, C))[:3] == (64, 108, 52):
+            for _ty in range(0, S, th):
+                for _tx in range(0, S, tw):
+                    ground.blit(tile, (_tx, _ty))
+            _arr = pygame.surfarray.array3d(ground)
+            _arr[~_inside] = (64, 108, 52)
+            ground = pygame.surfarray.make_surface(_arr)
+            try:
+                ground = ground.convert()
+            except Exception:
+                pass
 
         # Каменистый ободок по периметру арены Ø2560:
         for i in range(280):
