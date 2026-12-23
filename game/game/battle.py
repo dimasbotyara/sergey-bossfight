@@ -201,6 +201,13 @@ CORK_AIM_MIN_DIST = 220.0
 # Влад: пока он орёт в войс, из его стикера в Сергея летят красные звуковые волны, а урон
 # снимается равномерно всё время оглушения, а не одним ударом.
 VLAD_STUN = 5.0
+# «Дозер»: редчайшая атака (ролл в _cast_next_attack, максимум DOZER_MAX_PER_BATTLE за бой).
+DOZER_CHANCE = 0.05               # шанс подменить очередную атаку Дозером
+DOZER_MAX_PER_BATTLE = 2          # жёсткий потолок на жизнь
+DOZER_EYES_AT = 1.5               # через сколько секунд после появления Дозер открывает глаза
+DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
+DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
+DOZER_SWAY_PERIOD = 0.25          # каждые 0.25 с наклон меняется на новый случайный
 VLAD_DAMAGE = 240.0
 VLAD_WAVE_SPEED = 560.0      # px/с
 VLAD_WAVE_GAP = 62.0         # px между гребнями
@@ -318,6 +325,8 @@ class BattleScene:
         self.boss_idle_stems = ["areyouserious", "nerd", "ohhiunderstanditnow", "shocked", "tryingnottolaugh", "areyouserious"]
         self.boss_stun = 0.0
         self._stun_source = ""   # чем оглушён Сергей: «алкоголь» / «Влад» / «парирование» (подпись в HUD)
+        self._death_cause = ""   # источник смертельного удара (для VHS-экрана смерти: «dozer»)
+        self._dozer_count = 0    # сколько раз Дозер уже приходил в этом бою (максимум 2)
         self.boss_attack_cd = 2.6
         self._field_attacks: list[dict] = []   # расставленные на поле атаки: {"id", "left"}
         self._vortex_blast_t = -10.0           # `time` последнего взрыва вихря по игроку
@@ -817,6 +826,7 @@ class BattleScene:
             self.dash_timer = 0.15
             self.dash_cd = 1.05
             self.invuln_timer = max(self.invuln_timer, 0.26)
+            self._dozer_note_action()
             self.dash_dir = mv.normalize() if moving else pygame.Vector2(0, -1)
             self.app.sounds.play_synth("dash", volume=0.85)
 
@@ -876,6 +886,7 @@ class BattleScene:
         if inp.action_pressed(bindings, "shield") and self.shield_timer <= 0.5 and self._spend_ability(20):
             self.shield_timer = 3.5
             self.shield_hp = 45.0
+            self._dozer_note_action()
             self.app.sounds.play_synth("shield", volume=0.9)
 
         # Блинк срабатывает СРАЗУ по нажатию: телепорт в сторону курсора,
@@ -899,6 +910,7 @@ class BattleScene:
         else:
             self._blink_half = False
         self.blink_cd = 3.6
+        self._dozer_note_action()
         step = pygame.Vector2(target_pos or self.mouse_world_pos()) - self.player_pos
         rng_range = BLINK_RANGE * 0.5 if getattr(self, "_blink_half", False) else BLINK_RANGE
         if step.length() > rng_range:
@@ -934,6 +946,7 @@ class BattleScene:
         self.player_mana -= cost
         self.mana_spent_total += cost
         self.shot_cd = 0.13 if fem else 0.20
+        self._dozer_note_action()
 
         if fem:
             # В форме фембоя димас ботяра стреляет мощным веером из 3 розовых сердец с большим уроном!
@@ -964,6 +977,7 @@ class BattleScene:
         if self.slash_cd > 0 or not self._spend_ability(0):
             return False
         self.slash_cd = 0.42 if self.femboy_timer <= 0 else 2.5
+        self._dozer_note_action()
         self.app.profile.add_stat("melee_swings", 1, save=False)
         self.app.sounds.play_synth("slash", volume=0.9, cooldown=0.1)
 
@@ -1010,6 +1024,7 @@ class BattleScene:
         if self.parry_cd > 0 or not self._spend_ability(0):
             return False
         self.parry_cd = 0.85
+        self._dozer_note_action()
         self.parry_timer = 0.42
         self._parry_reflections_left = MAX_REFLECTIONS_PER_ACTION
         self.parry_flash = 0.42
@@ -1038,6 +1053,7 @@ class BattleScene:
             return False
         self.femboy_timer = float(FEMBOY_DURATION)  # 16 секунд!
         self.ult_cd = 25.0
+        self._dozer_note_action()
         self.app.profile.add_stat("femboy_ults", 1, save=True)
         self.app.achievements.grant("femboy_first")
         self.app.achievements.refresh(silent=False)
@@ -1141,6 +1157,7 @@ class BattleScene:
         self.app.sounds.play_synth("hurt", volume=0.9, cooldown=0.15)
         self._spawn_player_emotes(["hurt", "scared"], count=3)
         if self.player_hp <= 0 and self.state == "fight":
+            self._death_cause = source
             self._enter_death()
         return True
 
@@ -1567,9 +1584,98 @@ class BattleScene:
             self.boss_stem = beam.get("eyes_stem", "nerd")
 
     def _cast_next_attack(self) -> None:
+        # Дозер: очень редкая подмена обычной атаки (максимум DOZER_MAX_PER_BATTLE за бой).
+        if self._dozer_can_occur() and self.rng.random() < DOZER_CHANCE:
+            self._start_dozer()
+            self.boss_attack_cd = ATTACK_GAP
+            return
         busy = [pf["id"] for pf in self.perfs] + [fa["id"] for fa in self._field_attacks]
         self.trigger_attack(self._pick_next_attack(exclude=busy))
         self.boss_attack_cd = ATTACK_GAP
+
+    def _dozer_can_occur(self) -> bool:
+        """Дозер не приходит в первые секунды боя, в обучении и чаще двух раз за жизнь."""
+        return (self.state == "fight"
+                and type(self).__name__ != "TutorialScene"
+                and getattr(self, "_dozer_count", 0) < DOZER_MAX_PER_BATTLE
+                and self.battle_time >= 20.0
+                and self.player_hp > 0
+                and self.boss_stun <= 0.0
+                and not self._attack("dozer"))
+
+    def _start_dozer(self) -> None:
+        """Появление Дозера: смайлик в центре экрана покачивается 1.5 с с закрытыми глазами,
+        потом открывает их ещё на секунду. Поле замирает (снаряды/хазарды прошлого боя
+        убираются), чтобы движение-приговор было честным."""
+        self._dozer_count = getattr(self, "_dozer_count", 0) + 1
+        self.projectiles = [p for p in self.projectiles if p.get("from_player")]
+        self.hazards.clear()
+        self.boss_stem = "scaryface"
+        self.perfs.append({
+            "id": "dozer", "t": 0.0, "dur": DOZER_EYES_AT + DOZER_OPEN_DUR,
+            "angle": 0.0, "next_nod": DOZER_SWAY_PERIOD, "eyes_open": False,
+            "anchor": None, "doomed_t": None, "resolved": False,
+        })
+
+    def _dozer_note_action(self) -> None:
+        """Способность применена: пока у Дозера открыты глаза, это смертный приговор."""
+        pf = self._attack("dozer")
+        if pf and pf.get("eyes_open") and pf.get("doomed_t") is None:
+            pf["doomed_t"] = self.time + DOZER_DEATH_DELAY
+            self.app.sounds.play_synth("warn_beep", volume=0.9)
+
+    def _tick_dozer(self, pf: dict, dt: float) -> None:
+        # Покачивание: каждые 0.25 с — новый случайный наклон (-25..25), старт ровно с 0.
+        while pf["t"] >= pf["next_nod"]:
+            pf["angle"] = self.rng.uniform(-25.0, 25.0)
+            pf["next_nod"] += DOZER_SWAY_PERIOD
+        if not pf["eyes_open"] and pf["t"] >= DOZER_EYES_AT:
+            pf["eyes_open"] = True
+            pf["anchor"] = pygame.Vector2(self.player_pos)
+        # Открытая фаза: любое движение с места (курсор и разворот взгляда разрешены) — приговор.
+        if pf["eyes_open"] and pf["doomed_t"] is None and pf["anchor"] is not None:
+            if self.player_pos.distance_to(pf["anchor"]) > 6.0:
+                pf["doomed_t"] = self.time + DOZER_DEATH_DELAY
+                self.app.sounds.play_synth("warn_beep", volume=0.9)
+        if pf["doomed_t"] is not None and self.time >= pf["doomed_t"]:
+            pf["resolved"] = True
+            self._hurt_player(999_999.0, source="dozer", pierce_dodge=True)
+            return
+        if pf["t"] >= pf["dur"] and not pf["resolved"]:
+            # Пережил открытую секунду неподвижно и без способностей — скрытая ачивка.
+            pf["resolved"] = True
+            self.app.achievements.grant("rip_grace")
+            self.app.profile.add_stat("dozer_survived", 1, save=False)
+
+    _dozer_cache: dict = {}
+
+    def _dozer_surface(self, open_eyes: bool) -> pygame.Surface | None:
+        """Смайлик Дозера (загрузка спрайтов: PNG + convert_alpha), масштаб ~360px шириной."""
+        key = "eyes-open-no-bg" if open_eyes else "eyes-closed-no-bg"
+        cache = type(self)._dozer_cache
+        if key not in cache:
+            path = asset("dozer", key + ".png")
+            img = None
+            if path.exists():
+                img = pygame.image.load(str(path)).convert_alpha()
+                target_w = 360
+                target_h = max(1, int(target_w * img.get_height() / max(1, img.get_width())))
+                img = pygame.transform.smoothscale(img, (target_w, target_h))
+            cache[key] = img
+        return cache[key]
+
+    def _draw_dozer(self, surf: pygame.Surface) -> None:
+        """Дозер — экранный смайлик чуть выше центра (игрок под ним остаётся виден);
+        появляется и пропадает мгновенно, покачивается по перфу."""
+        pf = self._attack("dozer")
+        if not pf:
+            return
+        img = self._dozer_surface(bool(pf.get("eyes_open")))
+        if img is None:
+            return
+        rot = ensure_srcalpha(pygame.transform.rotate(img, float(pf.get("angle", 0.0))))
+        sw, sh = surf.get_size()
+        surf.blit(rot, rot.get_rect(center=(sw // 2, int(sh * 0.5) - 165)))
 
     def _try_proximity_melee(self, dt: float) -> bool:
         """Ближний удар в упор ПОВЕРХ лимита одновременных атак.
@@ -2230,6 +2336,10 @@ class BattleScene:
         pf["t"] += dt
         pid = pf["id"]
         b, p = self.boss_pos, self.player_pos
+
+        if pid == "dozer":
+            self._tick_dozer(pf, dt)
+            return
 
         if pid == "melee_smack":
             if pf["t"] < pf["windup"]:
@@ -3711,6 +3821,8 @@ class BattleScene:
         self.boss_hp = self.boss_max_hp
         self.boss_phase = 1
         self.boss_stun = 0.0
+        self._death_cause = ""
+        self._dozer_count = 0
         self.perf = None
         self._field_attacks.clear()
         self._blink_hold = None
@@ -3989,6 +4101,7 @@ class BattleScene:
         # Радужное кольцо на земле вокруг димаса во время дропа Фам Суль:
         if self.mode == MODE_FAMSUL and in_drop(self._song_pos()) and self.state == "fight":
             self._draw_drop_rainbow_ring(surf)
+        self._draw_dozer(surf)
 
         # 3. Подбираемые зелья маны и сердечки:
         self._draw_pickups(surf)
@@ -5572,6 +5685,11 @@ class BattleScene:
 
         # Уменьшение/увеличение даёт мягкую «кассетную» потерю резкости, но оставляет арену узнаваемой.
         source = surf.copy()
+        if getattr(self, "_death_cause", "") == "dozer":
+            # Смерть от Дозера: он остаётся в кадре и уезжает вместе с плёнкой ниже.
+            dimg = self._dozer_surface(True)
+            if dimg is not None:
+                source.blit(dimg, dimg.get_rect(center=(sw // 2, sh // 2)))
         low = pygame.transform.scale(source, (max(1, sw // 2), max(1, sh // 2)))
         frame = pygame.transform.scale(low, (sw, sh))
         tint = pygame.Surface((sw, sh), pygame.SRCALPHA)

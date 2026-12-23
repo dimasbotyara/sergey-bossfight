@@ -109,6 +109,8 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Секреты", emote="mouth-zip", secret=True, target=1, reward="Трезвый мастер клинка"),
     dict(id="okak_secret", title="ОКАКЪ", desc="В главном меню поймать фирменное слово Сергея.",
          category="Секреты", emote="nerd", secret=True, target=1, reward="Окакъ"),
+    dict(id="rip_grace", title="rip grace", desc="Пережить «Дозера»: когда он откроет глаза — не двигаться и не применять способности целую секунду.",
+         category="Секреты", emote="dead", secret=True, target=1, reward="Каменная статуя"),
 ]
 
 ACHIEVEMENT_MAP: dict[str, dict] = {a["id"]: a for a in ACHIEVEMENT_DEFS}
