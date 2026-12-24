@@ -174,10 +174,11 @@ class App:
         self.last_battle = None
         self._audio_setup_seen = False
         self._tutorial_prompt_seen = False
-        # Плавный кросс-фейд при переключении экранов (включается после первого реального кадра):
+        # Плавные переходы при переключении экранов (включаются после первого реального кадра):
         self._transition_surf: pygame.Surface | None = None
         self._transition_t: float = 0.0
         self._transition_dur: float = 0.24
+        self._transition_mode: str = "fade"
         self._has_drawn_frame: bool = False
 
         # Цветной стартовый отчёт в терминал: CPU, GPU, ОЗУ, ОС/дистрибутив, SDL, настройки, профиль:
@@ -348,7 +349,10 @@ class App:
             # На Hi-DPI сохраняем собранный снимок, чтобы Fira Code не терялся и оставался чётким.
             try:
                 br = getattr(self, "_blit_rect", None)
-                if br is not None and br.w > CANVAS_W:
+                pbuf = getattr(self, "_present_buf", None)
+                if br is not None and br.w > CANVAS_W and pbuf is not None and pbuf.get_size() == (br.w, br.h):
+                    src = pbuf.copy()
+                elif br is not None and br.w > CANVAS_W:
                     src = self.screen.subsurface(br).copy()
                 else:
                     snap = self.canvas.copy()
@@ -396,30 +400,77 @@ class App:
                 pass
         self.scene_stack.clear()
 
-    def _begin_scene_transition(self, duration: float = 0.24) -> None:
+    def _begin_scene_transition(self, duration: float = 0.24, mode: str = "fade") -> None:
         if not getattr(self, "_has_drawn_frame", False):
             return
         canvas = getattr(self, "canvas", None)
         if canvas is None:
             return
+        old_t = self._transition_t
+        old_surf = self._transition_surf
+        old_mode = getattr(self, "_transition_mode", "fade")
+        old_skip = getattr(self, "_skip_hud_for_snap", False)
+        snap: pygame.Surface | None = None
         try:
-            snap = canvas.copy()
-            nt = getattr(self, "_native_text", None)
-            if nt is not None and nt.used:
-                nt.composite_onto(snap)
-            self._transition_surf = snap
-            self._transition_dur = max(0.05, float(duration))
-            self._transition_t = self._transition_dur
-        except pygame.error:
-            self._transition_surf = None
+            # Снимаем чистый кадр без FPS, курсора, тостов и консоли, чтобы они не дублировались при слайде/фейде.
+            from game.game.battle import BattleScene
+            from game.core.native_text import NativeTextOverlay
+
+            snap = pygame.Surface(canvas.get_size(), 0, canvas)
             self._transition_t = 0.0
+            self._transition_surf = None
+            self._skip_hud_for_snap = True
+            snap_nt: NativeTextOverlay | None = None
+            screen_size = self.screen.get_size() if getattr(self, "screen", None) is not None else (CANVAS_W, CANVAS_H)
+            if screen_size != (CANVAS_W, CANVAS_H):
+                br = self._compute_blit_rect()
+                snap_nt = NativeTextOverlay()
+                if not snap_nt.begin(snap, (br.w, br.h), CANVAS_W):
+                    snap_nt = None
+            try:
+                self._draw_frame(snap, BattleScene, snap_nt)
+                if snap_nt is not None and snap_nt.used:
+                    snap_nt.composite_onto(snap)
+            finally:
+                if snap_nt is not None:
+                    snap_nt.end()
+        except pygame.error:
+            snap = None
+        except Exception:
+            snap = None
+        finally:
+            self._skip_hud_for_snap = old_skip
+            self._transition_t = old_t
+            self._transition_surf = old_surf
+            self._transition_mode = old_mode
+        if snap is None:
+            try:
+                snap = canvas.copy()
+                nt = getattr(self, "_native_text", None)
+                if nt is not None and nt.used:
+                    nt.composite_onto(snap)
+            except pygame.error:
+                self._transition_surf = None
+                self._transition_t = 0.0
+                self._transition_mode = "fade"
+                return
+        self._transition_surf = snap
+        self._transition_dur = max(0.05, float(duration))
+        self._transition_t = self._transition_dur
+        self._transition_mode = str(mode or "fade")
 
     def set_scene(self, scene) -> None:
         """Полная замена базовой сцены (старую выводим через `.leave()`, новую подключаем через `.enter()`)."""
         self._cleanup_overlays_now()
         old = self.scene
         if old is not None and old is not scene:
-            self._begin_scene_transition(0.24)
+            from game.scenes.settings_menu import SettingsScene
+            if isinstance(scene, SettingsScene):
+                self._begin_scene_transition(0.28, mode="slide_in_left")
+            elif isinstance(old, SettingsScene):
+                self._begin_scene_transition(0.24, mode="slide_out_left")
+            else:
+                self._begin_scene_transition(0.24, mode="fade")
             old.leave()
         self.scene = scene
         scene.enter()
@@ -602,6 +653,7 @@ class App:
         if b is not None:
             b.paused = True
             b._apply_world_music_freeze(True)
+            self._begin_scene_transition(0.28, mode="slide_in_left")
             s = SettingsScene(self, on_back=self._close_overlay_scene, from_battle=True)
             s.enter()   # при `from_battle=True` `enter()` НЕ запускает меню-трек — проверено в `SettingsScene`!
             self.scene_stack.append(s)
@@ -614,7 +666,11 @@ class App:
     def _close_overlay_scene(self) -> None:
         """Закрывает верхнюю сцену стека паузы, возвращая игрока в то же самое меню паузы боя (на паузе!)."""
         from game.game.battle import BattleScene
+        from game.scenes.settings_menu import SettingsScene
         if self.scene_stack:
+            top = self.scene_stack[-1]
+            if isinstance(top, SettingsScene):
+                self._begin_scene_transition(0.24, mode="slide_out_left")
             top = self.scene_stack.pop()
             try:
                 top.leave()
@@ -933,6 +989,7 @@ class App:
             self._transition_t = max(0.0, self._transition_t - dt)
             if self._transition_t <= 0.0:
                 self._transition_surf = None
+                self._transition_mode = "fade"
         if clear_input:
             self.input.begin_frame()
 
@@ -998,29 +1055,74 @@ class App:
             self.video_overlay.draw(target)
             self.emote_sys.draw(target, None, screen_layer=True)
 
-        # Плавный переход между экранами (кросс-фейд предыдущего кадра поверх новой сцены):
+        # Плавный переход между экранами: слайд слева для настроек, кросс-фейд для остальных сцен.
         if self._transition_surf is not None and self._transition_t > 0.0:
             frac = max(0.0, min(1.0, self._transition_t / max(0.01, self._transition_dur)))
-            # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
-            t_alpha = int(round(255 * (frac * frac)))
-            if t_alpha > 0:
-                if nt is not None:
-                    nt.dim(t_alpha)
-                if self._transition_surf.get_size() == target.get_size():
-                    if self._transition_surf.get_flags() & pygame.SRCALPHA:
+            t_mode = getattr(self, "_transition_mode", "fade")
+            prev = self._transition_surf
+            if prev.get_size() != target.get_size():
+                prev = pygame.transform.smoothscale(prev, target.get_size())
+            tw_c, th_c = target.get_size()
+            if t_mode == "slide_in_left":
+                progress = 1.0 - frac
+                eased = 1.0 - (1.0 - progress) ** 3
+                dx = -int(round((1.0 - eased) * tw_c))
+                edge_x = tw_c + dx
+                if edge_x < tw_c:
+                    new_frame = target.copy()
+                    target.blit(prev, (0, 0))
+                    dim_a = int(round(90 * eased))
+                    if dim_a > 0:
+                        dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                        dim_s.fill((4, 6, 14, dim_a))
+                        target.blit(dim_s, (0, 0))
+                    if edge_x > 0:
+                        sh_w = min(22, tw_c - edge_x)
+                        if sh_w > 0:
+                            sh_s = pygame.Surface((sh_w, th_c), pygame.SRCALPHA)
+                            for sx in range(sh_w):
+                                a_s = int(round(115 * (1.0 - sx / float(sh_w)) ** 2))
+                                pygame.draw.line(sh_s, (0, 0, 0, a_s), (sx, 0), (sx, th_c))
+                            target.blit(sh_s, (edge_x, 0))
+                    target.blit(new_frame, (dx, 0))
+                    if nt is not None and nt.used and nt.surf is not None:
+                        dx_nt = -int(round((1.0 - eased) * nt.surf.get_width()))
+                        nt.shift_x(dx_nt)
+            elif t_mode == "slide_out_left":
+                progress = 1.0 - frac
+                eased = 1.0 - (1.0 - progress) ** 3
+                dx = -int(round(eased * tw_c))
+                edge_x = tw_c + dx
+                if edge_x > 0:
+                    if nt is not None and nt.used:
+                        nt.occlude_rect((0, 0, edge_x, th_c))
+                    dim_a = int(round(80 * (1.0 - eased)))
+                    if dim_a > 0:
+                        dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                        dim_s.fill((4, 6, 14, dim_a))
+                        target.blit(dim_s, (0, 0))
+                    sh_w = min(22, tw_c - edge_x)
+                    if sh_w > 0:
+                        sh_s = pygame.Surface((sh_w, th_c), pygame.SRCALPHA)
+                        for sx in range(sh_w):
+                            a_s = int(round(115 * (1.0 - sx / float(sh_w)) ** 2))
+                            pygame.draw.line(sh_s, (0, 0, 0, a_s), (sx, 0), (sx, th_c))
+                        target.blit(sh_s, (edge_x, 0))
+                    target.blit(prev, (dx, 0))
+            else:
+                # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
+                t_alpha = int(round(255 * (frac * frac)))
+                if t_alpha > 0:
+                    if nt is not None:
+                        nt.dim(t_alpha)
+                    if prev.get_flags() & pygame.SRCALPHA:
                         from game.core.utils import apply_alpha_safe
-                        target.blit(apply_alpha_safe(self._transition_surf, t_alpha), (0, 0))
+                        target.blit(apply_alpha_safe(prev, t_alpha), (0, 0))
                     else:
-                        self._transition_surf.set_alpha(t_alpha)
-                        target.blit(self._transition_surf, (0, 0))
-                else:
-                    sc = pygame.transform.smoothscale(self._transition_surf, target.get_size())
-                    if sc.get_flags() & pygame.SRCALPHA:
-                        from game.core.utils import apply_alpha_safe
-                        target.blit(apply_alpha_safe(sc, t_alpha), (0, 0))
-                    else:
-                        sc.set_alpha(t_alpha)
-                        target.blit(sc, (0, 0))
+                        prev.set_alpha(t_alpha)
+                        target.blit(prev, (0, 0))
+        if getattr(self, "_skip_hud_for_snap", False):
+            return target
         if target is self.canvas:
             self._has_drawn_frame = True
 
@@ -1078,8 +1180,11 @@ class App:
             smooth = self.settings.get("smooth_scaling", False) or br.w < CANVAS_W
             scaler = pygame.transform.smoothscale if smooth else pygame.transform.scale
             target_size = (br.w, br.h)
-            if br.x == 0 and br.y == 0 and target_size == screen_size:
-                # Масштабируем сразу в экранный буфер без промежуточной аллокации 8–15 МБ и лишнего blit!
+            nt = getattr(self, "_native_text", None)
+            nt_used = bool(nt is not None and nt.used)
+            defer_cur = bool(getattr(self, "_defer_cursor_to_present", False))
+            if not nt_used and not defer_cur and br.x == 0 and br.y == 0 and target_size == screen_size:
+                # Быстрый прямой путь без оверлея: масштабируем сразу в экранный буфер.
                 try:
                     scaler(self.canvas, target_size, self.screen)
                 except (ValueError, pygame.error):
@@ -1090,19 +1195,23 @@ class App:
                     scaler(self.canvas, target_size, scaled)
                     self.screen.blit(scaled, br)
             else:
+                # Когда наложен нативный Hi-DPI текст (`Fira Code`) или отложенный курсор,
+                # собираем весь кадр на непрозрачном XRGB-буфере (`flags=0`, `Amask=0`) и
+                # выводим одним blit на `self.screen`: на Linux (SDL 2.32 / sdl2-compat / SDL3)
+                # прямой blit `SRCALPHA` поверх `self.screen` при `dst_A == 0` заменяет
+                # пиксели спрайтов чёрными/цветными прямоугольниками.
                 scaled = getattr(self, "_present_buf", None)
                 if scaled is None or scaled.get_size() != target_size or scaled.get_bitsize() != self.canvas.get_bitsize():
                     scaled = pygame.Surface(target_size, 0, self.canvas)
                     self._present_buf = scaled
                 scaler(self.canvas, target_size, scaled)
+                if nt_used:
+                    nt.composite_onto(scaled, scaled.get_rect())
+                if defer_cur:
+                    self._defer_cursor_to_present = False
+                    sc = br.w / float(max(1, CANVAS_W))
+                    self.cursor_ctrl.draw(scaled, scale=sc, offset=(0, 0))
                 self.screen.blit(scaled, br)
-            nt = getattr(self, "_native_text", None)
-            if nt is not None and nt.used:
-                nt.composite_onto(self.screen, br)
-            if getattr(self, "_defer_cursor_to_present", False):
-                self._defer_cursor_to_present = False
-                sc = br.w / float(max(1, CANVAS_W))
-                self.cursor_ctrl.draw(self.screen, scale=sc, offset=(br.x, br.y))
         else:
             self.screen.blit(self.canvas, (0, 0))
             if getattr(self, "_defer_cursor_to_present", False):

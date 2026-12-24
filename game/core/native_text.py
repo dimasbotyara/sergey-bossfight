@@ -189,16 +189,43 @@ class NativeTextOverlay:
             return
         self.surf.fill((255, 255, 255, keep), special_flags=pygame.BLEND_RGBA_MULT)
 
+    def shift_x(self, dx: int) -> None:
+        """Сдвигает весь нативный текст по горизонтали (для слайд-анимации открытия настроек)."""
+        if not self.used or self.surf is None:
+            return
+        dx_i = int(dx)
+        if dx_i == 0:
+            return
+        tw, th = self.surf.get_size()
+        if abs(dx_i) >= tw:
+            self.surf.fill((0, 0, 0, 0))
+            self.used = False
+            return
+        self.surf.scroll(dx_i, 0)
+        if dx_i < 0:
+            self.surf.fill((0, 0, 0, 0), (tw + dx_i, 0, -dx_i, th))
+        else:
+            self.surf.fill((0, 0, 0, 0), (0, 0, dx_i, th))
+
     def composite_onto(self, dst: pygame.Surface, rect: pygame.Rect | None = None) -> None:
-        """Накладывает нативный текст поверх `dst` (если масштаб совпадает — прямой blit, иначе smoothscale)."""
+        """Накладывает нативный текст поверх `dst` (если масштаб совпадает — прямой blit, иначе smoothscale).
+
+        Для поверхностей с альфа-каналом (`Amask != 0`, как бывает на Linux в SDL 2.32 / sdl2-compat / SDL3
+        или на `SRCALPHA`-буферах) использует `BLEND_ALPHA_SDL2`, чтобы прозрачные пиксели с нулевой альфой
+        (`dst_A == 0, src_A == 0`) никогда не перезаписывали пиксели под ними чёрными или цветными прямоугольниками.
+        """
         if not self.used or self.surf is None:
             return
         target_rect = rect if rect is not None else dst.get_rect()
-        if self.surf.get_size() == (target_rect.w, target_rect.h):
-            dst.blit(self.surf, target_rect.topleft)
+        src = (
+            self.surf
+            if self.surf.get_size() == (target_rect.w, target_rect.h)
+            else pygame.transform.smoothscale(self.surf, (target_rect.w, target_rect.h))
+        )
+        if dst.get_masks()[3] != 0:
+            dst.blit(src, target_rect.topleft, special_flags=pygame.BLEND_ALPHA_SDL2)
         else:
-            sc = pygame.transform.smoothscale(self.surf, (target_rect.w, target_rect.h))
-            dst.blit(sc, target_rect.topleft)
+            dst.blit(src, target_rect.topleft)
 
 
 def active_overlay_for(surf: pygame.Surface) -> NativeTextOverlay | None:
