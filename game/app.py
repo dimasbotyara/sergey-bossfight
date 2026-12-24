@@ -1335,7 +1335,9 @@ class App:
     def _run_loop(self, dt: float) -> None:
         while self.running:
             fps_cap = max(0, int(self.settings.get("fps_limit", 0)))
-            dt = self.clock.tick(fps_cap) / 1000.0  # 0 = без ограничения
+            # Не даём логике прыгать на секунды после долгого кадра (загрузка/драйвер):
+            # иначе таймеры атак и покачивания могут прокрутиться слишком большим шагом.
+            dt = min(self.clock.tick(fps_cap) / 1000.0, 0.1)  # 0 = без ограничения
             measured = self.clock.get_fps()
             if measured > 0.0:
                 self.fps_real = measured
