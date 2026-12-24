@@ -20,7 +20,8 @@ imageio-ffmpeg разрешены ТОЛЬКО на этапе подготов�
 4. Синтезированные эффекты из `game.audio.synth` -> заранее отрисованные `.ogg` файлы в
    `assets/generated/audio/synth/` (чтобы в рантайме звуки грузились за миллисекунды через `Sound` на `Channel`).
 5. Все 26 видео -> покадровые потоки готовых JPEG кадров (`assets/generated/videos/frames/<vid>.bin`,
-   12 fps, высота ~256 px, размер кадра и смещения/длины каждого кадра записаны в `manifest.json`)
+   12 fps, высота 384 px и JPEG `q:v 3`; размер кадра и смещения/длины каждого кадра
+   записаны в `manifest.json`)
    + аудиодорожки в `.ogg` (`assets/generated/videos/audio/<vid>.ogg`) для видео, у которых звук ЕСТЬ.
    `homelander-laugh.mp4` строго `audio: null` (в рантайме играет без звука). `friend-vlad/z.mp4`
    помечен `loud: true` и закодирован в `.ogg` БЕЗ убавления громкости — он задуман очень громким.
@@ -377,7 +378,11 @@ VIDEO_SPECS = [
 ]
 
 FPS = 12.0
-FRAME_H = 256
+# Качественнее прежних 256 px / q:v 7: 384 px заметно уменьшают «лесенку» и
+# мыло при растяжении, а q:v 3 убирает грубые JPEG-блоки. Частота и схема
+# потоковой загрузки не меняются — в памяти по-прежнему только один кадр.
+FRAME_H = 384
+JPEG_QUALITY = 3
 
 # Анимация питья из шот-рулетки: исходный .webm (VP9, в метаданных alpha_mode=1)
 # при декодировании ffmpeg отдаёт yuv420p БЕЗ альфа-плоскости (проверено:
@@ -463,7 +468,7 @@ def _process_one_video(spec: tuple[str, str, bool, bool]) -> tuple[str, dict]:
         FFMPEG, "-hide_banner", "-loglevel", "error",
         "-i", str(src),
         "-vf", f"fps={int(FPS)},scale=-2:{FRAME_H}:flags=lanczos",
-        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "7",
+        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", str(JPEG_QUALITY),
         "pipe:1",
     ]
     raw = _run(cmd, timeout=900).stdout
@@ -658,6 +663,10 @@ def main() -> None:
                 vid, entry = _process_one_video(sp)
                 manifest[vid] = entry
             ordered = {s[0]: manifest[s[0]] for s in VIDEO_SPECS if s[0] in manifest}
+            # Повторная подготовка одного ролика не должна выбрасывать отдельную
+            # PNG-анимацию питья из общего манифеста.
+            if DRINK_CHEERS_ID in manifest:
+                ordered[DRINK_CHEERS_ID] = manifest[DRINK_CHEERS_ID]
             mp.parent.mkdir(parents=True, exist_ok=True)
             mp.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
 

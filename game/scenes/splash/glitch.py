@@ -5,7 +5,10 @@ from __future__ import annotations
 import math
 import random
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None
 import pygame
 
 from game.core.config import CANVAS_H, CANVAS_W
@@ -37,13 +40,24 @@ class GlitchVariant(SplashVariant):
             layer.fill((0, 0, 0))
             nick.paint(layer, SCALE, (0, 0), color)
             self.layers.append(layer)
-        noise = np.random.default_rng(self.seed)
         self.noise = []
-        for _ in range(4):
-            dots = (noise.random((320, 180)) < 0.14) * noise.integers(10, 46, (320, 180))
-            rgb = np.repeat(dots[:, :, None], 3, axis=2).astype(np.uint8)
-            small = pygame.surfarray.make_surface(rgb)
-            self.noise.append(pygame.transform.scale(small, (CANVAS_W, CANVAS_H)))
+        if np is not None:
+            noise = np.random.default_rng(self.seed)
+            for _ in range(4):
+                dots = (noise.random((320, 180)) < 0.14) * noise.integers(10, 46, (320, 180))
+                rgb = np.repeat(dots[:, :, None], 3, axis=2).astype(np.uint8)
+                small = pygame.surfarray.make_surface(rgb)
+                self.noise.append(pygame.transform.scale(small, (CANVAS_W, CANVAS_H)))
+        else:
+            rnd = random.Random(self.seed)
+            for _ in range(4):
+                raw = bytearray(320 * 180 * 3)
+                for i in range(320 * 180):
+                    if rnd.random() < 0.14:
+                        v = rnd.randint(10, 45)
+                        raw[3 * i:3 * i + 3] = bytes((v, v, v))
+                small = pygame.image.frombuffer(bytes(raw), (320, 180), "RGB")
+                self.noise.append(pygame.transform.scale(small, (CANVAS_W, CANVAS_H)))
         self.scanlines = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
         for y in range(0, CANVAS_H, 4):
             self.scanlines.fill((0, 0, 0, 92), (0, y, CANVAS_W, 2))

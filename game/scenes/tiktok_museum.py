@@ -7,12 +7,13 @@ import math
 import pygame
 
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, format_clock, get_smooth_scaled
-from game.scenes.common import BaseScene, PagedButtonsMixin, draw_bg
+from game.scenes.codex_stats import SmoothScrollbar
+from game.scenes.common import BaseScene, draw_bg
 from game.scenes.museums import _museum_header_texts
-from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
+from game.ui.widgets import current_theme, draw_buttons, fit_font, handle_buttons
 
 
-class TikTokMuseumScene(PagedButtonsMixin, BaseScene):
+class TikTokMuseumScene(BaseScene):
     """Коллекция боевых ТикТоков: неоткрытые ролики скрыты, открытые можно пересматривать."""
 
     name = "tiktok_museum"
@@ -23,10 +24,18 @@ class TikTokMuseumScene(PagedButtonsMixin, BaseScene):
         super().__init__(app, title=f"Музей ТикТоков — {len(TIKTOK_VIDEO_IDS)} боевых видео", on_back=on_back)
         self.video_ids = list(TIKTOK_VIDEO_IDS)
         self.manifest = load_video_manifest()
-        self._init_pager(len(self.video_ids), per_page=9, y=686)
         self.open_t = 0.0
         self.open_duration = 0.30
         self.panel_rect = pygame.Rect(14, 8, 1252, 704)
+        self.view_rect = pygame.Rect(14, 78, 1236, 600)
+        self.scrollbar = SmoothScrollbar(
+            self.view_rect,
+            pygame.Rect(1256, 82, 12, 592),
+            wheel_step=120.0,
+            key_step=110.0,
+        )
+        rows = (len(self.video_ids) + 2) // 3
+        self.scrollbar.set_content_height(rows * 198 + 4)
         self._card_rects: list[tuple[pygame.Rect, str]] = []
         self._thumbs: dict[str, pygame.Surface | None] = {
             vid: self._grab_thumb(vid) if self._is_unlocked(vid) else None
@@ -68,9 +77,9 @@ class TikTokMuseumScene(PagedButtonsMixin, BaseScene):
     def update(self, dt: float, inp) -> None:
         self.time += dt
         self.open_t = min(self.open_duration + 1.0, self.open_t + max(0.0, float(dt)))
+        self.scrollbar.update(dt, inp)
         handle_buttons([self.back_btn], self.app)
-        self._update_pager(inp)
-        if inp.mouse_pressed(1):
+        if inp.mouse_pressed(1) and self.view_rect.collidepoint(inp.mouse_pos):
             for rect, vid in self._card_rects:
                 if rect.collidepoint(inp.mouse_pos) and self._is_unlocked(vid):
                     self.open_video(vid)
@@ -106,65 +115,71 @@ class TikTokMuseumScene(PagedButtonsMixin, BaseScene):
         )
 
         self._card_rects = []
-        start = self.page * self.per_page
-        for i, vid in enumerate(self.video_ids[start:start + self.per_page]):
-            col, row = i % 3, i // 3
-            rect = pygame.Rect(22 + col * 412, 82 + row * 198, 402, 188)
-            self._card_rects.append((rect, vid))
-            unlocked = self._is_unlocked(vid)
-            border = (244, 100, 186) if unlocked else th["border"]
-            draw_round_panel(
-                surf, rect, fill=th["panel"] if unlocked else th["bg"], border=border,
-                radius=14, width=2 if unlocked else 1, shadow=unlocked,
-            )
-
-            preview = pygame.Rect(rect.x + 12, rect.y + 12, 116, 118)
-            pygame.draw.rect(surf, (10, 12, 20), preview, border_radius=8)
-            if unlocked:
-                thumb = self._thumbs.get(vid)
-                if thumb is not None:
-                    scale = min((preview.w - 6) / thumb.get_width(), (preview.h - 6) / thumb.get_height())
-                    tw, thh = max(1, int(thumb.get_width() * scale)), max(1, int(thumb.get_height() * scale))
-                    surf.blit(get_smooth_scaled(thumb, (tw, thh)), (preview.centerx - tw // 2, preview.centery - thh // 2))
-                draw_text(surf, fm.current(28, bold=True), "▶", preview.center, (255, 220, 240), anchor="center", outline=2)
-            else:
-                # Незакрытый экспонат не раскрывает ни превью, ни название.
-                pygame.draw.arc(
-                    surf, th["muted"], (preview.centerx - 11, preview.centery - 20, 22, 24),
-                    0, math.pi, 3,
+        scroll_y = int(round(self.scrollbar.scroll_y))
+        surf.set_clip(self.view_rect)
+        try:
+            for i, vid in enumerate(self.video_ids):
+                col, row = i % 3, i // 3
+                rect = pygame.Rect(22 + col * 412, 82 + row * 198 - scroll_y, 402, 188)
+                self._card_rects.append((rect, vid))
+                if rect.bottom < self.view_rect.top or rect.top > self.view_rect.bottom:
+                    continue
+                unlocked = self._is_unlocked(vid)
+                border = (244, 100, 186) if unlocked else th["border"]
+                draw_round_panel(
+                    surf, rect, fill=th["panel"] if unlocked else th["bg"], border=border,
+                    radius=14, width=2 if unlocked else 1, shadow=unlocked,
                 )
-                lock = pygame.Rect(preview.centerx - 15, preview.centery - 4, 30, 26)
-                draw_round_panel(surf, lock, fill=th["panel"], border=th["muted"], radius=5, width=2, shadow=False)
-            pygame.draw.rect(surf, border, preview, width=1, border_radius=8)
 
-            play_rect = pygame.Rect(rect.x + 12, rect.y + 136, 116, 34)
-            draw_round_panel(
-                surf, play_rect, fill=(236, 122, 196) if unlocked else th["panel"], border=border,
-                radius=8, width=1, shadow=False,
-            )
-            play_label = "▶ Смотреть" if unlocked else "Закрыто"
-            draw_text(
-                surf, fit_font(fm, play_label, 13, play_rect.w - 10, bold=True), play_label,
-                play_rect.center, (24, 20, 34) if unlocked else th["muted"], anchor="center",
-            )
+                preview = pygame.Rect(rect.x + 12, rect.y + 12, 116, 118)
+                pygame.draw.rect(surf, (10, 12, 20), preview, border_radius=8)
+                if unlocked:
+                    thumb = self._thumbs.get(vid)
+                    if thumb is not None:
+                        scale = min((preview.w - 6) / thumb.get_width(), (preview.h - 6) / thumb.get_height())
+                        tw, thh = max(1, int(thumb.get_width() * scale)), max(1, int(thumb.get_height() * scale))
+                        surf.blit(get_smooth_scaled(thumb, (tw, thh)), (preview.centerx - tw // 2, preview.centery - thh // 2))
+                    draw_text(surf, fm.current(28, bold=True), "▶", preview.center, (255, 220, 240), anchor="center", outline=2)
+                else:
+                    # Незакрытый экспонат не раскрывает ни превью, ни название.
+                    pygame.draw.arc(
+                        surf, th["muted"], (preview.centerx - 11, preview.centery - 20, 22, 24),
+                        0, math.pi, 3,
+                    )
+                    lock = pygame.Rect(preview.centerx - 15, preview.centery - 4, 30, 26)
+                    draw_round_panel(surf, lock, fill=th["panel"], border=th["muted"], radius=5, width=2, shadow=False)
+                pygame.draw.rect(surf, border, preview, width=1, border_radius=8)
 
-            tx, text_w = rect.x + 140, rect.w - 152
-            if unlocked:
-                title = VIDEO_TITLES.get(vid, vid)
-                draw_text_lines(surf, fm.current(12, bold=True), title, (tx, rect.y + 12), text_w,
-                                color=(255, 224, 150), line_height=16, max_lines=3)
-                count = self._play_count(vid)
-                badge = f"Собрано · показов: {count}" if count else "Собрано в бою"
-                draw_text(surf, fit_font(fm, badge, 12, text_w, bold=True), badge, (tx, rect.y + 66), (174, 238, 184))
-                duration = float(self.manifest.get(vid, {}).get("duration", 0.0))
-                duration_text = f"Длительность: {format_clock(duration)} ({duration:.1f} с)"
-                draw_text(surf, fit_font(fm, duration_text, 11, text_w), duration_text, (tx, rect.y + 90), (198, 212, 244))
-                draw_text_lines(surf, fm.current(11), "Открывается при ТикТок-вторжении во время настоящего боя.",
-                                (tx, rect.y + 116), text_w, color=(210, 220, 244), line_height=14, max_lines=4)
-            else:
-                draw_text(surf, fm.current(14, bold=True), "Ещё не собрано", (tx, rect.y + 16), th["muted"])
-                draw_text_lines(surf, fm.current(12), "Сражайся с Сергеем: новые ролики появляются чаще, но старые тоже могут вернуться.",
-                                (tx, rect.y + 52), text_w, color=th["muted"], line_height=17, max_lines=5)
-                draw_text(surf, fm.current(11), f"Слот коллекции: {start + i + 1}/{len(self.video_ids)}", (tx, rect.y + 150), th["muted"])
+                play_rect = pygame.Rect(rect.x + 12, rect.y + 136, 116, 34)
+                draw_round_panel(
+                    surf, play_rect, fill=(236, 122, 196) if unlocked else th["panel"], border=border,
+                    radius=8, width=1, shadow=False,
+                )
+                play_label = "▶ Смотреть" if unlocked else "Закрыто"
+                draw_text(
+                    surf, fit_font(fm, play_label, 13, play_rect.w - 10, bold=True), play_label,
+                    play_rect.center, (24, 20, 34) if unlocked else th["muted"], anchor="center",
+                )
 
-        self._draw_pager(surf)
+                tx, text_w = rect.x + 140, rect.w - 152
+                if unlocked:
+                    title = VIDEO_TITLES.get(vid, vid)
+                    draw_text_lines(surf, fm.current(12, bold=True), title, (tx, rect.y + 12), text_w,
+                                    color=(255, 224, 150), line_height=16, max_lines=3)
+                    count = self._play_count(vid)
+                    badge = f"Собрано · показов: {count}" if count else "Собрано в бою"
+                    draw_text(surf, fit_font(fm, badge, 12, text_w, bold=True), badge, (tx, rect.y + 66), (174, 238, 184))
+                    duration = float(self.manifest.get(vid, {}).get("duration", 0.0))
+                    duration_text = f"Длительность: {format_clock(duration)} ({duration:.1f} с)"
+                    draw_text(surf, fit_font(fm, duration_text, 11, text_w), duration_text, (tx, rect.y + 90), (198, 212, 244))
+                    draw_text_lines(surf, fm.current(11), "Открывается при ТикТок-вторжении во время настоящего боя.",
+                                    (tx, rect.y + 116), text_w, color=(210, 220, 244), line_height=14, max_lines=4)
+                else:
+                    draw_text(surf, fm.current(14, bold=True), "Ещё не собрано", (tx, rect.y + 16), th["muted"])
+                    draw_text_lines(surf, fm.current(12), "Сражайся с Сергеем: новые ролики появляются чаще, но старые тоже могут вернуться.",
+                                    (tx, rect.y + 52), text_w, color=th["muted"], line_height=17, max_lines=5)
+                    draw_text(surf, fm.current(11), f"Слот коллекции: {i + 1}/{len(self.video_ids)}", (tx, rect.y + 150), th["muted"])
+        finally:
+            surf.set_clip(None)
+
+        self.scrollbar.draw(surf, th, self.app.input.mouse_pos)

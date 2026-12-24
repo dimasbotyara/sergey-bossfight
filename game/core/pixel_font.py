@@ -17,7 +17,10 @@ from collections import OrderedDict
 from itertools import count, product
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # старый CPU без рабочего NumPy
+    np = None
 import pygame
 
 # Родной размер пиксельной сетки шрифта (кегль, при котором 1 пиксель дизайна = 1 пиксель экрана).
@@ -32,7 +35,10 @@ _STROKE_SAMPLE = (
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 )
 _CACHE_BYTES = 24 * 1024 * 1024    # готовые строки всех кеглей вместе (это несколько экранов сплошного текста)
-_EDGE_LUT = np.clip((np.arange(256) - 51) * 255 / 153, 0, 255).astype(np.uint8)  # 0.2..0.8 → 0..1
+_EDGE_LUT = (
+    np.clip((np.arange(256) - 51) * 255 / 153, 0, 255).astype(np.uint8)
+    if np is not None else None
+)  # 0.2..0.8 → 0..1
 
 
 def snap_pixel_size(size: int, grid: int) -> int:
@@ -52,8 +58,11 @@ def snap_pixel_size(size: int, grid: int) -> int:
 def load_font(path: str | Path, size: int) -> pygame.font.Font:
     """Единственная точка создания шрифтов игры: все надписи выходят чёткими."""
     grid = PIXEL_GRIDS.get(Path(path).name)
-    if grid is not None:
+    if grid is not None and np is not None:
         return PixelFont(path, snap_pixel_size(size, grid), grid)
+    if grid is not None:
+        # Без NumPy остаётся честный FreeType: текст читаемый, просто не пиксельный.
+        return SharpFont(path, size, sharpen_edges=False)
     # Векторные шрифты (Fira Code) рендерим чистым сглаживанием FreeType без
     # пиксельного `_EDGE_LUT`, который рвёт тонкие кривые на лесенку.
     return SharpFont(path, size, sharpen_edges=False)
@@ -282,7 +291,7 @@ class SharpFont(pygame.font.Font):
         if cached is not None:
             return cached
         image = super().render(text, True, color)
-        if self._sharpen_edges and image.get_masks()[3]:
+        if self._sharpen_edges and _EDGE_LUT is not None and image.get_masks()[3]:
             alpha = pygame.surfarray.pixels_alpha(image)
             alpha[:] = _EDGE_LUT[alpha]
             del alpha
@@ -308,6 +317,10 @@ class PixelFont(SharpFont):
         super().__init__(path, size)
         self.grid = grid
         self.px_size = int(size)
+        if np is None:
+            # Прямой вызов PixelFont без NumPy: работаем как обычный FreeType.
+            self._row_edges = None
+            return
         self._native = pygame.font.Font(str(path), grid)
         if str(path) not in _Design._cache:
             _Design._cache[str(path)] = _Design(self._native)

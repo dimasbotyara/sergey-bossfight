@@ -2256,7 +2256,10 @@ class BattleScene:
         """Лицо с верха `chill2.jpg`: берём верхнюю половину кадра (лицо — в самом верху,
         1124x2560 -> 1124x1280; оригинал не трогаем) и красим в красно-чёрный монохром:
         белый -> красный, чёрный -> чёрный, полутона — тёмно-красные."""
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            return None
         w, h = src.get_size()
         top_h = max(1, h // 2) if h >= 2 else h
         top = src.subsurface((0, 0, w, top_h)).copy().convert()
@@ -5859,7 +5862,10 @@ class BattleScene:
         БЕЗ surfarray-поков (pixels_alpha/pixels3d) и БЕЗ set_alpha: запись альфы в готовую
         поверхность на SDL 2.32 у пользователя не прилипала (чёрные квадраты во всех попытках),
         а затухание здесь вшивается прямо в массив альфы до создания поверхности."""
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            return None
         variants = self._note_variant_arrays(color)
         if variants is None:
             return None

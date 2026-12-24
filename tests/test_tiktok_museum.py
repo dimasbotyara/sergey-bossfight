@@ -86,17 +86,22 @@ def test_real_battle_show_unlocks_video_for_museum(app):
     museum = app.open_section("tiktok")
     assert museum._is_unlocked(overlay.vid_id)
     index = museum.video_ids.index(overlay.vid_id)
-    museum.page = index // museum.per_page
+    row = index // 3
+    museum.scrollbar.target_y = row * 198
+    museum.scrollbar.scroll_y = row * 198
     museum.draw(app.canvas)
-    rect, vid = museum._card_rects[index % museum.per_page]
+    rect, vid = museum._card_rects[index]
     assert vid == overlay.vid_id
-    click_pos(app, rect.center)
+    app.input.mouse_pos = rect.center
+    app.input.pressed_mouse = {1}
+    app.input.held_mouse = {1}
+    museum.update(1 / 60, app.input)
     assert app.video_overlay is not None and app.video_overlay.vid_id == overlay.vid_id
     app.video_overlay.close("test")
     app.step(1 / 60)
 
 
-def test_tiktok_museum_hides_locked_titles_and_paginates_all_24_slots(app):
+def test_tiktok_museum_hides_locked_titles_and_scrolls_all_24_slots(app):
     museum = app.open_section("tiktok")
     museum.open_t = museum.open_duration + 1.0
     with capture_rendered_texts() as texts:
@@ -106,13 +111,32 @@ def test_tiktok_museum_hides_locked_titles_and_paginates_all_24_slots(app):
     assert VIDEO_TITLES["5"] not in joined
     assert VIDEO_TITLES["tt1"] not in joined
 
+    assert museum.scrollbar.max_scroll > 0
     shown = []
-    for page in range(museum.max_page() + 1):
-        museum.page = page
+    for position in (0.0, museum.scrollbar.max_scroll):
+        museum.scrollbar.target_y = position
+        museum.scrollbar.scroll_y = position
         museum.draw(app.canvas)
         shown.extend(vid for _rect, vid in museum._card_rects)
-    assert shown == list(TIKTOK_VIDEO_IDS)
-    assert museum.max_page() == 2
+    assert shown == list(TIKTOK_VIDEO_IDS) * 2
+
+    # Колесо и зажатая ЛКМ используют тот же SmoothScrollbar, что и меню ачивок.
+    museum.scrollbar.target_y = 0.0
+    museum.scrollbar.scroll_y = 0.0
+    app.input.wheel_y = -1
+    museum.update(1 / 60, app.input)
+    assert museum.scrollbar.target_y == 120.0
+    app.input.wheel_y = 0
+    thumb = museum.scrollbar.thumb_rect()
+    app.input.mouse_pos = thumb.center
+    app.input.pressed_mouse = {1}
+    app.input.held_mouse = {1}
+    museum.update(1 / 60, app.input)
+    assert museum.scrollbar.dragging
+    app.input.pressed_mouse = set()
+    app.input.held_mouse = set()
+    museum.update(1 / 60, app.input)
+    assert not museum.scrollbar.dragging
 
     museum.open_video("5")
     assert app.video_overlay is None

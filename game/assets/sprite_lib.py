@@ -642,7 +642,10 @@ class AssetLibrary:
         target_h = 144
         target_w = max(24, int(round(crop_box.w * target_h / crop_box.h)))
 
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
 
         for target_dict, fname in ((self.fem_idle, "64X128_Idle_Free.png"), (self.fem_run, "64X128_Runing_Free.png")):
             sheet = _safe_load(fdir / fname, alpha=True)
@@ -655,12 +658,13 @@ class AssetLibrary:
                     cell = pygame.Surface((64, 128), pygame.SRCALPHA)
                     cell.blit(sheet, (0, 0), rect)
                     # Чистим полупрозрачную тень на земле векторизованно через NumPy (в ~10 раз быстрее циклов get_at/set_at):
-                    pa = pygame.surfarray.pixels_alpha(cell)
-                    prgb = pygame.surfarray.pixels3d(cell)
-                    mask = pa[:, 88:128] < 220
-                    pa[:, 88:128][mask] = 0
-                    prgb[:, 88:128][mask] = 0
-                    del pa, prgb
+                    if np is not None:
+                        pa = pygame.surfarray.pixels_alpha(cell)
+                        prgb = pygame.surfarray.pixels3d(cell)
+                        mask = pa[:, 88:128] < 220
+                        pa[:, 88:128][mask] = 0
+                        prgb[:, 88:128][mask] = 0
+                        del pa, prgb
                     crop = cell.subsurface(crop_box).copy()
                     scaled = ensure_srcalpha(pygame.transform.scale(crop, (target_w, target_h)))
                     frames.append(scaled)
@@ -750,18 +754,22 @@ class AssetLibrary:
         sil_a = im.subsurface(bb).copy()
         # Убираем узкую вертикальную полоску синего стула справа за спиной Ани (b > r + 22 в правом верхнем секторе) —
         # волосы Ани тёпло-коричневые (r > b), поэтому их фильтр не задевает вообще! Исходный PNG не трогаем.
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
 
         aw, ah = sil_a.get_size()
-        x0, y1 = int(aw * 0.56), int(ah * 0.46)
-        pa = pygame.surfarray.pixels_alpha(sil_a)
-        prgb = pygame.surfarray.pixels3d(sil_a)
-        sub_rgb = prgb[x0:aw, 0:y1].astype(np.int16)
-        sub_a = pa[x0:aw, 0:y1]
-        chair_mask = (sub_a > 0) & (sub_rgb[:, :, 2] > sub_rgb[:, :, 0] + 22)
-        sub_a[chair_mask] = 0
-        prgb[x0:aw, 0:y1][chair_mask] = 0
-        del pa, prgb
+        if np is not None:
+            x0, y1 = int(aw * 0.56), int(ah * 0.46)
+            pa = pygame.surfarray.pixels_alpha(sil_a)
+            prgb = pygame.surfarray.pixels3d(sil_a)
+            sub_rgb = prgb[x0:aw, 0:y1].astype(np.int16)
+            sub_a = pa[x0:aw, 0:y1]
+            chair_mask = (sub_a > 0) & (sub_rgb[:, :, 2] > sub_rgb[:, :, 0] + 22)
+            sub_a[chair_mask] = 0
+            prgb[x0:aw, 0:y1][chair_mask] = 0
+            del pa, prgb
         bb_a2 = sil_a.get_bounding_rect(min_alpha=15)
         if bb_a2.w > 8 and bb_a2.h > 8:
             sil_a = sil_a.subsurface(bb_a2).copy()
@@ -1125,10 +1133,17 @@ class AssetLibrary:
         pygame.draw.rect(pot, (118, 79, 48), (10, 3, 6, 2))
         pygame.draw.rect(pot, (230, 240, 255), (5, 12, 16, 17), width=2, border_radius=6)
         self.potion_surf = pot
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
 
         def _recolor_potion(base_col: tuple[int, int, int], dark_col: tuple[int, int, int], hi_col: tuple[int, int, int]) -> pygame.Surface:
             s = pot.copy()
+            if np is None:
+                # Без NumPy оставляем базовую сине-голубую баночку: цветовое различие
+                # зелий не критично, главное — предметы остаются на месте.
+                return s
             prgb = pygame.surfarray.pixels3d(s)
             pa = pygame.surfarray.pixels_alpha(s)
             for src_rgb, dst_rgb in (
@@ -1157,22 +1172,23 @@ class AssetLibrary:
 
         # Радужное зелье (вертикальные полосы всех цветов + золотая звезда):
         rainbow = pot.copy()
-        rb_cols = np.array([
-            (255, 78, 92), (255, 164, 58), (255, 232, 74),
-            (84, 228, 116), (72, 198, 255), (186, 102, 255),
-        ], dtype=np.float32)
-        prgb = pygame.surfarray.pixels3d(rainbow)
-        pa = pygame.surfarray.pixels_alpha(rainbow)
-        xs = np.clip((np.arange(rainbow.get_width()) - 4) // 3, 0, len(rb_cols) - 1)
-        stripes = rb_cols[xs][:, None, :]
-        m_base = (pa > 0) & (prgb[:, :, 0] == 74) & (prgb[:, :, 1] == 188) & (prgb[:, :, 2] == 255)
-        m_dark = (pa > 0) & (prgb[:, :, 0] == 25) & (prgb[:, :, 1] == 112) & (prgb[:, :, 2] == 204)
-        m_hi = (pa > 0) & (prgb[:, :, 0] == 136) & (prgb[:, :, 1] == 229) & (prgb[:, :, 2] == 255)
-        stripes_full = np.broadcast_to(stripes, prgb.shape)
-        prgb[m_base] = stripes_full[m_base].astype(np.uint8)
-        prgb[m_dark] = np.clip(stripes_full[m_dark] * 0.72, 0, 255).astype(np.uint8)
-        prgb[m_hi] = np.clip(stripes_full[m_hi] + (255.0 - stripes_full[m_hi]) * 0.45, 0, 255).astype(np.uint8)
-        del prgb, pa
+        if np is not None:
+            rb_cols = np.array([
+                (255, 78, 92), (255, 164, 58), (255, 232, 74),
+                (84, 228, 116), (72, 198, 255), (186, 102, 255),
+            ], dtype=np.float32)
+            prgb = pygame.surfarray.pixels3d(rainbow)
+            pa = pygame.surfarray.pixels_alpha(rainbow)
+            xs = np.clip((np.arange(rainbow.get_width()) - 4) // 3, 0, len(rb_cols) - 1)
+            stripes = rb_cols[xs][:, None, :]
+            m_base = (pa > 0) & (prgb[:, :, 0] == 74) & (prgb[:, :, 1] == 188) & (prgb[:, :, 2] == 255)
+            m_dark = (pa > 0) & (prgb[:, :, 0] == 25) & (prgb[:, :, 1] == 112) & (prgb[:, :, 2] == 204)
+            m_hi = (pa > 0) & (prgb[:, :, 0] == 136) & (prgb[:, :, 1] == 229) & (prgb[:, :, 2] == 255)
+            stripes_full = np.broadcast_to(stripes, prgb.shape)
+            prgb[m_base] = stripes_full[m_base].astype(np.uint8)
+            prgb[m_dark] = np.clip(stripes_full[m_dark] * 0.72, 0, 255).astype(np.uint8)
+            prgb[m_hi] = np.clip(stripes_full[m_hi] + (255.0 - stripes_full[m_hi]) * 0.45, 0, 255).astype(np.uint8)
+            del prgb, pa
         pygame.draw.line(rainbow, (255, 255, 240, 255), (13, 17), (13, 25), 2)
         pygame.draw.line(rainbow, (255, 255, 240, 255), (9, 21), (17, 21), 2)
         self.rainbow_potion_surf = rainbow
