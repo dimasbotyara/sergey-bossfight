@@ -75,6 +75,8 @@ class SoundBank:
             self.manifest = json.loads(mp.read_text(encoding="utf-8"))
 
         self._segment_cache: dict[tuple, pygame.mixer.Sound] = {}
+        self._raw_sound_cache: dict[str, pygame.mixer.Sound] = {}
+        self._chess_voice_ch: pygame.mixer.Channel | None = None
         self._sounds: dict[str, pygame.mixer.Sound] = {}      # ключ (например 'synth/ui_click' или полный путь) -> Sound
         self._meme_paths: dict[str, str] = {}
         for m in self.manifest.get("memes", []):
@@ -546,6 +548,7 @@ class SoundBank:
             ch.stop()
         self._active_memes.clear()
         self._sfx_chans = [c for c in self._sfx_chans if c.get_busy()]
+        self._chess_voice_ch = None
 
     def stop_all_effects(self) -> None:
         """Останавливает мемы/SFX, не трогая особые (vhs/rezero стопаются при уходе со сцены)."""
@@ -559,3 +562,91 @@ class SoundBank:
         self._chan(CH_VIDEO).stop()
         self._active_memes.clear()
         self._sfx_chans.clear()
+        self._chess_voice_ch = None
+
+    # ------------------------------------------------------------------
+    # Сырые звуки шахматной атаки из assets/memes/chess/*.mp3
+    # Без какой-либо нормализации громкости — строго оригинальный уровень
+    # файла × пользовательские настройки громкости (`master * meme/sfx`).
+    # ------------------------------------------------------------------
+    def load_chess_sound(self, filename: str, *, max_duration: float | None = None) -> pygame.mixer.Sound | None:
+        """Загружает и кэширует `.mp3` из `assets/memes/chess/` БЕЗ нормализации."""
+        if not self.available or not pygame.mixer.get_init():
+            return None
+        cache_key = ("chess_raw", filename, max_duration)
+        cached = self._segment_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        path = asset("memes", "chess", filename)
+        if not path.exists():
+            return None
+        raw_key = str(path)
+        source = self._raw_sound_cache.get(raw_key)
+        if source is None:
+            try:
+                source = pygame.mixer.Sound(str(path))
+            except pygame.error:
+                return None
+            self._raw_sound_cache[raw_key] = source
+        if max_duration is None or source.get_length() <= float(max_duration):
+            self._segment_cache[cache_key] = source
+            return source
+        # Обрезка ровно на `max_duration` секундах без изменения громкости (лишь 15 мс fade-out от щелчка).
+        rate, _fmt, _channels = pygame.mixer.get_init()
+        samples = pygame.sndarray.array(source)
+        end = min(len(samples), max(1, int(round(float(max_duration) * rate))))
+        data = samples[:end].copy()
+        fade_len = min(len(data), max(1, int(round(0.015 * rate))))
+        if fade_len > 1:
+            ramp = np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
+            if data.ndim == 2:
+                ramp = ramp[:, None]
+            if np.issubdtype(data.dtype, np.integer):
+                data[-fade_len:] = (data[-fade_len:].astype(np.float32) * ramp).astype(data.dtype)
+            else:
+                data[-fade_len:] = (data[-fade_len:] * ramp).astype(data.dtype)
+        trimmed = pygame.sndarray.make_sound(np.ascontiguousarray(data))
+        self._segment_cache[cache_key] = trimmed
+        return trimmed
+
+    def play_chess_sound(
+        self,
+        filename: str,
+        *,
+        volume: float = 1.0,
+        category: str = "meme",
+        max_duration: float | None = None,
+        is_voice: bool = False,
+    ) -> pygame.mixer.Channel | None:
+        """Воспроизводит звук шахматной атаки без нормализации, уважая настройки громкости."""
+        if not self.available:
+            return None
+        snd = self.load_chess_sound(filename, max_duration=max_duration)
+        if snd is None:
+            return None
+        if is_voice and self._chess_voice_ch is not None and self._chess_voice_ch.get_busy():
+            ch = self._chess_voice_ch
+            self._untrack_paused(ch)
+            ch.stop()
+        else:
+            ch = self._pool_chan(is_meme=(category == "meme"))
+        if ch is None:
+            return None
+        self._untrack_paused(ch)
+        vol = max(0.0, min(1.0, float(volume) * self._category_vol(category)))
+        ch.set_volume(vol)
+        ch.play(snd)
+        if is_voice:
+            self._chess_voice_ch = ch
+            self.last_played_meme = filename[:-4] if filename.lower().endswith(".mp3") else filename
+        self._sfx_chans.append(ch)
+        return ch
+
+    def stop_chess_audio(self) -> None:
+        """Останавливает активный голос шахматной атаки (например, при респавне)."""
+        if self._chess_voice_ch is not None:
+            ch = self._chess_voice_ch
+            self._untrack_paused(ch)
+            if self.available:
+                ch.stop()
+            self._chess_voice_ch = None

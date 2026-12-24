@@ -466,9 +466,9 @@ class App:
         if old is not None and old is not scene:
             from game.scenes.settings_menu import SettingsScene
             if isinstance(scene, SettingsScene):
-                self._begin_scene_transition(0.28, mode="slide_in_left")
+                self._begin_scene_transition(0.32, mode="slide_in_left")
             elif isinstance(old, SettingsScene):
-                self._begin_scene_transition(0.24, mode="slide_out_left")
+                self._begin_scene_transition(0.26, mode="slide_out_left")
             else:
                 self._begin_scene_transition(0.24, mode="fade")
             old.leave()
@@ -653,7 +653,7 @@ class App:
         if b is not None:
             b.paused = True
             b._apply_world_music_freeze(True)
-            self._begin_scene_transition(0.28, mode="slide_in_left")
+            self._begin_scene_transition(0.32, mode="slide_in_left")
             s = SettingsScene(self, on_back=self._close_overlay_scene, from_battle=True)
             s.enter()   # при `from_battle=True` `enter()` НЕ запускает меню-трек — проверено в `SettingsScene`!
             self.scene_stack.append(s)
@@ -670,7 +670,7 @@ class App:
         if self.scene_stack:
             top = self.scene_stack[-1]
             if isinstance(top, SettingsScene):
-                self._begin_scene_transition(0.24, mode="slide_out_left")
+                self._begin_scene_transition(0.26, mode="slide_out_left")
             top = self.scene_stack.pop()
             try:
                 top.leave()
@@ -1016,6 +1016,17 @@ class App:
             if nt is not None:
                 nt.end()
 
+    def _slide_shadow_surface(self, height: int, width: int = 22) -> pygame.Surface:
+        cache = getattr(self, "_slide_shadow_cache", None)
+        if cache is not None and cache.get_size() == (width, height):
+            return cache
+        sh_s = pygame.Surface((width, height), pygame.SRCALPHA)
+        for sx in range(width):
+            a_s = int(round(125 * (1.0 - sx / float(width)) ** 2))
+            pygame.draw.line(sh_s, (0, 0, 0, a_s), (sx, 0), (sx, height))
+        self._slide_shadow_cache = sh_s
+        return sh_s
+
     def _draw_frame(self, target: pygame.Surface, BattleScene, nt) -> pygame.Surface:
         # В бою и в сценах с полным непрозрачным фоном (`draw_bg`) экономим лишний fill 1280×720.
         if not isinstance(self.scene, BattleScene) and not getattr(self.scene, "opaque_bg", False):
@@ -1073,18 +1084,21 @@ class App:
                     target.blit(prev, (0, 0))
                     dim_a = int(round(90 * eased))
                     if dim_a > 0:
-                        dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                        dim_s = getattr(self, "_slide_dim_buf", None)
+                        if dim_s is None or dim_s.get_size() != (tw_c, th_c):
+                            dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                            self._slide_dim_buf = dim_s
                         dim_s.fill((4, 6, 14, dim_a))
                         target.blit(dim_s, (0, 0))
                     if edge_x > 0:
+                        sh_full = self._slide_shadow_surface(th_c, 22)
                         sh_w = min(22, tw_c - edge_x)
                         if sh_w > 0:
-                            sh_s = pygame.Surface((sh_w, th_c), pygame.SRCALPHA)
-                            for sx in range(sh_w):
-                                a_s = int(round(115 * (1.0 - sx / float(sh_w)) ** 2))
-                                pygame.draw.line(sh_s, (0, 0, 0, a_s), (sx, 0), (sx, th_c))
-                            target.blit(sh_s, (edge_x, 0))
-                    target.blit(new_frame, (dx, 0))
+                            target.blit(sh_full, (edge_x, 0), pygame.Rect(0, 0, sh_w, th_c))
+                        # Используем неотрицательный `dest=(0, 0)` + `area`, чтобы клиппинг
+                        # работал одинаково на всех версиях SDL2 / sdl2-compat / SDL3:
+                        src_rect = pygame.Rect(-dx, 0, edge_x, th_c)
+                        target.blit(new_frame, (0, 0), src_rect)
                     if nt is not None and nt.used and nt.surf is not None:
                         dx_nt = -int(round((1.0 - eased) * nt.surf.get_width()))
                         nt.shift_x(dx_nt)
@@ -1098,17 +1112,18 @@ class App:
                         nt.occlude_rect((0, 0, edge_x, th_c))
                     dim_a = int(round(80 * (1.0 - eased)))
                     if dim_a > 0:
-                        dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                        dim_s = getattr(self, "_slide_dim_buf", None)
+                        if dim_s is None or dim_s.get_size() != (tw_c, th_c):
+                            dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                            self._slide_dim_buf = dim_s
                         dim_s.fill((4, 6, 14, dim_a))
                         target.blit(dim_s, (0, 0))
+                    sh_full = self._slide_shadow_surface(th_c, 22)
                     sh_w = min(22, tw_c - edge_x)
                     if sh_w > 0:
-                        sh_s = pygame.Surface((sh_w, th_c), pygame.SRCALPHA)
-                        for sx in range(sh_w):
-                            a_s = int(round(115 * (1.0 - sx / float(sh_w)) ** 2))
-                            pygame.draw.line(sh_s, (0, 0, 0, a_s), (sx, 0), (sx, th_c))
-                        target.blit(sh_s, (edge_x, 0))
-                    target.blit(prev, (dx, 0))
+                        target.blit(sh_full, (edge_x, 0), pygame.Rect(0, 0, sh_w, th_c))
+                    src_rect = pygame.Rect(-dx, 0, edge_x, th_c)
+                    target.blit(prev, (0, 0), src_rect)
             else:
                 # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
                 t_alpha = int(round(255 * (frac * frac)))

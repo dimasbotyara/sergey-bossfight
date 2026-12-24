@@ -42,6 +42,7 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "boss_landing",
     "phantom_clone",
     "vortex_67",
+    "chess_game",
 )
 
 CODEX_ID_MIGRATIONS: dict[str, str] = {
@@ -60,6 +61,7 @@ CODEX_LIST: list[dict] = [
     dict(id="boss_landing", title="Приземление Сергея", hint="Сергей прыгает на то место, где ты стоял при взлёте! Тень и красный эллипс на траве показывают зону посадки. Уйди с эллипса до удара — волна кольцом долетит не так далеко.", sticker="scaryface", mode="both", mode_label="Оба режима", emote="VERYscared"),
     dict(id="phantom_clone", title="Клон-фантом", hint="Прозрачный двойник Сергея встаёт напротив и несётся тараном по розовому коридору. Шаг вбок спасает, а парирование [R] развеивает фантома с «parry-ultrakill»!", sticker="chill2", mode="both", mode_label="Оба режима (с фазы 2 — два тарана)", emote="evil"),
     dict(id="vortex_67", title="Вихрь «67»", hint="Фиолетовая воронка «67 OKAK» тянет сильнее, чем ты бегаешь, и засасывает снаряды! До взрыва выберись за круг: нужны рывок и блинк вместе. Рывок сквозь сам взрыв не спасает.", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — две воронки)", emote="headache"),
+    dict(id="chess_game", title="Шахматы с Сергеем", hint="Сергей разворачивает доску 8×8 прямо вокруг тебя и делает легальные ходы чёрными каждую секунду (с шансом на «Блестящий ход!!»). Фигуры бьют слабо, но старайся не стоять под движущейся фигурой!", sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
     dict(id="gas_cloud", title="Газовая атака", hint="Зелёный круг показывает опасную область заранее. Выйди из круга до появления газа!", sticker="burgers", mode="both", mode_label="Оба режима", emote="gross"),
     dict(id="gas_trail", title="Газовый след", hint="Три небольших облака появляются по очереди с предупреждением. Уходи в промежутки между ними!", sticker="scaryface", mode="both", mode_label="Оба режима", emote="gross"),
     dict(id="zigzag_fan", title="Зигзаг из маны", hint="Три медленных веера меняют направление; проход между снарядами всегда остаётся открытым.", sticker="nerd", mode="both", mode_label="Оба режима", emote="nerd"),
