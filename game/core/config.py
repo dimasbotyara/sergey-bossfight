@@ -165,27 +165,33 @@ def difficulty_preset(key: str) -> dict:
 
 
 # Варианты шрифта в настройках. Pixeloid — по умолчанию!
+# Жирные начертания НЕ выбираются отдельно: они подставляются автоматически для заголовков
+# (см. FONT_BOLD_FACE и FontManager.current(bold=True)).
 FONT_OPTIONS = {
     "pixeloid": {
         "name": "Pixeloid (по умолчанию)",
         "path": ("fonts", "pixeloid", "PixeloidSans.ttf"),
         "desc": "Мягкий пиксельный шрифт с полной поддержкой русского языка.",
     },
-    "pixeloid_bold": {
-        "name": "Pixeloid Жирный",
-        "path": ("fonts", "pixeloid", "PixeloidSans-Bold.ttf"),
-        "desc": "Тот же Pixeloid, но толще — хорошо читается на траве и в эффектах.",
-    },
-    "departure": {
-        "name": "Departure Mono",
-        "path": ("fonts", "departure-mono", "DepartureMono-Regular.otf"),
-        "desc": "Узкий терминальный моноширинный шрифт с кириллицей.",
-    },
     "fira_code": {
         "name": "Fira Code",
         "path": ("fonts", "fira-code", "FiraCode-Medium.ttf"),
-        "desc": "Чёткий моноширинный шрифт (Medium/Bold) с кириллицей и лигатурами.",
+        "desc": "Чёткий моноширинный шрифт с кириллицей и лигатурами.",
     },
+}
+
+# Все файлы шрифтов по внутреннему id (включая жирные, которые не показываются в настройках).
+FONT_FACES = {
+    "pixeloid": FONT_OPTIONS["pixeloid"]["path"],
+    "fira_code": FONT_OPTIONS["fira_code"]["path"],
+    "pixeloid_bold": ("fonts", "pixeloid", "PixeloidSans-Bold.ttf"),
+    "fira_code_bold": ("fonts", "fira-code", "FiraCode-Bold.ttf"),
+}
+
+# Какое начертание использовать для заголовков выбранного шрифта.
+FONT_BOLD_FACE = {
+    "pixeloid": "pixeloid_bold",
+    "fira_code": "fira_code_bold",
 }
 
 # Темы интерфейса для меню (юзер доверил стиль нам — даём выбор в настройках!)
@@ -223,16 +229,19 @@ UI_THEMES = {
         "text": (238, 252, 233),
         "muted": (173, 206, 174),
     },
-    "contrast": {
-        "name": "Максимальный контраст",
-        "bg": (6, 6, 8),
-        "panel": (20, 20, 25),
-        "panel_hover": (48, 48, 60),
-        "border": (255, 255, 255),
-        "accent": (255, 226, 60),
-        "accent2": (80, 230, 255),
-        "text": (255, 255, 255),
-        "muted": (205, 205, 215),
+    # Gruvbox Dark (medium) — точные цвета из официальной палитры morhetz/gruvbox (colors/gruvbox.vim):
+    # bg0 #282828, bg1 #3c3836, bg2 #504945, bg4 #7c6f64, fg1 #ebdbb2, fg4 #a89984,
+    # bright orange #fe8019, bright blue #83a598.
+    "gruvbox": {
+        "name": "Gruvbox Dark",
+        "bg": (0x28, 0x28, 0x28),
+        "panel": (0x3c, 0x38, 0x36),
+        "panel_hover": (0x50, 0x49, 0x45),
+        "border": (0x7c, 0x6f, 0x64),
+        "accent": (0xfe, 0x80, 0x19),
+        "accent2": (0x83, 0xa5, 0x98),
+        "text": (0xeb, 0xdb, 0xb2),
+        "muted": (0xa8, 0x99, 0x84),
     },
 }
 

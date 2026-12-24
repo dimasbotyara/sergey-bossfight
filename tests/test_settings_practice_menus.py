@@ -118,7 +118,7 @@ def test_themes_fonts_cursor_toggle_tabs_draw_cleanly(app):
 
     font_dd = next((d for d in s.dropdowns if d.id == "font_dropdown"), None)
     assert font_dd is not None, "должен быть выпадающий список выбора шрифта!"
-    assert len(font_dd.options) >= 3
+    assert len(font_dd.options) >= 2
     # Проверяем открытие/закрытие списка по Esc и отрисовку с открытым меню:
     font_dd.open()
     s.draw(app.canvas)

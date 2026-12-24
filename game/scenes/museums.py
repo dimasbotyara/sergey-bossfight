@@ -28,10 +28,10 @@ import pygame as _pygame_m
 
 def _fit_pb(fm, text: str, size: int, max_w: int):
     """Шрифт pixeloid_bold, подобранный так, чтобы строка `text` гарантированно была шириной <= max_w."""
-    f = fm.get("pixeloid_bold", int(size))
+    f = fm.current(int(size), bold=True)
     while int(size) > 12 and f.size(text)[0] > max_w:
         size = int(size) - 1
-        f = fm.get("pixeloid_bold", int(size))
+        f = fm.current(int(size), bold=True)
     return f
 
 
@@ -241,7 +241,7 @@ class AnyaMuseumScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=(255, 168, 212), radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 23), "Альбом Ани: реальное фото (слева) и арт ИИ (справа) — отдельно", (164, 22), (255, 222, 238))
+        draw_text(surf, fm.current(23, bold=True), "Альбом Ани: реальное фото (слева) и арт ИИ (справа) — отдельно", (164, 22), (255, 222, 238))
 
         cols = [
             (pygame.Rect(22, 82, 606, 588), a.anya_photo_real, (255, 178, 214), "ВАРИАНТ 1 — ФОТОШОП / МОНТАЖ (фото человека)",
@@ -422,7 +422,7 @@ class VladMuseumScene(BaseScene):
         # Карточка параметров звука справа от кадра:
         sp = pygame.Rect(prev_area.right + 14, prev_area.y, 216, prev_area.h)
         draw_round_panel(surf, sp, fill=(38, 16, 28), border=(255, 96, 120), radius=12, width=2, shadow=False)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "ТИШЕ", (sp.centerx, sp.y + 14), (255, 110, 128), anchor="midtop")
+        draw_text(surf, fm.current(24, bold=True), "ТИШЕ", (sp.centerx, sp.y + 14), (255, 110, 128), anchor="midtop")
         draw_text(surf, fit_font(fm, "RMS ≈ −1.6 дБ", 17, sp.w - 16, bold=True), "RMS ≈ −1.6 дБ", (sp.centerx, sp.y + 56), (255, 218, 120), anchor="midtop")
         draw_text_lines(surf, fm.current(13), "Это значит: звуковая дорожка уже отнормализована почти к самому потолку (0 дБ). Надкручивать её в коде нельзя — можно порвать уши!",
                         (sp.x + 12, sp.y + 90), sp.w - 24, color=(255, 232, 236), line_height=18, max_lines=7)
@@ -454,7 +454,7 @@ class VladMuseumScene(BaseScene):
             surf.blit(veil, (0, 0))
             mr = pygame.Rect(290, 166, 700, 390)
             draw_round_panel(surf, mr, fill=(36, 16, 28), border=(255, 110, 110), radius=20, width=4, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 28), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
+            draw_text(surf, fm.current(28, bold=True), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
             draw_text_lines(
                 surf, fm.current(17),
                 "Ты запускаешь оригинальный файл z.mp4 Влада (11.9 секунды).\n\n"
@@ -531,7 +531,7 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Галерея эмоций (48 смайлов)", (164, 20), th["text"])
+        draw_text(surf, fm.current(24, bold=True), "Галерея эмоций (48 смайлов)", (164, 20), th["text"])
         draw_text(surf, fm.current(14, bold=True), f"Открыто эмоций кликом: {len(viewed & set(self.emote_names))} / {len(self.emote_names)}", (1250, 26), (255, 222, 120), anchor="topright")
 
         self._card_rects = []
@@ -561,7 +561,7 @@ class EmotesScene(PagedButtonsMixin, BaseScene):
         rp = pygame.Rect(848, 86, 412, 556)
         draw_round_panel(surf, rp, fill=th["panel"], border=th["accent"], radius=16, width=3, shadow=True)
         nm = self.selected_key
-        draw_text(surf, fm.get("pixeloid_bold", 26), nm, (rp.centerx, rp.y + 14), (255, 232, 130), anchor="midtop")
+        draw_text(surf, fm.current(26, bold=True), nm, (rp.centerx, rp.y + 14), (255, 232, 130), anchor="midtop")
 
         raw = a.emotes.get(nm)
         if raw is not None:
@@ -742,7 +742,7 @@ class CursorsScene(BaseScene):
         if self.show_only_empty:
             er = pygame.Rect(260, 150, 760, 420)
             draw_round_panel(surf, er, fill=(22, 20, 38), border=(255, 210, 100), radius=18, width=3, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 23), "Все 38 пустых слотов курсорного пака", (er.centerx, er.y + 18), (255, 222, 128), anchor="midtop")
+            draw_text(surf, fm.current(23, bold=True), "Все 38 пустых слотов курсорного пака", (er.centerx, er.y + 18), (255, 222, 128), anchor="midtop")
             nums = sorted(EMPTY_CURSOR_INDICES)
             # Выводим их читаемой таблицей по 10 штук в строке (4 строки) плюс подпись каждого номера «пусто» не нужна — рисуем сами 38 пустых плиток с подписями «Пустой №...» в сетке 10×4:
             for idx, cid_n in enumerate(nums):
@@ -828,7 +828,7 @@ class SoundsMuseumScene(PagedButtonsMixin, BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), f"Музей звуков: {len(self.sounds_keys)} мемов", (164, 20), th["text"])
+        draw_text(surf, fm.current(24, bold=True), f"Музей звуков: {len(self.sounds_keys)} мемов", (164, 20), th["text"])
         draw_text(surf, fm.current(14, bold=True), f"Услышано разных: {len(known)} / {len(self.sounds_keys)}", (1246, 26), (255, 222, 120), anchor="topright")
 
         self._card_rects = []
@@ -1202,7 +1202,7 @@ class CinemaScene(PagedButtonsMixin, BaseScene):
             surf.blit(veil, (0, 0))
             mr = pygame.Rect(290, 166, 700, 390)
             draw_round_panel(surf, mr, fill=(36, 16, 28), border=(255, 110, 110), radius=20, width=4, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 28), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
+            draw_text(surf, fm.current(28, bold=True), "ВНИМАНИЕ: ЗВУК ВЛАДА", (mr.centerx, mr.y + 20), (255, 118, 118), anchor="midtop")
             draw_text_lines(
                 surf, fm.current(16),
                 "Из кинотеатра ты запускаешь оригинальный z.mp4 Влада (11.9 секунды).\n\n"

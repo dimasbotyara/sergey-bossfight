@@ -221,15 +221,15 @@ COMMANDS_DOC: dict[str, dict] = {
     },
     "theme": {
         "cat": "settings",
-        "usage": ("theme <neon|bar|grass|contrast>", "theme <neon|bar|grass|contrast>"),
+        "usage": ("theme <neon|bar|grass|gruvbox>", "theme <neon|bar|grass|gruvbox>"),
         "short": ("Сменить цветовую тему интерфейса (включая саму консоль)", "Change UI color theme (console included)"),
         "desc": (
             "Быстрый способ поменять `ui_theme`. Доступны 4 темы: `neon` («Неон из чата»), `bar` («Паб „Пандемониум“»), "
-            "`grass` («Огород Ани») и `contrast` («Максимальный контраст»). Тема сразу меняет цвета меню и консоли.",
-            "Shortcut for setting `ui_theme`. Four themes exist: `neon`, `bar`, `grass` and `contrast`. "
+            "`grass` («Огород Ани») и `gruvbox` («Gruvbox Dark»). Тема сразу меняет цвета меню и консоли.",
+            "Shortcut for setting `ui_theme`. Four themes exist: `neon`, `bar`, `grass` and `gruvbox`. "
             "It immediately recolors menus and the console.",
         ),
-        "args": [("<тема>", "Одна из: neon, bar, grass, contrast", "One of: neon, bar, grass, contrast")],
+        "args": [("<тема>", "Одна из: neon, bar, grass, gruvbox", "One of: neon, bar, grass, gruvbox")],
         "examples": [("theme neon", "Включить неоновую тему", "Switch to neon theme"), ("тема grass", "Включить тему «Огород Ани»", "Switch to grass theme")],
     },
     "language": {

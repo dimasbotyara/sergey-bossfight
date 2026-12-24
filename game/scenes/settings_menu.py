@@ -11,6 +11,7 @@ from game.core.config import FONT_OPTIONS, UI_THEMES
 from game.core.display import resolution_options
 from game.core.input_state import InputState
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
+from game.scenes.codex_stats import SmoothScrollbar
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.resolution import ResolutionOverlay
@@ -92,6 +93,22 @@ SIDEBAR_RECT = pygame.Rect(18, 16, 274, 688)
 CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
 WORK_X = 328
 WORK_W = 914
+# Область прокрутки тела вкладки (под шапкой, над низом панели) и её полоска справа:
+BODY_VIEW = pygame.Rect(WORK_X - 6, 112, WORK_W + 12, 584)
+SCROLL_TRACK = pygame.Rect(1250, 118, 8, 572)
+# Ниже этой отметки контент не считается «выходящим за экран», полоска не появляется:
+BODY_BASE_BOTTOM = 686
+
+
+class _WheelGate:
+    """Колёсико мыши действует только над областью вкладки, остальной ввод — как есть."""
+
+    def __init__(self, inp, wheel: int) -> None:
+        self._inp = inp
+        self.wheel_y = wheel
+
+    def __getattr__(self, name):
+        return getattr(self._inp, name)
 
 
 def _blend(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
@@ -169,6 +186,8 @@ class SettingsScene(BaseScene):
         self._dragging_vol: str | None = None
         self._vol_slider_rects: dict[str, pygame.Rect] = {}
         self._last_tab_hover: int = -1
+        self.scrollbar = SmoothScrollbar(BODY_VIEW, SCROLL_TRACK, wheel_step=90.0, key_step=80.0)
+        self._vol_base: dict[str, pygame.Rect] = {}
 
         for i, (nm, _sub, ic, _desc) in enumerate(TABS):
             btn = Button(
@@ -222,6 +241,7 @@ class SettingsScene(BaseScene):
             for dd in self.dropdowns:
                 dd.close()
             self.app.sounds.play_synth("ui_tab", volume=0.8)
+            self.scrollbar.reset()
             self._rebuild_body()
         return _cb
 
@@ -425,6 +445,39 @@ class SettingsScene(BaseScene):
                 icon="magnifier",
                 max_visible=5,
             ))
+
+        self._remember_body_layout()
+
+    def _remember_body_layout(self) -> None:
+        """Запоминает «базовые» прямоугольники виджетов тела (без прокрутки) и высоту контента."""
+        for b in self.body_buttons:
+            b.base_rect = pygame.Rect(b.rect)
+        for dd in self.dropdowns:
+            dd.base_rect = pygame.Rect(dd.rect)
+        self._vol_base = {k: pygame.Rect(r) for k, r in self._vol_slider_rects.items()}
+        bottoms = [b.base_rect.bottom for b in self.body_buttons] + [dd.base_rect.bottom for dd in self.dropdowns]
+        bottoms += [r.bottom for r in self._vol_base.values()]
+        bottom = max([BODY_BASE_BOTTOM, *bottoms])
+        self.scrollbar.set_content_height(bottom - BODY_VIEW.y + 8)
+        self._apply_scroll()
+
+    def _apply_scroll(self, dy: int | None = None) -> None:
+        """Сдвигает прямоугольники виджетов на текущую прокрутку: рисование и клики идут по ним же.
+
+        `dy=0` ставит базовые координаты (для отрисовки в буфер, который сдвигается при копировании).
+        """
+        if dy is None:
+            dy = -int(round(self.scrollbar.scroll_y))
+        for b in self.body_buttons:
+            base = getattr(b, "base_rect", None)
+            if base is not None:
+                b.rect = base.move(0, dy)
+        for dd in self.dropdowns:
+            base = getattr(dd, "base_rect", None)
+            if base is not None:
+                dd.rect = base.move(0, dy)
+        for key, base in self._vol_base.items():
+            self._vol_slider_rects[key] = base.move(0, dy)
 
     # --- Графика / дисплей ----------------------------------------------
     def _desktop_sizes(self) -> list[tuple[int, int]]:
@@ -686,7 +739,7 @@ class SettingsScene(BaseScene):
 
         # 3) Перетаскивание ползунков громкости на вкладке «Звук»
         if self.tab == 0:
-            if inp.mouse_pressed(1):
+            if inp.mouse_pressed(1) and BODY_VIEW.collidepoint(inp.mouse_pos):
                 for key, sr in self._vol_slider_rects.items():
                     if sr.inflate(8, 12).collidepoint(inp.mouse_pos):
                         self._dragging_vol = key
@@ -699,13 +752,20 @@ class SettingsScene(BaseScene):
                     return
                 self._dragging_vol = None
 
-        # 4) Открытие закрытых выпадающих списков
+        # 4) Прокрутка тела вкладки (колёсико — только над областью, клавиши ↑↓ PgUp/PgDn — всегда)
+        mouse_in_body = BODY_VIEW.collidepoint(inp.mouse_pos)
+        wheel = int(getattr(inp, "wheel_y", 0)) if mouse_in_body else 0
+        self.scrollbar.update(dt, _WheelGate(inp, wheel))
+        self._apply_scroll()
+
+        # 5) Открытие закрытых выпадающих списков (только видимые в области тела)
         for dd in self.dropdowns:
-            if dd.handle(inp, self.app.sounds, screen_h=720):
-                for other in self.dropdowns:
-                    if other is not dd:
-                        other.close()
-                return
+            if mouse_in_body or dd.is_open:
+                if dd.handle(inp, self.app.sounds, screen_h=720):
+                    for other in self.dropdowns:
+                        if other is not dd:
+                            other.close()
+                    return
 
         if handle_buttons(self.tab_buttons, self.app):
             return
@@ -713,7 +773,8 @@ class SettingsScene(BaseScene):
             return
         if handle_buttons([self.back_btn], self.app):
             return
-        handle_buttons(self.body_buttons, self.app)
+        if mouse_in_body:
+            handle_buttons(self.body_buttons, self.app)
         if self.tab == 1:
             self._refresh_binding_labels()
         if inp.esc_pressed() and self.time > 0.15:
@@ -763,16 +824,26 @@ class SettingsScene(BaseScene):
         self._draw_sidebar(surf, th, fm)
         self._draw_content_shell(surf, th, fm)
 
+        # Тело вкладки рисуем в абсолютных координатах на буфер, затем копируем его в область
+        # прокрутки со сдвигом: так все подписи и карточки едут вместе, а вылезшее обрезается.
+        scroll = int(round(self.scrollbar.scroll_y))
+        buf_h = max(surf.get_height(), BODY_VIEW.bottom + int(self.scrollbar.max_scroll) + 8)
+        body = pygame.Surface((surf.get_width(), buf_h))
+        body.fill(th["panel"])
+        self._apply_scroll(0)                  # в буфер — базовые координаты, сдвиг сделает blit ниже
         if self.tab == 0:
-            self._draw_sound_tab(surf, th, fm)
+            self._draw_sound_tab(body, th, fm)
         elif self.tab == 1:
-            self._draw_controls_tab(surf, th, fm)
+            self._draw_controls_tab(body, th, fm)
         elif self.tab == 2:
-            self._draw_gameplay_tab(surf, th, fm)
+            self._draw_gameplay_tab(body, th, fm)
         elif self.tab == 3:
-            self._draw_graphics_tab(surf, th, fm)
+            self._draw_graphics_tab(body, th, fm)
         else:
-            self._draw_theme_tab(surf, th, fm)
+            self._draw_theme_tab(body, th, fm)
+        self._apply_scroll()
+        surf.blit(body, BODY_VIEW.topleft, area=pygame.Rect(BODY_VIEW.x, BODY_VIEW.y + scroll, BODY_VIEW.w, BODY_VIEW.h))
+        self.scrollbar.draw(surf, th, self.app.input.mouse_pos)
 
         # Выпадающие списки — всегда поверх карточек и кнопок!
         for dd in self.dropdowns:
@@ -869,7 +940,7 @@ class SettingsScene(BaseScene):
 
         nm, _sub, ic, desc = TABS[self.tab]
         _draw_icon_badge(surf, pygame.Rect(WORK_X, 34, 52, 52), ic, th, accent=th["accent"], icon_size=32)
-        draw_text(surf, fm.get("pixeloid_bold", 26), nm, (WORK_X + 66, 33), th["text"])
+        draw_text(surf, fm.current(26, bold=True), nm, (WORK_X + 66, 33), th["text"])
         draw_text(surf, fit_font(fm, desc, 13, 620), desc, (WORK_X + 66, 66), th["muted"])
 
         # Правая статусная плашка в шапке активной вкладки:
@@ -1222,7 +1293,7 @@ class SettingsScene(BaseScene):
         draw_text(surf, fm.current(15, bold=True), "Шрифт интерфейса", (font_card.x + 48, font_card.y + 14), th["text"])
         cur_fid = self.app.settings.get("font_id", "pixeloid")
         f_desc = FONT_OPTIONS.get(cur_fid, FONT_OPTIONS["pixeloid"]).get("desc", "")
-        draw_text(surf, fit_font(fm, f_desc, 11, font_card.w - 64), f_desc, (font_card.x + 48, font_card.y + 32), th["muted"])
+        draw_text(surf, fit_font(fm, f_desc, 11, font_card.w - 64), f_desc, (font_card.x + 48, font_card.y + 37), th["muted"])
 
         # Карточка курсора: тумблер + выпадающий список масштаба
         cur_btn = next((b for b in self.body_buttons if b.id == "tg_custom_cursor"), None)

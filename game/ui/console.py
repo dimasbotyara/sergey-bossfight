@@ -98,7 +98,7 @@ SETTINGS = {
     'custom_cursor': ('bool', True), 'cursor_trail': ('bool', True),
     'tiktok_enabled': ('bool', True), 'show_intro_on_retry': ('bool', True),
     'dynamic_window_title': ('bool', True),
-    'ui_theme': ('choice', ('neon', 'bar', 'grass', 'contrast')),
+    'ui_theme': ('choice', ('neon', 'bar', 'grass', 'gruvbox')),
     'difficulty': ('choice', ('story', 'easy', 'normal', 'hard', 'nightmare')),
     'console_language': ('choice', ('ru', 'en')),
 }
@@ -121,7 +121,7 @@ SECTIONS = {
 
 MODES_ARG = ['anya', 'famsul']
 BOOL_WORDS = ['on', 'off', 'toggle', 'вкл', 'выкл']
-THEMES_ARG = ['neon', 'bar', 'grass', 'contrast']
+THEMES_ARG = ['neon', 'bar', 'grass', 'gruvbox']
 LANGS_ARG = ['ru', 'en']
 SECTION_NAMES_ARG = [
     'settings', 'настройки', 'codex', 'кодекс', 'stats', 'статистика',
@@ -952,7 +952,7 @@ class GameConsole:
                 self.log(f"{k} = {'on (вкл)' if val else 'off (выкл)'}")
             elif cmd == 'theme':
                 if len(args) != 1 or args[0].lower() not in THEMES_ARG:
-                    raise ConsoleError('Темы: neon (Неон из чата), bar (Паб), grass (Огород), contrast (Максимальный контраст)')
+                    raise ConsoleError('Темы: neon (Неон из чата), bar (Паб), grass (Огород), gruvbox (Gruvbox Dark)')
                 val = self._apply_setting('ui_theme', args[0])
                 self.log(f"[OK] Тема интерфейса: {val}")
             elif cmd == 'language':

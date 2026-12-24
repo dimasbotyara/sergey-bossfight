@@ -257,7 +257,7 @@ class EndingsGalleryScene(BaseScene):
 
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Галерея концовок (6 историй)", (164, 20), th["text"])
+        draw_text(surf, fm.current(24, bold=True), "Галерея концовок (6 историй)", (164, 20), th["text"])
         draw_text(surf, fm.current(15, bold=True), f"Собрано: {len(endings_done)} / 6", (1246, 26), (255, 222, 120), anchor="topright")
 
         self._cards = []

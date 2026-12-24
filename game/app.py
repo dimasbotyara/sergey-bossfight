@@ -514,9 +514,9 @@ class App:
             pygame.draw.rect(c, (26, 30, 56), card, border_radius=18)
             pygame.draw.rect(c, (124, 214, 255), card, width=3, border_radius=18)
 
-            f_title = self.fonts.get("pixeloid_bold", 30)
-            f_sub = self.fonts.get("pixeloid", 16)
-            f_pct = self.fonts.get("pixeloid_bold", 16)
+            f_title = self.fonts.current(30, bold=True)
+            f_sub = self.fonts.current(16)
+            f_pct = self.fonts.current(16, bold=True)
 
             t_surf = f_title.render("СЕРГЕЙ БОССФАЙТ", True, (255, 224, 128))
             c.blit(t_surf, t_surf.get_rect(center=(640, 308)))
