@@ -202,6 +202,7 @@ class App:
         self._skip_save_on_quit = False
         self.last_battle = None
         self._audio_setup_seen = False
+        self._font_setup_seen = False
         self._tutorial_prompt_seen = False
         # Плавные переходы при переключении экранов (включаются после первого реального кадра):
         self._transition_surf: pygame.Surface | None = None
