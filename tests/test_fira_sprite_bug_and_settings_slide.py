@@ -199,6 +199,146 @@ def test_non_settings_transition_stays_fade():
     with tempfile.TemporaryDirectory() as td:
         app = App(data_dir=Path(td), auto_music=False, log_boot=False, initial_scene="menu")
         app.draw()
-        app.open_section("codex")
+        app.open_section("sounds")
         assert app._transition_mode == "fade"
         assert app._transition_t > 0.0
+
+
+def test_all_seven_menu_scenes_use_slide_animation():
+    """Настройки, Достижения, Статистика, Кодекс, Галерея концовок, Музей Сергея и Музей курсоров
+    должны открываться и закрываться слайдом слева, а переход между ними остаётся fade."""
+    sections = ("settings", "achievements", "stats", "codex", "endings", "sergey_museum", "cursors")
+    expected_names = {
+        "settings",
+        "achievements",
+        "stats",
+        "codex",
+        "endings_gallery",
+        "sergey_museum",
+        "cursors_museum",
+    }
+    seen_names = set()
+    with tempfile.TemporaryDirectory() as td:
+        app = App(data_dir=Path(td), auto_music=False, log_boot=False, initial_scene="menu")
+        for sec in sections:
+            app.set_scene(MainMenuScene(app))
+            app.step(1.0, clear_input=False)
+            app.draw()
+            app.open_section(sec)
+            seen_names.add(app.scene.name)
+            assert app._transition_mode == "slide_in_left", f"{sec} ({app.scene.name}) did not slide in"
+            assert app._transition_t > 0.0
+            # Проверяем кадр в середине анимации (без ошибок):
+            app._transition_t = app._transition_dur * 0.5
+            app.draw()
+            app.step(1.0, clear_input=False)
+            app.draw()
+            app.set_scene(MainMenuScene(app))
+            assert app._transition_mode == "slide_out_left", f"{sec} did not slide out"
+            app.step(1.0, clear_input=False)
+        assert seen_names == expected_names
+
+        # Переход напрямую между двумя слайд-сценами — мягкий fade:
+        app.open_section("codex")
+        app.step(1.0, clear_input=False)
+        app.draw()
+        app.open_section("stats")
+        assert app._transition_mode == "fade"
+
+
+def test_codex_achievements_stats_smooth_scroll_and_scrollbar_drag():
+    """Плавный скролл колёсиком мыши и перетаскиванием ЛКМ ползунка справа в Кодексе, Достижениях и Статистике."""
+    from game.core.input_state import InputState
+    from game.scenes.codex_stats import AchievementsScene, CodexScene, StatsScene
+
+    with tempfile.TemporaryDirectory() as td:
+        app = App(data_dir=Path(td), auto_music=False, log_boot=False, initial_scene="menu")
+        for cls in (CodexScene, AchievementsScene, StatsScene):
+            scene = cls(app)
+            assert scene.scrollbar.max_scroll > 50.0, f"{cls.__name__} should be scrollable"
+            app.set_scene(scene)
+            app.step(1.0, clear_input=False)
+
+            # 1) Скролл колёсиком мыши: плавно движется к target_y, а не телепортируется за 1 кадр:
+            inp = InputState()
+            inp.wheel_y = -3
+            scene.update(1.0 / 60.0, inp)
+            assert scene.scrollbar.target_y > 0.0
+            assert 0.0 < scene.scrollbar.scroll_y < scene.scrollbar.target_y
+            for _ in range(40):
+                scene.update(1.0 / 60.0, InputState())
+            assert abs(scene.scrollbar.scroll_y - scene.scrollbar.target_y) < 2.0
+
+            # 2) Перетаскивание ЛКМ за ползунок справа вниз:
+            tr = scene.scrollbar.track_rect
+            thumb = scene.scrollbar.thumb_rect()
+            press = InputState()
+            press.mouse_pos = (thumb.centerx, thumb.centery)
+            press.feed_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(thumb.centerx, thumb.centery)))
+            scene.update(1.0 / 60.0, press)
+            assert scene.scrollbar.dragging is True
+
+            drag_y = tr.bottom - 10
+            drag_inp = InputState()
+            drag_inp.held_mouse.add(1)
+            drag_inp.mouse_pos = (tr.centerx, drag_y)
+            scene.update(1.0 / 60.0, drag_inp)
+            assert scene.scrollbar.scroll_y > scene.scrollbar.max_scroll * 0.6
+
+            # 3) Отпускание ЛКМ завершает drag:
+            rel_inp = InputState()
+            rel_inp.mouse_pos = (tr.centerx, drag_y)
+            rel_inp.feed_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(tr.centerx, drag_y)))
+            scene.update(1.0 / 60.0, rel_inp)
+            assert scene.scrollbar.dragging is False
+
+            # 4) Рендеринг на Pixeloid и Fira Code (сверху, в середине и внизу) без ошибок:
+            for font_id in ("pixeloid", "fira_code"):
+                app.settings.set("font_id", font_id)
+                for frac in (0.0, 0.5, 1.0):
+                    scene.scrollbar.scroll_y = scene.scrollbar.target_y = scene.scrollbar.max_scroll * frac
+                    app.draw()
+                    app.present()
+
+            # 5) В AchievementsScene смена фильтра сбрасывает скролл в 0:
+            if isinstance(scene, AchievementsScene):
+                assert scene.scrollbar.scroll_y > 0.0
+                scene._cycle_filter()
+                assert scene.scrollbar.scroll_y == 0.0
+                assert scene.scrollbar.target_y == 0.0
+
+
+def test_slide_compositor_preserves_argb_zero_alpha_and_shows_ui_mid_slide():
+    """Симуляция Linux SDL 2.32 / sdl2-compat (SDL3): даже на SRCALPHA с обнулённым byte3
+    numpy-композитор слайда обязан сохранить все элементы настроек и выставить A=255."""
+    with tempfile.TemporaryDirectory() as td:
+        app = App(
+            data_dir=Path(td),
+            auto_music=False,
+            log_boot=False,
+            initial_scene="menu",
+            screen_size=(1920, 1080),
+        )
+        argb_dst = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        argb_dst.fill((120, 80, 200, 0))
+        left_src = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        left_src.fill((255, 220, 100, 0))
+        right_src = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        right_src.fill((40, 160, 220, 0))
+        app._composite_slide_left(argb_dst, left_src, right_src, 640, 80, shadow_width=22)
+        assert argb_dst.get_at((100, 100)) == (255, 220, 100, 255)
+        assert argb_dst.get_at((1000, 100))[3] == 255
+        assert argb_dst.get_at((1000, 100))[2] > 120
+
+        # Проверка середины реального слайд-открытия настроек с Fira Code:
+        app.settings.set("font_id", "fira_code")
+        app.draw()
+        app.present()
+        app.open_settings_overlay()
+        app._transition_t = app._transition_dur * 0.45  # p=0.55
+        app.draw()
+        app.present()
+        arr = pygame.surfarray.array3d(app.screen)
+        # Левые 70% кадра должны содержать реальные яркие элементы интерфейса настроек:
+        left_ui = arr[:1300, 100:950, :]
+        assert int((left_ui.max(axis=2) > 180).sum()) > 5000

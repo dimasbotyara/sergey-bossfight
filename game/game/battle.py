@@ -2994,8 +2994,8 @@ class BattleScene:
             if chess_atk is not None:
                 def _on_chess_hit(dmg: float, src: str) -> None:
                     self._hurt_player(dmg, source=src)
-                chess_atk.update(dt, self.player_pos, self.app.sounds, on_hit_player=_on_chess_hit)
-                pf["t"] = chess_atk.t
+                alive = chess_atk.update(dt, self.player_pos, self.app.sounds, on_hit_player=_on_chess_hit)
+                pf["t"] = chess_atk.t if alive else pf["dur"]
             return
 
         if pid == "melee_smack":
@@ -5097,7 +5097,12 @@ class BattleScene:
                 strength = 4 if s > 40 else 9
                 for y in range(0, h, 24):
                     offset = int(math.sin(y * 0.018 + self.time * 2.2) * strength)
-                    surf.blit(scratch, (offset, y), (0, y, w, min(24, h - y)))
+                    if offset >= 0:
+                        if offset < w:
+                            surf.blit(scratch, (offset, y), (0, y, w - offset, min(24, h - y)))
+                    else:
+                        if -offset < w:
+                            surf.blit(scratch, (0, y), (-offset, y, w + offset, min(24, h - y)))
             if s <= 55:
                 # Переиспользуем отдельный буфер для ghost (если нужен wave+ghost):
                 if s <= 65:
@@ -5109,9 +5114,10 @@ class BattleScene:
                 else:
                     ghost = scratch
                 ghost.set_alpha(55 if s > 15 else 70)
-                surf.blit(ghost, (8, 0))
-                if s <= 15:
-                    surf.blit(ghost, (-8, 0))
+                if w > 8:
+                    surf.blit(ghost, (8, 0), pygame.Rect(0, 0, w - 8, h))
+                    if s <= 15:
+                        surf.blit(ghost, (0, 0), pygame.Rect(8, 0, w - 8, h))
         alpha = 38 if s > 70 else 65 if s > 50 else 90 if s > 30 else 112 if s > 25 else 140
         if reduce:
             alpha = min(alpha, 30)

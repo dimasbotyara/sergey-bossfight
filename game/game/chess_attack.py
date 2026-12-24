@@ -22,14 +22,23 @@ from game.core.utils import draw_text
 CHESS_DURATION = 15.0
 MOVE_INTERVAL = 1.0
 MOVE_ANIM_DUR = 0.62
-CELL_SIZE = 60.0
+CELL_SIZE = 80.0
 BOARD_PX = int(CELL_SIZE * 8)
-BOARD_MARGIN = 12
+BOARD_MARGIN = 14
 CHESS_PIECE_DMG = 6.0
 CHESS_HIT_COOLDOWN = 0.9
+CHESS_DISMISS_DIST = BOARD_PX * 0.90  # 576 px от центра доски (~3 клетки за край)
 SPAWN_FADE_DUR = 0.85
 DESPAWN_FADE_DUR = 0.9
+DISMISS_FADE_DUR = 0.45
 INTRO_SOUND_MAX_DUR = 4.0
+
+# Фиксированное усиление громкости (БЕЗ нормализации RMS между файлами!),
+# чтобы шахматные мемы уверенно пробивались над остальными мемами (-18.2 dBFS),
+# при этом сохраняя оригинальную относительную громкость и уважая настройки пользователя.
+CHESS_INTRO_GAIN = 1.45
+CHESS_VOICE_GAIN = 1.65
+CHESS_MOVE_GAIN = 1.85
 
 # Цвета chess.com
 SQ_LIGHT = (235, 236, 208)
@@ -266,7 +275,7 @@ class ChessAttack:
         self.dur: float = float(duration)
         self.rng = rng
         # Чуть ограничиваем центр доски, чтобы большая часть оставалась на круглой арене.
-        max_anchor = max(120.0, ARENA_SAFE_RADIUS - BOARD_PX * 0.34)
+        max_anchor = max(120.0, ARENA_SAFE_RADIUS - BOARD_PX * 0.30)
         self.anchor = pygame.Vector2(anchor)
         if self.anchor.length() > max_anchor:
             self.anchor.scale_to_length(max_anchor)
@@ -285,6 +294,8 @@ class ChessAttack:
         self.post_land_sq: Optional[int] = None
         self.post_land_t: float = 0.0
         self.hit_cooldown: float = 0.0
+        self.dismissed: bool = False
+        self.dismiss_t: float = 0.0
         self.last_sound_event: Optional[tuple[str, Optional[str], bool]] = None  # (move_snd, voice_snd, brilliant)
         self._board_surface: Optional[pygame.Surface] = None
         self._last_move_rendered: Optional[chess.Move] = None
@@ -299,6 +310,7 @@ class ChessAttack:
             volume=1.0,
             category="meme",
             max_duration=INTRO_SOUND_MAX_DUR,
+            gain=CHESS_INTRO_GAIN,
             is_voice=True,
         )
 
@@ -307,6 +319,8 @@ class ChessAttack:
             sounds.stop_chess_audio()
 
     def alpha_factor(self) -> float:
+        if self.dismissed:
+            return max(0.0, _ease_out_cubic(1.0 - self.dismiss_t / max(0.01, DISMISS_FADE_DUR)))
         if self.t < SPAWN_FADE_DUR:
             return _ease_out_cubic(self.t / max(0.01, SPAWN_FADE_DUR))
         rem = self.dur - self.t
@@ -315,6 +329,8 @@ class ChessAttack:
         return 1.0
 
     def scale_factor(self) -> float:
+        if self.dismissed:
+            return 0.94 + 0.06 * max(0.0, 1.0 - self.dismiss_t / max(0.01, DISMISS_FADE_DUR))
         if self.t < SPAWN_FADE_DUR:
             return 0.90 + 0.10 * _ease_out_cubic(self.t / max(0.01, SPAWN_FADE_DUR))
         rem = self.dur - self.t
@@ -361,10 +377,23 @@ class ChessAttack:
 
         self.last_sound_event = (SOUND_MOVE, voice_snd, is_brilliant)
         if sounds is not None and hasattr(sounds, "play_chess_sound"):
-            sounds.play_chess_sound(SOUND_MOVE, volume=0.95, category="sfx", is_voice=False)
+            sounds.play_chess_sound(
+                SOUND_MOVE,
+                volume=1.0,
+                category="sfx",
+                gain=CHESS_MOVE_GAIN,
+                is_voice=False,
+            )
             if voice_snd is not None:
-                # Оригинальная громкость файла (без нормализации!), но с уважением настроек громкости.
-                sounds.play_chess_sound(voice_snd, volume=1.0, category="meme", is_voice=True)
+                # Фиксированный буст без нормализации RMS — громче остальных мемов,
+                # с полным сохранением оригинального баланса и настроек пользователя.
+                sounds.play_chess_sound(
+                    voice_snd,
+                    volume=1.0,
+                    category="meme",
+                    gain=CHESS_VOICE_GAIN,
+                    is_voice=True,
+                )
 
     def update(
         self,
@@ -375,6 +404,15 @@ class ChessAttack:
     ) -> bool:
         """Обновляет атаку. Возвращает `True`, пока доска активна."""
         self.t += dt
+        # Если игрок отошёл далеко от доски — сразу гасим звуки и плавно убираем доску!
+        if not self.dismissed and player_pos.distance_to(self.anchor) >= CHESS_DISMISS_DIST:
+            self.dismissed = True
+            self.dismiss_t = 0.0
+            self.stop(sounds)
+        if self.dismissed:
+            self.dismiss_t += dt
+            return self.dismiss_t < DISMISS_FADE_DUR
+
         if self.hit_cooldown > 0.0:
             self.hit_cooldown = max(0.0, self.hit_cooldown - dt)
         if self.brilliant_badge is not None:
@@ -414,7 +452,7 @@ class ChessAttack:
                 lx, ly = square_to_board_xy(self.post_land_sq)
                 tl = self._board_top_left()
                 danger_pos = pygame.Vector2(tl.x + lx, tl.y + ly)
-            if danger_pos is not None and danger_pos.distance_to(player_pos) <= 34.0:
+            if danger_pos is not None and danger_pos.distance_to(player_pos) <= 38.0:
                 self.hit_cooldown = CHESS_HIT_COOLDOWN
                 on_hit_player(CHESS_PIECE_DMG, "chess_game")
 
@@ -436,7 +474,7 @@ class ChessAttack:
         lm_from = self.last_move.from_square if self.last_move is not None else -1
         lm_to = self.last_move.to_square if self.last_move is not None else -1
 
-        coord_font = fonts.current(11, bold=True) if fonts is not None else None
+        coord_font = fonts.current(13, bold=True) if fonts is not None else None
         for r_draw in range(8):
             rank_idx = 7 - r_draw  # 0-based: 7 вверху, 0 внизу
             for file_idx in range(8):
@@ -453,9 +491,9 @@ class ChessAttack:
                 if coord_font is not None:
                     text_col = (84, 114, 58) if is_light else (244, 246, 224)
                     if file_idx == 0:
-                        draw_text(s, coord_font, str(rank_idx + 1), (rx + 4, ry + 2), text_col)
+                        draw_text(s, coord_font, str(rank_idx + 1), (rx + 5, ry + 3), text_col)
                     if r_draw == 7:
-                        draw_text(s, coord_font, "abcdefgh"[file_idx], (rx + cs - 11, ry + cs - 15), text_col)
+                        draw_text(s, coord_font, "abcdefgh"[file_idx], (rx + cs - 13, ry + cs - 18), text_col)
 
         # Тонкая внутренняя окантовка поля
         pygame.draw.rect(s, (30, 26, 22, 220), (ox, oy, BOARD_PX, BOARD_PX), width=2)
@@ -472,14 +510,14 @@ class ChessAttack:
 
         # 1. Доска 8×8 с мягкой тенью
         board_surf = self._build_board_surface(fonts)
-        base_alpha = int(round(224 * alpha))  # чуть прозрачнее, чтобы мир/трава дышали под доской
+        base_alpha = int(round(234 * alpha))  # чуть плотнее, чтобы огромная доска хорошо читалась
         full = board_surf.copy()
 
         # 2. Фигуры на доске (в локальных координатах `full`)
         ox = BOARD_MARGIN
         oy = BOARD_MARGIN
-        # Целочисленный масштаб 3x от 16x16 = 48x48 — идеально чёткий пиксель-арт!
-        piece_size = 48
+        # Целочисленный масштаб 4x от 16x16 = 64x64 — идеально чёткий пиксель-арт!
+        piece_size = 64
         moving_to = self.active_move.to_square if self.active_move is not None else -1
 
         for sq in chess.SQUARES:
@@ -493,7 +531,7 @@ class ChessAttack:
                 continue
             lx, ly = square_to_board_xy(sq)
             # Мягкая тень под фигурой
-            pygame.draw.ellipse(full, (20, 24, 16, 95), (int(ox + lx - 17), int(oy + ly + 14), 34, 10))
+            pygame.draw.ellipse(full, (20, 24, 16, 95), (int(ox + lx - 22), int(oy + ly + 19), 44, 13))
             full.blit(sp, sp.get_rect(center=(int(ox + lx), int(oy + ly - 2))))
 
         # 3. Активно движущаяся фигура (скольжение + красивый «подъём», у коня — дуга!)
@@ -506,7 +544,7 @@ class ChessAttack:
             ly = y0 + (y1 - y0) * p
             # Высота подъёма (конь прыгает выше остальных!)
             arc = math.sin(p_lin * math.pi)
-            lift = arc * (22.0 if self.active_piece_type == chess.KNIGHT else 10.0)
+            lift = arc * (26.0 if self.active_piece_type == chess.KNIGHT else 12.0)
             dest_piece = self.board.piece_at(self.active_move.to_square)
             # До самого приземления пешка выглядит пешкой, а потом превращается в ферзя!
             draw_pt = (
@@ -517,9 +555,9 @@ class ChessAttack:
             sp = load_piece_sprite(draw_pt, is_black=True, size=int(piece_size * (1.0 + 0.08 * arc)))
             if sp is not None:
                 # Тень остаётся на полу доски и чуть расширяется в прыжке
-                sh_w = int(34 + 10 * arc)
-                sh_h = int(10 + 4 * arc)
-                pygame.draw.ellipse(full, (16, 20, 12, int(110 - 30 * arc)), (int(ox + lx - sh_w // 2), int(oy + ly + 14), sh_w, sh_h))
+                sh_w = int(44 + 14 * arc)
+                sh_h = int(13 + 5 * arc)
+                pygame.draw.ellipse(full, (16, 20, 12, int(110 - 30 * arc)), (int(ox + lx - sh_w // 2), int(oy + ly + 19), sh_w, sh_h))
                 full.blit(sp, sp.get_rect(center=(int(ox + lx), int(oy + ly - 2 - lift))))
 
         # 4. Бейдж «!!» при блестящем ходе (как на chess.com!)
@@ -527,12 +565,12 @@ class ChessAttack:
             bsq, brem = self.brilliant_badge
             blx, bly = square_to_board_xy(bsq)
             pop = min(1.0, (1.35 - brem) / 0.18) if brem > 1.15 else 1.0
-            r_badge = max(7, int(12 * (0.7 + 0.35 * _ease_out_cubic(pop))))
+            r_badge = max(9, int(15 * (0.7 + 0.35 * _ease_out_cubic(pop))))
             bx = int(ox + blx + CELL_SIZE * 0.30)
             by = int(oy + bly - CELL_SIZE * 0.30)
             pygame.draw.circle(full, (255, 255, 255, 240), (bx, by), r_badge + 2)
             pygame.draw.circle(full, (*BRILLIANT_TEAL, 255), (bx, by), r_badge)
-            draw_text(full, fonts.current(11, bold=True), "!!", (bx, by - 1), (255, 255, 255), anchor="center")
+            draw_text(full, fonts.current(13, bold=True), "!!", (bx, by - 1), (255, 255, 255), anchor="center")
 
         # 5. Бейдж превращения пешки в ферзя «=Q»
         if self.promo_badge is not None and fonts is not None:
@@ -542,7 +580,7 @@ class ChessAttack:
             px = int(ox + plx)
             py = int(oy + ply - CELL_SIZE * 0.52 - (1.8 - prem) * 10.0)
             pygame.draw.circle(full, (*PROMO_GOLD, int(120 + 80 * pulse)), (int(ox + plx), int(oy + ply)), int(CELL_SIZE * 0.46), width=3)
-            draw_text(full, fonts.current(14, bold=True), "=Q!", (px, py), PROMO_GOLD, anchor="center", outline=2)
+            draw_text(full, fonts.current(17, bold=True), "=Q!", (px, py), PROMO_GOLD, anchor="center", outline=2)
 
         if abs(scale - 1.0) > 0.004:
             tw = max(1, int(round(full.get_width() * scale)))

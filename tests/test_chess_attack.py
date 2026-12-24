@@ -18,9 +18,16 @@ from game.app import App
 from game.core.config import MODE_ANYA, asset
 from game.game.battle import BattleScene
 from game.game.chess_attack import (
+    BOARD_PX,
     BRILLIANT_SOUNDS,
+    CELL_SIZE,
+    CHESS_DISMISS_DIST,
     CHESS_DURATION,
+    CHESS_INTRO_GAIN,
+    CHESS_MOVE_GAIN,
     CHESS_PIECE_DMG,
+    CHESS_VOICE_GAIN,
+    DISMISS_FADE_DUR,
     INTRO_SOUND_MAX_DUR,
     PIECE_SOUNDS,
     SOUND_INTRO,
@@ -184,3 +191,61 @@ def test_chess_sprites_slice_6x2_and_battle_integration():
         app.draw()
         app.present()
         b._respawn_fight_state()
+
+
+def test_chess_board_bigger_louder_gain_and_dismiss_when_player_walks_away():
+    assert CELL_SIZE == 80.0
+    assert BOARD_PX == 640
+    assert CHESS_VOICE_GAIN > 1.0
+    assert CHESS_INTRO_GAIN > 1.0
+    assert CHESS_MOVE_GAIN > 1.0
+
+    with tempfile.TemporaryDirectory() as td:
+        app = App(
+            data_dir=Path(td),
+            auto_music=False,
+            log_boot=False,
+            initial_scene="menu",
+            screen_size=(1280, 720),
+        )
+        # Усиление применяется фиксированным коэффициентом (без нормализации под общий RMS):
+        raw = app.sounds.load_chess_sound("brilliant-witty-alian.mp3", gain=1.0)
+        boosted = app.sounds.load_chess_sound("brilliant-witty-alian.mp3", gain=CHESS_VOICE_GAIN)
+        assert raw is not None and boosted is not None
+        a_raw = pygame.sndarray.array(raw).astype(np.float32)
+        a_boost = pygame.sndarray.array(boosted).astype(np.float32)
+        assert float(np.sqrt(np.mean(a_boost ** 2))) > float(np.sqrt(np.mean(a_raw ** 2))) * 1.4
+
+        b = BattleScene(app, mode=MODE_ANYA)
+        app.set_scene(b)
+        b.state = "fight"
+        b.invuln_timer = 999.0
+        b.boss_attack_cd = 999.0
+        b.tiktok_timer = 999.0
+        b.player_pos.update(0.0, 0.0)
+        assert b.trigger_attack("chess_game") is True
+        pf = b._attack("chess_game")
+        assert pf is not None
+        atk: ChessAttack = pf["chess"]
+
+        # Проверяем, что оба канала (голос и ход) останавливаются при уходе игрока далеко от доски:
+        stop_calls = []
+        orig_stop = app.sounds.stop_chess_audio
+
+        def _spy_stop():
+            stop_calls.append(1)
+            return orig_stop()
+
+        app.sounds.stop_chess_audio = _spy_stop
+        b.player_pos.update(CHESS_DISMISS_DIST + 40.0, 0.0)
+        app.step(1.0 / 60.0)
+        assert atk.dismissed is True
+        assert len(stop_calls) == 1
+        assert app.sounds._chess_voice_ch is None
+        assert app.sounds._chess_move_ch is None
+
+        # После завершения fade-out атака полностью удаляется из `b.perfs`:
+        for _ in range(int((DISMISS_FADE_DUR + 0.15) * 60)):
+            app.step(1.0 / 60.0)
+        assert b._attack("chess_game") is None
+
