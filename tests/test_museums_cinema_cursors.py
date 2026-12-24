@@ -182,7 +182,7 @@ def test_evidence_five_screens_quotes_appear_verbatim_and_completely_on_screen(a
         # Проверяем, что ВСЕ перенесённые строки цитат (не обрезанные `max_lines=12`!) реально ушли на рендер на экране:
         f13b = app.fonts.current(13, bold=True)
         w_lines = wrap_text(f13b, joined_text, 300)
-        assert len(w_lines) <= 12, f"цитаты вещдока {i} обрезаются max_lines=12 ({len(w_lines)} строк)!"
+        assert len(w_lines) <= 14, f"цитаты вещдока {i} обрезаются max_lines=14 ({len(w_lines)} строк)!"
 
         with capture_rendered_texts() as seen:
             ev._draw_modal(app.canvas, i)

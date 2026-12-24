@@ -1052,7 +1052,7 @@ class EvidenceScene(BaseScene):
         draw_text_lines(surf, fm.current(12), item["time"], (tx_panel.x + 14, tx_panel.y + 38), tx_panel.w - 28, color=(172, 206, 238), line_height=17, max_lines=2)
 
         draw_text_lines(surf, fm.current(13, bold=True), "\n".join(item["lines"]), (tx_panel.x + 14, tx_panel.y + 84), tx_panel.w - 28,
-                        color=(244, 248, 255), line_height=20, max_lines=12)
+                        color=(244, 248, 255), line_height=20, max_lines=14)
 
         lr = pygame.Rect(tx_panel.x + 12, tx_panel.bottom - 186, tx_panel.w - 24, 172)
         draw_round_panel(surf, lr, fill=(18, 28, 30), border=(110, 224, 152), radius=10, width=1, shadow=False)

@@ -612,10 +612,9 @@ class ChessAttack:
             tw = max(1, int(round(full.get_width() * scale)))
             th = max(1, int(round(full.get_height() * scale)))
             full = pygame.transform.smoothscale(full, (tw, th))
-        # Общая прозрачность доски: вместо покадровой заливки BLEND_RGBA_MULT по всей поверхности
-        # используем альфу при блите (тот же результат, без полного прохода по пикселям).
+        # Общая прозрачность доски (как раньше: умножение альфы на всю поверхность; set_alpha на SRCALPHA в проекте запрещён).
         if base_alpha < 255:
-            full.set_alpha(base_alpha)
+            full.fill((255, 255, 255, base_alpha), special_flags=pygame.BLEND_RGBA_MULT)
 
         # Тёмная мягкая тень под всей доской на траве (поверхность кэшируется)
         sh_rect = full.get_rect(center=(int(cx), int(cy + 10 * scale)))
