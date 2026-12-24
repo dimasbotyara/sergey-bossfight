@@ -195,7 +195,12 @@ class MusicDirector:
         if self.playing and not self.paused:
             pos = pygame.mixer.music.get_pos() if self.use_audio_clock and pygame.mixer.get_init() else -1
             if pos >= 0:
-                self.song_time = self._audio_start_offset + pos / 1000.0
+                new_t = self._audio_start_offset + pos / 1000.0
+                # Не даём микроджиттеру аудиодрайвера откатить `song_time` назад на пару мс
+                # (иначе скриптовые cue принимают откат за wrap лупа и спамят салют пробок!).
+                # Настоящий сброс трека в 0 при лупе/перезапуске (> 2 с назад) пропускаем.
+                if new_t >= self.song_time or (self.song_time - new_t) > 2.0:
+                    self.song_time = new_t
             else:
                 self.song_time += max(0.0, float(dt))
             self.elapsed_playing += max(0.0, float(dt))

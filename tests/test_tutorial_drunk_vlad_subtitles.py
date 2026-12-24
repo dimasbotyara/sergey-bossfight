@@ -141,7 +141,7 @@ def test_subtitle_font_is_fira_code_and_supports_cyrillic(app, monkeypatch):
         return load_font(path, size)
     monkeypatch.setattr('game.game.subtitles.load_font', recording_font)
     font = sr._font_for(22)
-    assert loaded and loaded[-1].endswith('fira-code/FiraCode-VF.ttf')
+    assert loaded and loaded[-1].endswith('fira-code/FiraCode-Medium.ttf')
     assert all(metric is not None for metric in font.metrics('Сергей Ёж Fira Code'))
     assert sr._font_for(22) is font
     # If the asset is missing, rendering still works with the interface fallback.

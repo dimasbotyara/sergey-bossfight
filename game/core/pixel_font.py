@@ -41,7 +41,9 @@ def load_font(path: str | Path, size: int) -> pygame.font.Font:
     grid = PIXEL_GRIDS.get(Path(path).name)
     if grid is not None:
         return PixelFont(path, size, grid)
-    return SharpFont(path, size)
+    # Векторные шрифты (Fira Code) рендерим чистым сглаживанием FreeType без
+    # пиксельного `_EDGE_LUT`, который рвёт тонкие кривые на лесенку.
+    return SharpFont(path, size, sharpen_edges=False)
 
 
 class _LineCache:
@@ -218,11 +220,12 @@ class _Design:
 
 
 class SharpFont(pygame.font.Font):
-    """Обычный шрифт, у которого сглаживание не расплывается в серую кайму."""
+    """Обычный шрифт с кэшем строк; при `sharpen_edges=True` усиливает контраст краёв."""
 
-    def __init__(self, path: str | Path, size: int) -> None:
+    def __init__(self, path: str | Path, size: int, *, sharpen_edges: bool = True) -> None:
         super().__init__(str(path), size)
         self._serial = next(_SERIALS)
+        self._sharpen_edges = bool(sharpen_edges)
         self._size_cache: dict[str, tuple[int, int]] = {}
 
     def size(self, text: str) -> tuple[int, int]:
@@ -264,7 +267,7 @@ class SharpFont(pygame.font.Font):
         if cached is not None:
             return cached
         image = super().render(text, True, color)
-        if image.get_masks()[3]:
+        if self._sharpen_edges and image.get_masks()[3]:
             alpha = pygame.surfarray.pixels_alpha(image)
             alpha[:] = _EDGE_LUT[alpha]
             del alpha

@@ -183,8 +183,8 @@ FONT_OPTIONS = {
     },
     "fira_code": {
         "name": "Fira Code",
-        "path": ("fonts", "fira-code", "FiraCode-VF.ttf"),
-        "desc": "Чёткий моноширинный шрифт для кода с кириллицей и лигатурами.",
+        "path": ("fonts", "fira-code", "FiraCode-Medium.ttf"),
+        "desc": "Чёткий моноширинный шрифт (Medium/Bold) с кириллицей и лигатурами.",
     },
 }
 
