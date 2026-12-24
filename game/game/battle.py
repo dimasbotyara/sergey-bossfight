@@ -5016,6 +5016,12 @@ class BattleScene:
                 self._draw_world(surf)
                 self._draw_hud(surf)   # в бою без смерти/победы HUD рисуется сразу после мира — входит в кэш
                 self._world_freeze = {"key": key, "surf": surf.copy(), "nt": _snapshot_native(surf)}
+                try:   # диагностика: чёрный кэш мира на паузе видно по средней яркости
+                    from game.core.logger import get_logger
+                    _avg = pygame.transform.average_color(self._world_freeze["surf"])[:3]
+                    get_logger().info(f"Кэш мира на паузе: средний цвет {tuple(int(c) for c in _avg)}, размер {surf.get_size()}", tag="BATTLE")
+                except Exception:
+                    pass
                 self._draw_state_layers(surf, hud_done=True)
         else:
             self._world_freeze = None
