@@ -28,11 +28,16 @@ def mouse(app, button):
 def test_first_launch_prompt_is_modal_and_can_be_postponed(make_app):
     app = make_app()
     menu = app.scene
-    # Сначала показывается настройка звука, и только после неё — вопрос об обучении!
+    # Порядок первого запуска: настройка звука -> выбор шрифта -> вопрос об обучении!
     assert menu.audio_setup_overlay is not None
+    assert menu.font_setup_overlay is None
     assert not menu.tutorial_prompt
     menu.dismiss_audio_setup()
     assert menu.audio_setup_overlay is None
+    assert menu.font_setup_overlay is not None
+    assert not menu.tutorial_prompt
+    menu.dismiss_font_setup()
+    assert menu.font_setup_overlay is None
     assert menu.tutorial_prompt
     app.input.mouse_pos = menu.difficulty_btn.rect.center
     app.input.pressed_mouse.add(1)
@@ -56,6 +61,7 @@ def test_prompt_yes_and_manual_entry_and_completion_persistence(make_app):
     app = make_app()
     menu = app.scene
     menu.dismiss_audio_setup()
+    menu.dismiss_font_setup()
     app.input.mouse_pos = menu.tutorial_yes.rect.center
     app.input.pressed_mouse.add(1)
     app.step(.016)

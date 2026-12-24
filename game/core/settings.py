@@ -58,6 +58,7 @@ DEFAULT_SETTINGS: dict = {
     # Тема интерфейса и сложность по умолчанию
     "ui_theme": "bar",
     "audio_setup_done": False,
+    "font_setup_done": False,
     "tutorial_completed": False,
     "console_language": "ru",  # пока интерфейс игры существует только на русском
     "difficulty": "normal",

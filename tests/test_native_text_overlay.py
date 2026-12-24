@@ -89,6 +89,31 @@ def test_occlusion_and_modal_veil_dimming():
             ov.end()
 
 
+def test_dim_reuses_one_veil_surface_and_does_not_fill_fullscreen():
+    """`dim` обязан кэшировать плашку: полноэкранный fill(..., BLEND_RGBA_MULT) ронял FPS."""
+    canvas = pygame.Surface((1280, 720))
+    ov = NativeTextOverlay()
+    assert ov.begin(canvas, (1920, 1080), 1280) is True
+    try:
+        ov.surf.fill((255, 255, 255, 255))
+        ov.used = True
+        first = ov._veil_surface(95)
+        assert first is not None
+        assert ov._veil_surface(95) is first, "плашка должна переиспользоваться, а не создаваться каждый кадр"
+        ov.dim(160)
+        assert ov._veil_surface(95) is first
+        assert ov._veil_keep == 95
+        # Смена уровня альфы переиспользует ту же поверхность (только перезапись пикселей).
+        ov.dim(120)
+        assert ov._veil_surface(135) is first
+        assert ov._veil_keep == 135
+        # Альфа текста действительно ослаблена (dim накапливается до следующего begin()).
+        a = ov.surf.get_at((10, 10)).a
+        assert 0 < a < 95
+    finally:
+        ov.end()
+
+
 def test_app_menu_console_and_screenshot_at_1080p():
     with tempfile.TemporaryDirectory() as td:
         app = App(data_dir=Path(td), auto_music=False, log_boot=False, initial_scene="menu")

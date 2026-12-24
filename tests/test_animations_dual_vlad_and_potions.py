@@ -96,6 +96,7 @@ def test_modals_pause_and_scene_transitions_animate(app):
 
     # 4) Предложение пройти обучение
     app._audio_setup_seen = True
+    app._font_setup_seen = True
     app._tutorial_prompt_seen = False
     app.settings.data["tutorial_completed"] = False
     menu = app.go_main_menu()

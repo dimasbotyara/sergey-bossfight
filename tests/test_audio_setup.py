@@ -24,20 +24,32 @@ def test_audio_setup_opens_before_tutorial_prompt_and_persists(make_app):
     app.step(1 / 60)
     assert menu.difficulty_overlay is None
 
-    # Подтверждаем кнопкой «Готово — продолжить!» -> сохраняется флаг и появляется вопрос об обучении
+    # Подтверждаем кнопкой «Готово — продолжить!» -> сохраняется флаг и появляется выбор шрифта
     app.input.begin_frame()
     app.input.mouse_pos = ov.done_btn.rect.center
     app.input.pressed_mouse.add(1)
     app.step(1 / 60)
     assert menu.audio_setup_overlay is None
-    assert menu.tutorial_prompt is True
+    assert menu.font_setup_overlay is not None
+    assert not menu.tutorial_prompt
     assert app.settings.get("audio_setup_done") is True
     assert json.loads(app.settings.path.read_text(encoding="utf-8"))["audio_setup_done"] is True
 
-    # При повторном запуске настройка звука больше не появляется
+    # Выбор шрифта подтверждается кнопкой «Продолжить» -> появляется вопрос об обучении
+    app.input.begin_frame()
+    app.input.mouse_pos = menu.font_setup_overlay.buttons[0].rect.center
+    app.input.pressed_mouse.add(1)
+    app.step(1 / 60)
+    assert menu.font_setup_overlay is None
+    assert menu.tutorial_prompt is True
+    assert app.settings.get("font_setup_done") is True
+    assert json.loads(app.settings.path.read_text(encoding="utf-8"))["font_setup_done"] is True
+
+    # При повторном запуске настройка звука и выбор шрифта больше не появляются
     other = App(data_dir=app.data_dir, headless=True)
     try:
         assert other.scene.audio_setup_overlay is None
+        assert other.scene.font_setup_overlay is None
         assert other.scene.tutorial_prompt is True
     finally:
         other.quit()

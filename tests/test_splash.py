@@ -52,9 +52,13 @@ def test_splash_plays_the_song_once_then_opens_menu(make_app):
     assert isinstance(app.scene, MainMenuScene)
     assert app.music.current_track == "menu"
     assert app.scene.audio_setup_overlay is not None, "новичку сначала показывают настройку звука"
+    assert app.scene.font_setup_overlay is None
     assert not app.scene.tutorial_prompt
     app.scene.dismiss_audio_setup()
-    assert app.scene.tutorial_prompt, "новичку после настройки звука всё ещё предлагают обучение"
+    assert app.scene.font_setup_overlay is not None, "после настройки звука предлагают выбрать шрифт"
+    assert not app.scene.tutorial_prompt
+    app.scene.dismiss_font_setup()
+    assert app.scene.tutorial_prompt, "новичку после выбора шрифта всё ещё предлагают обучение"
 
 
 @pytest.mark.parametrize("skip", [

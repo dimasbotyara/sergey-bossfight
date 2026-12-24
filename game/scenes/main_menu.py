@@ -21,6 +21,7 @@ from game.data.codex_data import CODEX_LIST
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.audio_setup import AudioSetupOverlay
 from game.ui.difficulty import DifficultyOverlay
+from game.ui.font_setup import FontSetupOverlay
 from game.ui.modal_anim import draw_animated_panel
 from game.ui.museums_overlay import MuseumsOverlay
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
@@ -61,11 +62,25 @@ class MainMenuScene(BaseScene):
             not app.settings.get("audio_setup_done", False)
             and not getattr(app, "_audio_setup_seen", False)
         )
+        want_font_setup = (
+            not app.settings.get("font_setup_done", False)
+            and not getattr(app, "_font_setup_seen", False)
+        )
+        self.font_setup_overlay: FontSetupOverlay | None = None
+        self._pending_font_setup = False
         if want_audio_setup:
             app._audio_setup_seen = True
             self.audio_setup_overlay: AudioSetupOverlay | None = AudioSetupOverlay(app, on_done=self._on_audio_setup_done)
             self._pending_tutorial_prompt = want_tutorial
+            self._pending_font_setup = want_font_setup
             self.tutorial_prompt = False
+        elif want_font_setup:
+            # Звук уже настроен (или настройка не нужна) — сразу предлагаем шрифт.
+            app._font_setup_seen = True
+            self.audio_setup_overlay = None
+            self._pending_tutorial_prompt = want_tutorial
+            self.tutorial_prompt = False
+            self.font_setup_overlay = FontSetupOverlay(app, on_done=self._on_font_setup_done)
         else:
             self.audio_setup_overlay = None
             self._pending_tutorial_prompt = False
@@ -164,7 +179,20 @@ class MainMenuScene(BaseScene):
         self.app.start_story(mode)
 
     def _on_audio_setup_done(self) -> None:
+        """Звук настроен — следующим шагом предлагаем выбрать шрифт, затем обучение."""
         self.audio_setup_overlay = None
+        if self._pending_font_setup:
+            self._pending_font_setup = False
+            self.app._font_setup_seen = True
+            self.font_setup_overlay = FontSetupOverlay(self.app, on_done=self._on_font_setup_done)
+            return
+        self._start_tutorial_prompt()
+
+    def _on_font_setup_done(self) -> None:
+        self.font_setup_overlay = None
+        self._start_tutorial_prompt()
+
+    def _start_tutorial_prompt(self) -> None:
         if self._pending_tutorial_prompt:
             self._pending_tutorial_prompt = False
             self.tutorial_prompt = True
@@ -172,14 +200,25 @@ class MainMenuScene(BaseScene):
             self.app._tutorial_prompt_seen = True
 
     def dismiss_audio_setup(self) -> None:
+        """Закрыть настройку звука (используется тестами)."""
         if self.audio_setup_overlay is not None:
             self.audio_setup_overlay.confirm()
+
+    def dismiss_font_setup(self) -> None:
+        """Закрыть выбор шрифта (используется тестами)."""
+        if self.font_setup_overlay is not None:
+            # skip() помечает выбор как пройденный и сам вызывает _on_font_setup_done.
+            self.font_setup_overlay.skip()
+            return
+        self._pending_font_setup = False
+        self._start_tutorial_prompt()
 
     def accept_tutorial(self) -> None:
         self.tutorial_prompt = False
         self.app.start_tutorial()
 
     def dismiss_tutorial(self) -> None:
+        self.dismiss_font_setup()
         self.tutorial_prompt = False
 
     def open_museums(self) -> None:
@@ -246,6 +285,11 @@ class MainMenuScene(BaseScene):
             self.audio_setup_overlay.update(dt, inp)
             if self.audio_setup_overlay is not None and self.audio_setup_overlay.closed:
                 self._on_audio_setup_done()
+            return
+        if self.font_setup_overlay is not None:
+            self.font_setup_overlay.update(dt, inp)
+            if self.font_setup_overlay is not None and self.font_setup_overlay.closed:
+                self._on_font_setup_done()
             return
         if self.tutorial_prompt:
             self.tutorial_prompt_t = min(self.tutorial_prompt_duration + 1.0, self.tutorial_prompt_t + dt)
@@ -468,6 +512,10 @@ class MainMenuScene(BaseScene):
 
         if self.audio_setup_overlay is not None:
             self.audio_setup_overlay.draw(surf)
+            return
+
+        if self.font_setup_overlay is not None:
+            self.font_setup_overlay.draw(surf)
             return
 
         if self.tutorial_prompt:
