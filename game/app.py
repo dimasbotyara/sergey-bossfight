@@ -48,6 +48,23 @@ from game.ui.widgets import CursorController, ToastQueue
 from game.video_player import VideoOverlay
 
 
+SLIDE_MENU_SCENE_NAMES = frozenset({
+    "settings",
+    "achievements",
+    "stats",
+    "codex",
+    "endings_gallery",
+    "sergey_museum",
+    "cursors_museum",
+})
+
+
+def _is_slide_scene(scene) -> bool:
+    if scene is None:
+        return False
+    return getattr(scene, "name", "") in SLIDE_MENU_SCENE_NAMES
+
+
 class App:
     def __init__(
         self,
@@ -464,10 +481,11 @@ class App:
         self._cleanup_overlays_now()
         old = self.scene
         if old is not None and old is not scene:
-            from game.scenes.settings_menu import SettingsScene
-            if isinstance(scene, SettingsScene):
+            old_slide = _is_slide_scene(old)
+            new_slide = _is_slide_scene(scene)
+            if new_slide and not old_slide:
                 self._begin_scene_transition(0.32, mode="slide_in_left")
-            elif isinstance(old, SettingsScene):
+            elif old_slide and not new_slide:
                 self._begin_scene_transition(0.26, mode="slide_out_left")
             else:
                 self._begin_scene_transition(0.24, mode="fade")
@@ -1016,6 +1034,89 @@ class App:
             if nt is not None:
                 nt.end()
 
+    def _composite_slide_left(
+        self,
+        dst: pygame.Surface,
+        left_src: pygame.Surface,
+        right_src: pygame.Surface,
+        edge_x: int,
+        dim_alpha: int,
+        shadow_width: int = 22,
+    ) -> None:
+        """Собирает кадр слайд-анимации слева через прямой доступ к пикселям `numpy`.
+
+        Полностью избегает `SRCALPHA`-вуалей, `SRCALPHA`-тени и `blit(..., area=src_rect)`
+        во время перехода: на Linux (SDL 2.32 / sdl2-compat / SDL3) именно эти операции
+        могли прятать элементы настроек до окончания анимации.
+        """
+        tw_c, th_c = dst.get_size()
+        ex = max(0, min(tw_c, int(edge_x)))
+        dim_a = max(0, min(255, int(dim_alpha)))
+        try:
+            import numpy as np
+            dst_px = pygame.surfarray.pixels2d(dst)
+            left_is_dst = left_src is dst
+            right_is_dst = right_src is dst
+            left_slice = None
+            if ex > 0:
+                if left_is_dst:
+                    left_slice = dst_px[tw_c - ex :, :].copy()
+                else:
+                    left_px = pygame.surfarray.pixels2d(left_src)
+                    left_slice = left_px[tw_c - ex :, :].copy()
+                    del left_px
+            del dst_px
+            if ex < tw_c:
+                dst_rgb = pygame.surfarray.pixels3d(dst)
+                if right_is_dst:
+                    bg_slice = dst_rgb[ex:, :, :].astype(np.uint16)
+                else:
+                    right_rgb = pygame.surfarray.pixels3d(right_src)
+                    bg_slice = right_rgb[ex:, :, :].astype(np.uint16)
+                    del right_rgb
+                if dim_a > 0:
+                    keep = np.uint16(255 - dim_a)
+                    bg_slice = (bg_slice * keep) >> 8
+                sh_w = min(int(shadow_width), tw_c - ex)
+                if sh_w > 0:
+                    sh_curve = getattr(self, "_slide_sh_curve", None)
+                    if sh_curve is None or len(sh_curve) != int(shadow_width):
+                        xs = np.arange(int(shadow_width), dtype=np.float32) / float(max(1, int(shadow_width)))
+                        sh_curve = np.round(256.0 * (1.0 - (125.0 / 255.0) * (1.0 - xs) ** 2)).astype(np.uint16)
+                        self._slide_sh_curve = sh_curve
+                    bg_slice[:sh_w, :, :] = (bg_slice[:sh_w, :, :] * sh_curve[:sh_w, None, None]) >> 8
+                dst_rgb[ex:, :, :] = bg_slice.astype(np.uint8)
+                del dst_rgb
+            if left_slice is not None:
+                dst_px = pygame.surfarray.pixels2d(dst)
+                dst_px[:ex, :] = left_slice
+                del dst_px
+            if dst.get_masks()[3] != 0:
+                dst_a = pygame.surfarray.pixels_alpha(dst)
+                dst_a[:] = 255
+                del dst_a
+            return
+        except (ImportError, ValueError, pygame.error):
+            pass
+        # Резервный путь через blit (если numpy/surfarray недоступен).
+        if left_src is dst:
+            left_src = dst.copy()
+        if right_src is not dst:
+            dst.blit(right_src, (0, 0))
+        if dim_a > 0:
+            dim_s = getattr(self, "_slide_dim_buf", None)
+            if dim_s is None or dim_s.get_size() != (tw_c, th_c):
+                dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
+                self._slide_dim_buf = dim_s
+            dim_s.fill((4, 6, 14, dim_a))
+            dst.blit(dim_s, (0, 0))
+        if ex > 0:
+            sh_full = self._slide_shadow_surface(th_c, shadow_width)
+            sh_w = min(shadow_width, tw_c - ex)
+            if sh_w > 0:
+                dst.blit(sh_full, (ex, 0), pygame.Rect(0, 0, sh_w, th_c))
+            dst.blit(left_src, (0, 0), pygame.Rect(tw_c - ex, 0, ex, th_c))
+
     def _slide_shadow_surface(self, height: int, width: int = 22) -> pygame.Surface:
         cache = getattr(self, "_slide_shadow_cache", None)
         if cache is not None and cache.get_size() == (width, height):
@@ -1080,25 +1181,8 @@ class App:
                 dx = -int(round((1.0 - eased) * tw_c))
                 edge_x = tw_c + dx
                 if edge_x < tw_c:
-                    new_frame = target.copy()
-                    target.blit(prev, (0, 0))
                     dim_a = int(round(90 * eased))
-                    if dim_a > 0:
-                        dim_s = getattr(self, "_slide_dim_buf", None)
-                        if dim_s is None or dim_s.get_size() != (tw_c, th_c):
-                            dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
-                            self._slide_dim_buf = dim_s
-                        dim_s.fill((4, 6, 14, dim_a))
-                        target.blit(dim_s, (0, 0))
-                    if edge_x > 0:
-                        sh_full = self._slide_shadow_surface(th_c, 22)
-                        sh_w = min(22, tw_c - edge_x)
-                        if sh_w > 0:
-                            target.blit(sh_full, (edge_x, 0), pygame.Rect(0, 0, sh_w, th_c))
-                        # Используем неотрицательный `dest=(0, 0)` + `area`, чтобы клиппинг
-                        # работал одинаково на всех версиях SDL2 / sdl2-compat / SDL3:
-                        src_rect = pygame.Rect(-dx, 0, edge_x, th_c)
-                        target.blit(new_frame, (0, 0), src_rect)
+                    self._composite_slide_left(target, target, prev, edge_x, dim_a, shadow_width=22)
                     if nt is not None and nt.used and nt.surf is not None:
                         dx_nt = -int(round((1.0 - eased) * nt.surf.get_width()))
                         nt.shift_x(dx_nt)
@@ -1111,26 +1195,14 @@ class App:
                     if nt is not None and nt.used:
                         nt.occlude_rect((0, 0, edge_x, th_c))
                     dim_a = int(round(80 * (1.0 - eased)))
-                    if dim_a > 0:
-                        dim_s = getattr(self, "_slide_dim_buf", None)
-                        if dim_s is None or dim_s.get_size() != (tw_c, th_c):
-                            dim_s = pygame.Surface((tw_c, th_c), pygame.SRCALPHA)
-                            self._slide_dim_buf = dim_s
-                        dim_s.fill((4, 6, 14, dim_a))
-                        target.blit(dim_s, (0, 0))
-                    sh_full = self._slide_shadow_surface(th_c, 22)
-                    sh_w = min(22, tw_c - edge_x)
-                    if sh_w > 0:
-                        target.blit(sh_full, (edge_x, 0), pygame.Rect(0, 0, sh_w, th_c))
-                    src_rect = pygame.Rect(-dx, 0, edge_x, th_c)
-                    target.blit(prev, (0, 0), src_rect)
+                    self._composite_slide_left(target, prev, target, edge_x, dim_a, shadow_width=22)
             else:
                 # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
                 t_alpha = int(round(255 * (frac * frac)))
                 if t_alpha > 0:
                     if nt is not None:
                         nt.dim(t_alpha)
-                    if prev.get_flags() & pygame.SRCALPHA:
+                    if (prev.get_flags() & pygame.SRCALPHA) or prev.get_masks()[3] != 0:
                         from game.core.utils import apply_alpha_safe
                         target.blit(apply_alpha_safe(prev, t_alpha), (0, 0))
                     else:
