@@ -2,12 +2,26 @@
 """Модальный оверлей «Музеи»: выбор между Кодексом атак, Музеем Сергея, Галереей концовок и Музеем курсоров."""
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from game.core.config import asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
+
+
+def _ease_out_cubic(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return 1.0 - (1.0 - t) ** 3
+
+
+def _ease_out_back(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    c1 = 1.45
+    c3 = c1 + 1.0
+    return 1.0 + c3 * ((t - 1.0) ** 3) + c1 * ((t - 1.0) ** 2)
 
 
 class MuseumsOverlay:
@@ -19,6 +33,13 @@ class MuseumsOverlay:
         self.app = app
         self.closed = False
         self.selected_key: str | None = None
+        # Состояние анимации открытия (веил, вылет панели, каскад карточек 2×2):
+        self.open_t: float = 0.0
+        self.open_duration: float = 0.34
+        self._card_stagger: float = 0.055
+        self._card_anim_dur: float = 0.24
+        self._card_hover_t: list[float] = [0.0, 0.0, 0.0, 0.0]
+        self._panel_buf: pygame.Surface | None = None
 
         prof = app.profile.data
         c_cod = len(prof.get("discovered_attacks", []))
@@ -113,14 +134,19 @@ class MuseumsOverlay:
         self.closed = True
         self.app.sounds.play_synth("ui_tab", volume=0.7)
 
-    def update(self, inp) -> None:
+    def update(self, inp, dt: float = 1.0 / 60.0) -> None:
+        dt = max(0.0, min(0.05, float(dt)))
+        self.open_t += dt
+        mx, my = inp.mouse_pos
+        for i, r in enumerate(self.card_rects):
+            target = 1.0 if r.collidepoint(mx, my) else 0.0
+            self._card_hover_t[i] += (target - self._card_hover_t[i]) * min(1.0, dt * 16.0)
         if inp.esc_pressed():
             self.close()
             return
         if handle_buttons([self.close_btn], self.app):
             return
         if inp.mouse_pressed(1):
-            mx, my = inp.mouse_pos
             for r, item in zip(self.card_rects, self.items):
                 if r.collidepoint(mx, my):
                     self.choose(item["key"])
@@ -131,15 +157,10 @@ class MuseumsOverlay:
                 or any(r.collidepoint(inp.mouse_pos) for r in self.card_rects)
             )
 
-    def draw(self, surf: pygame.Surface) -> None:
-        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-        veil.fill((6, 6, 16, 204))
-        surf.blit(veil, (0, 0))
-
+    def _draw_panel_contents(self, surf: pygame.Surface, pr: pygame.Rect, mx: int, my: int, *, card_progress: list[float]) -> None:
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         a = self.app.assets
-        pr = self.panel_rect
 
         draw_round_panel(surf, pr, fill=th["panel"], border=th["accent"], radius=20, width=2, shadow=True)
         draw_text(surf, fm.get("pixeloid_bold", 28), "Музеи", (pr.x + 32, pr.y + 22), th["text"])
@@ -150,20 +171,32 @@ class MuseumsOverlay:
             (pr.x + 32, pr.y + 62),
             th["muted"],
         )
-        # Тонкий разделитель под заголовком
-        pygame.draw.line(surf, th["border"], (pr.x + 28, pr.y + 100), (pr.right - 28, pr.y + 100), 1)
+        # Тонкий разделитель под заголовком (раскрывается от центра к краям!)
+        line_p = _ease_out_cubic(self.open_t / 0.28)
+        cx_line = pr.centerx
+        half_w = int((pr.w - 56) * 0.5 * line_p)
+        if half_w > 2:
+            pygame.draw.line(surf, th["border"], (cx_line - half_w, pr.y + 100), (cx_line + half_w, pr.y + 100), 1)
 
-        mx, my = self.app.input.mouse_pos
-        for r, item in zip(self.card_rects, self.items):
-            hov = r.collidepoint(mx, my)
+        for idx, (r_base, item) in enumerate(zip(self.card_rects, self.items)):
+            cp = card_progress[idx]
+            if cp <= 0.01:
+                continue
+            hov = r_base.collidepoint(mx, my)
+            hov_amt = self._card_hover_t[idx] if idx < len(self._card_hover_t) else (1.0 if hov else 0.0)
+            # Каскадный подъём при открытии + мягкий подъём на 3 px при наведении:
+            offset_y = int(round((1.0 - _ease_out_back(cp)) * 28.0 - hov_amt * 3.0))
+            r = r_base.move(0, offset_y)
+            card_layer = pygame.Surface((r.w + 16, r.h + 16), pygame.SRCALPHA)
+            lr = pygame.Rect(8, 8, r.w, r.h)
             accent = item["accent"]
             card_fill = th["panel_hover"] if hov else th["bg"]
             card_border = accent if hov else th["border"]
-            draw_round_panel(surf, r, fill=card_fill, border=card_border, radius=14, width=2 if hov else 1, shadow=hov)
+            draw_round_panel(card_layer, lr, fill=card_fill, border=card_border, radius=14, width=2 if hov else 1, shadow=hov)
 
             # Превью-рамка справа
-            prev = pygame.Rect(r.right - 122, r.y + 16, 106, r.h - 32)
-            draw_round_panel(surf, prev, fill=th["panel"], border=accent if hov else th["border"], radius=10, width=1, shadow=False)
+            prev = pygame.Rect(lr.right - 122, lr.y + 16, 106, lr.h - 32)
+            draw_round_panel(card_layer, prev, fill=th["panel"], border=accent if hov else th["border"], radius=10, width=1, shadow=False)
 
             sticker = item["sticker"]
             if sticker is not None:
@@ -171,7 +204,11 @@ class MuseumsOverlay:
                 if im is not None:
                     sc = min(90.0 / max(1, im.get_width()), 132.0 / max(1, im.get_height()))
                     sw, sh = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
-                    surf.blit(get_smooth_scaled(im, (sw, sh)), pygame.Rect(0, 0, sw, sh).move(prev.centerx - sw // 2, prev.bottom - sh - 6))
+                    bob = int(round(math.sin(self.open_t * 3.5 + idx) * 2.0 * hov_amt))
+                    card_layer.blit(
+                        get_smooth_scaled(im, (sw, sh)),
+                        pygame.Rect(0, 0, sw, sh).move(prev.centerx - sw // 2, prev.bottom - sh - 6 + bob),
+                    )
             else:
                 # Превью курсоров из пака Kenney (несколько иконок в аккуратной сетке)
                 ids = (26, 122, 15, 72)
@@ -181,42 +218,43 @@ class MuseumsOverlay:
                     (prev.centerx - 24, prev.centery + 24),
                     (prev.centerx + 24, prev.centery + 24),
                 ]
-                for cid, pos in zip(ids, positions):
+                for ci, (cid, pos) in enumerate(zip(ids, positions)):
                     cim = a.cursor_surface(cid, size_px=34) if hasattr(a, "cursor_surface") else None
                     if cim is not None:
-                        surf.blit(cim, cim.get_rect(center=pos))
+                        bob = int(round(math.sin(self.open_t * 4.5 + ci * 1.1) * 2.5 * hov_amt))
+                        card_layer.blit(cim, cim.get_rect(center=(pos[0], pos[1] + bob)))
 
             # Иконка раздела и заголовок слева
-            tx = r.x + 20
+            tx = lr.x + 20
             icon = self._get_icon(item["icon"])
             if icon is not None:
-                surf.blit(pygame.transform.scale(icon, (26, 26)), (tx, r.y + 20))
+                card_layer.blit(pygame.transform.scale(icon, (26, 26)), (tx, lr.y + 20))
                 title_x = tx + 36
             else:
                 title_x = tx
 
             avail_w = prev.x - title_x - 14
             draw_text(
-                surf,
+                card_layer,
                 fit_font(fm, item["title"], 20, avail_w, bold=True),
                 item["title"],
-                (title_x, r.y + 22),
+                (title_x, lr.y + 22),
                 accent if hov else th["text"],
             )
 
             # Бейдж прогресса / количества
             bf = fm.current(12, bold=True)
             bw = bf.size(item["badge"])[0] + 20
-            badge_r = pygame.Rect(tx, r.y + 58, bw, 24)
-            draw_round_panel(surf, badge_r, fill=th["panel"], border=accent, radius=8, width=1, shadow=False)
-            draw_text(surf, bf, item["badge"], badge_r.center, accent, anchor="center")
+            badge_r = pygame.Rect(tx, lr.y + 58, bw, 24)
+            draw_round_panel(card_layer, badge_r, fill=th["panel"], border=accent, radius=8, width=1, shadow=False)
+            draw_text(card_layer, bf, item["badge"], badge_r.center, accent, anchor="center")
 
             # Короткое описание
             draw_text_lines(
-                surf,
+                card_layer,
                 fm.current(13),
                 item["desc"],
-                (tx, r.y + 94),
+                (tx, lr.y + 94),
                 prev.x - tx - 14,
                 color=th["muted"],
                 line_height=19,
@@ -225,12 +263,17 @@ class MuseumsOverlay:
 
             # Подсказка действия внизу карточки
             draw_text(
-                surf,
+                card_layer,
                 fm.current(13, bold=True),
                 "Открыть ›" if hov else "Выбрать",
-                (tx, r.bottom - 28),
+                (tx, lr.bottom - 28),
                 accent if hov else th["muted"],
             )
+
+            alpha = int(round(255 * _ease_out_cubic(cp)))
+            if alpha < 255:
+                card_layer.set_alpha(alpha)
+            surf.blit(card_layer, (r.x - 8, r.y - 8))
 
         draw_buttons(surf, [self.close_btn], self.app)
         draw_text(
@@ -241,3 +284,54 @@ class MuseumsOverlay:
             th["muted"],
             anchor="center",
         )
+
+    def draw(self, surf: pygame.Surface) -> None:
+        raw_p = self.open_t / max(0.01, self.open_duration)
+        veil_p = _ease_out_cubic(min(1.0, raw_p * 1.25))
+        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        veil.fill((6, 6, 16, int(round(204 * veil_p))))
+        surf.blit(veil, (0, 0))
+
+        mx, my = self.app.input.mouse_pos
+        pr = self.panel_rect
+        card_progress = [
+            max(0.0, min(1.0, (self.open_t - 0.04 - i * self._card_stagger) / self._card_anim_dur))
+            for i in range(len(self.items))
+        ]
+        all_done = raw_p >= 1.0 and all(cp >= 1.0 for cp in card_progress)
+        if all_done:
+            # После завершения открытия рисуем напрямую — ноль лишних копирований буфера!
+            self._draw_panel_contents(surf, pr, mx, my, card_progress=card_progress)
+            return
+
+        # Во время открытия: рисуем панель в offscreen-буфер и масштабируем от центра с ease-out-back!
+        pad = 24
+        bw, bh = pr.w + pad * 2, pr.h + pad * 2
+        if self._panel_buf is None or self._panel_buf.get_size() != (bw, bh):
+            self._panel_buf = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        buf = self._panel_buf
+        buf.fill((0, 0, 0, 0))
+
+        # Сдвигаем координаты рисования в локальное пространство буфера:
+        local_pr = pygame.Rect(pad, pad, pr.w, pr.h)
+        orig_pr = self.panel_rect
+        orig_cards = self.card_rects
+        orig_close = self.close_btn.rect
+        dx, dy = pr.x - pad, pr.y - pad
+        self.panel_rect = local_pr
+        self.card_rects = [r.move(-dx, -dy) for r in orig_cards]
+        self.close_btn.rect = orig_close.move(-dx, -dy)
+        try:
+            self._draw_panel_contents(buf, local_pr, mx - dx, my - dy, card_progress=card_progress)
+        finally:
+            self.panel_rect = orig_pr
+            self.card_rects = orig_cards
+            self.close_btn.rect = orig_close
+
+        scale = 0.88 + 0.12 * _ease_out_back(min(1.0, raw_p))
+        drop_y = int(round((1.0 - _ease_out_cubic(min(1.0, raw_p))) * 22.0))
+        sw_t = max(1, int(round(bw * scale)))
+        sh_t = max(1, int(round(bh * scale)))
+        scaled = pygame.transform.smoothscale(buf, (sw_t, sh_t))
+        scaled.set_alpha(int(round(255 * _ease_out_cubic(min(1.0, raw_p * 1.4)))))
+        surf.blit(scaled, scaled.get_rect(center=(pr.centerx, pr.centery + drop_y)))

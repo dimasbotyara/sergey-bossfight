@@ -33,7 +33,7 @@ ACTION_LABELS = [
 TABS = [
     ("Звук", "Громкость и каналы", "sound", "Настрой баланс музыки, эффектов и мем-звуков."),
     ("Управление", "Клавиши и мышь", "keyboard", "Привязки по скан-кодам — работает и на русской ЦФЫВ."),
-    ("Геймплей", "Сложность и HUD", "swords", "Сложность босса, субтитры, эффекты и ТикТок-вторжения."),
+    ("Геймплей", "Сложность и HUD", "swords", "Сложность босса, субтитры и визуальные эффекты."),
     ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
     ("Тема и шрифт", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
 ]
@@ -78,13 +78,6 @@ SUB_SIZE_OPTIONS = [
     (1.00, "×1.00 — Обычно"),
     (1.25, "×1.25 — Крупно"),
     (1.40, "×1.40 — Максимум"),
-]
-TIKTOK_INT_OPTIONS = [
-    (0.5, "×0.5 — Редко"),
-    (1.0, "×1.0 — Обычно"),
-    (1.5, "×1.5 — Чаще"),
-    (2.0, "×2.0 — Очень часто"),
-    (2.5, "×2.5 — Хаос"),
 ]
 CURSOR_SCALE_OPTIONS = [
     (1.00, "×1.00 — Стандарт"),
@@ -252,7 +245,6 @@ class SettingsScene(BaseScene):
                 ("show_damage_numbers", True),
                 ("reduce_flashes", False),
                 ("sergey_background", True),
-                ("tiktok_intensity", 1.0),
             ):
                 self.app.settings.set(k, v, save=False)
             self.app.settings.save()
@@ -339,11 +331,11 @@ class SettingsScene(BaseScene):
                     (WORK_X, y, WORK_W, 66), "", self._cycle_setting_cb(key, [True, False]),
                     style="normal", font_size=15, button_id=f"gameplay_{key}",
                 ))
-            # Выпадающие списки: размер субтитров и частота ТикТок-вторжений
+            # Выпадающий список размера субтитров (на всю ширину строки):
             cur_sub = float(st.get("subtitle_size", 1.0))
             sub_dd_val = min((v for v, _ in SUB_SIZE_OPTIONS), key=lambda v: abs(v - cur_sub))
             self.dropdowns.append(Dropdown(
-                (WORK_X + 18, 558, 413, 42),
+                (912, 534, 312, 42),
                 SUB_SIZE_OPTIONS,
                 sub_dd_val,
                 self._sub_size_set,
@@ -351,18 +343,6 @@ class SettingsScene(BaseScene):
                 dropdown_id="gameplay_sub_size_dd",
                 icon="font_size",
                 max_visible=4,
-            ))
-            cur_tik = float(st.get("tiktok_intensity", 1.0))
-            tik_dd_val = min((v for v, _ in TIKTOK_INT_OPTIONS), key=lambda v: abs(v - cur_tik))
-            self.dropdowns.append(Dropdown(
-                (WORK_X + 483, 558, 413, 42),
-                TIKTOK_INT_OPTIONS,
-                tik_dd_val,
-                self._tiktok_int_set,
-                font_size=15,
-                dropdown_id="gameplay_tik_int_dd",
-                icon="camera",
-                max_visible=5,
             ))
 
         elif self.tab == 3:
@@ -645,11 +625,6 @@ class SettingsScene(BaseScene):
         self.app.settings.set("subtitle_size", v)
         self._flash(f"Размер субтитров: ×{v:.2f}")
 
-    def _tiktok_int_set(self, val) -> None:
-        v = float(val)
-        self.app.settings.set("tiktok_intensity", v)
-        self._flash(f"Частота ТикТок-вторжений: ×{v:.1f}")
-
     def _theme_cb(self, tid: str):
         def _run():
             self.app.settings.set("ui_theme", tid)
@@ -681,12 +656,12 @@ class SettingsScene(BaseScene):
         self.notice_t = max(0.0, self.notice_t - dt)
 
         if self.difficulty_overlay is not None:
-            self.difficulty_overlay.update(inp)
+            self.difficulty_overlay.update(inp, dt=dt)
             if self.difficulty_overlay.closed:
                 self.difficulty_overlay = None
             return
         if self.resolution_overlay is not None:
-            self.resolution_overlay.update(inp)
+            self.resolution_overlay.update(inp, dt=dt)
             if self.resolution_overlay.closed:
                 self.resolution_overlay = None
             return
@@ -1083,18 +1058,12 @@ class SettingsScene(BaseScene):
             draw_text(surf, fit_font(fm, desc, 12, 620), desc, (r.x + 70, r.y + 39), th["muted"])
             _draw_toggle_pill(surf, pygame.Rect(r.right - 140, r.y, 122, r.h), on, th, fm, hovered=hov)
 
-        # 2 карточки с выпадающими списками
-        dd_cards = [
-            (pygame.Rect(WORK_X, 508, 449, 106), "Размер субтитров", "Масштаб текста песни на экране", "font_size"),
-            (pygame.Rect(WORK_X + 465, 508, 449, 106), "Частота ТикТок-вторжений", "Как часто мемы врываются в бой", "camera"),
-        ]
-        for cr, title, desc, ic_name in dd_cards:
-            draw_round_panel(surf, cr, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
-            ic = load_rpg_icon(ic_name, 22)
-            if ic is not None:
-                surf.blit(ic, (cr.x + 18, cr.y + 14))
-            draw_text(surf, fm.current(15, bold=True), title, (cr.x + 48, cr.y + 13), th["text"])
-            draw_text(surf, fm.current(11), desc, (cr.x + 48, cr.y + 32), th["muted"])
+        # Карточка с выпадающим списком размера субтитров
+        sub_r = pygame.Rect(WORK_X, 514, WORK_W, 82)
+        draw_round_panel(surf, sub_r, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
+        _draw_icon_badge(surf, pygame.Rect(sub_r.x + 14, sub_r.y + 19, 44, 44), "font_size", th, accent=th["accent2"], icon_size=26)
+        draw_text(surf, fm.current(16, bold=True), "Размер субтитров", (sub_r.x + 70, sub_r.y + 21), th["text"])
+        draw_text(surf, fm.current(12), "Масштаб текста песни EN/RU в бою с Фам Суль.", (sub_r.x + 70, sub_r.y + 47), th["muted"])
 
         for dd in self.dropdowns:
             dd.draw(surf, self.app)

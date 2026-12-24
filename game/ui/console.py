@@ -60,13 +60,17 @@ ALIASES = {
     'position': ['позиция'],
     'teleport': ['тп', 'телепорт', 'tp'],
     'femboy': ['фембой'],
+    'playerdmg': ['урон_игрока', 'уронигрока', 'pdmg'],
+    'damagetaken': ['урон_по_игроку', 'уронпоигроку', 'dtaken'],
+    'bossdmg': ['урон_по_боссу', 'уронпобоссу', 'bdmg'],
+    'projspeed': ['скорость_снарядов', 'скоростьснарядов', 'pspeed'],
+    'infinitemana': ['бесконечная_мана', 'бесконечнаямана', 'infmana', 'инфмана'],
     # Новые команды повышения UX:
     'history': ['история'],
     'sysinfo': ['sys', 'система', 'железо'],
     'screenshot': ['скриншот', 'снимок'],
     'title': ['заголовок'],
     'version': ['версия'],
-    'unlockall': ['все_ачивки', 'ачивки_все', 'всеачивки', 'unlock_all', 'allachievements'],
     'wipedata': ['удалить_данные', 'удалитьданные', 'стереть_данные', 'удалить_конфиги', 'удалитьконфиги', 'resetall', 'wipe'],
 }
 
@@ -890,8 +894,6 @@ class GameConsole:
                 self.app.running = False
                 self.app.quit_requested = True
                 get_logger().warning('Выход из игры инициирован командой консоли quit.', tag='QUIT')
-            elif cmd == 'unlockall':
-                self._cmd_unlockall()
             elif cmd == 'wipedata':
                 self._cmd_wipedata()
             elif cmd == 'status':
@@ -1036,6 +1038,7 @@ class GameConsole:
                 else:
                     new_val = self._parse_bool(args[0])
                 setattr(b, attr, new_val)
+                self._mark_battle_cheat_used(b)
                 self.log(f"[OK] {cmd}: {'ВКЛ (on)' if new_val else 'ВЫКЛ (off)'}" if self.app.settings.get('console_language') != 'en' else f"[OK] {cmd}: {'ON' if new_val else 'OFF'}")
             elif cmd == 'speed':
                 b = self._battle()
@@ -1050,6 +1053,7 @@ class GameConsole:
                 if not (0.1 <= v <= 5.0):
                     raise ConsoleError('Диапазон скорости: от 0.1 до 5.0')
                 b.cheat_speed = v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Множитель скорости бега: {b.cheat_speed:g}x (≈{270 * b.cheat_speed:.0f} px/s)')
             elif cmd == 'health':
                 b = self._battle()
@@ -1062,6 +1066,7 @@ class GameConsole:
                 if math.isnan(v) or math.isinf(v) or v < 0 or v > b.max_player_hp:
                     raise ConsoleError(f'HP должен быть от 0 до {b.max_player_hp:.0f}')
                 b.player_hp = v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] HP игрока = {b.player_hp:.0f}/{b.max_player_hp:.0f}')
             elif cmd == 'bosshealth':
                 b = self._battle()
@@ -1074,6 +1079,7 @@ class GameConsole:
                 if math.isnan(v) or math.isinf(v) or v < 0 or v > b.boss_max_hp:
                     raise ConsoleError(f'HP босса должен быть от 0 до {b.boss_max_hp:.0f}')
                 b.boss_hp = v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] HP Сергея = {b.boss_hp:.0f}/{b.boss_max_hp:.0f}')
             elif cmd == 'mana':
                 b = self._battle()
@@ -1086,6 +1092,7 @@ class GameConsole:
                 if math.isnan(v) or math.isinf(v) or v < 0 or v > b.max_player_mana:
                     raise ConsoleError(f'Мана должна быть от 0 до {b.max_player_mana:.0f}')
                 b.player_mana = v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Мана игрока = {b.player_mana:.0f}/{b.max_player_mana:.0f}')
             elif cmd == 'sobriety':
                 b = self._battle()
@@ -1100,38 +1107,98 @@ class GameConsole:
                 if math.isnan(v) or math.isinf(v) or v < 0 or v > 100:
                     raise ConsoleError('Трезвость должна быть от 0 до 100')
                 b.player_drunk = 100.0 - v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Трезвость Фам Суль = {b.sobriety:.0f}%')
             elif cmd == 'heal':
                 b = self._battle()
                 b.player_hp = b.max_player_hp
                 b.player_mana = b.max_player_mana
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] HP и мана восстановлены полностью ({b.max_player_hp:.0f} HP, {b.max_player_mana:.0f} маны).')
             elif cmd == 'killboss':
                 b = self._battle()
                 b.boss_hp = 0.0
+                self._mark_battle_cheat_used(b)
                 self.log('[OK] HP Сергея обнулено — победа на следующем кадре боя!')
             elif cmd == 'cooldowns':
                 b = self._battle()
                 for cd_name in ('shot_cd', 'slash_cd', 'parry_cd', 'dash_cd', 'blink_cd', 'ult_cd'):
                     if hasattr(b, cd_name):
                         setattr(b, cd_name, 0.0)
+                self._mark_battle_cheat_used(b)
                 self.log('[OK] Все откаты приёмов сброшены до 0!')
             elif cmd == 'projectiles':
                 b = self._battle()
                 n = len(b.projectiles)
                 b.projectiles.clear()
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Удалено снарядов: {n}.')
             elif cmd == 'hazards':
                 b = self._battle()
                 n = len(b.hazards)
                 b.hazards.clear()
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Очищено опасных зон на земле: {n}.')
             elif cmd == 'resetcheats':
                 b = self._battle()
                 b.cheat_god = False
                 b.cheat_noclip = False
                 b.cheat_speed = 1.0
-                self.log('[OK] Все читы сброшены (god=off, noclip=off, speed=1).')
+                b.cheat_player_dmg_mult = 1.0
+                b.cheat_damage_taken_mult = 1.0
+                b.cheat_boss_dmg_mult = 1.0
+                b.cheat_proj_speed_mult = 1.0
+                b.cheat_infinite_mana = False
+                self.log('[OK] Все читы сброшены (god=off, noclip=off, speed=1, множители=1, infinitemana=off).')
+            elif cmd in ('playerdmg', 'damagetaken', 'bossdmg'):
+                b = self._battle()
+                if len(args) != 1:
+                    raise ConsoleError(f'Синтаксис: {cmd} <0..10>')
+                try:
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError(f'{cmd} ждёт число от 0 до 10')
+                if not (0.0 <= v <= 10.0):
+                    raise ConsoleError(f'Диапазон {cmd}: от 0 до 10')
+                attr_map = {
+                    'playerdmg': ('cheat_player_dmg_mult', 'Множитель урона игрока'),
+                    'damagetaken': ('cheat_damage_taken_mult', 'Множитель урона по игроку'),
+                    'bossdmg': ('cheat_boss_dmg_mult', 'Множитель всего урона по боссу'),
+                }
+                attr, label = attr_map[cmd]
+                setattr(b, attr, v)
+                self._mark_battle_cheat_used(b)
+                self.log(f'[OK] {label}: {v:g}x')
+            elif cmd == 'projspeed':
+                b = self._battle()
+                if len(args) != 1:
+                    raise ConsoleError('Синтаксис: projspeed <0.1..5> — например projspeed 0.5')
+                try:
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('projspeed ждёт число от 0.1 до 5')
+                if not (0.1 <= v <= 5.0):
+                    raise ConsoleError('Диапазон projspeed: от 0.1 до 5.0')
+                b.cheat_proj_speed_mult = v
+                self._mark_battle_cheat_used(b)
+                self.log(f'[OK] Множитель скорости снарядов: {v:g}x')
+            elif cmd == 'infinitemana':
+                b = self._battle()
+                if not args:
+                    new_val = not getattr(b, 'cheat_infinite_mana', False)
+                elif args[0].lower() in ('toggle', 'переключить'):
+                    new_val = not getattr(b, 'cheat_infinite_mana', False)
+                else:
+                    new_val = self._parse_bool(args[0])
+                b.cheat_infinite_mana = new_val
+                if new_val:
+                    b.player_mana = b.max_player_mana
+                self._mark_battle_cheat_used(b)
+                self.log(f"[OK] Бесконечная мана: {'ВКЛ (on)' if new_val else 'ВЫКЛ (off)'}")
             elif cmd == 'teleport':
                 b = self._battle()
                 if len(args) != 2:
@@ -1143,6 +1210,7 @@ class GameConsole:
                 if any(math.isnan(v) or math.isinf(v) or abs(v) > 5000 for v in (x, y)):
                     raise ConsoleError('Координаты должны быть в диапазоне -5000..5000')
                 b.player_pos.update(x, y)
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Игрок перемещён в ({b.player_pos.x:.1f}, {b.player_pos.y:.1f}).')
             elif cmd == 'femboy':
                 b = self._battle()
@@ -1155,6 +1223,7 @@ class GameConsole:
                 if math.isnan(v) or math.isinf(v) or v < 0 or v > 300:
                     raise ConsoleError('femboy: секунды должны быть в диапазоне 0..300')
                 b.femboy_timer = v
+                self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Таймер фембой-формы установлен: {b.femboy_timer:g} с.')
             else:
                 raise ConsoleError(self.tr(f'Unknown command «{cmd_raw}» / неизвестная команда. Введите help для списка или нажмите Tab.',
@@ -1170,34 +1239,18 @@ class GameConsole:
             get_logger().error(f"Исключение в консоли при выполнении «{text}»: {type(e).__name__}: {e}", tag='CONSOLE')
 
     # ------------------------------------------------------------------ команды-обёртки
-    def _cmd_unlockall(self):
-        from game.data.achievements import ACHIEVEMENT_DEFS
-        prof = self.app.profile
-        newly = 0
-        prev_auto = prof.autosave
-        prof.autosave = False
-        try:
-            for d in ACHIEVEMENT_DEFS:
-                aid = d["id"]
-                target = float(d.get("target", 1))
-                if not prof.is_unlocked(aid):
-                    newly += 1
-                prof.set_progress(aid, target, target, save=False)
-                prof.unlock(aid)
-        finally:
-            prof.autosave = prev_auto
-        prof.save()
-        total = len(ACHIEVEMENT_DEFS)
-        self.app.sounds.play_synth("achievement", volume=0.95, category="ui")
-        self.app.emote_sys.emit_burst(
-            ["yay", "wink", "rizz"], 640, 260,
-            count=28, radius_speed=300, life=1.8, scale=1.0, screen=True,
-        )
-        self.log(self.tr(
-            f"[OK] Разблокированы все достижения: +{newly} новых (итого {total}/{total}).",
-            f"[OK] Unlocked all achievements: +{newly} new ({total}/{total} total).",
-        ))
-        get_logger().warning(f"Консоль: разблокированы все достижения (+{newly}, всего {total}).", tag="ACH")
+    def _mark_battle_cheat_used(self, battle) -> None:
+        """Блокирует достижения в текущем бою после использования читерской команды."""
+        was_locked = bool(getattr(battle, "cheats_used", False))
+        battle.cheats_used = True
+        if getattr(self.app, "achievements", None) is not None:
+            self.app.achievements.lock_for_battle()
+        if not was_locked:
+            self.log(self.tr(
+                "[WARN] Использован чит — достижения отключены до нового боя или возрождения!",
+                "[WARN] Cheat used — achievements are disabled until a new battle or retry!",
+            ))
+            get_logger().warning("Консоль: использован чит — достижения заблокированы на текущий бой.", tag="ACH")
 
     def _cmd_wipedata(self):
         from game.ui.wipe_confirm import WipeConfirmOverlay
@@ -1390,17 +1443,80 @@ class GameConsole:
         self.log(self._aliases_last_line(skey) + (('  |  ' + ', '.join(rus)) if rus else ''))
 
     # ------------------------------------------------------------------ отрисовка
-    def visible_lines(self):
-        # Высота панели 430 px; лог занимает y=66..312, ниже свободны строка подсказок и строка ввода.
+    def _console_height(self, screen_h: int) -> int:
+        return min(screen_h, max(320, int(round(screen_h * 0.65))))
+
+    def visible_lines(self, screen_h: int = 720):
+        # Высота панели — 65% экрана (468 px на 720p); лог занимает y=66..height-88.
+        height = self._console_height(screen_h)
         line_h = 22
-        return max(1, (312 - 66) // line_h)  # 11 строк
+        return max(1, (height - 88 - 66) // line_h)
+
+    def _draw_colored_line(self, surf, font, line: str, x: int, y: int, th: dict) -> None:
+        """Раскрашивает строки справки (категории, команды, алиасы, примеры) без изменения raw self.lines."""
+        def _spans(parts: list[tuple[str, tuple[int, int, int]]]) -> None:
+            cx = x
+            for txt, col in parts:
+                if not txt:
+                    continue
+                im = font.render(txt, True, col)
+                surf.blit(im, (cx, y))
+                cx += im.get_width()
+
+        base = th["text"]
+        muted = th.get("muted", (175, 190, 215))
+        if line.startswith("==="):
+            _spans([(line, (255, 226, 120))])
+        elif line.startswith("[") and line.endswith("]") and not line.startswith("[OK]") and not line.startswith("[WARN]"):
+            col_cat = (218, 152, 255) if ("чит" in line.lower() or "cheat" in line.lower()) else (118, 228, 255)
+            _spans([(line, col_cat)])
+        elif line.startswith("  > "):
+            _spans([("  > ", (255, 220, 120)), (line[4:], (162, 255, 152))])
+        elif line.startswith(">"):
+            _spans([(line, th["accent2"])])
+        elif line.startswith("ERROR"):
+            _spans([(line, (255, 130, 140))])
+        elif line.startswith("[WARN]"):
+            _spans([("[WARN]", (255, 184, 96)), (line[6:], (255, 224, 178))])
+        elif line.startswith("[OK]"):
+            _spans([("[OK]", (132, 255, 172)), (line[4:], (198, 255, 216))])
+        elif line.startswith("  - ") and ": " in line:
+            sig, desc = line[4:].split(": ", 1)
+            _spans([("  - ", muted), (sig, (130, 234, 255)), (": ", muted), (desc, base)])
+        elif line.startswith("  ") and " — " in line:
+            head, desc = line[2:].split(" — ", 1)
+            if " (" in head and head.endswith(")"):
+                cmd_name, aliases_part = head.split(" (", 1)
+                _spans([
+                    ("  " + cmd_name, (136, 255, 178)),
+                    (" (" + aliases_part, (156, 206, 255)),
+                    (" — ", muted),
+                    (desc, base),
+                ])
+            else:
+                _spans([("  " + head, (136, 255, 178)), (" — ", muted), (desc, base)])
+        elif any(line.startswith(pfx) for pfx in ("Синтаксис:", "Syntax:", "Описание:", "Description:", "Тип и допустимые значения:", "Type & allowed values:", "Текущее значение:", "Current value:")):
+            lbl, val = line.split(":", 1)
+            _spans([(lbl + ":", (255, 204, 128)), (val, (186, 232, 255))])
+        elif line in ("Аргументы:", "Arguments:", "Примеры:", "Examples:", "Как менять:", "How to change:"):
+            _spans([(line, (255, 204, 128))])
+        elif line.startswith("Алиасы (синонимы)") or line.startswith("Aliases / Aliases"):
+            _spans([(line, (214, 168, 255))])
+        elif line.startswith("Всего команд:") or line.startswith("Total commands:"):
+            _spans([(line, (255, 228, 146))])
+        elif line.startswith("Варианты") or line.startswith("Matches"):
+            _spans([(line, (255, 226, 130))])
+        elif line.startswith(("help / помощь", "help [command]", "Клавиши:", "Keys:", "стрелки ", "Left/Right ", "F12 —")):
+            _spans([(line, (176, 214, 245))])
+        else:
+            _spans([(line, base)])
 
     def draw(self, surf):
         from game.ui.widgets import current_theme
 
         th = current_theme(self.app.settings)
         w, h = surf.get_size()
-        height = min(h, 430)
+        height = self._console_height(h)
         panel = pygame.Surface((w, height), pygame.SRCALPHA)
         panel.fill((*th["bg"], 240))
         surf.blit(panel, (0, 0))
@@ -1419,7 +1535,7 @@ class GameConsole:
 
         # Переносим длинные строки по ширине шрифта, чтобы справка и таблицы читались любым выбранным шрифтом:
         wrapped = []
-        raw_for_wrap = list(self.lines)[-120:]
+        raw_for_wrap = list(self.lines)[-160:]
         for raw in raw_for_wrap:
             s_line = str(raw)
             if font.size(s_line)[0] <= w - 40:
@@ -1438,7 +1554,7 @@ class GameConsole:
                 wrapped.append(cur)
 
         line_h = 22
-        log_bottom = 312
+        log_bottom = height - 88
         available = max(1, (log_bottom - 66) // line_h)
         max_sc = max(0, len(wrapped) - available)
         self.scroll = max(0, min(max_sc, self.scroll))
@@ -1446,19 +1562,10 @@ class GameConsole:
         end = len(wrapped) - scroll
         visible = wrapped[max(0, end - available):end]
         for i, line in enumerate(visible):
-            col = th["text"]
-            if line.startswith(">"):
-                col = th["accent2"]
-            elif line.startswith("ERROR"):
-                col = (255, 130, 140)
-            elif line.startswith("[OK]") or line.startswith("==="):
-                col = (150, 255, 180)
-            elif line.startswith("Варианты") or line.startswith("Matches"):
-                col = (255, 226, 130)
-            surf.blit(font.render(line, True, col), (16, 66 + i * line_h))
+            self._draw_colored_line(surf, font, line, 16, 66 + i * line_h, th)
 
         # Отдельная чистая строка подсказок автодополнения (не пересекается ни с логом, ни с полем ввода!):
-        sug_y = 324
+        sug_y = height - 68
         if self.suggestions:
             idx = self.suggestion_index if 0 <= self.suggestion_index < len(self.suggestions) else 0
             cur_label = self.suggestions[idx] if self.suggestions else ""

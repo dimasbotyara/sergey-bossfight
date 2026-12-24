@@ -107,6 +107,10 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Секреты", emote="nerd", secret=True, target=1, reward="Окакъ"),
     dict(id="rip_grace", title="rip grace", desc="Пережить «Дозера»: когда он откроет глаза — не двигаться и не применять способности целую секунду.",
          category="Секреты", emote="dead", secret=True, target=1, reward="Каменная статуя"),
+    dict(id="poison_pickup", title="Вкус риска", desc="Подобрать редкое зелье отравления прямо посреди боя.",
+         category="Флекс", emote="gross", secret=False, target=1, reward="Сам себе враг"),
+    dict(id="double_scream", title="Двойной крик", desc="Вызвать двух Владов одновременно — слева и справа от себя!",
+         category="Бой", emote="SOshocked", secret=False, target=1, reward="Стерео-войс"),
 ]
 
 ACHIEVEMENT_MAP: dict[str, dict] = {a["id"]: a for a in ACHIEVEMENT_DEFS}

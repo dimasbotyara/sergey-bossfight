@@ -640,6 +640,61 @@ COMMANDS_DOC: dict[str, dict] = {
             ("title reset", "Вернуть умный автоматический заголовок", "Restore smart automatic titles"),
         ],
     },
+    "playerdmg": {
+        "cat": "cheats",
+        "usage": ("playerdmg <0..10>", "playerdmg <0..10>"),
+        "short": ("Множитель урона атак игрока", "Multiplier for player attack damage"),
+        "desc": (
+            "Умножает урон атак игрока (мана, отражённые снаряды, перехват компаньонки) по Сергею на указанный коэффициент.",
+            "Multiplies damage dealt by player attacks (mana, reflected shots, intercepts) to Sergey.",
+        ),
+        "args": [("множитель", "Число от 0 до 10 (1 — обычно)", "Float from 0 to 10 (1 is normal)")],
+        "examples": [("playerdmg 2.5", "Усилить урон игрока в 2.5 раза", "2.5x player damage"), ("урон_игрока 1", "Вернуть обычный урон", "Restore normal damage")],
+    },
+    "damagetaken": {
+        "cat": "cheats",
+        "usage": ("damagetaken <0..10>", "damagetaken <0..10>"),
+        "short": ("Множитель урона по игроку", "Multiplier for damage taken by player"),
+        "desc": (
+            "Умножает весь входящий урон по игроку (от атак босса и опасностей) на заданный множитель.",
+            "Multiplies all incoming damage taken by the player.",
+        ),
+        "args": [("множитель", "Число от 0 до 10 (1 — обычно, 0 — без урона)", "Float from 0 to 10 (1 normal, 0 no damage)")],
+        "examples": [("damagetaken 0.5", "Получать вдвое меньше урона", "Take half damage"), ("урон_по_игроку 2", "Усложнить бой вдвое", "Take double damage")],
+    },
+    "bossdmg": {
+        "cat": "cheats",
+        "usage": ("bossdmg <0..10>", "bossdmg <0..10>"),
+        "short": ("Множитель всего урона по боссу", "Multiplier for all damage dealt to boss"),
+        "desc": (
+            "Умножает вообще любой урон, который получает Сергей (игрок, Влад, бочки, вирус, рулетка).",
+            "Multiplies all damage Sergey receives from any source (player, Vlad, barrels, virus, roulette).",
+        ),
+        "args": [("множитель", "Число от 0 до 10 (1 — обычно)", "Float from 0 to 10 (1 is normal)")],
+        "examples": [("bossdmg 3", "Сергей получает втрое больше урона", "Sergey takes 3x damage"), ("урон_по_боссу 1", "Сбросить множитель", "Reset multiplier")],
+    },
+    "projspeed": {
+        "cat": "cheats",
+        "usage": ("projspeed <0.1..5>", "projspeed <0.1..5>"),
+        "short": ("Множитель скорости вражеских снарядов", "Multiplier for enemy projectile speed"),
+        "desc": (
+            "Изменяет скорость полёта снарядов Сергея во время боя (полезно для тренировки или хардкора).",
+            "Scales enemy projectile flight speed during battle.",
+        ),
+        "args": [("множитель", "Число от 0.1 до 5 (1 — обычно)", "Float from 0.1 to 5 (1 is normal)")],
+        "examples": [("projspeed 0.5", "Замедлить снаряды вдвое", "Half projectile speed"), ("скорость_снарядов 1.5", "Ускорить снаряды на 50%", "50% faster projectiles")],
+    },
+    "infinitemana": {
+        "cat": "cheats",
+        "usage": ("infinitemana [on|off]", "infinitemana [on|off]"),
+        "short": ("Бесконечная мана на весь бой", "Toggle infinite mana for the battle"),
+        "desc": (
+            "Всегда держит ману на максимуме и делает стоимость способностей равной 0.",
+            "Keeps mana permanently at max and makes all ability mana costs 0.",
+        ),
+        "args": [("[on|off]", "Явно включить или выключить (без аргумента — переключить)", "Explicitly enable/disable (omit to toggle)")],
+        "examples": [("infinitemana on", "Включить бесконечную ману", "Enable infinite mana"), ("бесконечная_мана", "Переключить режим", "Toggle infinite mana")],
+    },
     "screenshot": {
         "cat": "general",
         "usage": ("screenshot [имя_файла]", "screenshot [filename]"),
@@ -657,19 +712,6 @@ COMMANDS_DOC: dict[str, dict] = {
         ),
         "args": [("[имя_файла]", "Необязательное безопасное имя файла (латиница, кириллица, цифры, - и _)", "Optional safe filename (letters, digits, - and _)")],
         "examples": [("screenshot", "Сохранить скрин с автоматическим именем по времени", "Save screenshot with timestamp name"), ("скриншот my_win", "Сохранить как my_win.png", "Save as my_win.png")],
-    },
-    "unlockall": {
-        "cat": "cheats",
-        "usage": ("unlockall", "unlockall"),
-        "short": ("Разблокировать все достижения сразу", "Unlock all achievements at once"),
-        "desc": (
-            "Мгновенно открывает все достижения игры в текущем профиле, выставляет им полный прогресс "
-            "и сохраняет профиль на диск без спама из 49 отдельных уведомлений.",
-            "Immediately unlocks every achievement in the current profile with full progress "
-            "and saves the profile to disk without spamming 49 separate toast popups.",
-        ),
-        "args": [],
-        "examples": [("unlockall", "Открыть все достижения", "Unlock all achievements"), ("все_ачивки", "То же на русском", "Same using Russian alias")],
     },
     "wipedata": {
         "cat": "general",

@@ -13,15 +13,24 @@ class AchievementService:
         self.profile = profile
         self.on_unlock = on_unlock
         self.museum_sounds_seen: set[str] = set()
+        self.battle_locked: bool = False
         # подтягиваем уже открытые статистические ачивки без повторных уведомлений
         self.refresh(silent=True)
+
+    def lock_for_battle(self) -> None:
+        """Заблокировать выдачу достижений до конца текущего боя (использованы читы)."""
+        self.battle_locked = True
+
+    def unlock_battle_lock(self) -> None:
+        """Снять античит-блокировку достижений (новый бой, респавн или выход в меню)."""
+        self.battle_locked = False
 
     def total_wins(self) -> int:
         return int(self.profile.stat("wins_anya") + self.profile.stat("wins_famsul"))
 
     def grant(self, ach_id: str) -> bool:
         """Выдать достижение по событию (если ещё не открыто — с уведомлением)."""
-        if ach_id not in ACHIEVEMENT_MAP:
+        if self.battle_locked or ach_id not in ACHIEVEMENT_MAP:
             return False
         is_new = self.profile.unlock(ach_id)
         if is_new and self.on_unlock:
@@ -30,12 +39,16 @@ class AchievementService:
 
     def set_metric(self, ach_id: str, value: float) -> bool:
         """Установить числовой прогресс ачивки (выдаёт тост, если она открылась)."""
+        if self.battle_locked:
+            return False
         was_unlocked = self.profile.is_unlocked(ach_id)
         self.give_progress(ach_id, value)
         return (not was_unlocked) and self.profile.is_unlocked(ach_id)
 
     def give_progress(self, ach_id: str, value: float) -> None:
         """Устанавливает прогресс прогресс-ачивки и выдаёт тост при разблокировке."""
+        if self.battle_locked:
+            return
         info = ACHIEVEMENT_MAP.get(ach_id)
         if not info or self.profile.is_unlocked(ach_id):
             return
@@ -46,6 +59,8 @@ class AchievementService:
             self.on_unlock(info)
 
     def refresh(self, silent: bool = False) -> int:
+        if self.battle_locked:
+            return 0
         count = 0
         st = self.profile.data["stats"]
         for aid, (key, _) in STAT_ACHIEVEMENTS.items():

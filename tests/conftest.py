@@ -34,10 +34,10 @@ _CACHED_ASSET_LIBRARY: _AssetLibrary | None = None
 _ORIGINAL_LOAD_ALL = _AssetLibrary.load_all
 
 
-def _load_all_cached(self):  # noqa: ANN001 — подменяем метод класса только в тестах
+def _load_all_cached(self, progress_cb=None):  # noqa: ANN001 — подменяем метод класса только в тестах
     global _CACHED_ASSET_LIBRARY
     if _CACHED_ASSET_LIBRARY is None:
-        _ORIGINAL_LOAD_ALL(self)
+        _ORIGINAL_LOAD_ALL(self, progress_cb=progress_cb)
         _CACHED_ASSET_LIBRARY = self
     return _CACHED_ASSET_LIBRARY
 

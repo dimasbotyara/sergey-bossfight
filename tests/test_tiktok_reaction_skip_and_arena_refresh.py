@@ -97,7 +97,7 @@ def test_moral_decay_secret_achievement(app):
     app.profile.add_stat("battle_seconds", 1, save=False)
     app.achievements.refresh()
     assert app.profile.is_unlocked("moral_decay_600")
-    assert len(ACHIEVEMENT_DEFS) == 49
+    assert len(ACHIEVEMENT_DEFS) == 51
 
 
 def test_subtitles_drawn_above_emotes(app, monkeypatch):

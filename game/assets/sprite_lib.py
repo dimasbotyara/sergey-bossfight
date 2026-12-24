@@ -477,8 +477,6 @@ class AssetLibrary:
         self.cursors_raw: dict[int, pygame.Surface] = {}
         self.cursors_big: dict[tuple[int, int], pygame.Surface] = {}
 
-        self.farm_tiles: dict[int, pygame.Surface] = {}
-        self.farm_flowers: list[pygame.Surface] = []
         self.grass_base: pygame.Surface | None = None
         self.grass_chunks: list[pygame.Surface] = []
         self.stone_tile: pygame.Surface | None = None
@@ -493,6 +491,11 @@ class AssetLibrary:
         self.cork_giant_surf: pygame.Surface | None = None  # гигантская пробка «Салюта» 130×90 (×5)
         self.potion_surf: pygame.Surface | None = None
         self.health_potion_surf: pygame.Surface | None = None
+        self.poison_potion_surf: pygame.Surface | None = None
+        self.rainbow_potion_surf: pygame.Surface | None = None
+        self.speed_potion_surf: pygame.Surface | None = None
+        self.vlad_potion_surf: pygame.Surface | None = None
+        self.teleport_potion_surf: pygame.Surface | None = None
 
         self.ships: dict[int, pygame.Surface] = {}
         self.ships_rot_cache: dict[tuple[int, int, float], pygame.Surface] = {}
@@ -508,20 +511,31 @@ class AssetLibrary:
         self.input_tiles: dict[int, pygame.Surface] = {}
         self.telegram_shots: list[tuple[str, pygame.Surface]] = []
 
-    def load_all(self) -> "AssetLibrary":
-        self._load_bob()
-        self._load_femboy()
-        self._load_sergey_and_friends()
+    def load_all(self, progress_cb=None) -> "AssetLibrary":
+        steps = [
+            (0.08, "Загрузка героя…", self._load_bob),
+            (0.18, "Загрузка фембой-формы…", self._load_femboy),
+            (0.45, "Загрузка Сергея и друзей…", self._load_sergey_and_friends),
+        ]
+        for pct, label, fn in steps:
+            if progress_cb:
+                progress_cb(pct, label)
+            fn()
         self._sergey_cut = dict(self.sergey)
         self._sergey_big_cut = dict(self.sergey_big)
         self._sergey_cut_eyes = dict(self.eye_rel_in_img)
         self._sergey_background = None
-        self._load_emotes()
-        self._load_cursors()
-        self._load_farm()
-        self._load_shmup()
-        self._load_inputs()
-        self._load_telegram_shots()
+        for pct, label, fn in (
+            (0.56, "Загрузка эмоций…", self._load_emotes),
+            (0.64, "Загрузка курсоров…", self._load_cursors),
+            (0.70, "Загрузка декора и зелий…", self._load_farm),
+            (0.75, "Загрузка самолётов…", self._load_shmup),
+            (0.82, "Загрузка иконок клавиш…", self._load_inputs),
+            (0.88, "Загрузка скриншотов…", self._load_telegram_shots),
+        ):
+            if progress_cb:
+                progress_cb(pct, label)
+            fn()
         return self
 
     # ------------------------------------------------------------------
@@ -628,6 +642,8 @@ class AssetLibrary:
         target_h = 144
         target_w = max(24, int(round(crop_box.w * target_h / crop_box.h)))
 
+        import numpy as np
+
         for target_dict, fname in ((self.fem_idle, "64X128_Idle_Free.png"), (self.fem_run, "64X128_Runing_Free.png")):
             sheet = _safe_load(fdir / fname, alpha=True)
             for dname, r in row_for_dir.items():
@@ -638,12 +654,13 @@ class AssetLibrary:
                         continue
                     cell = pygame.Surface((64, 128), pygame.SRCALPHA)
                     cell.blit(sheet, (0, 0), rect)
-                    # Чистим полупрозрачную тень на земле (тело и обувь непрозрачные, alpha >= 220):
-                    for yy in range(88, 128):
-                        for xx in range(64):
-                            col = cell.get_at((xx, yy))
-                            if col.a < 220:
-                                cell.set_at((xx, yy), (0, 0, 0, 0))
+                    # Чистим полупрозрачную тень на земле векторизованно через NumPy (в ~10 раз быстрее циклов get_at/set_at):
+                    pa = pygame.surfarray.pixels_alpha(cell)
+                    prgb = pygame.surfarray.pixels3d(cell)
+                    mask = pa[:, 88:128] < 220
+                    pa[:, 88:128][mask] = 0
+                    prgb[:, 88:128][mask] = 0
+                    del pa, prgb
                     crop = cell.subsurface(crop_box).copy()
                     scaled = ensure_srcalpha(pygame.transform.scale(crop, (target_w, target_h)))
                     frames.append(scaled)
@@ -733,12 +750,18 @@ class AssetLibrary:
         sil_a = im.subsurface(bb).copy()
         # Убираем узкую вертикальную полоску синего стула справа за спиной Ани (b > r + 22 в правом верхнем секторе) —
         # волосы Ани тёпло-коричневые (r > b), поэтому их фильтр не задевает вообще! Исходный PNG не трогаем.
+        import numpy as np
+
         aw, ah = sil_a.get_size()
-        for yy in range(0, int(ah * 0.46)):
-            for xx in range(int(aw * 0.56), aw):
-                rr_c, gg_c, bb_c, aa_c = sil_a.get_at((xx, yy))
-                if aa_c > 0 and bb_c > rr_c + 22:
-                    sil_a.set_at((xx, yy), (0, 0, 0, 0))
+        x0, y1 = int(aw * 0.56), int(ah * 0.46)
+        pa = pygame.surfarray.pixels_alpha(sil_a)
+        prgb = pygame.surfarray.pixels3d(sil_a)
+        sub_rgb = prgb[x0:aw, 0:y1].astype(np.int16)
+        sub_a = pa[x0:aw, 0:y1]
+        chair_mask = (sub_a > 0) & (sub_rgb[:, :, 2] > sub_rgb[:, :, 0] + 22)
+        sub_a[chair_mask] = 0
+        prgb[x0:aw, 0:y1][chair_mask] = 0
+        del pa, prgb
         bb_a2 = sil_a.get_bounding_rect(min_alpha=15)
         if bb_a2.w > 8 and bb_a2.h > 8:
             sil_a = sil_a.subsurface(bb_a2).copy()
@@ -1052,26 +1075,9 @@ class AssetLibrary:
         return self.cursors_big[key]
 
     # ------------------------------------------------------------------
-    # kenney_tiny-farm — трава без швов и чистый декор
+    # Трава без швов и процедурный декор поля боя
     # ------------------------------------------------------------------
     def _load_farm(self) -> None:
-        tdir = asset("kenney_tiny-farm", "Tiles")
-        wanted = {
-            0, 1, 2, 3, 4, 5, 15, 16, 17, 18, 24, 25, 26, 27, 28, 29, 39, 40, 41, 42,
-            49, 50, 51, 52, 65, 66, 67, 71, 72, 73, 74, 75, 76, 90, 91, 92, 120, 121, 122,
-            124, 125, 126, 127, 128, 129, 130, 131,
-        }
-        for idx in wanted:
-            p = tdir / f"tile_{idx:04d}.png"
-            self.farm_tiles[idx] = scale_nearest(_safe_load(p), 2.0)  # 32x32 NEAREST с альфой у растений!
-
-        # Мелкий клевер из пака — у тайлов 4, 5, 28, 29 нет тёмного фона (проверено: альфа 0 в углах, чистый листочек!)
-        self.farm_flowers = []
-        for idx in (4, 5, 28, 29):
-            p = tdir / f"tile_{idx:04d}.png"
-            fl = scale_nearest(_safe_load(p), (22, 22))
-            self.farm_flowers.append(fl)
-
         gp = asset("processed", "terrain", "grass_patch.png")
         self.grass_base = pygame.image.load(str(gp)).convert_alpha() if gp.exists() else pygame.Surface((64, 64)).convert_alpha()
 
@@ -1119,22 +1125,77 @@ class AssetLibrary:
         pygame.draw.rect(pot, (118, 79, 48), (10, 3, 6, 2))
         pygame.draw.rect(pot, (230, 240, 255), (5, 12, 16, 17), width=2, border_radius=6)
         self.potion_surf = pot
-        health = pot.copy()
-        colors = {(74, 188, 255): (239, 76, 102), (25, 112, 204): (172, 36, 67),
-                  (136, 229, 255): (255, 166, 180)}
-        for x in range(health.get_width()):
-            for y in range(health.get_height()):
-                pixel = health.get_at((x, y))
-                rgb = colors.get((pixel.r, pixel.g, pixel.b))
-                if rgb is not None and pixel.a:
-                    health.set_at((x, y), (*rgb, pixel.a))
+        import numpy as np
+
+        def _recolor_potion(base_col: tuple[int, int, int], dark_col: tuple[int, int, int], hi_col: tuple[int, int, int]) -> pygame.Surface:
+            s = pot.copy()
+            prgb = pygame.surfarray.pixels3d(s)
+            pa = pygame.surfarray.pixels_alpha(s)
+            for src_rgb, dst_rgb in (
+                ((74, 188, 255), base_col),
+                ((25, 112, 204), dark_col),
+                ((136, 229, 255), hi_col),
+            ):
+                m = (pa > 0) & (prgb[:, :, 0] == src_rgb[0]) & (prgb[:, :, 1] == src_rgb[1]) & (prgb[:, :, 2] == src_rgb[2])
+                prgb[m] = dst_rgb
+            del prgb, pa
+            return s
+
+        health = _recolor_potion((239, 76, 102), (172, 36, 67), (255, 166, 180))
         # Белый крест явно отличает лечебное зелье от маны.
         pygame.draw.rect(health, (255, 242, 239, 255), (11, 20, 4, 7))
         pygame.draw.rect(health, (255, 242, 239, 255), (9, 22, 8, 3))
         self.health_potion_surf = health
 
-    def decor(self, tile_id: int) -> pygame.Surface:
-        return self.farm_tiles.get(tile_id) or self.grass_base
+        # Зелёное зелье отравления (пузырьки + ядовитая капля):
+        poison = _recolor_potion((74, 212, 82), (28, 128, 42), (168, 255, 148))
+        pygame.draw.circle(poison, (220, 255, 160, 255), (14, 20), 2)
+        pygame.draw.circle(poison, (220, 255, 160, 255), (10, 25), 1)
+        pygame.draw.circle(poison, (220, 255, 160, 255), (17, 24), 1)
+        pygame.draw.rect(poison, (20, 74, 24, 255), (12, 16, 2, 2))
+        self.poison_potion_surf = poison
+
+        # Радужное зелье (вертикальные полосы всех цветов + золотая звезда):
+        rainbow = pot.copy()
+        rb_cols = np.array([
+            (255, 78, 92), (255, 164, 58), (255, 232, 74),
+            (84, 228, 116), (72, 198, 255), (186, 102, 255),
+        ], dtype=np.float32)
+        prgb = pygame.surfarray.pixels3d(rainbow)
+        pa = pygame.surfarray.pixels_alpha(rainbow)
+        xs = np.clip((np.arange(rainbow.get_width()) - 4) // 3, 0, len(rb_cols) - 1)
+        stripes = rb_cols[xs][:, None, :]
+        m_base = (pa > 0) & (prgb[:, :, 0] == 74) & (prgb[:, :, 1] == 188) & (prgb[:, :, 2] == 255)
+        m_dark = (pa > 0) & (prgb[:, :, 0] == 25) & (prgb[:, :, 1] == 112) & (prgb[:, :, 2] == 204)
+        m_hi = (pa > 0) & (prgb[:, :, 0] == 136) & (prgb[:, :, 1] == 229) & (prgb[:, :, 2] == 255)
+        stripes_full = np.broadcast_to(stripes, prgb.shape)
+        prgb[m_base] = stripes_full[m_base].astype(np.uint8)
+        prgb[m_dark] = np.clip(stripes_full[m_dark] * 0.72, 0, 255).astype(np.uint8)
+        prgb[m_hi] = np.clip(stripes_full[m_hi] + (255.0 - stripes_full[m_hi]) * 0.45, 0, 255).astype(np.uint8)
+        del prgb, pa
+        pygame.draw.line(rainbow, (255, 255, 240, 255), (13, 17), (13, 25), 2)
+        pygame.draw.line(rainbow, (255, 255, 240, 255), (9, 21), (17, 21), 2)
+        self.rainbow_potion_surf = rainbow
+
+        # Синее зелье скорости (насыщенный кобальт + белая молния/стрелка >>):
+        speed = _recolor_potion((36, 108, 255), (16, 54, 168), (140, 198, 255))
+        pygame.draw.lines(speed, (255, 255, 255, 255), False, [(9, 19), (12, 22), (9, 25)], 2)
+        pygame.draw.lines(speed, (255, 255, 255, 255), False, [(14, 19), (17, 22), (14, 25)], 2)
+        self.speed_potion_surf = speed
+
+        # Зелье Влада (бирюзово-золотая колба + яркая буква «V»):
+        vlad = _recolor_potion((48, 226, 208), (18, 128, 134), (178, 255, 246))
+        pygame.draw.rect(vlad, (255, 214, 72, 255), (5, 12, 16, 17), width=2, border_radius=6)
+        pygame.draw.lines(vlad, (255, 244, 140, 255), False, [(9, 18), (13, 26), (17, 18)], 2)
+        self.vlad_potion_surf = vlad
+
+        # Фиолетовое зелье телепортации (звёздный портал в центре):
+        teleport = _recolor_potion((174, 78, 255), (96, 30, 172), (226, 174, 255))
+        pygame.draw.circle(teleport, (250, 232, 255, 255), (13, 21), 5, width=1)
+        pygame.draw.line(teleport, (255, 255, 255, 255), (13, 16), (13, 26), 1)
+        pygame.draw.line(teleport, (255, 255, 255, 255), (8, 21), (18, 21), 1)
+        pygame.draw.circle(teleport, (255, 255, 255, 255), (13, 21), 1)
+        self.teleport_potion_surf = teleport
 
     # ------------------------------------------------------------------
     # kenney_pixel-shmup — самолёты, ракеты, пули, аптечки

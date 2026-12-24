@@ -22,29 +22,84 @@ def _make_app(data_dir: Path) -> App:
     return app
 
 
-def test_unlockall_and_russian_alias(tmp_path: Path):
+def test_unlockall_removed(tmp_path: Path):
     data_dir = tmp_path / "sergey-bossfight"
     app = _make_app(data_dir)
     try:
-        assert "unlockall" in COMMANDS_DOC
-        total = len(ACHIEVEMENT_DEFS)
-        assert total >= 40
+        assert "unlockall" not in COMMANDS_DOC
         assert not any(app.profile.is_unlocked(d["id"]) for d in ACHIEVEMENT_DEFS)
-
-        # Русский алиас открывает все ачивки сразу и сохраняет на диск
-        app.console.execute("все_ачивки")
-        for d in ACHIEVEMENT_DEFS:
-            assert app.profile.is_unlocked(d["id"]), f"не разблокирована ачивка {d['id']}"
-            assert app.profile.progress_of(d["id"]) >= float(d.get("target", 1))
-        assert f"+{total}" in app.console.lines[-1]
-
-        saved = json.loads(app.profile.path.read_text(encoding="utf-8"))
-        assert len(saved["achievements"]) == total
-        assert all(v["unlocked"] for v in saved["achievements"].values())
-
-        # Повторный вызов — +0 новых
         app.console.execute("unlockall")
-        assert "+0" in app.console.lines[-1]
+        assert "ERROR" in app.console.lines[-1]
+        app.console.execute("все_ачивки")
+        assert "ERROR" in app.console.lines[-1]
+        assert not any(app.profile.is_unlocked(d["id"]) for d in ACHIEVEMENT_DEFS)
+    finally:
+        app.quit()
+
+
+def test_cheats_lock_achievements_until_retry_or_new_battle(tmp_path: Path):
+    from game.core.config import MODE_ANYA
+
+    data_dir = tmp_path / "sergey-bossfight"
+    app = _make_app(data_dir)
+    try:
+        b = app.start_battle(MODE_ANYA, skip_intro=True)
+        assert not b.cheats_used
+        assert not app.achievements.battle_locked
+
+        # Ошибочный аргумент чита НЕ должен блокировать ачивки:
+        app.console.execute("speed 999")
+        assert not b.cheats_used
+        assert not app.achievements.battle_locked
+
+        # Настоящий чит блокирует выдачу ачивок до конца боя:
+        app.console.execute("god on")
+        assert b.cheats_used
+        assert app.achievements.battle_locked
+        assert app.achievements.grant("first_win") is False
+        assert not app.profile.is_unlocked("first_win")
+        app.profile.add_stat("crates_broken", 99, save=False)
+        assert app.achievements.refresh(silent=True) == 0
+
+        # resetcheats НЕ снимает блокировку!
+        app.console.execute("resetcheats")
+        assert b.cheats_used
+        assert app.achievements.battle_locked
+
+        # Возрождение после смерти снимает блокировку:
+        b._respawn_fight_state()
+        assert not b.cheats_used
+        assert not app.achievements.battle_locked
+
+        # Повторная блокировка -> старт нового боя тоже снимает:
+        app.console.execute("heal")
+        assert b.cheats_used and app.achievements.battle_locked
+        b2 = app.start_battle(MODE_ANYA, skip_intro=True)
+        assert not b2.cheats_used
+        assert not app.achievements.battle_locked
+
+        # С читами победа НЕ записывается в рекорды профиля и не даёт победных ачивок:
+        b.battle_time = 12.3
+        b.damage_taken = 0.0
+        b._enter_victory(reflected=True)
+        assert app.profile.stat("wins_anya") == 0
+        assert app.profile.data["best_time_anya"] == 0.0
+        assert app.profile.data["best_damage_taken_anya"] == 999999
+        assert app.profile.stat("reflect_kills") == 0
+        assert not app.profile.is_unlocked("no_hit_win")
+        assert app.session.wins_this_session == 0
+
+        # Выход в меню снимает блокировку, а чистая победа записывается нормально:
+        app.return_to_main_menu()
+        assert not app.achievements.battle_locked
+        b3 = app.start_battle(MODE_ANYA, skip_intro=True)
+        b3.battle_time = 45.0
+        b3.damage_taken = 5.0
+        b3._enter_victory()
+        assert app.profile.stat("wins_anya") == 1
+        assert app.profile.data["best_time_anya"] == 45.0
+        assert app.profile.data["best_damage_taken_anya"] == 5.0
+        assert app.session.wins_this_session == 1
     finally:
         app.quit()
 

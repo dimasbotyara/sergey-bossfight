@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+import colorsys
 import math
 import random
 from collections import OrderedDict
@@ -96,6 +97,7 @@ from game.data.dialogue_lines import (
 from game.audio.music_timing import (
     BEAT_SECONDS,
     DEMONS_DURATION,
+    FIREFLIES_DURATION,
     DROP_WINDOWS,
     SONG_SCRIPT_CUES,
     beat_pulse,
@@ -129,6 +131,7 @@ from game.game.death_timing import (
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
+from game.ui.modal_anim import draw_animated_panel, ease_out_cubic
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, load_video_manifest
 from game.game.dialogue_system import DialogueController
@@ -244,9 +247,11 @@ CORK_AIM_MIN_DIST = 220.0
 # Влад: пока он орёт в войс, из его стикера в Сергея летят красные звуковые волны, а урон
 # снимается равномерно всё время оглушения, а не одним ударом.
 VLAD_STUN = 5.0
+VLAD_CHARGE_MULT = 0.5  # бонусный заряд от зелья Влада действует в 2 раза слабее (×0.5 к стану и урону)
 # «Дозер»: редчайшая атака (ролл в _cast_next_attack, максимум DOZER_MAX_PER_BATTLE за бой).
 DOZER_CHANCE = 0.05               # шанс подменить очередную атаку Дозером
-DOZER_MAX_PER_BATTLE = 2          # жёсткий потолок на жизнь
+DOZER_MAX_PER_BATTLE = 2          # верхняя граница случайного лимита (1 или 2) на круг песни
+DOZER_MIN_INTERVAL = 30.0         # минимальный интервал между Дозерами (не сбрасывается при повторе песни!)
 DOZER_EYES_AT = 1.5               # через сколько секунд после появления Дозер открывает глаза
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
@@ -269,6 +274,20 @@ VIRUS_SINGLES = 36              # одиночных монет на карте
 VIRUS_PILES = 12                # гор монет на карте
 VIRUS_COIN_RADIUS = 44.0        # радиус подбора одиночной монеты (в фембой-форме +18)
 VIRUS_BOSS_DAMAGE = 100.0
+
+# Редкие зелья из ящиков (падают с шансом RARE_POTION_DROP_CHANCE, равновероятно):
+RARE_POTIONS = ("poison", "rainbow", "speed", "vlad", "teleport")
+RARE_POTION_DROP_CHANCE = 0.20
+POISON_TOTAL_DMG = 30.0
+POISON_TICK_SEC = 0.5
+POISON_TICK_DMG = 5.0
+RAINBOW_TICK_SEC = 0.5
+RAINBOW_TICKS = 6
+RAINBOW_HP_MIN = 30
+RAINBOW_HP_MAX = 50
+SPEED_POTION_MULT = 1.45
+SPEED_POTION_DURATION = 8.0
+TELEPORT_NO_CD_DURATION = 10.0
 VIRUS_BOSS_STUN = 3.0
 VIRUS_THANKS_DURATION = 2.0     # окно «СПАСИБО» после успеха
 VIRUS_FAIL_DURATION = 1.2       # окно «ВРЕМЯ ВЫШЛО!» после провала, потом смерть
@@ -340,6 +359,14 @@ class BattleScene:
         self.cheat_god = False
         self.cheat_noclip = False
         self.cheat_speed = 1.0
+        self.cheat_player_dmg_mult = 1.0
+        self.cheat_damage_taken_mult = 1.0
+        self.cheat_boss_dmg_mult = 1.0
+        self.cheat_proj_speed_mult = 1.0
+        self.cheat_infinite_mana = False
+        self.cheats_used = False
+        if getattr(app, "achievements", None) is not None:
+            app.achievements.unlock_battle_lock()
         self.player_hp = float(PLAYER_MAX_HP)       # 140
         self.max_player_hp = float(PLAYER_MAX_HP)
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
@@ -395,8 +422,14 @@ class BattleScene:
         self.boss_stun = 0.0
         self._stun_source = ""   # чем оглушён Сергей: «алкоголь» / «Влад» / «парирование» (подпись в HUD)
         self._death_cause = ""   # источник смертельного удара (для VHS-экрана смерти: «dozer»)
-        self._dozer_count = 0    # сколько раз Дозер уже приходил в этом бою (максимум 2)
-        self._virus_count = 0    # сколько раз вирус-вымогатель уже приходил в этом бою (максимум 1)
+        self._dozer_count = 0    # сколько раз Дозер уже приходил за текущий круг песни
+        self._dozer_limit = int(self.rng.choice((1, 2)))  # случайный лимит Дозера на круг песни (1 или 2)
+        self._dozer_cooldown_left = 0.0  # скрытый интервал 30 с между Дозерами (переживает повтор песни!)
+        self._post_tiktok_grace = 0.0    # короткая защита ввода после закрытия ТикТока
+        self._wait_attack_release = False
+        self._virus_count = 0    # сколько раз вирус-вымогатель уже приходил за текущий круг песни (максимум 1)
+        self._song_loop_idx = 0
+        self._song_loop_prev_raw: float | None = None
         self._virus: dict | None = None   # {"t_left", "collected", "phase", "phase_t"} или None
         self._virus_coins: list[dict] = []  # монеты: {"x", "y", "t", "pile", "value", "r"}
         self.boss_attack_cd = 2.6
@@ -450,9 +483,24 @@ class BattleScene:
         self._air_raid_running = False
         self._vlad_banner_t = 0.0
         self._vlad_cd = 0.0
+        self._vlad_extra_charges = 0
         self._vlad_active_t = 0.0
+        self._vlad_right_active_t = 0.0
+        self._vlad_right_blast_t = 0.0
+        self._vlad_right_blast_dur = VLAD_STUN
+        self._last_vlad_right_rect: pygame.Rect | None = None
+        # Эффекты редких зелий из ящиков:
+        self._poison_dmg_left = 0.0
+        self._poison_tick_t = 0.0
+        self._rainbow_hp_left = 0.0
+        self._rainbow_mana_left = 0.0
+        self._rainbow_ticks_left = 0
+        self._rainbow_tick_t = 0.0
+        self._speed_potion_timer = 0.0
+        self._blink_no_cd_timer = 0.0
         self._vlad_blast_t = 0.0      # пока > 0, Влад орёт: волны летят в Сергея
         self._vlad_dmg_left = 0.0
+        self._vlad_dps = VLAD_DAMAGE / VLAD_STUN
         self._vlad_dmg_shown = 0.0    # накоплено для всплывающей цифры урона
         self.vlad_called = False
         # Приглашение больше не запускает автоматический приход.
@@ -486,6 +534,8 @@ class BattleScene:
         # Состояния сцены: 'fight' | 'dead' | 'retry' | 'victory'
         self.state = "fight"
         self.paused = False
+        self._pause_anim_t = 0.0
+        self._pause_anim_dur = 0.24
         self.death_t = 0.0
         self.death_variant = 0
         self.disapp_key = "disapp_mimimi"
@@ -686,9 +736,12 @@ class BattleScene:
         # Пауза по Esc:
         if inp.esc_pressed():
             self.paused = not self.paused
+            if self.paused:
+                self._pause_anim_t = 0.0
             self.app.sounds.play_synth("ui_back" if self.paused else "ui_click", volume=0.8)
 
         if self.paused:
+            self._pause_anim_t = min(self._pause_anim_dur + 1.0, float(getattr(self, "_pause_anim_t", 0.0)) + dt)
             self._update_pause_buttons()
             self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y))
             self._apply_world_music_freeze(True)
@@ -704,6 +757,13 @@ class BattleScene:
         # Стат `battle_seconds` (для ачивки 600 сек) — раз в секунду:
         if int(self.battle_time) != int(self.battle_time - dt):
             self.app.profile.add_stat("battle_seconds", 1, save=False)
+        # Скрытый интервал Дозера (30 с) тикает независимо от круга песни:
+        self._dozer_cooldown_left = max(0.0, float(getattr(self, "_dozer_cooldown_left", 0.0)) - dt)
+        self._post_tiktok_grace = max(0.0, float(getattr(self, "_post_tiktok_grace", 0.0)) - dt)
+        if getattr(self, "_wait_attack_release", False) and not inp.action_down(self._bindings(), "attack"):
+            self._wait_attack_release = False
+        # Сброс лимитов редких атак (Дозер, вирус-вымогатель) при переходе песни на новый круг:
+        self._check_song_loop_reset()
         # Время под музыкой Фам Суль до финального дропа 218.59с (после 3:38!):
         self._update_music_drops(dt)
         # Скриптовые атаки ровно по таймингу песни (только DEMON'S SHOT):
@@ -828,6 +888,8 @@ class BattleScene:
         return sobriety(self.mode, self.player_drunk)
 
     def _ability_cost(self, base: float) -> float:
+        if getattr(self, "cheat_infinite_mana", False):
+            return 0.0
         return base + mana_surcharge(self.sobriety)
 
     def _spend_ability(self, base: float) -> bool:
@@ -881,12 +943,17 @@ class BattleScene:
         # Отключачка: трезвость 0 — не мгновенная смерть, а последние BLACKOUT_GRACE секунд
         # боя (скорость ×BLACKOUT_SLOW_MULT, тикает в `_tick_blackout`). Бар в этот момент закрыт:
         # пока рулетка открыта, бой стоит, и отключачка стартует сразу после её закрытия.
-        if self.mode == MODE_FAMSUL and self.state == "fight" and not self.cheat_god:
-            if self._tick_blackout(dt):
+        if self.mode == MODE_FAMSUL and self.state == "fight":
+            if self.cheat_god:
+                self._blackout_t = None   # режим бога мгновенно снимает активную отключачку
+            elif self._tick_blackout(dt):
                 return   # отключачка сработала: бой окончен (смерть или победа в последний момент)
-        fem_dt = min(max(0.0, self.femboy_timer), max(0.0, dt))
-        mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
-        self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
+        if getattr(self, "cheat_infinite_mana", False):
+            self.player_mana = self.max_player_mana
+        else:
+            fem_dt = min(max(0.0, self.femboy_timer), max(0.0, dt))
+            mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
+            self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
 
         self.shot_cd = max(0.0, self.shot_cd - dt)
         self.slash_cd = max(0.0, self.slash_cd - dt)
@@ -894,7 +961,9 @@ class BattleScene:
         self.parry_timer = max(0.0, self.parry_timer - dt)
         self.parry_flash = max(0.0, self.parry_flash - dt)
         self.dash_cd = max(0.0, self.dash_cd - dt)
-        self.blink_cd = max(0.0, self.blink_cd - dt)
+        self.blink_cd = 0.0 if self._blink_no_cd_timer > 0 else max(0.0, self.blink_cd - dt)
+        self._speed_potion_timer = max(0.0, self._speed_potion_timer - dt)
+        self._blink_no_cd_timer = max(0.0, self._blink_no_cd_timer - dt)
         self.ult_cd = max(0.0, self.ult_cd - dt)
         self.invuln_timer = max(0.0, self.invuln_timer - dt)
         self.hurt_flash = max(0.0, self.hurt_flash - dt)
@@ -923,8 +992,11 @@ class BattleScene:
         if self.femboy_timer > 0 and self.rng.random() < dt * 3.0:
             self._spawn_player_emotes(["eyes-hearts", "inloved"], count=1)
 
+        input_guarded = (float(getattr(self, "_post_tiktok_grace", 0.0)) > 0.0
+                         or bool(getattr(self, "_wait_attack_release", False)))
         # Рывок (Space / Shift):
-        if inp.action_pressed(bindings, "dash") and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0):
+        if (not input_guarded and inp.action_pressed(bindings, "dash")
+                and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0)):
             self.dash_timer = 0.15
             self.dash_cd = 1.05
             self.invuln_timer = max(self.invuln_timer, 0.26)
@@ -933,6 +1005,8 @@ class BattleScene:
             self.app.sounds.play_synth("dash", volume=0.85)
 
         speed = PLAYER_SPEED * self.cheat_speed * (1.24 if self.femboy_timer > 0 else 1.0)
+        if self._speed_potion_timer > 0:
+            speed *= SPEED_POTION_MULT
         if self._blackout_t is not None:
             speed *= BLACKOUT_SLOW_MULT   # отключачка: последние секунды ползём на 70% медленнее
         # При 75% появляется инерция; при 70% реакция ещё медленнее.
@@ -972,7 +1046,11 @@ class BattleScene:
             else:
                 self.player_dir = "down" if face_vec.y > 0 else "up"
 
-        # Действия боя:
+        # Действия боя (заблокированы на долю секунды сразу после закрытия ТикТока,
+        # чтобы клик по «Пропустить» случайно не выпустил атаку в открытые глаза Дозера!):
+        if input_guarded:
+            return
+
         # Ульта — ДО атаки: если F и ЛКМ нажаты в один кадр, выстрел должен быть
         # уже фембой-веером, а не обычным шариком маны (иначе первый клик после формы
         # «не работает» — игрок получает обычный снаряд вместо сердечек).
@@ -1020,7 +1098,7 @@ class BattleScene:
             self._blink_half = True
         else:
             self._blink_half = False
-        self.blink_cd = 3.6
+        self.blink_cd = 0.0 if self._blink_no_cd_timer > 0 else 3.6
         self._dozer_note_action()
         step = pygame.Vector2(target_pos or self.mouse_world_pos()) - self.player_pos
         rng_range = BLINK_RANGE * 0.5 if getattr(self, "_blink_half", False) else BLINK_RANGE
@@ -1252,7 +1330,7 @@ class BattleScene:
         if self.invuln_timer > 0 and not pierce_dodge:
             return False
 
-        dmg = float(amount) * self._preset()["damage"]
+        dmg = float(amount) * self._preset()["damage"] * float(getattr(self, "cheat_damage_taken_mult", 1.0))
 
         # Пузырь-щит поглощает урон первым:
         if self.shield_timer > 0 and self.shield_hp > 0:
@@ -1319,7 +1397,10 @@ class BattleScene:
             if pr.kind == "crate":
                 self.app.profile.add_stat("crates_broken", 1, save=False)
                 self.app.achievements.refresh(silent=True)
-                kind = "potion" if self.rng.random() < 0.72 else "heart"
+                if self.rng.random() < RARE_POTION_DROP_CHANCE:
+                    kind = self.rng.choice(RARE_POTIONS)
+                else:
+                    kind = "potion" if self.rng.random() < 0.72 else "heart"
                 self.pickups.append({"kind": kind, "x": pr.x, "y": pr.y, "t": 0.0})
             elif pr.kind == "barrel":
                 # Бочка взрывается: сильно бьёт Сергея (если близко), а игрока — ТОЛЬКО если он рядом!
@@ -1332,25 +1413,142 @@ class BattleScene:
                 if self.player_pos.distance_to(pygame.Vector2(pr.x, pr.y)) <= 130.0:
                     self._hurt_player(10.0, source="barrel")
 
+    def _apply_pickup(self, pk: dict) -> None:
+        kind = pk["kind"]
+        px, py = self.player_pos.x, self.player_pos.y - 40
+        if kind == "potion":
+            self.player_mana = min(self.max_player_mana, self.player_mana + 26.0)
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            self.app.sounds.play_synth("potion", volume=0.95)
+            self.fx.damage_text(px, py, "+мана", (100, 225, 255), crit=False)
+            self.emote_sys.emit(["wink"], pk["x"], pk["y"], count=3, world_space=True)
+        elif kind == "heart":
+            self.player_hp = min(self.max_player_hp, self.player_hp + 20.0)
+            self.app.sounds.play_synth("potion", volume=0.8)
+            self.fx.damage_text(px, py, "+HP", (120, 255, 140), crit=False)
+            self.emote_sys.emit(["wink"], pk["x"], pk["y"], count=3, world_space=True)
+        elif kind == "poison":
+            if self._poison_dmg_left <= 0.0:
+                self._poison_tick_t = POISON_TICK_SEC
+            self._poison_dmg_left += POISON_TOTAL_DMG
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            self.app.achievements.grant("poison_pickup")
+            self.app.sounds.play_synth("hurt", volume=0.65, cooldown=0.1)
+            self.fx.damage_text(px, py, "ОТРАВЛЕНИЕ!", (104, 244, 108), crit=False)
+            self.fx.notice("Выпил зелье отравления! (-5 HP каждые 0.5 с до 30)", (110, 244, 114), duration=2.4)
+            self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(86, 232, 92), count=14, speed=180)
+            self.emote_sys.emit(["hurt", "scared"], pk["x"], pk["y"], count=3, world_space=True)
+        elif kind == "rainbow":
+            total_hp = int(self.rng.randint(RAINBOW_HP_MIN, RAINBOW_HP_MAX))
+            total_mana = max(0, total_hp - 10)
+            self._rainbow_hp_left += float(total_hp)
+            self._rainbow_mana_left += float(total_mana)
+            self._rainbow_ticks_left = RAINBOW_TICKS
+            self._rainbow_tick_t = RAINBOW_TICK_SEC
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            self.app.sounds.play_synth("potion", volume=1.0)
+            self.fx.damage_text(px, py, f"РАДУГА +{total_hp} HP / +{total_mana} маны", (255, 226, 110), crit=False)
+            self.fx.notice(f"Радужное зелье! +{total_hp} HP и +{total_mana} маны постепенно", (255, 224, 128), duration=2.5)
+            self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(255, 196, 110), count=20, speed=210)
+            self.emote_sys.emit(["yay", "eyes-hearts"], pk["x"], pk["y"], count=4, world_space=True)
+        elif kind == "speed":
+            self._speed_potion_timer = SPEED_POTION_DURATION
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            self.app.sounds.play_synth("potion", volume=0.95)
+            self.fx.damage_text(px, py, f"СКОРОСТЬ! ({int(SPEED_POTION_DURATION)} с)", (104, 168, 255), crit=False)
+            self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(70, 148, 255), count=16, speed=220)
+            self.emote_sys.emit(["yay"], pk["x"], pk["y"], count=3, world_space=True)
+        elif kind == "vlad":
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            if float(getattr(self, "_vlad_cd", 0.0)) > 0.0:
+                self._vlad_cd = 0.0
+                self.app.sounds.play_synth("potion", volume=1.0)
+                self.fx.damage_text(px, py, "ВЛАД ПЕРЕЗАРЯЖЕН!", (92, 244, 228), crit=False)
+                self.fx.notice("Зелье Влада: призыв мгновенно готов!", (104, 244, 232), duration=2.2)
+            elif int(getattr(self, "_vlad_extra_charges", 0)) < 1:
+                self._vlad_extra_charges = 1
+                self.app.sounds.play_synth("potion", volume=1.0)
+                self.fx.damage_text(px, py, "ВЛАД: 2-й ЗАРЯД!", (255, 228, 108), crit=False)
+                self.fx.notice("Зелье Влада: получен второй заряд призыва!", (255, 228, 118), duration=2.2)
+            else:
+                self.app.sounds.play_synth("potion", volume=0.65)
+                self.fx.damage_text(px, py, "уже 2 заряда Влада", (190, 220, 230), crit=False)
+            self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(86, 236, 220), count=16, speed=200)
+            self.emote_sys.emit(["wink", "yay"], pk["x"], pk["y"], count=3, world_space=True)
+        elif kind == "teleport":
+            self._blink_no_cd_timer = TELEPORT_NO_CD_DURATION
+            self.blink_cd = 0.0
+            self.app.profile.add_stat("potions_collected", 1, save=False)
+            self.app.sounds.play_synth("teleport", volume=0.95)
+            self.fx.damage_text(px, py, f"БЛИНК БЕЗ КД ({int(TELEPORT_NO_CD_DURATION)} с)!", (212, 134, 255), crit=False)
+            self.fx.notice(f"Зелье телепортации: {int(TELEPORT_NO_CD_DURATION)} с без перезарядки блинка!", (216, 138, 255), duration=2.5)
+            self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(190, 96, 255), count=18, speed=230)
+            self.emote_sys.emit(["amazed", "yay"], pk["x"], pk["y"], count=3, world_space=True)
+
+    def _update_potion_effects(self, dt: float) -> None:
+        if self.state != "fight" or dt <= 0.0:
+            return
+        # Зелье отравления: -5 HP каждые 0.5 с, пока не снесёт весь пул (30 урона).
+        if self._poison_dmg_left > 0.0:
+            self._poison_tick_t -= dt
+            while self._poison_tick_t <= 1e-9 and self._poison_dmg_left > 0.0 and self.state == "fight":
+                self._poison_tick_t += POISON_TICK_SEC
+                dmg = min(POISON_TICK_DMG, self._poison_dmg_left)
+                self._poison_dmg_left = max(0.0, self._poison_dmg_left - dmg)
+                if self.cheat_god:
+                    continue
+                self.player_hp = max(0.0, self.player_hp - dmg)
+                self.damage_taken += dmg
+                self.app.profile.add_stat("damage_taken", dmg, save=False)
+                self.hurt_flash = max(self.hurt_flash, 0.14)
+                self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52, f"-{int(round(dmg))} яд", (102, 242, 108), crit=False)
+                self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 24, color=(82, 224, 90), count=5, speed=110)
+                if self.player_hp <= 0 and self.state == "fight":
+                    self._poison_dmg_left = 0.0
+                    self._death_cause = "poison_potion"
+                    self._enter_death()
+                    return
+
+        # Радужное зелье: каждые 0.5 с восстанавливает часть случайного пула HP (30..50) и маны (HP-10).
+        if self._rainbow_ticks_left > 0:
+            self._rainbow_tick_t -= dt
+            while self._rainbow_tick_t <= 1e-9 and self._rainbow_ticks_left > 0:
+                self._rainbow_tick_t += RAINBOW_TICK_SEC
+                n = self._rainbow_ticks_left
+                if n == 1:
+                    hp_gain = self._rainbow_hp_left
+                    mana_gain = self._rainbow_mana_left
+                else:
+                    hp_gain = float(round(self._rainbow_hp_left / n))
+                    mana_gain = float(round(self._rainbow_mana_left / n))
+                self._rainbow_hp_left = max(0.0, self._rainbow_hp_left - hp_gain)
+                self._rainbow_mana_left = max(0.0, self._rainbow_mana_left - mana_gain)
+                self._rainbow_ticks_left -= 1
+                if hp_gain > 0:
+                    self.player_hp = min(self.max_player_hp, self.player_hp + hp_gain)
+                if mana_gain > 0:
+                    self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
+                rb_col = (
+                    (255, 118, 128), (255, 198, 92), (120, 246, 134),
+                    (98, 212, 255), (206, 134, 255), (255, 148, 220),
+                )[(RAINBOW_TICKS - n) % 6]
+                self.fx.damage_text(
+                    self.player_pos.x, self.player_pos.y - 54,
+                    f"+{int(round(hp_gain))} HP +{int(round(mana_gain))} мана", rb_col, crit=False,
+                )
+                self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 24, color=rb_col, count=6, speed=120)
+
     def _update_pickups(self, dt: float) -> None:
         keep = []
         for pk in self.pickups:
             pk["t"] += dt
             d = math.hypot(pk["x"] - self.player_pos.x, pk["y"] - self.player_pos.y)
             if d < (62.0 if self.femboy_timer > 0 else 44.0):
-                if pk["kind"] == "potion":
-                    self.player_mana = min(self.max_player_mana, self.player_mana + 26.0)
-                    self.app.profile.add_stat("potions_collected", 1, save=False)
-                    self.app.sounds.play_synth("potion", volume=0.95)
-                    self.fx.damage_text(self.player_pos.x, self.player_pos.y - 40, "+мана", (100, 225, 255), crit=False)
-                else:
-                    self.player_hp = min(self.max_player_hp, self.player_hp + 20.0)
-                    self.app.sounds.play_synth("potion", volume=0.8)
-                    self.fx.damage_text(self.player_pos.x, self.player_pos.y - 40, "+HP", (120, 255, 140), crit=False)
-                self.emote_sys.emit(["wink"], pk["x"], pk["y"], count=3, world_space=True)
+                self._apply_pickup(pk)
                 continue
             keep.append(pk)
         self.pickups = keep
+        self._update_potion_effects(dt)
         # Раз в ~11 секунд на арене появляется новая банка маны (если их стало мало):
         if len(self.pickups) < 4 and self.rng.random() < dt * 0.15:
             ang = self.rng.uniform(0, math.tau)
@@ -1669,6 +1867,9 @@ class BattleScene:
     def _dist_to_arena_edge(self, pos: pygame.Vector2) -> float:
         return ARENA_SAFE_RADIUS - pos.length()
 
+    def _proj_speed_mult(self) -> float:
+        return float(self._preset()["projectile_speed"]) * float(getattr(self, "cheat_proj_speed_mult", 1.0))
+
     def _preset(self) -> dict:
         return difficulty_preset(self.app.settings.get("difficulty", "normal"))
 
@@ -1720,10 +1921,12 @@ class BattleScene:
         self.boss_attack_cd = ATTACK_GAP
 
     def _dozer_can_occur(self) -> bool:
-        """Дозер не приходит в первые секунды боя, в обучении и чаще двух раз за жизнь."""
+        """Дозер не приходит в первые секунды боя, в обучении, чаще лимита (1..2 на круг) и чаще раза в 30 с."""
+        limit = int(getattr(self, "_dozer_limit", DOZER_MAX_PER_BATTLE))
         return (self.state == "fight"
                 and type(self).__name__ != "TutorialScene"
-                and getattr(self, "_dozer_count", 0) < DOZER_MAX_PER_BATTLE
+                and getattr(self, "_dozer_count", 0) < limit
+                and float(getattr(self, "_dozer_cooldown_left", 0.0)) <= 0.0
                 and self.battle_time >= 20.0
                 and self.player_hp > 0
                 and self.boss_stun <= 0.0
@@ -1734,6 +1937,7 @@ class BattleScene:
         потом открывает их ещё на секунду. Поле замирает (снаряды/хазарды прошлого боя
         убираются), чтобы движение-приговор было честным."""
         self._dozer_count = getattr(self, "_dozer_count", 0) + 1
+        self._dozer_cooldown_left = DOZER_MIN_INTERVAL
         self.projectiles = [p for p in self.projectiles if p.get("from_player")]
         self.hazards.clear()
         self.boss_stem = "scaryface"
@@ -3327,7 +3531,7 @@ class BattleScene:
     # Снаряды (включая отражённые `reflected=True` и вращающиеся головы Фам Суль)
     # ------------------------------------------------------------------
     def _spawn_enemy_proj(self, kind: str, x: float, y: float, vx: float, vy: float, r: float = 12.0, dmg: float = 12.0, life: float = 4.0, from_famsul: bool = False, orb_color=None) -> dict:
-        spd_mult = self._preset()["projectile_speed"]
+        spd_mult = self._proj_speed_mult()
         p = {
             "kind": kind, "from_player": False, "reflected": False,
             "x": float(x), "y": float(y), "vx": vx * spd_mult, "vy": vy * spd_mult,
@@ -3391,7 +3595,7 @@ class BattleScene:
                     pr["split_done"] = True
                     base_a = math.atan2(pr["vy"], pr["vx"])
                     # `_spawn_enemy_proj` снова умножит на скорость сложности — делим обратно.
-                    spd = (math.hypot(pr["vx"], pr["vy"]) or 250.0) / self._preset()["projectile_speed"]
+                    spd = (math.hypot(pr["vx"], pr["vy"]) or 250.0) / max(0.01, self._proj_speed_mult())
                     for off in (-0.38, 0.0, 0.38):
                         ca = base_a + off
                         child = self._spawn_enemy_proj("orb", pr["x"], pr["y"], math.cos(ca) * spd, math.sin(ca) * spd,
@@ -3783,7 +3987,11 @@ class BattleScene:
         """Урон Сергею. `quiet` — без цифры, звука и эмоций: для урона, размазанного по кадрам."""
         if amount <= 0 or self.state not in ("fight", "retry"):
             return 0.0
-        dmg = max(0.0, float(amount))
+        dmg = max(0.0, float(amount)) * float(getattr(self, "cheat_boss_dmg_mult", 1.0))
+        if source in ("player", "projectile", "intercept"):
+            dmg *= float(getattr(self, "cheat_player_dmg_mult", 1.0))
+        if dmg <= 0.0:
+            return 0.0
         self.boss_hp = max(0.0, self.boss_hp - dmg)
         self.app.profile.add_stat("damage_dealt", dmg, save=False)
         if not quiet:
@@ -3801,8 +4009,56 @@ class BattleScene:
     # ------------------------------------------------------------------
     def _song_pos(self) -> float:
         if self.mode == MODE_FAMSUL:
-            return float(self.app.music.song_time) % 255.28
+            return float(self.app.music.song_time) % DEMONS_DURATION
         return self.battle_time
+
+    def _track_duration(self) -> float:
+        return DEMONS_DURATION if self.mode == MODE_FAMSUL else FIREFLIES_DURATION
+
+    def _reset_rare_attack_limits(self) -> None:
+        """Новый круг песни — редкие атаки (Дозер, вирус-вымогатель) снова могут выпасть.
+        Лимит Дозера заново выбирается случайно (1 или 2), но скрытый интервал 30 с НЕ сбрасывается!"""
+        self._dozer_count = 0
+        self._dozer_limit = int(self.rng.choice((1, 2)))
+        self._virus_count = 0
+        try:
+            from game.core.logger import get_logger
+            get_logger().info(
+                f"Новый круг песни — лимиты редких атак сброшены (лимит Дозера: {self._dozer_limit}).",
+                tag="BATTLE",
+            )
+        except Exception:
+            pass
+
+    def _check_song_loop_reset(self) -> None:
+        """Отслеживает переход песни на следующий круг (и для Фам Суль, и для Ани)."""
+        if self.state != "fight":
+            return
+        dur = self._track_duration()
+        if dur <= 0.0:
+            return
+        md = self.app.music
+        raw_t = max(0.0, float(md.song_time))
+        expected_track = "famsul" if self.mode == MODE_FAMSUL else "anya"
+        if md.current_track != expected_track or (self.mode != MODE_FAMSUL and raw_t <= 0.0):
+            raw_t = max(0.0, float(self.battle_time))
+        loop_idx = int(raw_t // dur)
+        prev_raw = getattr(self, "_song_loop_prev_raw", None)
+        self._song_loop_prev_raw = raw_t
+        if prev_raw is None:
+            self._song_loop_idx = loop_idx
+            return
+        prev_idx = int(getattr(self, "_song_loop_idx", loop_idx))
+        if loop_idx > prev_idx:
+            self._song_loop_idx = loop_idx
+            self._reset_rare_attack_limits()
+        elif raw_t < prev_raw and (prev_raw - raw_t) > dur * 0.5 and raw_t < 5.0:
+            # На случай, если аудиодрайвер сбросил get_pos() в 0 в конце трека:
+            self._song_loop_idx = loop_idx
+            self._reset_rare_attack_limits()
+        elif loop_idx < prev_idx:
+            # Ручной seek назад (например, в практике) — не сбрасываем лимиты, просто подстраиваем индекс:
+            self._song_loop_idx = loop_idx
 
     def _update_song_script(self, dt: float) -> None:
         """Скриптовые атаки по таймингу DEMON'S SHOT (`SONG_SCRIPT_CUES`, только Фам Суль).
@@ -3987,7 +4243,8 @@ class BattleScene:
         if good:
             self.app.profile.add_stat("drinks_won", 1, save=False)
             self.roulette_streak += 1
-            self.app.profile.max_stat("best_roulette_streak", self.roulette_streak, save=False)
+            if not getattr(self, "cheats_used", False):
+                self.app.profile.max_stat("best_roulette_streak", self.roulette_streak, save=False)
             self.player_mana = min(self.max_player_mana, self.player_mana + 25.0)
         else:
             self.app.profile.add_stat("drinks_lost", 1, save=False)
@@ -4038,24 +4295,59 @@ class BattleScene:
         self.app.sounds.stop_video_audio()
         self.tiktok = None
         self.tiktok_shown_this_round = True   # раунд свой лимит уже выбрал — второй не придёт
+        # Глотаем клик по кнопке «Пропустить», чтобы он случайно не выпустил атаку в Дозера:
+        self._post_tiktok_grace = 0.30
+        self._wait_attack_release = True
+        pf_dz = self._attack("dozer")
+        if pf_dz is not None and pf_dz.get("eyes_open"):
+            pf_dz["anchor"] = None
         self.app.profile.add_stat("tiktoks_watched", 1, save=False)
         self.app.achievements.refresh(silent=False)
         # Музыка боя возвращается ТОЛЬКО к игре (мы уже в `state == "fight"` после выхода из ветки tiktok):
         self._music_paused_by_world = True
         self.say("Сергей", "Так, видосы посмотрели — продолжаем получать! Сюда иди!", ["laughing", "wink"], life=3.5)
 
+    def _vlad_total_charges(self) -> int:
+        base = 1 if float(getattr(self, "_vlad_cd", 0.0)) <= 0.0 else 0
+        extra = int(getattr(self, "_vlad_extra_charges", 0))
+        return min(2, base + extra)
+
     def trigger_vlad_voice(self, loud: bool = False, *, deal_damage: bool = True) -> bool:
         """Влад залетает в голосовой канал прямо в бою: его стикер на поляне и звуковая помощь димасу."""
+        if self.state != "fight":
+            return False
         cd = float(getattr(self, "_vlad_cd", 0.0))
-        if cd > 0.0:
+        extra = int(getattr(self, "_vlad_extra_charges", 0))
+        # Бонусный заряд от зелья (×0.5) расходуем ПЕРВЫМ, чтобы не запускать перезарядку основного!
+        if extra > 0:
+            self._vlad_extra_charges = extra - 1
+            used_extra = True
+        elif cd <= 0.0:
+            self._vlad_cd = 28.0
+            used_extra = False
+        else:
             self.fx.notice(f"Влад ещё разговаривает в другом войсе ({int(cd) + 1} с)", (190, 210, 255), duration=1.5)
             return False
-        self._vlad_cd = 28.0
-        self._vlad_active_t = 8.0
-        self._vlad_banner_t = 5.0
-        self._vlad_blast_t = VLAD_STUN
-        self._vlad_dmg_left = VLAD_DAMAGE if deal_damage else 0.0
-        self._vlad_dmg_shown = 0.0
+        mult = VLAD_CHARGE_MULT if used_extra else 1.0
+        stun = VLAD_STUN * mult
+        dmg = (VLAD_DAMAGE * mult) if deal_damage else 0.0
+        dual_spawn = self._vlad_blast_t > 0.0
+        # Если Влад уже орёт слева — вызываем ВТОРОГО Влада справа («Двойной крик»!) и ДОБАВЛЯЕМ урон/стан:
+        if dual_spawn:
+            self._vlad_blast_t += stun
+            self._vlad_dmg_left += dmg
+            # Не обнуляем fade-in левого Влада — он уже виден!
+            self._vlad_active_t = max(float(getattr(self, "_vlad_active_t", 0.0)), 7.2)
+            self._vlad_right_active_t = max(float(getattr(self, "_vlad_right_active_t", 0.0)), 8.0)
+            self._vlad_right_blast_t = max(float(getattr(self, "_vlad_right_blast_t", 0.0)), stun)
+            self._vlad_right_blast_dur = max(0.1, float(self._vlad_right_blast_t))
+        else:
+            self._vlad_active_t = max(float(getattr(self, "_vlad_active_t", 0.0)), 8.0)
+            self._vlad_blast_t = stun
+            self._vlad_dmg_left = dmg
+            self._vlad_dmg_shown = 0.0
+        self._vlad_banner_t = max(float(getattr(self, "_vlad_banner_t", 0.0)), 5.0)
+        self._vlad_dps = (self._vlad_dmg_left / self._vlad_blast_t) if self._vlad_blast_t > 0.0 else 0.0
         self._vlad_arrived = True
         manifest = load_video_manifest()
         v_entry = manifest.get("vlad_z") or {}
@@ -4063,24 +4355,38 @@ class BattleScene:
             self.app.sounds.play_video_audio(v_entry["audio"], loud=False, volume=0.4, max_ms=6000)
         # Влад орёт Сергею в наушник: тот оглушён, а урон идёт по чуть-чуть в `_update_vlad`.
         if deal_damage:
-            self._apply_stun(VLAD_STUN, "Влад")
+            self._apply_stun(self._vlad_blast_t, "Влад ×2" if dual_spawn else "Влад")
             self._interrupt_boss()
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 260, 0.55, (255, 66, 80), 10))
-        self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
-        self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
-        self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=6, world_space=True)
+        if dual_spawn:
+            self.app.achievements.grant("double_scream")
+            self.fx.notice("ДВОЙНОЙ КРИК! Влад слева и справа!", (255, 224, 108), duration=2.6)
+            self.say("Сергей", "ИХ ДВОЕ?! КТО ПУСТИЛ ВТОРОГО ВЛАДА В ВОЙС?!", ["SOshocked", "scared"], life=5.2)
+            self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=10, world_space=True)
+        elif used_extra:
+            self.fx.notice("ВЛАД В ВОЙСЕ! (заряд ×0.5)", (255, 224, 128), duration=2.2)
+            self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
+            self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=6, world_space=True)
+        else:
+            self.fx.notice("ВЛАД В ВОЙСЕ!", (120, 235, 255), duration=2.2)
+            self.say("Сергей", "Влад?! Блин, не включай микрофон, я тут тебя не так вижу!!", ["SOshocked", "scared"], life=5.2)
+            self.emote_sys.emit(["SOshocked", "laughing", "clown"], self.player_pos.x, self.player_pos.y - 95, count=6, world_space=True)
         return True
 
     def _update_vlad(self, dt: float) -> None:
         self._vlad_cd = max(0.0, self._vlad_cd - dt)
         self._vlad_active_t = max(0.0, self._vlad_active_t - dt)
+        self._vlad_right_active_t = max(0.0, float(getattr(self, "_vlad_right_active_t", 0.0)) - dt)
+        if float(getattr(self, "_vlad_right_blast_t", 0.0)) > 0.0:
+            self._vlad_right_blast_t = max(0.0, self._vlad_right_blast_t - dt)
         if self._vlad_blast_t <= 0.0:
             return
         step = min(dt, self._vlad_blast_t)
         self._vlad_blast_t -= step
         if self._vlad_dmg_left <= 0.0:
             return
-        portion = self._vlad_dmg_left if self._vlad_blast_t <= 1e-9 else min(self._vlad_dmg_left, VLAD_DAMAGE / VLAD_STUN * step)
+        dps = float(getattr(self, "_vlad_dps", VLAD_DAMAGE / VLAD_STUN))
+        portion = self._vlad_dmg_left if self._vlad_blast_t <= 1e-9 else min(self._vlad_dmg_left, dps * step)
         self._vlad_dmg_left -= portion
         self._vlad_dmg_shown += portion
         self.damage_boss(portion, source="vlad", quiet=True)
@@ -4116,6 +4422,7 @@ class BattleScene:
         self._disapp_started = False
         self._death_hush = True
         self._vlad_active_t = self._vlad_blast_t = self._vlad_dmg_left = 0.0
+        self._vlad_right_active_t = self._vlad_right_blast_t = 0.0
 
         # Закрываем все мини-игры/видео и глушим посторонние каналы — смерть идёт чисто по фазам:
         # Умер в бою — накопленные карты «Проверка» НЕ сохраняются:
@@ -4250,7 +4557,35 @@ class BattleScene:
         self.boss_stun = 0.0
         self._death_cause = ""
         self._dozer_count = 0
+        self._dozer_limit = int(self.rng.choice((1, 2)))
+        self._dozer_cooldown_left = 0.0
+        self._post_tiktok_grace = 0.0
+        self._wait_attack_release = False
         self._virus_count = 0
+        self._song_loop_idx = 0
+        self._song_loop_prev_raw = None
+        self._poison_dmg_left = 0.0
+        self._poison_tick_t = 0.0
+        self._rainbow_hp_left = 0.0
+        self._rainbow_mana_left = 0.0
+        self._rainbow_ticks_left = 0
+        self._rainbow_tick_t = 0.0
+        self._speed_potion_timer = 0.0
+        self._blink_no_cd_timer = 0.0
+        self._vlad_extra_charges = 0
+        self._vlad_cd = 0.0
+        self._vlad_active_t = 0.0
+        self._vlad_right_active_t = 0.0
+        self._vlad_right_blast_t = 0.0
+        self._vlad_right_blast_dur = VLAD_STUN
+        self._vlad_banner_t = 0.0
+        self._vlad_blast_t = 0.0
+        self._vlad_dmg_left = 0.0
+        self._vlad_dmg_shown = 0.0
+        self._vlad_dps = VLAD_DAMAGE / VLAD_STUN
+        self.cheats_used = False
+        if getattr(self.app, "achievements", None) is not None:
+            self.app.achievements.unlock_battle_lock()
         self._virus = None
         self._virus_coins = []
         self.perf = None
@@ -4370,22 +4705,24 @@ class BattleScene:
         self.hazards.clear()
 
         self.app.music.stop()
-        self.app.profile.record_win(self.mode, self.battle_time, self.damage_taken)
-        self.app.session.wins_this_session += 1
+        cheated = bool(getattr(self, "cheats_used", False))
+        if not cheated:
+            self.app.profile.record_win(self.mode, self.battle_time, self.damage_taken)
+            self.app.session.wins_this_session += 1
 
-        if self.app.settings.get("difficulty", "normal") == "hard":
-            self.app.achievements.grant("hard_win")
-        if self.damage_taken <= 10.0:
-            self.app.achievements.grant("no_hit_win")
-        if self.battle_time < 75.0:
-            self.app.achievements.grant("speed_win")
-        if by_femboy or self.femboy_timer > 0:
-            self.app.achievements.grant("femboy_kill")
-        if reflected:
-            self.app.achievements.grant("reflect_kill")
-            self.app.profile.add_stat("reflect_kills", 1, save=False)
-        if self.mana_spent_total <= 40.0 + 1e-6:
-            self.app.achievements.grant("low_mana_win")
+            if self.app.settings.get("difficulty", "normal") == "hard":
+                self.app.achievements.grant("hard_win")
+            if self.damage_taken <= 10.0:
+                self.app.achievements.grant("no_hit_win")
+            if self.battle_time < 75.0:
+                self.app.achievements.grant("speed_win")
+            if by_femboy or self.femboy_timer > 0:
+                self.app.achievements.grant("femboy_kill")
+            if reflected:
+                self.app.achievements.grant("reflect_kill")
+                self.app.profile.add_stat("reflect_kills", 1, save=False)
+            if self.mana_spent_total <= 40.0 + 1e-6:
+                self.app.achievements.grant("low_mana_win")
         self.app.achievements.refresh(silent=False)
 
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
@@ -4441,8 +4778,8 @@ class BattleScene:
 
         panel = pygame.Rect(96, 122, 1088, 470)
         draw_round_panel(surf, panel, fill=(24, 28, 46), border=(120, 220, 255), radius=20, width=3, shadow=True)
-        draw_text(surf, fit_font_v(fm, f"Димас ботяра одержал верх в режиме {('«Сергей + Аня»' if self.mode == MODE_ANYA else '«Сергей + Фам Суль»')}!", 22, panel.w - 60, bold=True),
-                  f"Димас ботяра победил — отличный файт!", (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
+        draw_text(surf, fit_font_v(fm, f"димас ботяра одержал верх в режиме {('«Сергей + Аня»' if self.mode == MODE_ANYA else '«Сергей + Фам Суль»')}!", 22, panel.w - 60, bold=True),
+                  f"димас ботяра победил — отличный файт!", (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
 
         diff_txt = DIFFICULTY_LABELS.get(self.app.settings.get("difficulty", "normal"), "Честный «67»")
         stats_cards = [
@@ -4470,7 +4807,13 @@ class BattleScene:
             im2 = get_smooth_scaled(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
             surf.blit(im2, im2.get_rect(midbottom=(panel.x + 76, panel.bottom - 16)))
         f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
-        draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, panel.bottom - 62), (255, 218, 136), anchor="midleft")
+        has_cheats = getattr(self, "cheats_used", False)
+        prompt_y = panel.bottom - 80 if has_cheats else panel.bottom - 62
+        draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, prompt_y), (255, 218, 136), anchor="midleft")
+        if has_cheats:
+            ch_v = pygame.Rect(panel.x + 146, panel.bottom - 52, 430, 34)
+            draw_round_panel(surf, ch_v, fill=(56, 20, 26), border=(255, 108, 114), radius=10, width=2, shadow=False)
+            draw_text(surf, fm.get("pixeloid_bold", 13), "Читы: без достижений и рекордов", ch_v.center, (255, 156, 156), anchor="center")
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
@@ -4531,6 +4874,7 @@ class BattleScene:
 
         # 4. Собираем объекты глубины по Y (деревья/ящики/компаньонка/Сергей/димас) и рисуем:
         self._last_vlad_rect = None
+        self._last_vlad_right_rect = None
         self._last_vlad_label_rect = None
         self._last_player_tag_rect = None
         self._draw_depth_sorted_actors(surf)
@@ -4555,11 +4899,11 @@ class BattleScene:
         # 9. Самолёты авианалёта в небе (над бомбами и землёй, с тенями на траве):
         self._draw_planes(surf)
 
-        # Дозер — экранный смайлик ПОВЕРХ мира: кусты/деревья/актёры уже нарисованы, HUD ещё нет.
-        self._draw_dozer(surf)
-
         # Окно вируса-вымогателя — экранный элемент поверх мира (бой при этом НЕ на паузе!).
         self._draw_virus_window(surf)
+
+        # Дозер — экранный смайлик ПОВЕРХ мира и окна вируса-вымогателя (кусты/деревья/актёры и шифровальщик уже нарисованы):
+        self._draw_dozer(surf)
 
         # 10. Эмоции мира и экрана рисует `app.draw` единым проходом (чтобы не дублировать!):
 
@@ -5395,13 +5739,41 @@ class BattleScene:
     def _draw_pickups(self, surf: pygame.Surface) -> None:
         a = self.app.assets
         cam = self.camera
+        rare_glow = {
+            "poison": (82, 232, 92),
+            "speed": (72, 146, 255),
+            "vlad": (64, 236, 220),
+            "teleport": (196, 98, 255),
+        }
+        rare_surf = {
+            "poison": a.poison_potion_surf,
+            "rainbow": a.rainbow_potion_surf,
+            "speed": a.speed_potion_surf,
+            "vlad": a.vlad_potion_surf,
+            "teleport": a.teleport_potion_surf,
+        }
         for pk in self.pickups:
             sx, sy = cam.world_to_screen_xy(pk["x"], pk["y"])
             bob = math.sin(self.time * 4.0 + pk.get("t", 0)) * 4.0
-            draw_ground_ellipse(surf, sx, sy, 18, 8, (40, 80, 40), border=None, bw=0)
-            if pk["kind"] == "potion":
+            kind = pk["kind"]
+            if kind == "rainbow":
+                ang = (self.time * 3.0 + pk.get("t", 0)) % math.tau
+                gc = (
+                    int(165 + 90 * math.sin(ang)),
+                    int(165 + 90 * math.sin(ang + 2.09)),
+                    int(165 + 90 * math.sin(ang + 4.19)),
+                )
+                draw_ground_ellipse(surf, sx, sy, 22, 10, gc, border=(255, 255, 240), bw=1)
+            elif kind in rare_glow:
+                draw_ground_ellipse(surf, sx, sy, 21, 9, rare_glow[kind], border=(245, 248, 255), bw=1)
+            else:
+                draw_ground_ellipse(surf, sx, sy, 18, 8, (40, 80, 40), border=None, bw=0)
+            if kind == "potion":
                 im = a.potion_surf.premul_alpha()
                 surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))), special_flags=pygame.BLEND_PREMULTIPLIED)
+            elif kind in rare_surf and rare_surf[kind] is not None:
+                im = rare_surf[kind]
+                surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
             else:
                 im = a.health_potion_surf
                 surf.blit(im, im.get_rect(midbottom=(sx, int(sy - 6 - bob))))
@@ -5443,10 +5815,13 @@ class BattleScene:
         items.append((self.boss_pos.y, "boss", self.boss_pos))
         items.append((comp_sort_y, "comp", self.companion_pos))
         items.append((self.player_pos.y, "player", self.player_pos))
-        # Влад, когда он залетел в бою — тоже рисуем на траве рядом со стороны игрока:
+        # Влад, когда он залетел в бою — слева (основной) и справа (второй при «Двойном крике»!):
         if getattr(self, "_vlad_active_t", 0.0) > 0.0:
             self._vlad_pos = self.player_pos + pygame.Vector2(-135, -25)
             items.append((self._vlad_pos.y, "vlad", self._vlad_pos))
+        if getattr(self, "_vlad_right_active_t", 0.0) > 0.0:
+            self._vlad_right_pos = self.player_pos + pygame.Vector2(135, -25)
+            items.append((self._vlad_right_pos.y, "vlad_right", self._vlad_right_pos))
 
         items.sort(key=lambda t: t[0])
         for _y, tag, obj in items:
@@ -5473,15 +5848,30 @@ class BattleScene:
                 draw_ground_ellipse(surf, sx, sy, 42, 16, (30, 62, 32), border=None, bw=0)
                 vs = a.vlad_sticker
                 vs_base = self._get_smooth_scaled(vs, 128, 128)
-                v_alpha = int(255 * min(1.0, (8.0 - self._vlad_active_t) / 0.8))
+                v_alpha = int(255 * min(1.0, max(0.0, (8.0 - self._vlad_active_t) / 0.25)))
                 if v_alpha < 255:
-                    vs_s = apply_alpha_cached(vs_base, v_alpha)
+                    vs_s = apply_alpha_cached(vs_base, max(60, v_alpha))
                 else:
                     vs_s = vs_base
                 vr = vs_s.get_rect(midbottom=(sx, int(sy + math.sin(self.time * 6) * 5)))
                 surf.blit(vs_s, vr)
                 self._last_vlad_rect = vr
                 self._last_vlad_label_rect = draw_text(surf, self.app.fonts.current(15, bold=True), "Влад (в войсе)", (sx, sy - 135), (120, 235, 255), anchor="center", outline=3)
+            elif tag == "vlad_right":
+                sx, sy = cam.world_to_screen_xy(obj.x, obj.y)
+                draw_ground_ellipse(surf, sx, sy, 42, 16, (30, 62, 32), border=None, bw=0)
+                vs = a.vlad_sticker
+                vs_flipped = getattr(self, "_vlad_sticker_right_cache", None)
+                if vs_flipped is None:
+                    vs_flipped = pygame.transform.flip(self._get_smooth_scaled(vs, 128, 128), True, False)
+                    self._vlad_sticker_right_cache = vs_flipped
+                vr_t = float(getattr(self, "_vlad_right_active_t", 0.0))
+                v_alpha = int(255 * min(1.0, max(0.0, (8.0 - vr_t) / 0.25)))
+                vs_s = apply_alpha_cached(vs_flipped, max(60, v_alpha)) if v_alpha < 255 else vs_flipped
+                vr = vs_s.get_rect(midbottom=(sx, int(sy + math.sin(self.time * 6 + 1.4) * 5)))
+                surf.blit(vs_s, vr)
+                self._last_vlad_right_rect = vr
+                draw_text(surf, self.app.fonts.current(15, bold=True), "Влад #2 (справа!)", (sx, sy - 135), (255, 224, 108), anchor="center", outline=3)
 
         # Специальные стикеры-вывески атак (не боевая стойка на полу, а всплывающая плашка рядом с Сергеем!):
         for pf in self.perfs if self.state == "fight" else ():
@@ -5512,12 +5902,18 @@ class BattleScene:
                 surf.blit(lim2, (bx + 76, by - 224))
 
     # ------------------------------------------------------------------
-    def _draw_vlad_waves(self, surf: pygame.Surface) -> None:
-        """Красные гребни звука из рта Влада на стикере прямо в грудь Сергея."""
-        rect = getattr(self, "_last_vlad_rect", None)
-        if self.state != "fight" or self._vlad_blast_t <= 0.0 or rect is None:
-            return
-        src = pygame.Vector2(rect.x + rect.w * 0.29, rect.y + rect.h * 0.65)
+    def _draw_vlad_wave_stream(
+        self,
+        surf: pygame.Surface,
+        rect: pygame.Rect,
+        blast_t: float,
+        blast_dur: float,
+        *,
+        mirror_mouth: bool = False,
+        color: tuple[int, int, int] = (255, 58, 72),
+    ) -> None:
+        mx_frac = 0.71 if mirror_mouth else 0.29
+        src = pygame.Vector2(rect.x + rect.w * mx_frac, rect.y + rect.h * 0.65)
         bx, by = self.camera.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
         dst = pygame.Vector2(bx, by - 90)
         dist = src.distance_to(dst)
@@ -5525,8 +5921,8 @@ class BattleScene:
             return
         aim = math.atan2(dst.y - src.y, dst.x - src.x)
         ahead = pygame.Vector2(math.cos(aim), math.sin(aim))
-        front = (VLAD_STUN - self._vlad_blast_t) * VLAD_WAVE_SPEED
-        thick = 8.0 * min(1.0, self._vlad_blast_t / 0.35)   # в конце волны тают
+        front = max(0.0, blast_dur - blast_t) * VLAD_WAVE_SPEED
+        thick = 8.0 * min(1.0, blast_t / 0.35)   # в конце волны тают
         travelled = front % VLAD_WAVE_GAP + 14.0
         while travelled <= min(front, dist):
             half = 13.0 + 35.0 * travelled / dist            # гребень растёт по пути к Сергею
@@ -5536,13 +5932,26 @@ class BattleScene:
             angles = [aim - spread + spread * 2.0 * i / 10.0 for i in range(11)]
             outer = [(centre.x + math.cos(a) * (radius + thick / 2), centre.y + math.sin(a) * (radius + thick / 2)) for a in angles]
             inner = [(centre.x + math.cos(a) * (radius - thick / 2), centre.y + math.sin(a) * (radius - thick / 2)) for a in reversed(angles)]
-            pygame.draw.polygon(surf, (255, 58, 72), outer + inner)
+            pygame.draw.polygon(surf, color, outer + inner)
             pygame.draw.polygon(surf, (120, 8, 24), outer + inner, 2)
             travelled += VLAD_WAVE_GAP
         if front >= dist:                                    # попадание: кольцо в точке удара
             pulse = (front % VLAD_WAVE_GAP) / VLAD_WAVE_GAP
-            pygame.draw.circle(surf, (255, 58, 72), (int(dst.x), int(dst.y)), int(16 + 30 * pulse),
+            pygame.draw.circle(surf, color, (int(dst.x), int(dst.y)), int(16 + 30 * pulse),
                                max(1, int(thick * (1.0 - pulse))))
+
+    def _draw_vlad_waves(self, surf: pygame.Surface) -> None:
+        """Красные гребни звука из рта Влада (слева и при двойном крике — справа) прямо в грудь Сергея."""
+        if self.state != "fight":
+            return
+        rect_l = getattr(self, "_last_vlad_rect", None)
+        if self._vlad_blast_t > 0.0 and rect_l is not None:
+            self._draw_vlad_wave_stream(surf, rect_l, self._vlad_blast_t, VLAD_STUN, mirror_mouth=False, color=(255, 58, 72))
+        rect_r = getattr(self, "_last_vlad_right_rect", None)
+        rb_t = float(getattr(self, "_vlad_right_blast_t", 0.0))
+        if rb_t > 0.0 and rect_r is not None:
+            rb_dur = float(getattr(self, "_vlad_right_blast_dur", VLAD_STUN))
+            self._draw_vlad_wave_stream(surf, rect_r, rb_t, rb_dur, mirror_mouth=True, color=(255, 196, 68))
 
     # ------------------------------------------------------------------
     def _draw_boss(self, surf: pygame.Surface) -> None:
@@ -5774,6 +6183,71 @@ class BattleScene:
             return
 
         draw_ground_ellipse(surf, px, py, 34 if not fem else 44, 13, (28, 62, 32), border=None, bw=0)
+
+        # Лёгкое пульсирующее свечение вокруг игрока от активных редких зелий!
+        if self.state == "fight":
+            glow_cols: list[tuple[int, int, int]] = []
+            if self._poison_dmg_left > 0.0:
+                glow_cols.append((86, 236, 98))
+            if self._rainbow_ticks_left > 0:
+                rr, rg, rb = colorsys.hsv_to_rgb((self.time * 0.55) % 1.0, 0.78, 1.0)
+                glow_cols.append((int(rr * 255), int(rg * 255), int(rb * 255)))
+            if self._speed_potion_timer > 0.0:
+                glow_cols.append((78, 176, 255))
+            if self._blink_no_cd_timer > 0.0:
+                glow_cols.append((208, 118, 255))
+            if glow_cols:
+                pg_cache = getattr(self, "_player_glow_cache", None)
+                if pg_cache is None:
+                    pg_cache = {}
+                    self._player_glow_cache = pg_cache
+                g_rad = 68 if fem else 52
+                g_cy = py - (70 if fem else 34)
+                pulse = 0.80 + 0.20 * math.sin(self.time * 5.8)
+                # Если эффектов несколько — плавно переливаем главный ореол между их цветами (не уходит в белый!).
+                if len(glow_cols) == 1:
+                    gcol = glow_cols[0]
+                else:
+                    phase = (self.time * 1.4) % len(glow_cols)
+                    i0 = int(phase)
+                    i1 = (i0 + 1) % len(glow_cols)
+                    f = phase - i0
+                    c0, c1 = glow_cols[i0], glow_cols[i1]
+                    gcol = (
+                        int(c0[0] + (c1[0] - c0[0]) * f),
+                        int(c0[1] + (c1[1] - c0[1]) * f),
+                        int(c0[2] + (c1[2] - c0[2]) * f),
+                    )
+                # Тонкое светящееся кольцо на траве под игроком:
+                ring_rx = int(round((46 if fem else 35) * (0.95 + 0.06 * math.sin(self.time * 5.2))))
+                ring_ry = int(round(ring_rx * 0.38))
+                pygame.draw.ellipse(surf, gcol, pygame.Rect(px - ring_rx, py - ring_ry, ring_rx * 2, ring_ry * 2), 2)
+                # Настоящий мягкий радиальный градиент (обычный alpha-блит, НЕ белый диск!):
+                qcol = (gcol[0] & 0xF0, gcol[1] & 0xF0, gcol[2] & 0xF0)
+                gkey = (g_rad, qcol)
+                gsurf = pg_cache.get(gkey)
+                if gsurf is None:
+                    if len(pg_cache) >= 48:
+                        pg_cache.clear()
+                    size = g_rad * 2
+                    gsurf = pygame.Surface((size, size), pygame.SRCALPHA)
+                    for step in range(18, 0, -1):
+                        frac = step / 18.0
+                        rad_i = max(1, int(round(g_rad * frac)))
+                        a_i = int(round(115 * ((1.0 - frac) ** 1.7 + 0.04) * (1.0 if frac > 0.1 else 0.7)))
+                        pygame.draw.circle(gsurf, (qcol[0], qcol[1], qcol[2], min(115, a_i)), (g_rad, g_rad), rad_i)
+                    pg_cache[gkey] = gsurf
+                ga = apply_alpha_cached(gsurf, int(round(255 * pulse)))
+                surf.blit(ga, ga.get_rect(center=(px, g_cy)))
+                # Лёгкие орбитирующие искорки-пузырьки для КАЖДОГО активного эффекта:
+                for idx, sc_col in enumerate(glow_cols):
+                    for s_i in range(2):
+                        ang = self.time * (2.6 + idx * 0.45) + s_i * math.pi + idx * 1.15
+                        sr_x = (38 if fem else 30) + 5 * math.sin(self.time * 4.0 + s_i)
+                        sx_i = int(round(px + math.cos(ang) * sr_x))
+                        sy_i = int(round(g_cy + math.sin(ang * 1.3) * 14 - ((self.time * 18 + s_i * 15) % 24 - 12)))
+                        pygame.draw.circle(surf, sc_col, (sx_i, sy_i), 4)
+                        pygame.draw.circle(surf, (255, 255, 255), (sx_i - 1, sy_i - 1), 1)
 
         raw_im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem)
         target_h = PLAYER_FEMBOY_HEIGHT if fem else PLAYER_DRAW_HEIGHT  # 144 против 64 px!
@@ -6382,15 +6856,70 @@ class BattleScene:
         else:
             draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
+        # Анимированные иконки активных эффектов редких зелий (над плашкой Влада):
+        chips: list[tuple[str, tuple[int, int, int], pygame.Surface | None, float]] = []
+        a_hud = self.app.assets
+        if self._poison_dmg_left > 0.0:
+            frac = max(0.0, min(1.0, self._poison_dmg_left / max(1.0, float(POISON_TOTAL_DMG))))
+            chips.append((f"-{int(math.ceil(self._poison_dmg_left))} яд", (92, 236, 98), a_hud.poison_potion_surf, frac))
+        if self._rainbow_ticks_left > 0:
+            rr, rg, rb = colorsys.hsv_to_rgb((self.time * 0.55) % 1.0, 0.78, 1.0)
+            rb_col = (int(rr * 255), int(rg * 255), int(rb * 255))
+            frac = max(0.0, min(1.0, self._rainbow_ticks_left / max(1.0, float(RAINBOW_TICKS))))
+            chips.append((f"+{int(math.ceil(self._rainbow_hp_left))}/+{int(math.ceil(self._rainbow_mana_left))}", rb_col, a_hud.rainbow_potion_surf, frac))
+        if self._speed_potion_timer > 0.0:
+            frac = max(0.0, min(1.0, self._speed_potion_timer / max(0.1, float(SPEED_POTION_DURATION))))
+            chips.append((f"{self._speed_potion_timer:.1f}с", (96, 168, 255), a_hud.speed_potion_surf, frac))
+        if self._blink_no_cd_timer > 0.0:
+            frac = max(0.0, min(1.0, self._blink_no_cd_timer / max(0.1, float(TELEPORT_NO_CD_DURATION))))
+            chips.append((f"∞ {self._blink_no_cd_timer:.1f}с", (212, 128, 255), a_hud.teleport_potion_surf, frac))
+        if chips:
+            cy = sh - 278
+            cx = 14
+            f_ch = fm.get("pixeloid_bold", 11)
+            for idx, (txt, col, icon_s, frac) in enumerate(chips):
+                tw = f_ch.size(txt)[0] + 38
+                r_ch = pygame.Rect(cx, cy, tw, 34)
+                draw_round_panel(surf, r_ch, fill=(22, 26, 42), border=col, radius=9, width=2, shadow=False)
+                if icon_s is not None:
+                    # Лёгкая пульсация и покачивание иконки зелья в такт эффекту:
+                    bob_y = int(round(math.sin(self.time * 5.8 + idx * 1.1) * 1.8))
+                    sc_p = 0.94 + 0.08 * math.sin(self.time * 6.5 + idx * 0.9)
+                    iw = max(1, int(round(18 * sc_p)))
+                    ih = max(1, int(round(23 * sc_p)))
+                    ic = self._get_smooth_scaled(icon_s, iw, ih)
+                    surf.blit(ic, ic.get_rect(center=(r_ch.x + 15, r_ch.centery - 1 + bob_y)))
+                draw_text(surf, f_ch, txt, (r_ch.x + 28, r_ch.centery - 2), col, anchor="midleft")
+                # Тонкая полоска оставшегося действия снизу плашки:
+                bar_bg = pygame.Rect(r_ch.x + 6, r_ch.bottom - 6, r_ch.w - 12, 3)
+                pygame.draw.rect(surf, (12, 16, 26), bar_bg, border_radius=2)
+                fw = int(round(bar_bg.w * frac))
+                if fw > 0:
+                    pygame.draw.rect(surf, col, (bar_bg.x, bar_bg.y, fw, bar_bg.h), border_radius=2)
+                cx += tw + 6
+
         # Плашка Влада — только статус: зовут его клавишей V (клик здесь совпадал бы с выстрелом).
         self.vlad_badge_rect = pygame.Rect(14, sh - 236, 304, 72)
         vlad_cd = float(getattr(self, "_vlad_cd", 0.0))
-        draw_round_panel(surf, self.vlad_badge_rect, fill=(26, 28, 52), border=(120, 235, 255) if vlad_cd <= 0 else (100, 110, 140), radius=10, width=2, shadow=True)
+        v_charges = self._vlad_total_charges()
+        draw_round_panel(surf, self.vlad_badge_rect, fill=(26, 28, 52), border=(120, 235, 255) if v_charges > 0 else (100, 110, 140), radius=10, width=2, shadow=True)
         vs = get_smooth_scaled(self.app.assets.vlad_sticker, (60, 60))
         surf.blit(vs, (self.vlad_badge_rect.x + 8, self.vlad_badge_rect.y + 6))
-        vtxt = "Влад готов! Нажми V" if vlad_cd <= 0 else f"Влад: перезарядка {math.ceil(vlad_cd)} с"
-        draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (140, 238, 255))
-        draw_text(surf, fm.get("pixeloid", 12), "Звук Влада · урон + стан боссу", (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
+        extra_vlad = int(getattr(self, "_vlad_extra_charges", 0))
+        if v_charges >= 2:
+            vtxt = "Влад готов! ×2 [V]"
+            vsub = "Нажми V дважды: слева и справа!"
+        elif extra_vlad > 0:
+            vtxt = "Заряд Влада ×0.5 [V]"
+            vsub = f"Основной в кд: {math.ceil(vlad_cd)} с" if vlad_cd > 0 else "Бонус: 2.5 с стана / 120 урона"
+        elif v_charges == 1:
+            vtxt = "Влад готов! Нажми V"
+            vsub = "Звук Влада · урон + стан боссу"
+        else:
+            vtxt = f"Влад: перезарядка {math.ceil(vlad_cd)} с"
+            vsub = "Звук Влада · урон + стан боссу"
+        draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (255, 228, 120) if v_charges >= 2 else (140, 238, 255))
+        draw_text(surf, fm.get("pixeloid", 12), vsub, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 
         # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактная панель навыков с иконками клавиш из Kenney! ---
         sk_panel = pygame.Rect(sw - 324, sh - 156, 310, 142)
@@ -6413,7 +6942,9 @@ class BattleScene:
             short_lbl = lbl.replace(" [R]", "")
             draw_text(surf, fm.get("pixeloid", 11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
             cd = {"parry": self.parry_cd, "blink": self.blink_cd, "ult": self.ult_cd, "shield": self.shield_timer, "slash": self.slash_cd}.get(act, 0.0)
-            if cd > 0.05 and act != "ult":
+            if act == "blink" and self._blink_no_cd_timer > 0.0:
+                draw_text(surf, fm.get("pixeloid_bold", 13), "∞", (cell_x + 22, cell_y - 10), (220, 134, 255), outline=2)
+            elif cd > 0.05 and act != "ult":
                 draw_text(surf, fm.get("pixeloid_bold", 11), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
 
         # Кнопка шот-рулетки в режиме Фам Суль (в свободном углу справа под панелью песни, не перекрывает субтитры!):
@@ -6431,20 +6962,33 @@ class BattleScene:
 
     # ------------------------------------------------------------------
     def _draw_pause_overlay(self, surf: pygame.Surface) -> None:
-        sw, sh = surf.get_size()
-        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        veil.fill((12, 14, 28, 176))
-        surf.blit(veil, (0, 0))
-        draw_round_panel(surf, (400, 96, 480, 560), fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
-        draw_text(surf, self.app.fonts.get("pixeloid_bold", 28), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
-        draw_buttons(surf, self._pause_buttons, self.app)
-        # Маленькие кнопки настройки сложности/громкости прямо в паузе:
-        draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
-                  (640, 546), (232, 238, 255), anchor="midtop")
-        draw_bar(surf, (544, 572, 192, 12), self.app.settings.get("master_volume", 0.85), (120, 226, 255), (42, 48, 76), border=(120, 226, 255), radius=5, border_w=1)
-        if hasattr(self, "_vol_minus_btn"):
-            draw_buttons(surf, [self._vol_minus_btn, self._vol_plus_btn], self.app)
-        draw_text(surf, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
+        panel = pygame.Rect(400, 96, 480, 560)
+        p_t = float(getattr(self, "_pause_anim_t", 1.0))
+        p_dur = float(getattr(self, "_pause_anim_dur", 0.24))
+
+        def _draw_pause_body(dst: pygame.Surface) -> None:
+            draw_round_panel(dst, panel, fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
+            draw_text(dst, self.app.fonts.get("pixeloid_bold", 28), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
+            draw_buttons(dst, self._pause_buttons, self.app)
+            # Маленькие кнопки настройки сложности/громкости прямо в паузе:
+            draw_text(dst, self.app.fonts.get("pixeloid_bold", 15), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
+                      (640, 546), (232, 238, 255), anchor="midtop")
+            draw_bar(dst, (544, 572, 192, 12), self.app.settings.get("master_volume", 0.85), (120, 226, 255), (42, 48, 76), border=(120, 226, 255), radius=5, border_w=1)
+            if hasattr(self, "_vol_minus_btn"):
+                draw_buttons(dst, [self._vol_minus_btn, self._vol_plus_btn], self.app)
+            draw_text(dst, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
+
+        draw_animated_panel(
+            surf, panel, p_t, p_dur, _draw_pause_body,
+            veil_alpha=176, veil_color=(12, 14, 28), start_scale=0.88, slide_y=20.0, overshoot=1.4,
+        )
+        if getattr(self, "cheats_used", False):
+            e_ch = ease_out_cubic(p_t / max(0.01, p_dur))
+            ch_y = int(round(12 - 18 * (1.0 - e_ch)))
+            ch_rect = pygame.Rect(14, ch_y, 276, 60)
+            draw_round_panel(surf, ch_rect, fill=(56, 20, 26), border=(255, 108, 114), radius=12, width=2, shadow=True)
+            draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "Читы использованы", (ch_rect.x + 14, ch_rect.y + 10), (255, 148, 148))
+            draw_text(surf, self.app.fonts.get("pixeloid", 11), "Ачивки отключены до нового боя", (ch_rect.x + 14, ch_rect.y + 34), (255, 214, 214))
 
     def _vol_down_pause(self) -> None:
         self.app.settings.adjust("master_volume", -0.1, 0.0, 1.0)
