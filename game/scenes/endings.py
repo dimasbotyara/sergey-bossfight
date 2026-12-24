@@ -298,7 +298,7 @@ class EndingsGalleryScene(BaseScene):
 
             br = pygame.Rect(r.x + 14, r.bottom - 48, r.w - 28, 34)
             draw_round_panel(surf, br, fill=(48, 44, 24) if unlocked else (30, 34, 50), border=(255, 216, 96) if unlocked else (74, 84, 118), radius=8, width=1, shadow=False)
-            draw_text(surf, fm.current(14, bold=True), "Перечитать концовку →" if unlocked else "🔒 Пока закрыто — в бой за победой!",
+            draw_text(surf, fm.current(14, bold=True), "Перечитать концовку →" if unlocked else "🔒 Пока закрыто",
                       (br.centerx, br.y + 9), (255, 226, 130) if unlocked else (170, 184, 216), anchor="midtop")
 
         draw_round_panel(surf, (22, 632, 1236, 74), fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)

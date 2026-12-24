@@ -255,6 +255,9 @@ VLAD_CHARGE_MULT = 0.5  # бонусный заряд от зелья Влада
 DOZER_CHANCE = 0.05               # шанс подменить очередную атаку Дозером
 DOZER_MAX_PER_BATTLE = 2          # верхняя граница случайного лимита (1 или 2) на круг песни
 DOZER_MIN_INTERVAL = 30.0         # минимальный интервал между Дозерами (не сбрасывается при повторе песни!)
+# Шахматы: редкая атака, как Дозер (тот же шанс броска), но не больше CHESS_MAX_PER_LOOP на круг песни.
+CHESS_CHANCE = DOZER_CHANCE
+CHESS_MAX_PER_LOOP = 2
 DOZER_EYES_AT = 1.5               # через сколько секунд после появления Дозер открывает глаза
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
@@ -1945,9 +1948,26 @@ class BattleScene:
             self._start_dozer()
             self.boss_attack_cd = ATTACK_GAP
             return
+        # Шахматы: редкий бросок того же уровня, что Дозер (не чаще CHESS_MAX_PER_LOOP на круг песни).
+        if self._chess_can_occur() and self.rng.random() < CHESS_CHANCE:
+            self._chess_count = getattr(self, "_chess_count", 0) + 1
+            self.trigger_attack("chess_game")
+            self.boss_attack_cd = ATTACK_GAP
+            return
         busy = [pf["id"] for pf in self.perfs] + [fa["id"] for fa in self._field_attacks]
         self.trigger_attack(self._pick_next_attack(exclude=busy))
         self.boss_attack_cd = ATTACK_GAP
+
+    def _chess_can_occur(self) -> bool:
+        """Шахматы не в обычной ротации: не в обучении, не поверх Дозера, не под станом."""
+        return (self.state == "fight"
+                and type(self).__name__ != "TutorialScene"
+                and getattr(self, "_chess_count", 0) < CHESS_MAX_PER_LOOP
+                and self.battle_time >= 20.0
+                and self.player_hp > 0
+                and self.boss_stun <= 0.0
+                and self._attack("chess_game") is None
+                and self._attack("dozer") is None)
 
     def _dozer_can_occur(self) -> bool:
         """Дозер не приходит в первые секунды боя, в обучении, чаще лимита (1..2 на круг) и чаще раза в 30 с."""
@@ -2428,7 +2448,7 @@ class BattleScene:
     def _pick_next_attack(self, exclude=()) -> str:
         """Случайная атака из ротации, совместимая со всеми из `exclude`."""
         # Общие атаки + специфичные для режима:
-        pool = [i for i in COMMON_CODEX_IDS]
+        pool = [i for i in COMMON_CODEX_IDS if i != "chess_game"]   # шахматы — отдельный редкий бросок
         if self.mode == MODE_FAMSUL:
             pool.append("famsul_heads")
             pool.append("famsul_corks")   # пробки-рикошеты — только барный режим!
@@ -4087,6 +4107,7 @@ class BattleScene:
         self._dozer_count = 0
         self._dozer_limit = int(self.rng.choice((1, 2)))
         self._virus_count = 0
+        self._chess_count = 0
         try:
             from game.core.logger import get_logger
             get_logger().info(
@@ -7000,8 +7021,9 @@ class BattleScene:
         mlabel = "Сергей + Аня" if self.mode == MODE_ANYA else "Сергей + Фам Суль"
         draw_text(surf, fm.current(15, bold=True), mlabel, (28, 20), (168, 255, 190))
         draw_text(surf, fm.current(13), "Диам. 2560 · Обзор 1280", (28, 42), (220, 240, 226))
-        draw_text(surf, fm.current(13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
-        draw_text(surf, fm.current(13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
+        if self.mode != MODE_FAMSUL:   # в баре с Фам Суль подсказки клавиш сверху не выводим
+            draw_text(surf, fm.current(13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
+            draw_text(surf, fm.current(13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
 
         # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: песня и следующий дроп (для Фам Суль) или трек Ани ---
         if self.mode == MODE_FAMSUL:
