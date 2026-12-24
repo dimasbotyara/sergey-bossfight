@@ -37,19 +37,22 @@ def test_fira_code_font_option_and_settings_tab(app):
     assert isinstance(fc_font, SharpFont) and not isinstance(fc_font, PixelFont)
     assert all(m is not None for m in fc_font.metrics("Сергей Ёж ЩЪЫ Fira Code -> == !="))
 
-    # Проверяем вкладку «Темы и шрифт»: 4 кнопки шрифта помещаются в 1280px и переключают font_id.
+    # Проверяем вкладку «Тема и шрифт»: выпадающий список шрифтов помещается в 1280px и переключает font_id.
     scene = app.open_section("settings")
     next(b for b in scene.tab_buttons if b.id == "set_tab_4").callback()
-    font_btns = [b for b in scene.body_buttons if b.id.startswith("font_")]
-    assert len(font_btns) == len(FONT_OPTIONS)
-    assert all(0 <= b.rect.left and b.rect.right <= 1280 for b in font_btns)
-    fc_btn = next(b for b in font_btns if b.id == "font_fira_code")
-    fc_btn.callback()
+    font_dd = next(d for d in scene.dropdowns if d.id == "font_dropdown")
+    assert [v for v, _ in font_dd.options] == list(FONT_OPTIONS.keys())
+    assert 0 <= font_dd.rect.left and font_dd.rect.right <= 1280
+    fc_idx = next(i for i, (v, _) in enumerate(font_dd.options) if v == "fira_code")
+    font_dd.open()
+    scene.draw(app.canvas)
+    font_dd.select_index(fc_idx)
     assert app.settings.get("font_id") == "fira_code"
     assert isinstance(app.fonts.current(16), SharpFont)
     assert not isinstance(app.fonts.current(16), PixelFont)
     # Возврат к шрифту по умолчанию
-    next(b for b in font_btns if b.id == "font_pixeloid").callback()
+    px_idx = next(i for i, (v, _) in enumerate(font_dd.options) if v == "pixeloid")
+    font_dd.select_index(px_idx)
     assert app.settings.get("font_id") == "pixeloid"
 
 

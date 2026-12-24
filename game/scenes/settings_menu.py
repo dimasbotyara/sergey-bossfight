@@ -1,39 +1,158 @@
 # -*- coding: utf-8 -*-
-"""Экран настроек и переназначения управления (полностью на русском, привязки по скан-кодам)."""
+"""Экран настроек и переназначения управления: боковые вкладки, иконки rpgiab, ползунки, тумблеры и выпадающие списки."""
 from __future__ import annotations
+
+import math
 
 import pygame
 
+from game import __version__
 from game.core.config import FONT_OPTIONS, UI_THEMES
 from game.core.display import resolution_options
 from game.core.input_state import InputState
-from game.core.utils import draw_bar, draw_round_panel, draw_text, draw_text_lines
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.resolution import ResolutionOverlay
+from game.ui.widgets import Button, Dropdown, current_theme, fit_font, handle_buttons, load_rpg_icon
 
 ACTION_LABELS = [
-    ("up", "Движение вверх"),
-    ("down", "Движение вниз"),
-    ("left", "Движение влево"),
-    ("right", "Движение вправо"),
-    ("dash", "Рывок (неуязвимость)"),
-    ("attack", "Выстрел маной"),
-    ("slash", "Клинок (отражает)"),
-    ("parry", "Парирование"),
-    ("shield", "Щит (20 маны)"),
-    ("blink", "Блинк (12 маны)"),
-    ("ult", "Фембой-ульта"),
+    ("up", "Движение вверх", "arrow_up"),
+    ("down", "Движение вниз", "arrow_down"),
+    ("left", "Движение влево", "arrow_left"),
+    ("right", "Движение вправо", "arrow_right"),
+    ("dash", "Рывок (неуязвимость)", "arrow_speed"),
+    ("attack", "Выстрел маной", "laser"),
+    ("slash", "Клинок (отражает)", "sword"),
+    ("parry", "Парирование", "shield"),
+    ("shield", "Щит (20 маны)", "star"),
+    ("blink", "Блинк (12 маны)", "script_lightning"),
+    ("ult", "Фембой-ульта", "heart"),
 ]
 
-TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема и шрифт"]
+TABS = [
+    ("Звук", "Громкость и каналы", "sound", "Настрой баланс музыки, эффектов и мем-звуков."),
+    ("Управление", "Клавиши и мышь", "keyboard", "Привязки по скан-кодам — работает и на русской ЦФЫВ."),
+    ("Геймплей", "Сложность и HUD", "swords", "Сложность босса, субтитры, эффекты и ТикТок-вторжения."),
+    ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
+    ("Тема и шрифт", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
+]
+
+TAB_NAMES = [t[0] for t in TABS]
+
+VOL_CHANNELS = [
+    ("master_volume", "Общая громкость", "Главный регулятор всех звуков игры", "sound"),
+    ("music_volume", "Музыка (.ogg)", "Саундтрек меню и боёв", "music"),
+    ("sfx_volume", "Звуковые эффекты", "Удары, выстрелы, щит и парирование", "sword_hit"),
+    ("meme_volume", "Мем-звуки (80 шт.)", "Реакции, вставки и звуковые мемы", "dice"),
+    ("ui_volume", "Интерфейс", "Клики, переключатели и вкладки", "ui"),
+    ("video_volume", "Видео-клипы", "Громкость видео-вставок и TikTok", "camera"),
+]
+
 DISPLAY_MODE_LABELS = {
     "windowed": "Оконный",
     "fullscreen": "На весь экран",
-    "borderless": "Оконный без рамки",
+    "borderless": "Без рамки",
 }
+DISPLAY_MODE_DESCS = {
+    "windowed": "Свободное окно",
+    "fullscreen": "Эксклюзивный режим",
+    "borderless": "Весь рабочий стол",
+}
+DISPLAY_MODE_ICONS = {
+    "windowed": "window_compact_on",
+    "fullscreen": "fullscreen",
+    "borderless": "window_frame_show",
+}
+
 FPS_OPTIONS = (30, 45, 60, 75, 90, 120, 144, 165, 240, 0)
+DIFFICULTY_LABELS = {
+    "story": ("Прогулка", (130, 232, 168)),
+    "easy": ("Легко", (118, 214, 255)),
+    "normal": ("Обычная", (255, 216, 112)),
+    "hard": ("Хардкор", (255, 138, 92)),
+    "nightmare": ("Кошмар", (255, 86, 128)),
+}
+SUB_SIZE_OPTIONS = [
+    (0.80, "×0.80 — Мелко"),
+    (1.00, "×1.00 — Обычно"),
+    (1.25, "×1.25 — Крупно"),
+    (1.40, "×1.40 — Максимум"),
+]
+TIKTOK_INT_OPTIONS = [
+    (0.5, "×0.5 — Редко"),
+    (1.0, "×1.0 — Обычно"),
+    (1.5, "×1.5 — Чаще"),
+    (2.0, "×2.0 — Очень часто"),
+    (2.5, "×2.5 — Хаос"),
+]
+CURSOR_SCALE_OPTIONS = [
+    (1.00, "×1.00 — Стандарт"),
+    (1.25, "×1.25 — Крупнее"),
+    (1.50, "×1.50 — Большой"),
+    (1.75, "×1.75 — Очень большой"),
+    (2.00, "×2.00 — Огромный"),
+]
+
+# Геометрия макета 1280×720:
+SIDEBAR_RECT = pygame.Rect(18, 16, 274, 688)
+CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
+WORK_X = 328
+WORK_W = 914
+
+
+def _blend(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return (
+        max(0, min(255, int(c1[0] * (1.0 - t) + c2[0] * t))),
+        max(0, min(255, int(c1[1] * (1.0 - t) + c2[1] * t))),
+        max(0, min(255, int(c1[2] * (1.0 - t) + c2[2] * t))),
+    )
+
+
+def _draw_icon_badge(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    icon_name: str,
+    th: dict,
+    *,
+    accent: tuple[int, int, int] | None = None,
+    icon_size: int | None = None,
+) -> None:
+    ac = accent or th["accent2"]
+    bg = _blend(th["bg"], ac, 0.14)
+    br = _blend(th["border"], ac, 0.50)
+    pygame.draw.rect(surf, bg, rect, border_radius=10)
+    pygame.draw.rect(surf, br, rect, width=1, border_radius=10)
+    sz = icon_size or min(28, rect.w - 10, rect.h - 10)
+    ic = load_rpg_icon(icon_name, sz)
+    if ic is not None:
+        surf.blit(ic, ic.get_rect(center=rect.center))
+
+
+def _draw_toggle_pill(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    on: bool,
+    th: dict,
+    fm,
+    hovered: bool = False,
+) -> None:
+    """Аккуратный переключатель-тумблер (ВКЛ / ВЫКЛ) с круглым бегунком."""
+    pill = pygame.Rect(rect.right - 64, rect.centery - 15, 64, 30)
+    track_col = th["accent"] if on else _blend(th["bg"], th["muted"], 0.18)
+    border_col = th["accent2"] if hovered else (th["accent"] if on else th["border"])
+    pygame.draw.rect(surf, track_col, pill, border_radius=15)
+    pygame.draw.rect(surf, border_col, pill, width=2, border_radius=15)
+    knob_x = pill.right - 15 if on else pill.x + 15
+    knob_col = (24, 24, 36) if on else th["muted"]
+    if on:
+        knob_col = (255, 250, 245)
+    pygame.draw.circle(surf, knob_col, (knob_x, pill.centery), 10)
+    if on:
+        pygame.draw.circle(surf, _blend(th["accent"], (255, 255, 255), 0.35), (knob_x, pill.centery), 10, 1)
+    lbl = "ВКЛ" if on else "ВЫКЛ"
+    lbl_col = th["accent2"] if on else th["muted"]
+    draw_text(surf, fm.current(13, bold=True), lbl, (pill.x - 10, rect.centery), lbl_col, anchor="midright")
 
 
 class SettingsScene(BaseScene):
@@ -44,38 +163,71 @@ class SettingsScene(BaseScene):
         self.from_battle = from_battle
         self.difficulty_overlay = None
         self.resolution_overlay = None
-        self.esc_to_back = False   # Esc обрабатываем сами: сначала отменяет прослушивание клавиши, потом выходит!
-        self.tab = 1 if from_battle else 0   # Из паузы боя — сразу клавиши, из меню — вкладка «Звук».
+        self.esc_to_back = False  # Esc: сначала закрывает dropdown/listening, потом выходит!
+        self.tab = 1 if from_battle else 0
         self.tab_buttons: list[Button] = []
         self.body_buttons: list[Button] = []
-        self.listening: tuple[str, int] | None = None   # (action, slot) или None
+        self.dropdowns: list[Dropdown] = []
+        self.reset_tab_btn: Button | None = None
+        self.listening: tuple[str, int] | None = None
         self.listen_delay = 0.0
         self.notice_msg = ""
         self.notice_t = 0.0
-        self._vol_buttons: dict[str, list[Button]] = {}
+        self._dragging_vol: str | None = None
+        self._vol_slider_rects: dict[str, pygame.Rect] = {}
+        self._last_tab_hover: int = -1
 
-        for i, nm in enumerate(TAB_NAMES):
-            btn = Button((186 + i * 211, 78, 204, 44), nm, self._make_tab_cb(i), style="normal", font_size=15,
-                         button_id=f"set_tab_{i}")
+        for i, (nm, _sub, ic, _desc) in enumerate(TABS):
+            btn = Button(
+                (30, 114 + i * 76, 250, 66),
+                nm,
+                self._make_tab_cb(i),
+                style="normal",
+                font_size=16,
+                button_id=f"set_tab_{i}",
+                icon=ic,
+            )
             self.tab_buttons.append(btn)
-        self.back_btn.rect = pygame.Rect(18, 78, 158, 44)
-        self.back_btn.text = "← Назад"
+
+        self.reset_tab_btn = Button(
+            (30, 586, 250, 42),
+            "Сбросить вкладку",
+            self._reset_current_tab,
+            style="dark",
+            font_size=14,
+            button_id="set_reset_tab",
+            icon="arrow_refresh",
+        )
+        self.back_btn = Button(
+            (30, 638, 250, 46),
+            "Назад · Esc",
+            self.go_back,
+            style="normal",
+            font_size=15,
+            button_id="back_btn",
+            icon="arrow_left",
+        )
         self._rebuild_body()
 
     # ------------------------------------------------------------------
     def enter(self) -> None:
         if not self.from_battle:
-            # В главном меню/из обычного меню — строго Sketchbook; поверх паузы боя музыка боя остаётся на паузе!
             self.app.music.start_menu_music()
         self.app.cursor_ctrl.mode = "menu"
 
     def leave(self) -> None:
         self.listening = None
+        self._dragging_vol = None
+        for dd in self.dropdowns:
+            dd.close()
 
     def _make_tab_cb(self, idx: int):
         def _cb():
             self.tab = idx
             self.listening = None
+            self._dragging_vol = None
+            for dd in self.dropdowns:
+                dd.close()
             self.app.sounds.play_synth("ui_tab", volume=0.8)
             self._rebuild_body()
         return _cb
@@ -84,110 +236,218 @@ class SettingsScene(BaseScene):
         self.notice_msg = msg
         self.notice_t = 3.5
 
+    def _reset_current_tab(self) -> None:
+        if self.tab == 0:
+            self.app.settings.reset_settings("audio")
+            self.app.music._apply_volume()
+            self._flash("Звук сброшен к значениям по умолчанию.")
+        elif self.tab == 1:
+            self._reset_bindings()
+            return
+        elif self.tab == 2:
+            for k, v in (
+                ("difficulty", "normal"),
+                ("show_subtitles", True),
+                ("subtitle_size", 1.0),
+                ("show_damage_numbers", True),
+                ("reduce_flashes", False),
+                ("sergey_background", True),
+                ("tiktok_intensity", 1.0),
+            ):
+                self.app.settings.set(k, v, save=False)
+            self.app.settings.save()
+            self.app.assets.set_sergey_background(True)
+            self._flash("Параметры геймплея сброшены.")
+        elif self.tab == 3:
+            self.app.settings.reset_settings("video")
+            self.app.apply_display_settings()
+            self._flash("Настройки графики сброшены.")
+        else:
+            self.app.settings.set("ui_theme", "bar", save=False)
+            self.app.settings.set("font_id", "pixeloid", save=False)
+            self.app.settings.reset_settings("cursor")
+            self._flash("Тема, шрифт и курсор сброшены.")
+        self.app.sounds.play_synth("ui_toggle", volume=0.85)
+        self._rebuild_body()
+
     # ------------------------------------------------------------------
     def _rebuild_body(self) -> None:
         self.body_buttons = []
-        self._vol_buttons = {}
-        fm = self.app.fonts
+        self.dropdowns = []
+        self._vol_slider_rects = {}
         st = self.app.settings
 
         if self.tab == 0:
-            # Громкости: ползунки с кнопками − и + (координаты совпадают с _draw_sound_tab!):
-            vols = [
-                ("master_volume", "Общая громкость"),
-                ("music_volume", "Громкость музыки (.ogg)"),
-                ("sfx_volume", "Звуковые эффекты"),
-                ("meme_volume", "Мем-звуки (80 шт.)"),
-                ("ui_volume", "Звуки интерфейса"),
-                ("video_volume", "Громкость видео в музеях"),
-            ]
-            for i, (key, _label) in enumerate(vols):
-                y = 150 + i * 76
-                minus = Button((590, y + 13, 40, 40), "−", self._vol_cb(key, -0.1), style="dark", font_size=24,
-                               button_id=f"vol_{key}_minus")
-                plus = Button((980, y + 13, 40, 40), "+", self._vol_cb(key, +0.1), style="dark", font_size=24,
-                              button_id=f"vol_{key}_plus")
-                test = Button((1032, y + 13, 204, 40), "Проверить", self._test_sound_cb(key), style="normal", font_size=15,
-                              button_id=f"vol_{key}_test")
+            for i, (key, _label, _desc, _ic) in enumerate(VOL_CHANNELS):
+                y = 120 + i * 78
+                minus = Button(
+                    (658, y + 17, 36, 36), "−", self._vol_cb(key, -0.1),
+                    style="dark", font_size=22, button_id=f"vol_{key}_minus",
+                )
+                self._vol_slider_rects[key] = pygame.Rect(704, y + 21, 266, 28)
+                plus = Button(
+                    (980, y + 17, 36, 36), "+", self._vol_cb(key, +0.1),
+                    style="dark", font_size=22, button_id=f"vol_{key}_plus",
+                )
+                test = Button(
+                    (1030, y + 16, 196, 38), "Проверить", self._test_sound_cb(key),
+                    style="normal", font_size=14, button_id=f"vol_{key}_test", icon="play",
+                )
                 self.body_buttons.extend([minus, plus, test])
+            self.body_buttons.extend([
+                Button((WORK_X, 598, 294, 46), "Тихо (50%)", self._vol_preset_cb(0.5),
+                       style="dark", font_size=14, button_id="vol_preset_quiet", icon="arrow_lower"),
+                Button((WORK_X + 310, 598, 294, 46), "Норма (80%)", self._vol_preset_cb(0.8),
+                       style="dark", font_size=14, button_id="vol_preset_normal", icon="sound"),
+                Button((WORK_X + 620, 598, 294, 46), "Максимум (100%)", self._vol_preset_cb(1.0),
+                       style="dark", font_size=14, button_id="vol_preset_max", icon="music_play"),
+            ])
 
         elif self.tab == 1:
-            # 11 действий × 2 слота биндов: начинаем на y=158 (под заголовками колонок на y=132 и ниже вкладок на y<=122!):
-            for i, (act, _label) in enumerate(ACTION_LABELS):
-                y = 158 + i * 42
-                b1 = Button((292, y + 2, 226, 34), "", self._listen_cb(act, 0), style="normal", font_size=13,
-                            button_id=f"bind_{act}_0")
-                b2 = Button((532, y + 2, 226, 34), "", self._listen_cb(act, 1), style="normal", font_size=13,
-                            button_id=f"bind_{act}_1")
+            for i, (act, _label, _ic) in enumerate(ACTION_LABELS):
+                y = 138 + i * 48
+                b1 = Button(
+                    (560, y + 5, 170, 33), "", self._listen_cb(act, 0),
+                    style="normal", font_size=13, button_id=f"bind_{act}_0",
+                )
+                b2 = Button(
+                    (740, y + 5, 170, 33), "", self._listen_cb(act, 1),
+                    style="normal", font_size=13, button_id=f"bind_{act}_1",
+                )
                 self.body_buttons.extend([b1, b2])
-            reset_b = Button((786, 524, 458, 48), "Сброс на стандарт (WASD / ЦФЫВ)", self._reset_bindings,
-                             style="danger", font_size=15, button_id="bind_reset_all")
-            self.body_buttons.append(reset_b)
+            self.body_buttons.append(Button(
+                (936, 606, 306, 50), "Сброс на стандарт", self._reset_bindings,
+                style="danger", font_size=15, button_id="bind_reset_all", icon="undo",
+            ))
             self._refresh_binding_labels()
 
         elif self.tab == 2:
-            rows = [
-                ("difficulty", "Сложность босса", ["story", "easy", "normal", "hard", "nightmare"], ["Прогулка", "Легко", "Обычная", "Хардкор", "Кошмар"]),
-                ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
-                ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
-                ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
-                ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
+            # Сложность открывает существующую модалку DifficultyOverlay:
+            self.body_buttons.append(Button(
+                (936, 134, 288, 46), "", self._open_difficulty,
+                style="primary", font_size=16, button_id="gameplay_difficulty", icon="shield",
+            ))
+            toggles = [
+                ("show_subtitles", ["True", "False"]),
+                ("show_damage_numbers", ["True", "False"]),
+                ("reduce_flashes", ["True", "False"]),
+                ("sergey_background", ["True", "False"]),
             ]
-            for i, (key, _label, vals, _names) in enumerate(rows):
-                y = 150 + i * 70
-                btn = Button((660, y + 6, 280, 46), "", (self._open_difficulty if key == "difficulty" else self._cycle_setting_cb(key, vals)), style="primary" if i == 0 else "normal",
-                             font_size=16, button_id=f"gameplay_{key}")
-                self.body_buttons.append(btn)
-            # Размер субтитров — на строке СУБТИТРОВ (y=226, строка i=1: y=220), частота тиктоков — на строке ТикТок (y=436, строка i=4):
-            b_sub = Button((960, 226, 272, 46), "Размер субтитров", self._sub_size_cycle, style="normal", font_size=15,
-                           button_id="gameplay_sub_size")
-            b_tik = Button((960, 506, 272, 46), "Частота тиктоков", self._tiktok_int_cb, style="normal", font_size=15,
-                           button_id="gameplay_tik_int")
-            self.body_buttons.extend([b_sub, b_tik])
+            for i, (key, _v) in enumerate(toggles):
+                y = 206 + i * 74
+                self.body_buttons.append(Button(
+                    (WORK_X, y, WORK_W, 66), "", self._cycle_setting_cb(key, [True, False]),
+                    style="normal", font_size=15, button_id=f"gameplay_{key}",
+                ))
+            # Выпадающие списки: размер субтитров и частота ТикТок-вторжений
+            cur_sub = float(st.get("subtitle_size", 1.0))
+            sub_dd_val = min((v for v, _ in SUB_SIZE_OPTIONS), key=lambda v: abs(v - cur_sub))
+            self.dropdowns.append(Dropdown(
+                (WORK_X + 18, 558, 413, 42),
+                SUB_SIZE_OPTIONS,
+                sub_dd_val,
+                self._sub_size_set,
+                font_size=15,
+                dropdown_id="gameplay_sub_size_dd",
+                icon="font_size",
+                max_visible=4,
+            ))
+            cur_tik = float(st.get("tiktok_intensity", 1.0))
+            tik_dd_val = min((v for v, _ in TIKTOK_INT_OPTIONS), key=lambda v: abs(v - cur_tik))
+            self.dropdowns.append(Dropdown(
+                (WORK_X + 483, 558, 413, 42),
+                TIKTOK_INT_OPTIONS,
+                tik_dd_val,
+                self._tiktok_int_set,
+                font_size=15,
+                dropdown_id="gameplay_tik_int_dd",
+                icon="camera",
+                max_visible=5,
+            ))
 
         elif self.tab == 3:
-            # Выбор режима окна (разрешение холста игры при этом остаётся 1280×720):
             for i, mode in enumerate(("windowed", "fullscreen", "borderless")):
                 self.body_buttons.append(Button(
-                    (36 + i * 408, 166, 392, 56), DISPLAY_MODE_LABELS[mode],
-                    self._display_mode_cb(mode), style="normal", font_size=17,
-                    button_id=f"graphics_mode_{mode}"))
+                    (WORK_X + i * 310, 140, 294, 74), DISPLAY_MODE_LABELS[mode],
+                    self._display_mode_cb(mode), style="normal", font_size=16,
+                    button_id=f"graphics_mode_{mode}", icon=DISPLAY_MODE_ICONS[mode],
+                ))
             self.body_buttons.extend([
-                Button((842, 235, 368, 42), "", self._open_resolution, style="normal", font_size=16,
-                       button_id="graphics_resolution"),
-                Button((824, 297, 52, 42), "−", self._fps_cycle_cb(-1), style="dark", font_size=21,
-                       button_id="graphics_fps_prev"),
-                Button((1110, 297, 52, 42), "+", self._fps_cycle_cb(1), style="dark", font_size=21,
-                       button_id="graphics_fps_next"),
-                Button((842, 359, 368, 42), "", self._vsync_toggle_cb, style="normal", font_size=16,
-                       button_id="graphics_vsync"),
-                Button((842, 421, 368, 42), "", self._hw_accel_toggle_cb, style="normal", font_size=16,
-                       button_id="graphics_hw_accel"),
-                Button((842, 483, 368, 42), "", self._smooth_scaling_toggle_cb, style="normal", font_size=16,
-                       button_id="graphics_smooth_scaling"),
-                Button((842, 545, 368, 42), "", self._simple_toggle_cb("show_fps"), style="normal", font_size=16,
-                       button_id="graphics_show_fps"),
+                Button((912, 244, 312, 44), "", self._open_resolution,
+                       style="normal", font_size=15, button_id="graphics_resolution", icon="image_dimensions"),
+                Button((912, 326, 40, 42), "−", self._fps_cycle_cb(-1),
+                       style="dark", font_size=21, button_id="graphics_fps_prev"),
+                Button((1184, 326, 40, 42), "+", self._fps_cycle_cb(1),
+                       style="dark", font_size=21, button_id="graphics_fps_next"),
+                Button((WORK_X, 396, 449, 98), "", self._vsync_toggle_cb,
+                       style="normal", font_size=15, button_id="graphics_vsync"),
+                Button((WORK_X + 465, 396, 449, 98), "", self._hw_accel_toggle_cb,
+                       style="normal", font_size=15, button_id="graphics_hw_accel"),
+                Button((WORK_X, 510, 449, 98), "", self._smooth_scaling_toggle_cb,
+                       style="normal", font_size=15, button_id="graphics_smooth_scaling"),
+                Button((WORK_X + 465, 510, 449, 98), "", self._simple_toggle_cb("show_fps"),
+                       style="normal", font_size=15, button_id="graphics_show_fps"),
             ])
+            fps_opts = [(v, "Без лимита" if v == 0 else f"{v} FPS") for v in FPS_OPTIONS]
+            cur_fps = int(st.get("fps_limit", 0))
+            if cur_fps not in FPS_OPTIONS:
+                cur_fps = 0
+            self.dropdowns.append(Dropdown(
+                (960, 326, 216, 42),
+                fps_opts,
+                cur_fps,
+                self._fps_set,
+                font_size=15,
+                dropdown_id="graphics_fps_dd",
+                icon="clock",
+                max_visible=6,
+            ))
 
-        elif self.tab == 4:
-            # 4 цветовые темы интерфейса:
+        else:
+            # 2×2 карточки цветовых тем
             for i, tid in enumerate(list(UI_THEMES.keys())):
-                b = Button((34 + i * 304, 156, 292, 54), UI_THEMES[tid]["name"], self._theme_cb(tid), style="normal",
-                           font_size=17, button_id=f"theme_{tid}")
-                self.body_buttons.append(b)
-            # Варианты шрифта (в ряд, как и 4 темы выше):
-            for i, fid in enumerate(list(FONT_OPTIONS.keys())):
-                b = Button((34 + i * 304, 260, 292, 54), FONT_OPTIONS[fid]["name"], self._font_cb(fid), style="normal",
-                           font_size=16, button_id=f"font_{fid}")
-                self.body_buttons.append(b)
-            # Настройки указателя мыши остаются рядом с темами:
-            self.body_buttons.append(Button((34, 440, 390, 50), "", self._simple_toggle_cb("custom_cursor"), style="dark",
-                                            font_size=16, button_id="tg_custom_cursor"))
-            self.body_buttons.append(Button((446, 440, 390, 50), "Масштаб курсора 1.0× → 1.5×", self._cursor_scale_cb, style="dark",
-                                            font_size=16, button_id="tg_cursor_scale"))
+                col, row = i % 2, i // 2
+                self.body_buttons.append(Button(
+                    (WORK_X + col * 465, 140 + row * 94, 449, 82),
+                    UI_THEMES[tid]["name"],
+                    self._theme_cb(tid),
+                    style="normal",
+                    font_size=16,
+                    button_id=f"theme_{tid}",
+                ))
+            # Переключатель кастомного курсора
+            self.body_buttons.append(Button(
+                (WORK_X + 465, 338, 449, 54), "", self._simple_toggle_cb("custom_cursor"),
+                style="normal", font_size=15, button_id="tg_custom_cursor",
+            ))
+            # Выпадающий список шрифта интерфейса
+            font_opts = [(fid, meta["name"]) for fid, meta in FONT_OPTIONS.items()]
+            self.dropdowns.append(Dropdown(
+                (WORK_X + 18, 390, 413, 42),
+                font_opts,
+                st.get("font_id", "pixeloid"),
+                self._font_select,
+                font_size=15,
+                dropdown_id="font_dropdown",
+                icon="font",
+                max_visible=5,
+            ))
+            # Выпадающий список масштаба курсора
+            cur_cs = float(st.get("cursor_scale", 1.0))
+            cs_val = min((v for v, _ in CURSOR_SCALE_OPTIONS), key=lambda v: abs(v - cur_cs))
+            self.dropdowns.append(Dropdown(
+                (WORK_X + 483, 400, 413, 40),
+                CURSOR_SCALE_OPTIONS,
+                cs_val,
+                self._cursor_scale_set,
+                font_size=14,
+                dropdown_id="cursor_scale_dd",
+                icon="magnifier",
+                max_visible=5,
+            ))
 
+    # --- Графика / дисплей ----------------------------------------------
     def _desktop_sizes(self) -> list[tuple[int, int]]:
-        """Размеры мониторов (первый — основной)."""
         primary = self.app._desktop_size(fallback=self.app.screen.get_size())
         sizes = [primary]
         try:
@@ -199,7 +459,6 @@ class SettingsScene(BaseScene):
         return sizes
 
     def _available_resolutions(self) -> list[tuple[int, int]]:
-        """Обычные размеры + разрешения мониторов; текущий custom size тоже не теряется."""
         raw = self.app.settings.get("resolution", [1280, 720])
         try:
             current = (int(raw[0]), int(raw[1]))
@@ -221,10 +480,10 @@ class SettingsScene(BaseScene):
 
     def _open_resolution(self) -> None:
         self.resolution_overlay = ResolutionOverlay(
-            self.app, self._available_resolutions(), self._desktop_sizes()[0], self._pick_resolution)
+            self.app, self._available_resolutions(), self._desktop_sizes()[0], self._pick_resolution
+        )
 
     def _pick_resolution(self, size: tuple[int, int] | None) -> None:
-        """`None` — «Авто по экрану»."""
         st = self.app.settings
         st.data["resolution_auto"] = size is None
         if size is not None:
@@ -232,7 +491,7 @@ class SettingsScene(BaseScene):
         st.save()
         mode = st.get("display_mode", "windowed")
         if mode == "borderless":
-            self._flash("Запомнил. Сработает в оконном режиме или на весь экран — без рамки всегда весь монитор.")
+            self._flash("Запомнил. Сработает в оконном режиме или на весь экран.")
         elif not self.app.apply_display_settings():
             self._flash("Не удалось применить разрешение — попробуй другое.")
         elif size is None:
@@ -242,6 +501,12 @@ class SettingsScene(BaseScene):
             self._flash(f"Разрешение окна: {size[0]}×{size[1]}")
         self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
+    def _fps_set(self, val) -> None:
+        nxt = int(val)
+        self.app.settings.set("fps_limit", nxt)
+        label = "без лимита" if nxt == 0 else f"{nxt} FPS"
+        self._flash(f"Ограничение FPS: {label}")
+
     def _fps_cycle_cb(self, direction: int):
         def _run():
             cur = int(self.app.settings.get("fps_limit", 0))
@@ -250,9 +515,10 @@ class SettingsScene(BaseScene):
             except ValueError:
                 idx = FPS_OPTIONS.index(0)
             nxt = FPS_OPTIONS[(idx + direction) % len(FPS_OPTIONS)]
-            self.app.settings.set("fps_limit", nxt)
-            label = "без лимита" if nxt == 0 else f"{nxt} FPS"
-            self._flash(f"Ограничение частоты кадров: {label}")
+            self._fps_set(nxt)
+            for dd in self.dropdowns:
+                if dd.id == "graphics_fps_dd":
+                    dd.set_value(nxt)
             self.app.sounds.play_synth("ui_toggle", volume=0.8)
         return _run
 
@@ -260,15 +526,14 @@ class SettingsScene(BaseScene):
         nxt = not bool(self.app.settings.get("vsync", False))
         self.app.settings.set("vsync", nxt)
         self.app.apply_display_settings()
-        self._flash(f"Вертикальная синхронизация (VSync): {'ВКЛ' if nxt else 'ВЫКЛ'}")
+        self._flash(f"VSync: {'ВКЛ' if nxt else 'ВЫКЛ'}")
         self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
     def _hw_accel_toggle_cb(self) -> None:
         nxt = not bool(self.app.settings.get("hw_accel", True))
         self.app.settings.set("hw_accel", nxt)
         self.app.apply_display_settings()
-        mode_txt = "ВКЛ (GPU/SDL2)" if nxt else "ВЫКЛ (CPU)"
-        self._flash(f"Аппаратный вывод: {mode_txt}")
+        self._flash(f"Аппаратный вывод: {'ВКЛ (GPU/SDL2)' if nxt else 'ВЫКЛ (CPU)'}")
         self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
     def _smooth_scaling_toggle_cb(self) -> None:
@@ -276,12 +541,13 @@ class SettingsScene(BaseScene):
         self.app.settings.set("smooth_scaling", nxt)
         if getattr(self.app, "_scaled_active", False):
             self.app.apply_display_settings()
+        self._flash(f"Сглаживание: {'ВКЛ' if nxt else 'ВЫКЛ'}")
         self.app.sounds.play_synth("ui_toggle", volume=0.85)
 
     def _open_difficulty(self):
         self.difficulty_overlay = DifficultyOverlay(self.app)
 
-    # --- Колбеки кнопок -------------------------------------------------
+    # --- Звук / привязки / геймплей / темы ------------------------------
     def _vol_cb(self, key: str, delta: float):
         def _run():
             self.app.settings.adjust(key, delta, 0.0, 1.0)
@@ -289,16 +555,37 @@ class SettingsScene(BaseScene):
             self.app.sounds.play_synth("ui_hover", volume=0.6)
         return _run
 
+    def _vol_preset_cb(self, value: float):
+        def _run():
+            for key, _lbl, _desc, _ic in VOL_CHANNELS:
+                self.app.settings.set(key, value, save=False)
+            self.app.settings.save()
+            self.app.music._apply_volume()
+            self.app.sounds.play_synth("ui_toggle", volume=0.8)
+            self._flash(f"Все каналы громкости установлены на {int(round(value * 100))}%.")
+        return _run
+
+    def _apply_slider_pos(self, key: str, mx: int) -> None:
+        r = self._vol_slider_rects.get(key)
+        if r is None:
+            return
+        val = max(0.0, min(1.0, (mx - r.x) / max(1, r.w)))
+        val = round(val * 20) / 20.0  # шаг 5% для чёткой плавной настройки
+        if abs(float(self.app.settings.get(key, 0.8)) - val) > 1e-4:
+            self.app.settings.set(key, val)
+            if key in ("master_volume", "music_volume"):
+                self.app.music._apply_volume()
+
     def _test_sound_cb(self, key: str):
         def _run():
             if key == "music_volume":
-                self._flash("Громкость музыки уже регулирует трек, который играет сейчас!")
+                self._flash("Громкость музыки сразу слышно на текущем треке!")
             elif key in ("master_volume", "sfx_volume"):
                 self.app.sounds.play_synth("hit_mana", volume=0.9)
             elif key == "meme_volume":
                 self.app.sounds.play_meme("correct", volume=0.9, cooldown=0.0)
             elif key == "video_volume":
-                self._flash("Громкость видео настраивается в режиме мем-звуков или плеера.")
+                self._flash("Громкость видео применяется ко всем клипам и TikTok-вставкам.")
             else:
                 self.app.sounds.play_synth("ui_click", volume=1.0)
         return _run
@@ -308,7 +595,8 @@ class SettingsScene(BaseScene):
             self.listening = (act, slot)
             self.listen_delay = 0.2
             self.app.sounds.play_synth("ui_click", volume=0.8)
-            self._flash(f"Назначаем «{dict(ACTION_LABELS)[act]}» ({'основная' if slot == 0 else 'доп.'} клавиша) — нажмите клавишу или кнопку мыши! Esc — отмена.")
+            lbl = next((l for a, l, _ic in ACTION_LABELS if a == act), act)
+            self._flash(f"Назначаем «{lbl}» ({'основная' if slot == 0 else 'доп.'}) — нажми клавишу или кнопку мыши! Esc — отмена.")
             self._refresh_binding_labels()
         return _run
 
@@ -316,24 +604,27 @@ class SettingsScene(BaseScene):
         self.app.settings.reset_bindings()
         self.listening = None
         self._refresh_binding_labels()
-        self._flash("Управление сброшено: WASD / стрелки (работает и на ЦФЫВ!), R — парирование, Q — щит, E — блинк, F — фембой.")
+        self._flash("Управление сброшено: WASD / ЦФЫВ, R — парирование, Q — щит, E — блинк, F — фембой.")
 
     def _refresh_binding_labels(self) -> None:
         if self.tab != 1:
             return
         bl = self.app.settings.bindings
-        for i, (act, _lbl) in enumerate(ACTION_LABELS):
+        for i, (act, _lbl, _ic) in enumerate(ACTION_LABELS):
             b1, b2 = self.body_buttons[i * 2], self.body_buttons[i * 2 + 1]
+            lst = bl.get(act) or []
             if self.listening == (act, 0):
-                b1.text = "Нажмите клавишу…"
+                b1.text = "Нажми клавишу…"
+                b1.style = "accent"
             else:
-                lst = bl.get(act) or []
-                b1.text = InputState.describe_binding(lst[0], compact=False) if len(lst) > 0 else "— не назначено —"
+                b1.text = InputState.describe_binding(lst[0], compact=False) if len(lst) > 0 else "— пусто —"
+                b1.style = "normal"
             if self.listening == (act, 1):
-                b2.text = "Нажмите клавишу…"
+                b2.text = "Нажми клавишу…"
+                b2.style = "accent"
             else:
-                lst = bl.get(act) or []
-                b2.text = InputState.describe_binding(lst[1], compact=False) if len(lst) > 1 else "+ вторую клавишу"
+                b2.text = InputState.describe_binding(lst[1], compact=False) if len(lst) > 1 else "+ доп. клавиша"
+                b2.style = "dark"
 
     def _cycle_setting_cb(self, key: str, vals: list):
         def _run():
@@ -349,21 +640,15 @@ class SettingsScene(BaseScene):
             self.app.sounds.play_synth("ui_toggle", volume=0.85)
         return _run
 
-    def _sub_size_cycle(self) -> None:
-        cur = float(self.app.settings.get("subtitle_size", 1.0))
-        nxt = round(cur + 0.25, 2)
-        if nxt > 1.4:
-            nxt = 0.8
-        self.app.settings.set("subtitle_size", nxt)
-        self._flash(f"Размер субтитров: ×{nxt:.2f}")
+    def _sub_size_set(self, val) -> None:
+        v = float(val)
+        self.app.settings.set("subtitle_size", v)
+        self._flash(f"Размер субтитров: ×{v:.2f}")
 
-    def _tiktok_int_cb(self) -> None:
-        cur = float(self.app.settings.get("tiktok_intensity", 1.0))
-        nxt = round(cur + 0.5, 2)
-        if nxt > 2.5:
-            nxt = 0.5
-        self.app.settings.set("tiktok_intensity", nxt)
-        self._flash(f"Частота ТикТок-вторжений: ×{nxt:.1f}")
+    def _tiktok_int_set(self, val) -> None:
+        v = float(val)
+        self.app.settings.set("tiktok_intensity", v)
+        self._flash(f"Частота ТикТок-вторжений: ×{v:.1f}")
 
     def _theme_cb(self, tid: str):
         def _run():
@@ -372,12 +657,11 @@ class SettingsScene(BaseScene):
             self._flash(f"Тема изменена: {UI_THEMES[tid]['name']}")
         return _run
 
-    def _font_cb(self, fid: str):
-        def _run():
-            self.app.settings.set("font_id", fid)
-            self.app.sounds.play_synth("ui_toggle", volume=0.9)
-            self._flash(f"Шрифт выбран: {FONT_OPTIONS[fid]['name']}")
-        return _run
+    def _font_select(self, fid) -> None:
+        fid_s = str(fid)
+        if fid_s in FONT_OPTIONS:
+            self.app.settings.set("font_id", fid_s)
+            self._flash(f"Шрифт выбран: {FONT_OPTIONS[fid_s]['name']}")
 
     def _simple_toggle_cb(self, key: str):
         def _run():
@@ -386,12 +670,10 @@ class SettingsScene(BaseScene):
             self.app.sounds.play_synth("ui_toggle", volume=0.85)
         return _run
 
-    def _cursor_scale_cb(self) -> None:
-        cur = float(self.app.settings.get("cursor_scale", 1.0))
-        nxt = round(cur + 0.25, 2)
-        if nxt > 2.0:
-            nxt = 1.0
-        self.app.settings.set("cursor_scale", nxt)
+    def _cursor_scale_set(self, val) -> None:
+        v = float(val)
+        self.app.settings.set("cursor_scale", v)
+        self._flash(f"Масштаб курсора: ×{v:.2f}")
 
     # ------------------------------------------------------------------
     def update(self, dt: float, inp) -> None:
@@ -408,9 +690,15 @@ class SettingsScene(BaseScene):
             if self.resolution_overlay.closed:
                 self.resolution_overlay = None
             return
-        handle_buttons(self.tab_buttons, self.app)
+
+        # 1) Если открыт выпадающий список — он ловит события первым!
+        open_dd = next((dd for dd in self.dropdowns if dd.is_open), None)
+        if open_dd is not None:
+            open_dd.handle(inp, self.app.sounds, screen_h=720)
+            return
+
+        # 2) Прослушивание переназначения клавиши
         if self.listening is not None:
-            # Во время прослушивания клавиши не пропускаем клики в другие кнопки!
             if inp.esc_pressed() and self.listen_delay < 0.05:
                 self.listening = None
                 self._refresh_binding_labels()
@@ -419,11 +707,38 @@ class SettingsScene(BaseScene):
                 self._capture_rebind_input(inp)
             else:
                 self.listen_delay -= dt
-            self.back_btn.rect = pygame.Rect(18, 78, 158, 44)
             return
 
+        # 3) Перетаскивание ползунков громкости на вкладке «Звук»
+        if self.tab == 0:
+            if inp.mouse_pressed(1):
+                for key, sr in self._vol_slider_rects.items():
+                    if sr.inflate(8, 12).collidepoint(inp.mouse_pos):
+                        self._dragging_vol = key
+                        self._apply_slider_pos(key, inp.mouse_pos[0])
+                        self.app.sounds.play_synth("ui_hover", volume=0.45, cooldown=0.05)
+                        return
+            if self._dragging_vol is not None:
+                if inp.mouse_down(1):
+                    self._apply_slider_pos(self._dragging_vol, inp.mouse_pos[0])
+                    return
+                self._dragging_vol = None
+
+        # 4) Открытие закрытых выпадающих списков
+        for dd in self.dropdowns:
+            if dd.handle(inp, self.app.sounds, screen_h=720):
+                for other in self.dropdowns:
+                    if other is not dd:
+                        other.close()
+                return
+
+        if handle_buttons(self.tab_buttons, self.app):
+            return
+        if self.reset_tab_btn is not None and handle_buttons([self.reset_tab_btn], self.app):
+            return
+        if handle_buttons([self.back_btn], self.app):
+            return
         handle_buttons(self.body_buttons, self.app)
-        handle_buttons([self.back_btn], self.app)
         if self.tab == 1:
             self._refresh_binding_labels()
         if inp.esc_pressed() and self.time > 0.15:
@@ -433,7 +748,7 @@ class SettingsScene(BaseScene):
         assert self.listening is not None
         act, slot = self.listening
         bl = self.app.settings.bindings.setdefault(act, [])
-        # 1) Клавиши клавиатуры из свежих событий `key_presses` (содержат (key, scancode, unicode)):
+        lbl = next((l for a, l, _ic in ACTION_LABELS if a == act), act)
         for key, sc, _uni in list(inp.key_presses):
             if int(sc) == pygame.KSCAN_ESCAPE:
                 continue
@@ -445,9 +760,8 @@ class SettingsScene(BaseScene):
             self.app.sounds.play_synth("ui_toggle", volume=0.95)
             self.listening = None
             self._refresh_binding_labels()
-            self._flash(f"Готово! Теперь «{dict(ACTION_LABELS)[act]}» привязано к {InputState.describe_binding(new_b)} — работает и в русской раскладке!")
+            self._flash(f"Готово! «{lbl}» → {InputState.describe_binding(new_b)} (работает и в русской раскладке).")
             return
-        # 2) Кнопки мыши из `pressed_mouse`:
         for mb in sorted(inp.pressed_mouse):
             new_b = {"kind": "mouse", "button": int(mb)}
             while len(bl) <= slot:
@@ -457,7 +771,7 @@ class SettingsScene(BaseScene):
             self.app.sounds.play_synth("ui_toggle", volume=0.95)
             self.listening = None
             self._refresh_binding_labels()
-            self._flash(f"Кнопка мыши назначена на «{dict(ACTION_LABELS)[act]}»: {InputState.describe_binding(new_b)}")
+            self._flash(f"Кнопка мыши назначена на «{lbl}»: {InputState.describe_binding(new_b)}")
             return
 
     # ------------------------------------------------------------------
@@ -466,16 +780,13 @@ class SettingsScene(BaseScene):
         th = current_theme(self.app.settings)
         fm = self.app.fonts
 
-        draw_round_panel(surf, (14, 8, 1252, 58), fill=th["panel"], border=th["accent"], radius=14, width=2, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 28), "Настройки и управление", (24, 20), th["text"])
-        if self.from_battle:
-            draw_text(surf, fm.current(14), "Бой на паузе — часы музыки, босса и битов стоят!", (1256, 30), (255, 214, 132), anchor="topright")
-        else:
-            draw_text(surf, fm.current(14), "Звучит Sketchbook из пака (только .ogg)", (1256, 30), (255, 196, 236), anchor="topright")
+        # Мягкая затемняющая вуаль, чтобы интерфейс читался дорого и контрастно:
+        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        veil.fill((6, 6, 16, 108))
+        surf.blit(veil, (0, 0))
 
-        for i, tb in enumerate(self.tab_buttons):
-            tb.style = "primary" if i == self.tab else "normal"
-        draw_buttons(surf, self.tab_buttons, self.app)
+        self._draw_sidebar(surf, th, fm)
+        self._draw_content_shell(surf, th, fm)
 
         if self.tab == 0:
             self._draw_sound_tab(surf, th, fm)
@@ -488,203 +799,513 @@ class SettingsScene(BaseScene):
         else:
             self._draw_theme_tab(surf, th, fm)
 
-        # Кнопку «← Назад» рисуем поверх фона, но не затирая левые карточки вкладки «Управление»:
-        self.back_btn.draw(surf, self.app, hovered=self.back_btn.contains(self.app.input.mouse_pos))
-        # В строке «Движение влево» (индекс 2, y=226) кнопка «Назад» на x=18 не попадает — но мы переставили её на y=78!
+        # Выпадающие списки — всегда поверх карточек и кнопок!
+        for dd in self.dropdowns:
+            dd.draw_popup(surf, self.app)
+
+        # Плавающий тост-уведомление внизу справа (не перекрывает элементы):
         if self.notice_t > 0:
-            nr = pygame.Rect(176, 618 if self.tab != 1 else 638, 1080, 52)
-            # Для вкладки «Управление» плашка не перекрывает нижние действия — рисуем в справа-внизу свободном окне или сверху под табами:
-            if self.tab == 1:
-                nr = pygame.Rect(786, 584, 458, 84)
-            elif self.tab == 3:
-                nr = pygame.Rect(176, 650, 1080, 52)
-            draw_round_panel(surf, nr, fill=th["panel"], border=(255, 216, 110), radius=12, width=2, shadow=True)
-            draw_text_lines(surf, fm.current(14), self.notice_msg, (nr.x + 12, nr.y + 10), nr.w - 24,
-                            color=(255, 246, 210), line_height=20, max_lines=3)
+            self._draw_notice(surf, th, fm)
 
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.draw(surf)
         if self.resolution_overlay is not None:
             self.resolution_overlay.draw(surf)
 
-    def _draw_sound_tab(self, surf, th, fm) -> None:
-        vols = [
-            ("master_volume", "Общая громкость"),
-            ("music_volume", "Громкость музыки (.ogg)"),
-            ("sfx_volume", "Звуковые эффекты"),
-            ("meme_volume", "Мем-звуки (80 шт.)"),
-            ("ui_volume", "Звуки интерфейса"),
-            ("video_volume", "Громкость видео в музеях"),
-        ]
-        for i, (key, label) in enumerate(vols):
-            y = 150 + i * 76
-            draw_round_panel(surf, (32, y, 1220, 66), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=False)
-            draw_text(surf, fm.current(18, bold=True), label, (54, y + 22), th["text"])
-            val = float(self.app.settings.get(key, 0.8))
-            draw_bar(surf, (640, y + 23, 330, 20), val, th["accent2"], (30, 34, 52), border=th["border"], radius=5)
-            draw_text(surf, fm.current(14, bold=True), f"{int(round(val * 100))}%", (805, y + 33), (255, 255, 255), anchor="center", outline=2)
-        draw_buttons(surf, self.body_buttons, self.app)
-        draw_text(surf, fm.current(14), "Подсказка: общая громкость и громкость музыки сразу меняют звучание .ogg треков без перезапуска.",
-                  (44, 626), (200, 224, 255))
+    def _draw_sidebar(self, surf: pygame.Surface, th: dict, fm) -> None:
+        sb = SIDEBAR_RECT
+        draw_round_panel(surf, sb, fill=th["panel"], border=th["border"], radius=18, width=2, shadow=True)
 
-    def _draw_controls_tab(self, surf, th, fm) -> None:
-        # Заголовки колонок — строго на y=132 (между вкладками до y=122 и первой строкой кнопок на y=158):
-        draw_text(surf, fit_font(fm, "Действие в бою", 13, 235, bold=True), "Действие в бою", (46, 132), (255, 214, 124))
-        draw_text(surf, fit_font(fm, "Основная клавиша", 13, 220, bold=True), "Основная клавиша", (296, 132), (255, 214, 124))
-        draw_text(surf, fit_font(fm, "Доп. (или мышь)", 13, 220, bold=True), "Доп. (или мышь)", (536, 132), (255, 214, 124))
+        # Логотип / заголовок сайдбара
+        _draw_icon_badge(surf, pygame.Rect(sb.x + 14, sb.y + 16, 46, 46), "settings_gear", th, accent=th["accent"], icon_size=30)
+        draw_text(surf, fit_font(fm, "НАСТРОЙКИ", 20, 176, bold=True), "НАСТРОЙКИ", (sb.x + 70, sb.y + 20), th["text"])
+        badge_txt = "ПАУЗА БОЯ" if self.from_battle else f"v{__version__}"
+        badge_col = (255, 206, 98) if self.from_battle else th["accent2"]
+        bf = fm.current(11, bold=True)
+        bw = bf.size(badge_txt)[0] + 16
+        br = pygame.Rect(sb.x + 70, sb.y + 46, bw, 20)
+        pygame.draw.rect(surf, _blend(th["bg"], badge_col, 0.16), br, border_radius=6)
+        pygame.draw.rect(surf, badge_col, br, width=1, border_radius=6)
+        draw_text(surf, bf, badge_txt, br.center, badge_col, anchor="center")
 
-        for i, (act, label) in enumerate(ACTION_LABELS):
-            y = 158 + i * 42
-            bg = th["panel_hover"] if self.listening and self.listening[0] == act else th["panel"]
-            draw_round_panel(surf, (32, y, 734, 38), fill=bg, border=th["border"] if (self.listening and self.listening[0] == act) else (68, 80, 112), radius=9, width=1, shadow=False)
-            draw_text(surf, fit_font(fm, label, 14, 232, bold=True), label, (46, y + 10), th["text"])
-        draw_buttons(surf, self.body_buttons, self.app)
+        pygame.draw.line(surf, _blend(th["border"], th["bg"], 0.45), (sb.x + 16, sb.y + 82), (sb.right - 16, sb.y + 82), 1)
 
-        # Правая информационная колонка — все строки читаются целиком, без многоточия и не перекрывая кнопку сброса:
-        ip = pygame.Rect(786, 158, 458, 348)
-        draw_round_panel(surf, ip, fill=th["panel"], border=(126, 222, 150), radius=14, width=2, shadow=True)
-        t_ip = "Почему работает русская ЦФЫВ?"
-        draw_text(surf, fit_font(fm, t_ip, 20, ip.w - 28, bold=True), t_ip, (ip.x + 14, ip.y + 12), (160, 255, 186))
-        rules = (
-            "Кликни по кнопке клавиши в таблице слева, а затем нажми физическую клавишу или кнопку мыши.\n"
-            "Игра хранит скан-код клавиши (позицию на клавиатуре), а не её букву!\n"
-            "Поэтому русская Ц Ф Ы В работает так же, как W A S D, и переключать язык не надо.\n"
-            "Парирование R — рус. «К», щит Q — «Й», блинк E — «У», фембой F — «А», рывок — Пробел / Shift.\n"
-            "Ещё в бою по скан-кодам: B — рулетка Фам Суль, V (рус. «М») — Влад, Esc — пауза."
+        # Вертикальные вкладки с иконками и подзаголовками
+        mx, my = self.app.input.mouse_pos
+        any_modal = self.difficulty_overlay is not None or self.resolution_overlay is not None or any(d.is_open for d in self.dropdowns)
+        for i, tb in enumerate(self.tab_buttons):
+            nm, sub, ic, _desc = TABS[i]
+            active = i == self.tab
+            hov = (not any_modal) and tb.contains((mx, my))
+            r = tb.rect
+            if active:
+                fill = _blend(th["panel"], th["accent"], 0.24)
+                border = th["accent"]
+            elif hov:
+                fill = th["panel_hover"]
+                border = th["accent2"]
+            else:
+                fill = _blend(th["bg"], th["panel"], 0.42)
+                border = _blend(th["border"], th["bg"], 0.50)
+            draw_round_panel(surf, r, fill=fill, border=border, radius=12, width=2 if active else 1, shadow=active)
+            # Светящаяся вертикальная полоска у активной вкладки:
+            if active:
+                pygame.draw.rect(surf, th["accent"], (r.x + 4, r.y + 11, 5, r.h - 22), border_radius=3)
+            ib = pygame.Rect(r.x + (15 if active else 12), r.centery - 20, 40, 40)
+            _draw_icon_badge(surf, ib, ic, th, accent=th["accent"] if active else (th["accent2"] if hov else th["muted"]), icon_size=24)
+            tx = ib.right + 12
+            draw_text(
+                surf,
+                fit_font(fm, nm, 16, r.right - tx - 26, bold=True),
+                nm,
+                (tx, r.y + 13),
+                th["text"] if (active or hov) else _blend(th["text"], th["muted"], 0.2),
+            )
+            draw_text(
+                surf,
+                fit_font(fm, sub, 12, r.right - tx - 22),
+                sub,
+                (tx, r.y + 37),
+                th["accent2"] if active else th["muted"],
+            )
+            if active:
+                cx, cy = r.right - 14, r.centery
+                pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+
+        # Статус звука/паузы внизу сайдбара
+        st_r = pygame.Rect(sb.x + 12, 520, sb.w - 24, 52)
+        pygame.draw.rect(surf, _blend(th["bg"], th["panel"], 0.35), st_r, border_radius=10)
+        pygame.draw.rect(surf, _blend(th["border"], th["bg"], 0.45), st_r, width=1, border_radius=10)
+        s_ic = load_rpg_icon("pause" if self.from_battle else "music", 22)
+        if s_ic is not None:
+            surf.blit(s_ic, s_ic.get_rect(midleft=(st_r.x + 10, st_r.centery)))
+        s_line1 = "Бой на паузе" if self.from_battle else "Фоновая музыка"
+        s_line2 = "Таймеры остановлены" if self.from_battle else "Sketchbook (.ogg)"
+        draw_text(surf, fm.current(12, bold=True), s_line1, (st_r.x + 40, st_r.y + 9), (255, 214, 132) if self.from_battle else th["text"])
+        draw_text(surf, fm.current(11), s_line2, (st_r.x + 40, st_r.y + 28), th["muted"])
+
+        if self.reset_tab_btn is not None:
+            self.reset_tab_btn.draw(surf, self.app, hovered=(not any_modal) and self.reset_tab_btn.contains((mx, my)))
+        self.back_btn.draw(surf, self.app, hovered=(not any_modal) and self.back_btn.contains((mx, my)))
+
+    def _draw_content_shell(self, surf: pygame.Surface, th: dict, fm) -> None:
+        cr = CONTENT_RECT
+        draw_round_panel(surf, cr, fill=th["panel"], border=th["accent"], radius=18, width=2, shadow=True)
+
+        nm, _sub, ic, desc = TABS[self.tab]
+        _draw_icon_badge(surf, pygame.Rect(WORK_X, 34, 52, 52), ic, th, accent=th["accent"], icon_size=32)
+        draw_text(surf, fm.get("pixeloid_bold", 26), nm, (WORK_X + 66, 33), th["text"])
+        draw_text(surf, fit_font(fm, desc, 13, 620), desc, (WORK_X + 66, 66), th["muted"])
+
+        # Правая статусная плашка в шапке активной вкладки:
+        if self.tab == 0:
+            mv = int(round(float(self.app.settings.get("master_volume", 0.85)) * 100))
+            pill_txt, pill_col, pill_ic = f"Общая: {mv}%", th["accent2"], "sound"
+        elif self.tab == 1:
+            pill_txt, pill_col, pill_ic = "Скан-коды ЦФЫВ", (152, 245, 178), "accept"
+        elif self.tab == 2:
+            dk = self.app.settings.get("difficulty", "normal")
+            dn, dc = DIFFICULTY_LABELS.get(dk, ("Обычная", th["accent2"]))
+            pill_txt, pill_col, pill_ic = dn, dc, "shield"
+        elif self.tab == 3:
+            cap = int(self.app.settings.get("fps_limit", 0))
+            gpu = "SCALED GPU" if getattr(self.app, "_scaled_active", False) else "CPU"
+            pill_txt, pill_col, pill_ic = f"{gpu} · {'Без лим.' if cap == 0 else f'{cap} FPS'}", th["accent2"], "computer"
+        else:
+            tid = self.app.settings.get("ui_theme", "bar")
+            pill_txt, pill_col, pill_ic = UI_THEMES.get(tid, UI_THEMES["bar"])["name"], th["accent"], "palette"
+
+        pf = fm.current(13, bold=True)
+        pw = pf.size(pill_txt)[0] + 46
+        pr = pygame.Rect(WORK_X + WORK_W - pw, 42, pw, 36)
+        pygame.draw.rect(surf, _blend(th["bg"], pill_col, 0.16), pr, border_radius=10)
+        pygame.draw.rect(surf, pill_col, pr, width=1, border_radius=10)
+        pic = load_rpg_icon(pill_ic, 18)
+        if pic is not None:
+            surf.blit(pic, pic.get_rect(midleft=(pr.x + 10, pr.centery)))
+        draw_text(surf, pf, pill_txt, (pr.x + 34, pr.centery), pill_col, anchor="midleft")
+
+        pygame.draw.line(surf, _blend(th["border"], th["bg"], 0.45), (WORK_X, 102), (WORK_X + WORK_W, 102), 1)
+
+    def _draw_notice(self, surf: pygame.Surface, th: dict, fm) -> None:
+        alpha_k = min(1.0, self.notice_t / 0.4) if self.notice_t < 0.4 else 1.0
+        nr = pygame.Rect(WORK_X + 120, 626, WORK_W - 120, 56)
+        panel_s = pygame.Surface((nr.w, nr.h), pygame.SRCALPHA)
+        draw_round_panel(panel_s, (0, 0, nr.w, nr.h), fill=(*th["bg"], 242), border=(255, 214, 110), radius=12, width=2, shadow=False)
+        ic = load_rpg_icon("information", 24)
+        if ic is not None:
+            panel_s.blit(ic, ic.get_rect(midleft=(14, nr.h // 2)))
+        draw_text_lines(
+            panel_s, fm.current(13), self.notice_msg, (48, 10), nr.w - 64,
+            color=(255, 246, 212), line_height=18, max_lines=2,
         )
-        draw_text_lines(surf, fm.current(13), rules, (ip.x + 14, ip.y + 48), ip.w - 28, color=(232, 242, 255), line_height=18, max_lines=15)
+        if alpha_k < 1.0:
+            panel_s.set_alpha(int(255 * alpha_k))
+        surf.blit(panel_s, nr.topleft)
 
-    def _draw_gameplay_tab(self, surf, th, fm) -> None:
-        rows = [
-            ("difficulty", "Сложность босса", ["story", "easy", "normal", "hard", "nightmare"], ["Прогулка", "Легко", "Обычная", "Хардкор", "Кошмар"]),
-            ("show_subtitles", "Субтитры песни EN/RU (Фам Суль)", [True, False], ["Включены", "Выключены"]),
-            ("show_damage_numbers", "Цифры урона над Сергеем", [True, False], ["Показываются", "Скрыты"]),
-            ("reduce_flashes", "Меньше вспышек (мягкий режим)", [True, False], ["Включено (бережно)", "Стандартные"]),
-            ("sergey_background", "Спрайты Сергея", [True, False], ["С фоном", "Вырезанные"]),
+    # --- Вкладка 0: Звук ------------------------------------------------
+    def _draw_sound_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+        for i, (key, label, desc, ic_name) in enumerate(VOL_CHANNELS):
+            y = 120 + i * 78
+            card = pygame.Rect(WORK_X, y, WORK_W, 70)
+            val = float(self.app.settings.get(key, 0.8))
+            sr = self._vol_slider_rects[key]
+            hov = card.collidepoint((mx, my))
+            draw_round_panel(
+                surf, card,
+                fill=_blend(th["bg"], th["panel_hover"], 0.45 if hov else 0.15),
+                border=th["accent2"] if self._dragging_vol == key else _blend(th["border"], th["bg"], 0.35),
+                radius=12, width=2 if self._dragging_vol == key else 1, shadow=False,
+            )
+            _draw_icon_badge(surf, pygame.Rect(card.x + 14, card.y + 13, 44, 44), ic_name, th, accent=th["accent2"] if val > 0.01 else th["muted"], icon_size=26)
+            draw_text(surf, fit_font(fm, label, 16, 245, bold=True), label, (card.x + 70, card.y + 15), th["text"])
+            draw_text(surf, fit_font(fm, desc, 12, 245), desc, (card.x + 70, card.y + 40), th["muted"])
+
+            # Красивый интерактивный слайдер:
+            rail = pygame.Rect(sr.x, sr.centery - 6, sr.w, 12)
+            pygame.draw.rect(surf, th["bg"], rail, border_radius=6)
+            pygame.draw.rect(surf, th["border"], rail, width=1, border_radius=6)
+            fw = int(round(rail.w * max(0.0, min(1.0, val))))
+            if fw > 2:
+                fill_c = th["accent"] if key == "master_volume" else th["accent2"]
+                pygame.draw.rect(surf, fill_c, (rail.x, rail.y, fw, rail.h), border_radius=6)
+            knob_x = rail.x + fw
+            knob_c = (255, 255, 255) if (self._dragging_vol == key or sr.collidepoint((mx, my))) else th["text"]
+            pygame.draw.circle(surf, knob_c, (knob_x, rail.centery), 10)
+            pygame.draw.circle(surf, th["accent"] if key == "master_volume" else th["accent2"], (knob_x, rail.centery), 10, 2)
+            draw_text(surf, fm.current(12, bold=True), f"{int(round(val * 100))}%", (sr.centerx, card.y + 10), th["text"], anchor="midtop")
+
+        for b in self.body_buttons:
+            b.draw(surf, self.app, hovered=b.contains((mx, my)))
+
+        info_ic = load_rpg_icon("information", 18)
+        if info_ic is not None:
+            surf.blit(info_ic, (WORK_X + 2, 658))
+        draw_text(surf, fm.current(13), "Тяни любой ползунок мышкой или жми «− / +». Музыка меняется сразу без перезапуска.",
+                  (WORK_X + 28, 659), th["muted"])
+
+    # --- Вкладка 1: Управление ------------------------------------------
+    def _draw_controls_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+        draw_text(surf, fm.current(12, bold=True), "ДЕЙСТВИЕ В БОЮ", (WORK_X + 46, 117), th["accent2"])
+        draw_text(surf, fm.current(12, bold=True), "ОСНОВНАЯ КЛАВИША", (564, 117), th["accent2"])
+        draw_text(surf, fm.current(12, bold=True), "ДОП. / МЫШЬ", (744, 117), th["accent2"])
+
+        for i, (act, label, ic_name) in enumerate(ACTION_LABELS):
+            y = 138 + i * 48
+            is_active = self.listening is not None and self.listening[0] == act
+            row_r = pygame.Rect(WORK_X, y, 594, 43)
+            draw_round_panel(
+                surf, row_r,
+                fill=_blend(th["panel"], th["accent"], 0.22) if is_active else _blend(th["bg"], th["panel"], 0.42),
+                border=(255, 214, 110) if is_active else _blend(th["border"], th["bg"], 0.42),
+                radius=10, width=2 if is_active else 1, shadow=False,
+            )
+            ib = pygame.Rect(row_r.x + 8, row_r.centery - 14, 28, 28)
+            _draw_icon_badge(surf, ib, ic_name, th, accent=(255, 214, 110) if is_active else th["accent2"], icon_size=18)
+            draw_text(surf, fit_font(fm, label, 14, 180, bold=True), label, (ib.right + 10, row_r.centery), th["text"], anchor="midleft")
+
+        # Правая колонка: памятка про скан-коды + быстрые клавиши
+        info_r = pygame.Rect(936, 138, 306, 224)
+        draw_round_panel(surf, info_r, fill=_blend(th["bg"], (86, 210, 142), 0.12), border=(126, 222, 150), radius=14, width=2, shadow=False)
+        _draw_icon_badge(surf, pygame.Rect(info_r.x + 14, info_r.y + 14, 38, 38), "keyboard", th, accent=(126, 222, 150), icon_size=24)
+        draw_text(surf, fit_font(fm, "Почему работает ЦФЫВ?", 16, info_r.w - 72, bold=True), "Почему работает ЦФЫВ?", (info_r.x + 62, info_r.y + 23), (170, 255, 196))
+        guide = (
+            "Игра сохраняет физический скан-код клавиши, а не букву.\n\n"
+            "Поэтому русские Ц Ф Ы В работают точно так же, как W A S D — переключать раскладку не нужно!"
+        )
+        draw_text_lines(surf, fm.current(13), guide, (info_r.x + 16, info_r.y + 68), info_r.w - 32, color=(232, 244, 238), line_height=19, max_lines=8)
+
+        hk_r = pygame.Rect(936, 376, 306, 214)
+        draw_round_panel(surf, hk_r, fill=_blend(th["bg"], th["panel"], 0.45), border=th["border"], radius=14, width=1, shadow=False)
+        hk_ic = load_rpg_icon("script_text", 20)
+        if hk_ic is not None:
+            surf.blit(hk_ic, (hk_r.x + 14, hk_r.y + 14))
+        draw_text(surf, fm.current(14, bold=True), "Горячие клавиши", (hk_r.x + 42, hk_r.y + 15), th["accent2"])
+        hotkeys = [
+            ("B / И", "Шот-рулетка Фам Суль"),
+            ("V / М", "Позвать Влада из войса"),
+            ("Esc", "Пауза / закрыть окно"),
+            ("F11", "Оконный / весь экран"),
+            ("F12", "Скриншот экрана"),
+            ("Ё / `", "Консоль разработчика"),
         ]
-        for i, (key, label, vals, names) in enumerate(rows):
-            y = 150 + i * 70
-            draw_round_panel(surf, (32, y, 1220, 58), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-            draw_text(surf, fm.current(18, bold=True), label, (54, y + 17), th["text"])
-            cur = self.app.settings.get(key)
-            try:
-                vname = names[vals.index(cur)]
-            except ValueError:
-                vname = str(cur)
-            for b in self.body_buttons:
-                if b.id == f"gameplay_{key}":
-                    b.text = vname
-                    b.rect = pygame.Rect(660, y + 6, 280, 46)
-        draw_round_panel(surf, (32, 500, 1220, 58), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(18, bold=True), "Частота ТикТок-вторжений", (54, 517), th["text"])
-        for b in self.body_buttons:
-            if b.id == "gameplay_sub_size":
-                b.text = f"Размер субтитров: ×{self.app.settings.get('subtitle_size', 1.0):.2f}"
-            if b.id == "gameplay_tik_int":
-                b.text = f"Частота тиктоков: ×{self.app.settings.get('tiktok_intensity', 1.0):.1f}"
-        draw_buttons(surf, self.body_buttons, self.app)
-        draw_text_lines(surf, fm.current(14), "Заметь: в мега-дропе DEMON'S-SHOT с 108.57 до ~123.5 секунды субтитры ВЫКЛЮЧАЮТСЯ полностью — это канонный инструментальный проигрыш!",
-                       (44, 620), 1180, color=(255, 216, 240), line_height=20, max_lines=2)
+        for j, (key_txt, desc_txt) in enumerate(hotkeys):
+            hy = hk_r.y + 46 + j * 27
+            kr = pygame.Rect(hk_r.x + 14, hy, 72, 22)
+            pygame.draw.rect(surf, th["panel_hover"], kr, border_radius=5)
+            pygame.draw.rect(surf, th["border"], kr, width=1, border_radius=5)
+            draw_text(surf, fm.current(11, bold=True), key_txt, kr.center, th["accent2"], anchor="center")
+            draw_text(surf, fit_font(fm, desc_txt, 12, hk_r.w - 104), desc_txt, (kr.right + 10, kr.centery), th["text"], anchor="midleft")
 
-    def _draw_graphics_tab(self, surf, th, fm) -> None:
+        for b in self.body_buttons:
+            b.draw(surf, self.app, hovered=b.contains((mx, my)))
+
+    # --- Вкладка 2: Геймплей --------------------------------------------
+    def _draw_gameplay_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+        any_dd = any(d.is_open for d in self.dropdowns)
+
+        # Карточка сложности босса
+        hero = pygame.Rect(WORK_X, 120, WORK_W, 74)
+        dk = self.app.settings.get("difficulty", "normal")
+        dn, dc = DIFFICULTY_LABELS.get(dk, ("Обычная", th["accent2"]))
+        draw_round_panel(surf, hero, fill=_blend(th["bg"], dc, 0.12), border=dc, radius=14, width=2, shadow=False)
+        _draw_icon_badge(surf, pygame.Rect(hero.x + 16, hero.y + 15, 44, 44), "shield", th, accent=dc, icon_size=28)
+        draw_text(surf, fm.current(18, bold=True), "Сложность босса", (hero.x + 74, hero.y + 16), th["text"])
+        draw_text(surf, fm.current(12), "Влияет на HP Сергея, скорость атак и урон. Открывает окно сравнения.", (hero.x + 74, hero.y + 42), th["muted"])
+        diff_btn = next((b for b in self.body_buttons if b.id == "gameplay_difficulty"), None)
+        if diff_btn is not None:
+            diff_btn.text = f"{dn}  ▼"
+            diff_btn.draw(surf, self.app, hovered=(not any_dd) and diff_btn.contains((mx, my)))
+
+        # 4 переключателя-тумблера
+        toggles = [
+            ("show_subtitles", "Субтитры песни EN/RU", "Отображаются в бою с Фам Суль под трек DEMON'S-SHOT", "dialogue"),
+            ("show_damage_numbers", "Цифры урона над Сергеем", "Всплывающие значения попаданий и критов", "number"),
+            ("reduce_flashes", "Мягкий режим (меньше вспышек)", "Смягчает резкие стробоскопы и белые вспышки экрана", "light_off"),
+            ("sergey_background", "Фон на спрайтах Сергея", "Оригинальные стикеры с фоном или вырезанные силуэты", "image"),
+        ]
+        for i, (key, title, desc, ic_name) in enumerate(toggles):
+            y = 206 + i * 74
+            r = pygame.Rect(WORK_X, y, WORK_W, 66)
+            on = bool(self.app.settings.get(key, True))
+            hov = (not any_dd) and r.collidepoint((mx, my))
+            draw_round_panel(
+                surf, r,
+                fill=th["panel_hover"] if hov else _blend(th["bg"], th["panel"], 0.42),
+                border=th["accent2"] if hov else _blend(th["border"], th["bg"], 0.42),
+                radius=12, width=2 if hov else 1, shadow=False,
+            )
+            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.y + 12, 42, 42), ic_name, th, accent=th["accent"] if on else th["muted"], icon_size=24)
+            draw_text(surf, fm.current(16, bold=True), title, (r.x + 70, r.y + 14), th["text"])
+            draw_text(surf, fit_font(fm, desc, 12, 620), desc, (r.x + 70, r.y + 39), th["muted"])
+            _draw_toggle_pill(surf, pygame.Rect(r.right - 140, r.y, 122, r.h), on, th, fm, hovered=hov)
+
+        # 2 карточки с выпадающими списками
+        dd_cards = [
+            (pygame.Rect(WORK_X, 508, 449, 106), "Размер субтитров", "Масштаб текста песни на экране", "font_size"),
+            (pygame.Rect(WORK_X + 465, 508, 449, 106), "Частота ТикТок-вторжений", "Как часто мемы врываются в бой", "camera"),
+        ]
+        for cr, title, desc, ic_name in dd_cards:
+            draw_round_panel(surf, cr, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
+            ic = load_rpg_icon(ic_name, 22)
+            if ic is not None:
+                surf.blit(ic, (cr.x + 18, cr.y + 14))
+            draw_text(surf, fm.current(15, bold=True), title, (cr.x + 48, cr.y + 13), th["text"])
+            draw_text(surf, fm.current(11), desc, (cr.x + 48, cr.y + 32), th["muted"])
+
+        for dd in self.dropdowns:
+            dd.draw(surf, self.app)
+
+        # Подсказка внизу
+        note_r = pygame.Rect(WORK_X, 628, WORK_W, 50)
+        draw_round_panel(surf, note_r, fill=_blend(th["bg"], (255, 198, 120), 0.10), border=_blend(th["border"], (255, 198, 120), 0.45), radius=10, width=1, shadow=False)
+        wic = load_rpg_icon("warning", 22)
+        if wic is not None:
+            surf.blit(wic, wic.get_rect(midleft=(note_r.x + 14, note_r.centery)))
+        draw_text_lines(
+            surf, fm.current(12),
+            "В мега-дропе DEMON'S-SHOT (108.57 – 123.5 с) субтитры намеренно скрываются — это инструментальный проигрыш.",
+            (note_r.x + 46, note_r.y + 17), note_r.w - 60, color=(255, 224, 186), line_height=16, max_lines=2,
+        )
+
+    # --- Вкладка 3: Графика ---------------------------------------------
+    def _draw_graphics_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+        any_dd = any(d.is_open for d in self.dropdowns)
         mode = self.app.settings.get("display_mode", "windowed")
-        draw_text(surf, fm.current(17, bold=True), "Режим отображения", (36, 137), (255, 214, 124))
-        for b in self.body_buttons:
-            if b.id.startswith("graphics_mode_"):
-                b.style = "primary" if b.id == f"graphics_mode_{mode}" else "normal"
 
-        # Разрешение применяется к оконному и полноэкранному режимам; borderless всегда берёт desktop.
-        draw_round_panel(surf, (32, 228, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Разрешение экрана", (54, 236), th["text"])
-        draw_text(surf, fm.current(12), "«Авто» подбирает размер под твой монитор. Нажми кнопку, чтобы выбрать самому.",
-                  (54, 259), th["muted"])
-        button = next((b for b in self.body_buttons if b.id == "graphics_resolution"), None)
-        if button is not None:
+        draw_text(surf, fm.current(13, bold=True), "РЕЖИМ ОТОБРАЖЕНИЯ", (WORK_X + 2, 117), th["accent2"])
+        for i, m in enumerate(("windowed", "fullscreen", "borderless")):
+            b = next((x for x in self.body_buttons if x.id == f"graphics_mode_{m}"), None)
+            if b is None:
+                continue
+            active = mode == m
+            hov = (not any_dd) and b.contains((mx, my))
+            r = b.rect
+            fill = _blend(th["panel"], th["accent"], 0.24) if active else (th["panel_hover"] if hov else _blend(th["bg"], th["panel"], 0.42))
+            border = th["accent"] if active else (th["accent2"] if hov else th["border"])
+            draw_round_panel(surf, r, fill=fill, border=border, radius=12, width=2 if active else 1, shadow=active)
+            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.centery - 22, 44, 44), DISPLAY_MODE_ICONS[m], th, accent=th["accent"] if active else th["accent2"], icon_size=26)
+            draw_text(surf, fm.current(16, bold=True), DISPLAY_MODE_LABELS[m], (r.x + 70, r.y + 18), th["text"])
+            draw_text(surf, fm.current(12), DISPLAY_MODE_DESCS[m], (r.x + 70, r.y + 43), th["accent2"] if active else th["muted"])
+            if active:
+                ck = load_rpg_icon("checkmark", 18)
+                if ck is not None:
+                    surf.blit(ck, (r.right - 28, r.y + 12))
+
+        # Строка разрешения экрана
+        res_r = pygame.Rect(WORK_X, 232, WORK_W, 68)
+        draw_round_panel(surf, res_r, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
+        _draw_icon_badge(surf, pygame.Rect(res_r.x + 14, res_r.y + 13, 42, 42), "image_dimensions", th, accent=th["accent2"], icon_size=24)
+        draw_text(surf, fm.current(16, bold=True), "Разрешение экрана", (res_r.x + 70, res_r.y + 15), th["text"])
+        draw_text(surf, fm.current(12), "«Авто» подбирается под монитор; холст игры всегда 1280×720.", (res_r.x + 70, res_r.y + 40), th["muted"])
+        res_btn = next((b for b in self.body_buttons if b.id == "graphics_resolution"), None)
+        if res_btn is not None:
             if self.app.settings.get("resolution_auto", True):
                 rw, rh = self.app.auto_resolution(mode)
-                button.text = f"Авто: {rw} × {rh}  ▼"
+                res_btn.text = f"Авто: {rw} × {rh}  ▼"
             else:
                 raw = self.app.settings.get("resolution", [1280, 720])
-                button.text = f"{int(raw[0])} × {int(raw[1])}  ▼"
+                res_btn.text = f"{int(raw[0])} × {int(raw[1])}  ▼"
+            res_btn.draw(surf, self.app, hovered=(not any_dd) and res_btn.contains((mx, my)))
 
-        draw_round_panel(surf, (32, 290, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Ограничение FPS", (54, 298), th["text"])
-        draw_text(surf, fm.current(12), "0 — без лимита; частота измеряется по реальному циклу кадров.", (54, 321), th["muted"])
-        cap = int(self.app.settings.get("fps_limit", 0))
-        draw_text(surf, fm.current(17, bold=True), "Без лимита" if cap == 0 else f"{cap} FPS",
-                  (993, 318), th["text"], anchor="center")
+        # Строка лимита FPS с настоящим выпадающим списком + шаговыми кнопками −/+
+        fps_r = pygame.Rect(WORK_X, 312, WORK_W, 68)
+        draw_round_panel(surf, fps_r, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
+        _draw_icon_badge(surf, pygame.Rect(fps_r.x + 14, fps_r.y + 13, 42, 42), "clock", th, accent=th["accent2"], icon_size=24)
+        draw_text(surf, fm.current(16, bold=True), "Ограничение FPS", (fps_r.x + 70, fps_r.y + 15), th["text"])
+        draw_text(surf, fm.current(12), "Выбери пресет из выпадающего списка или шагай «− / +».", (fps_r.x + 70, fps_r.y + 40), th["muted"])
+        for bid in ("graphics_fps_prev", "graphics_fps_next"):
+            b = next((x for x in self.body_buttons if x.id == bid), None)
+            if b is not None:
+                b.draw(surf, self.app, hovered=(not any_dd) and b.contains((mx, my)))
 
-        draw_round_panel(surf, (32, 352, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Вертикальная синхронизация (VSync)", (54, 360), th["text"])
-        draw_text(surf, fm.current(12), "Синхронизирует кадры с частотой монитора и убирает разрывы картинки.", (54, 383), th["muted"])
-
-        draw_round_panel(surf, (32, 414, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Аппаратный вывод (GPU / SDL2)", (54, 422), th["text"])
+        # Сетка 2×2 тумблеров
         hw_on = bool(self.app.settings.get("hw_accel", True))
         if getattr(self.app, "_scaled_active", False):
-            hw_sub = "Активен GPU-рендерер SDL2 (SCALED): масштабирование идёт на видеокарте."
+            hw_desc = "Активен GPU-рендерер SDL2 (SCALED)."
         elif hw_on:
-            hw_sub = "Включено; на текущем драйвере автоматически используется CPU fallback."
+            hw_desc = "Включён; на этом драйвере CPU fallback."
         else:
-            hw_sub = "Выключено: используется программное масштабирование на CPU."
-        draw_text(surf, fm.current(12), hw_sub, (54, 445), th["muted"])
+            hw_desc = "Выключен: программный вывод на CPU."
+        grid_items = [
+            ("graphics_vsync", "Вертикальная синхронизация", "Убирает разрывы картинки в движении", "arrow_refresh", bool(self.app.settings.get("vsync", False))),
+            ("graphics_hw_accel", "Аппаратный вывод (GPU)", hw_desc, "computer", hw_on),
+            ("graphics_smooth_scaling", "Сглаживание масштаба", "Пиксельно (чётко) или плавно (мягче)", "glow", bool(self.app.settings.get("smooth_scaling", False))),
+            ("graphics_show_fps", "Счётчик FPS на экране", "Отображает кадры/с поверх меню и боя", "progress_bar", bool(self.app.settings.get("show_fps", False))),
+        ]
+        for idx, (bid, title, desc, ic_name, on) in enumerate(grid_items):
+            b = next((x for x in self.body_buttons if x.id == bid), None)
+            if b is None:
+                continue
+            r = b.rect
+            hov = (not any_dd) and b.contains((mx, my))
+            draw_round_panel(
+                surf, r,
+                fill=th["panel_hover"] if hov else _blend(th["bg"], th["panel"], 0.42),
+                border=th["accent"] if on else (th["accent2"] if hov else th["border"]),
+                radius=12, width=2 if hov else 1, shadow=False,
+            )
+            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.y + 14, 40, 40), ic_name, th, accent=th["accent"] if on else th["muted"], icon_size=24)
+            draw_text(surf, fit_font(fm, title, 15, r.w - 82, bold=True), title, (r.x + 66, r.y + 16), th["text"])
+            draw_text(surf, fit_font(fm, desc, 12, r.w - 82), desc, (r.x + 66, r.y + 40), th["muted"])
+            _draw_toggle_pill(surf, pygame.Rect(r.x + 16, r.bottom - 40, r.w - 32, 32), on, th, fm, hovered=hov)
 
-        draw_round_panel(surf, (32, 476, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Фильтр масштабирования", (54, 484), th["text"])
-        draw_text(surf, fm.current(12), "Пиксельное — чётче; плавное — мягче на больших разрешениях.", (54, 507), th["muted"])
-        vsync_on = bool(self.app.settings.get("vsync", False))
-        smooth = bool(self.app.settings.get("smooth_scaling", False))
-        for b in self.body_buttons:
-            if b.id == "graphics_vsync":
-                b.text = f"VSync: {'ВКЛ' if vsync_on else 'ВЫКЛ'}"
-                b.style = "primary" if vsync_on else "normal"
-            elif b.id == "graphics_hw_accel":
-                b.text = f"GPU-вывод: {'ВКЛ' if hw_on else 'ВЫКЛ'}"
-                b.style = "primary" if hw_on else "normal"
-            elif b.id == "graphics_smooth_scaling":
-                b.text = f"Сглаживание: {'ВКЛ' if smooth else 'ВЫКЛ'}"
-                b.style = "primary" if smooth else "normal"
-            elif b.id == "graphics_show_fps":
-                show = bool(self.app.settings.get("show_fps", False))
-                b.text = f"Счётчик FPS: {'ВКЛ' if show else 'ВЫКЛ'}"
-                b.style = "primary" if show else "normal"
+        for dd in self.dropdowns:
+            dd.draw(surf, self.app)
 
-        draw_round_panel(surf, (32, 538, 1220, 56), fill=th["panel"], border=th["border"], radius=11, width=1, shadow=False)
-        draw_text(surf, fm.current(16, bold=True), "Счётчик производительности", (54, 546), th["text"])
-        draw_text(surf, fm.current(12), "FPS рисуется поверх игры и меню; лимит кадров настраивается выше.", (54, 569), th["muted"])
-
+        # Подсказка внизу
         desktop = self.app._desktop_size(fallback=self.app.screen.get_size())
-        note = (f"Без рамки использует размер рабочего стола: {desktop[0]}×{desktop[1]}. "
-                "F11 переключает оконный / fullscreen; кнопки применяются сразу.")
-        draw_text_lines(surf, fm.current(13), note, (44, 604), 1180, color=(200, 224, 255), line_height=18, max_lines=2)
-        draw_buttons(surf, self.body_buttons, self.app)
+        note_r = pygame.Rect(WORK_X, 624, WORK_W, 54)
+        draw_round_panel(surf, note_r, fill=_blend(th["bg"], th["accent2"], 0.10), border=_blend(th["border"], th["accent2"], 0.45), radius=10, width=1, shadow=False)
+        iic = load_rpg_icon("information", 22)
+        if iic is not None:
+            surf.blit(iic, iic.get_rect(midleft=(note_r.x + 14, note_r.centery)))
+        draw_text_lines(
+            surf, fm.current(12),
+            f"Рабочий стол: {desktop[0]}×{desktop[1]} (используется в режиме «Без рамки»). F11 мгновенно переключает оконный / на весь экран.",
+            (note_r.x + 46, note_r.y + 18), note_r.w - 60, color=th["text"], line_height=16, max_lines=2,
+        )
 
-    def _draw_theme_tab(self, surf, th, fm) -> None:
-        draw_text(surf, fit_font(fm, "Цветовая тема меню и панелей:", 14, 700, bold=True), "Цветовая тема меню и панелей:", (34, 130), (255, 214, 124))
-        draw_text(surf, fit_font(fm, "Шрифт интерфейса (у всех есть русские буквы!):", 14, 800, bold=True), "Шрифт интерфейса (у всех есть русские буквы!):", (34, 230), (255, 214, 124))
-        for i, tid in enumerate(UI_THEMES.keys()):
-            if i < len(self.body_buttons):
-                self.body_buttons[i].style = "primary" if self.app.settings.get("ui_theme") == tid else "normal"
-        for j, fid in enumerate(FONT_OPTIONS.keys()):
-            idx = 4 + j
-            if idx < len(self.body_buttons):
-                self.body_buttons[idx].style = "primary" if self.app.settings.get("font_id") == fid else "normal"
+    # --- Вкладка 4: Тема и шрифт ----------------------------------------
+    def _draw_theme_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+        any_dd = any(d.is_open for d in self.dropdowns)
+        cur_tid = self.app.settings.get("ui_theme", "bar")
 
-        # Сначала обновляем подписи ВСЕХ кнопок, а потом рисуем их ОДИН раз (никаких двойных наложенных текстов на кнопках!):
-        labels_map = {
-            "tg_custom_cursor": f"Курсор из пака (220 шт.): {'ДА' if self.app.settings.get('custom_cursor') else 'НЕТ (системный)'}",
-            "tg_cursor_scale": f"Масштаб курсора: ×{self.app.settings.get('cursor_scale', 1.0):.2f}",
-        }
-        for b in self.body_buttons:
-            if b.id in labels_map:
-                b.text = labels_map[b.id]
-        draw_buttons(surf, self.body_buttons, self.app)
+        draw_text(surf, fm.current(13, bold=True), "ЦВЕТОВАЯ ТЕМА ИНТЕРФЕЙСА", (WORK_X + 2, 117), th["accent2"])
+        for tid in UI_THEMES:
+            b = next((x for x in self.body_buttons if x.id == f"theme_{tid}"), None)
+            if b is None:
+                continue
+            meta = UI_THEMES[tid]
+            active = cur_tid == tid
+            hov = (not any_dd) and b.contains((mx, my))
+            r = b.rect
+            draw_round_panel(
+                surf, r,
+                fill=meta["panel_hover"] if hov else meta["panel"],
+                border=meta["accent"] if active else (meta["accent2"] if hov else meta["border"]),
+                radius=12, width=3 if active else 1, shadow=active,
+            )
+            # Мини-палитра из 4 цветов темы:
+            for si, skey in enumerate(("bg", "border", "accent", "accent2")):
+                sw = pygame.Rect(r.x + 16 + si * 28, r.centery - 14, 22, 28)
+                pygame.draw.rect(surf, meta[skey], sw, border_radius=6)
+                pygame.draw.rect(surf, (255, 255, 255) if si == 2 and active else meta["bg"], sw, width=1, border_radius=6)
+            draw_text(surf, fit_font(fm, meta["name"], 16, r.w - 180, bold=True), meta["name"], (r.x + 140, r.y + 20), meta["text"])
+            draw_text(surf, fm.current(11), "Активная тема" if active else "Нажми, чтобы применить", (r.x + 140, r.y + 46), meta["accent2"] if active else meta["muted"])
+            if active:
+                ck = load_rpg_icon("checkmark", 22)
+                if ck is not None:
+                    surf.blit(ck, ck.get_rect(midright=(r.right - 16, r.centery)))
 
-        sample_r = pygame.Rect(34, 514, 1210, 130)
-        draw_round_panel(surf, sample_r, fill=th["panel"], border=th["accent"], radius=12, width=2, shadow=False)
-        sample_t = "Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!"
-        draw_text(surf, fit_font(fm, sample_t, 20, sample_r.w - 44, bold=True), sample_t, (sample_r.x + 22, sample_r.y + 22), th["text"])
+        # Карточка выбора шрифта (выпадающий список!)
+        font_card = pygame.Rect(WORK_X, 338, 449, 108)
+        draw_round_panel(surf, font_card, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
+        fic = load_rpg_icon("font", 22)
+        if fic is not None:
+            surf.blit(fic, (font_card.x + 18, font_card.y + 14))
+        draw_text(surf, fm.current(15, bold=True), "Шрифт интерфейса", (font_card.x + 48, font_card.y + 14), th["text"])
         cur_fid = self.app.settings.get("font_id", "pixeloid")
+        f_desc = FONT_OPTIONS.get(cur_fid, FONT_OPTIONS["pixeloid"]).get("desc", "")
+        draw_text(surf, fit_font(fm, f_desc, 11, font_card.w - 64), f_desc, (font_card.x + 48, font_card.y + 32), th["muted"])
+
+        # Карточка курсора: тумблер + выпадающий список масштаба
+        cur_btn = next((b for b in self.body_buttons if b.id == "tg_custom_cursor"), None)
+        cur_card = pygame.Rect(WORK_X + 465, 338, 449, 108)
+        cur_on = bool(self.app.settings.get("custom_cursor", True))
+        cur_hov = (not any_dd) and cur_btn is not None and cur_btn.contains((mx, my))
+        draw_round_panel(surf, cur_card, fill=th["panel_hover"] if cur_hov else _blend(th["bg"], th["panel"], 0.42), border=th["accent2"] if cur_hov else th["border"], radius=12, width=2 if cur_hov else 1, shadow=False)
+        cic = load_rpg_icon("cursor", 22)
+        if cic is not None:
+            surf.blit(cic, (cur_card.x + 18, cur_card.y + 16))
+        draw_text(surf, fm.current(15, bold=True), "Курсор из пака", (cur_card.x + 48, cur_card.y + 17), th["text"])
+        _draw_toggle_pill(surf, pygame.Rect(cur_card.right - 134, cur_card.y + 8, 118, 36), cur_on, th, fm, hovered=cur_hov)
+
+        for dd in self.dropdowns:
+            dd.draw(surf, self.app)
+
+        # Живое превью темы и шрифта с мини-HUD
+        prev = pygame.Rect(WORK_X, 464, WORK_W, 214)
+        draw_round_panel(surf, prev, fill=th["bg"], border=th["accent"], radius=14, width=2, shadow=True)
+        tic = load_rpg_icon("eye_show", 24)
+        if tic is not None:
+            surf.blit(tic, (prev.x + 18, prev.y + 15))
+        draw_text(surf, fm.current(13, bold=True), "ЖИВОЕ ПРЕВЬЮ ШРИФТА И ТЕМЫ", (prev.x + 48, prev.y + 19), th["accent2"])
+
         cur_fname = FONT_OPTIONS.get(cur_fid, FONT_OPTIONS["pixeloid"])["name"]
-        sample_t2 = f"Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы ({cur_fname})."
-        draw_text(surf, fit_font(fm, sample_t2, 17, sample_r.w - 44), sample_t2, (sample_r.x + 22, sample_r.y + 68), th["muted"])
+        badge_f = fm.current(12, bold=True)
+        bt = f"{UI_THEMES.get(cur_tid, UI_THEMES['bar'])['name']} · {cur_fname}"
+        bw = badge_f.size(bt)[0] + 20
+        br = pygame.Rect(prev.right - bw - 16, prev.y + 14, bw, 26)
+        pygame.draw.rect(surf, th["panel"], br, border_radius=8)
+        pygame.draw.rect(surf, th["border"], br, width=1, border_radius=8)
+        draw_text(surf, badge_f, bt, br.center, th["accent"], anchor="center")
+
+        sample1 = "Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!"
+        draw_text(surf, fit_font(fm, sample1, 20, prev.w - 40, bold=True), sample1, (prev.x + 20, prev.y + 56), th["text"])
+        sample2 = "Ёлки, мёд и цыбульки — проверка кириллицы: Ё, Й, Щ, Ъ, Ы, Э, Ю, Я."
+        draw_text(surf, fit_font(fm, sample2, 16, prev.w - 40), sample2, (prev.x + 20, prev.y + 92), th["muted"])
+
+        # Мини-макет HUD внизу превью, чтобы видеть цвета в деле:
+        mini = pygame.Rect(prev.x + 20, prev.y + 132, prev.w - 40, 64)
+        draw_round_panel(surf, mini, fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
+        # Мини-HP и мини-мана
+        hp_w = 240
+        pygame.draw.rect(surf, th["bg"], (mini.x + 16, mini.y + 15, hp_w, 14), border_radius=7)
+        pulse = 0.72 + 0.08 * math.sin(self.time * 2.4)
+        pygame.draw.rect(surf, th["accent"], (mini.x + 16, mini.y + 15, int(hp_w * pulse), 14), border_radius=7)
+        pygame.draw.rect(surf, th["bg"], (mini.x + 16, mini.y + 37, hp_w, 12), border_radius=6)
+        pygame.draw.rect(surf, th["accent2"], (mini.x + 16, mini.y + 37, int(hp_w * 0.64), 12), border_radius=6)
+        draw_text(surf, fm.current(11, bold=True), "HP · МАНА", (mini.x + hp_w + 30, mini.centery), th["muted"], anchor="midleft")
+        # Мини-кнопки в стиле текущей темы
+        mb1 = pygame.Rect(mini.right - 290, mini.y + 14, 134, 36)
+        mb2 = pygame.Rect(mini.right - 146, mini.y + 14, 130, 36)
+        draw_round_panel(surf, mb1, fill=th["accent"], border=th["border"], radius=8, width=1, shadow=False)
+        draw_text(surf, fm.current(13, bold=True), "Играть!", mb1.center, (20, 22, 34), anchor="center")
+        draw_round_panel(surf, mb2, fill=th["panel_hover"], border=th["accent2"], radius=8, width=1, shadow=False)
+        draw_text(surf, fm.current(13, bold=True), "В бар", mb2.center, th["text"], anchor="center")

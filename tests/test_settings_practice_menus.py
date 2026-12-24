@@ -116,9 +116,18 @@ def test_themes_fonts_cursor_toggle_tabs_draw_cleanly(app):
     app.step(1 / 60.0)
     s.draw(app.canvas)
 
-    f_ids = [b for b in s.body_buttons if str(b.id).startswith("font_")]
-    assert f_ids, "должны быть кнопки выбора шрифта!"
-    click_button(app, f_ids[-1])
+    font_dd = next((d for d in s.dropdowns if d.id == "font_dropdown"), None)
+    assert font_dd is not None, "должен быть выпадающий список выбора шрифта!"
+    assert len(font_dd.options) >= 3
+    # Проверяем открытие/закрытие списка по Esc и отрисовку с открытым меню:
+    font_dd.open()
+    s.draw(app.canvas)
+    app.input.pressed_scancodes.add(pygame.KSCAN_ESCAPE)
+    s.update(1 / 60.0, app.input)
+    app.input.pressed_scancodes.clear()
+    assert not font_dd.is_open, "Esc должен сначала закрыть выпадающий список, не выходя из настроек!"
+    assert app.scene is s
+    font_dd.select_index(len(font_dd.options) - 1)
     step(app, 5)
     s.draw(app.canvas)
 
