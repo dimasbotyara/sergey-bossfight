@@ -239,7 +239,10 @@ class SubtitleRenderer:
 
         sx = cue.scale_x_at(song_time)
         draw_w = min(int(surf.get_width() - 20), int(round(box_w * sx)))
-        final = pygame.transform.scale(tmp, (max(10, draw_w), box_h)) if abs(sx - 1.0) > 0.001 or True else tmp
+        if abs(sx - 1.0) > 0.005 or draw_w != box_w:
+            final = pygame.transform.smoothscale(tmp, (max(10, draw_w), box_h))
+        else:
+            final = tmp
 
         if bottom_margin is not None:
             py = surf.get_height() - int(bottom_margin) - box_h

@@ -250,6 +250,10 @@ def draw_round_panel(
     pygame.draw.rect(surf, fill, r, border_radius=radius)
     if border is not None and width > 0:
         pygame.draw.rect(surf, border, r, width=width, border_radius=radius)
+    from game.core.native_text import active_overlay_for
+    ov = active_overlay_for(surf)
+    if ov is not None:
+        ov.occlude_rect(r, radius=radius)
 
 
 def make_vertical_gradient(size: tuple[int, int], top: Color, bottom: Color) -> pygame.Surface:
@@ -395,6 +399,10 @@ def draw_bar(
             pygame.draw.rect(surf, fill, inner)
     if border_w > 0:
         pygame.draw.rect(surf, border, r, width=border_w, border_radius=radius)
+    from game.core.native_text import active_overlay_for
+    ov = active_overlay_for(surf)
+    if ov is not None:
+        ov.occlude_rect(r, radius=radius)
 
 
 # ---------------------------------------------------------------------------
@@ -459,6 +467,14 @@ def draw_text(
     outline_color: Color = (12, 14, 24),
 ) -> pygame.Rect:
     """Отрисовка текста с якорем (topleft, center, midtop, midbottom, topright...)."""
+    from game.core.native_text import active_overlay_for
+    ov = active_overlay_for(surf)
+    if ov is not None and ov.is_vector_font(font):
+        w_t, h_t = font.size(text)
+        rect = pygame.Rect(0, 0, w_t, h_t)
+        setattr(rect, anchor, (int(round(pos[0])), int(round(pos[1]))))
+        if ov.draw_text(font, text, pos, color, anchor=anchor, shadow=shadow, outline=outline, outline_color=outline_color):
+            return rect
     render_fn = getattr(font, "render_cached", font.render)
     if not shadow and outline <= 0:
         img = render_fn(text, True, color)

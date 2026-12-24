@@ -721,8 +721,11 @@ class BattleScene:
             if self.tiktok.closed or closed_now:
                 self.tiktok = None
                 self._tiktok_finish()
+                self._apply_world_music_freeze(True)
+            else:
+                # Канал CH_VIDEO (звук тиктока) НЕ паузим вместе с боем!
+                self._apply_world_music_freeze(True, keep_video=True)
             self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y))
-            self._apply_world_music_freeze(True)
             return
 
         # Шот-рулетка: мини-игра идёт, бой и Сергей стоят!
@@ -849,7 +852,7 @@ class BattleScene:
         if self.boss_hp <= 0.0 and self.state == "fight":
             self._enter_victory()
 
-    def _apply_world_music_freeze(self, freeze: bool) -> None:
+    def _apply_world_music_freeze(self, freeze: bool, *, keep_video: bool = False) -> None:
         if self.app.scene is not self:
             return
         md = self.app.music
@@ -857,7 +860,7 @@ class BattleScene:
             if not md.paused:
                 md.pause()
             self._music_paused_by_world = True
-            self.app.sounds.pause_battle_audio()
+            self.app.sounds.pause_battle_audio(keep_video=keep_video)
         else:
             # Возвращаем музыку только если её поставили на паузу наши заморозки боя!
             if self._music_paused_by_world and self.state == "fight" and md.playing and md.paused:

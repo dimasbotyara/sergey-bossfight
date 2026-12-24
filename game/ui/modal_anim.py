@@ -32,6 +32,10 @@ def draw_modal_veil(
     veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
     veil.fill((color[0], color[1], color[2], a))
     surf.blit(veil, (0, 0))
+    from game.core.native_text import active_overlay_for
+    ov = active_overlay_for(surf)
+    if ov is not None:
+        ov.dim(a)
 
 
 def draw_animated_panel(
@@ -77,5 +81,15 @@ def draw_animated_panel(
     nh = max(1, int(round(sub.get_height() * scale)))
     scaled = pygame.transform.smoothscale(sub, (nw, nh))
     if alpha < 255:
-        scaled.set_alpha(alpha)
-    surf.blit(scaled, scaled.get_rect(center=(crop.centerx, crop.centery + drop_y)))
+        from game.core.utils import apply_alpha_safe
+        scaled = apply_alpha_safe(scaled, alpha)
+    dst_rect = scaled.get_rect(center=(crop.centerx, crop.centery + drop_y))
+    from game.core.native_text import active_overlay_for
+    ov = active_overlay_for(surf)
+    if ov is not None:
+        # Гасим фоновый нативный текст под самой анимируемой панелью (включая fade),
+        # чтобы «Фам Суль» / «димас ботяра» не торчали поверх кнопок модалки!
+        panel_dst = pygame.Rect(0, 0, int(round(panel_rect.w * scale)), int(round(panel_rect.h * scale)))
+        panel_dst.center = (panel_rect.centerx, panel_rect.centery + drop_y)
+        ov.fade_rect(panel_dst, alpha, radius=18)
+    surf.blit(scaled, dst_rect)
