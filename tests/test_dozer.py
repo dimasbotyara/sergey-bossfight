@@ -132,6 +132,15 @@ def test_dozer_surface_and_achievement_exist(app, fight):
     assert any(a["id"] == "rip_grace" and a["secret"] for a in ACHIEVEMENT_DEFS)
 
 
+def test_dozer_rotated_variants_are_prebuilt():
+    """Наклоны готовы офлайн: открытие глаз не делает runtime rotate/smoothscale."""
+    from game.core.config import asset
+
+    for state in ("closed", "open"):
+        for angle in range(-25, 26, 5):
+            assert asset("dozer", "rot", f"{state}_{angle:+d}.png").exists()
+
+
 def test_dozer_drawn_on_vhs_death_screen(app, fight):
     s = fight
     s._death_cause = "dozer"

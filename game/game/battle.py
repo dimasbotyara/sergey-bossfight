@@ -263,6 +263,8 @@ DOZER_EYES_AT = 1.5               # через сколько секунд по�
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
 DOZER_SWAY_PERIOD = 0.25          # каждые 0.25 с наклон меняется на новый случайный
+DOZER_ROT_STEP = 5                # заранее подготовленные наклоны: -25..25 с шагом 5
+DOZER_ROT_ANGLES = tuple(range(-25, 26, DOZER_ROT_STEP))
 # Вирус-вымогатель: редчайшая атака (ролл 1% с каста в `_cast_next_attack`, не раньше
 # VIRUS_MIN_TIME секунд боя, максимум 1 раз за бой).
 # Сергей «шифрует файлы» игрока: за VIRUS_TIME секунд нужно набрать VIRUS_GOAL золота
@@ -1997,6 +1999,11 @@ class BattleScene:
             "angle": 0.0, "next_nod": DOZER_SWAY_PERIOD, "eyes_open": False,
             "anchor": None, "doomed_t": None, "resolved": False,
         })
+        # Заранее грузим все наклоны: открытие глаз не должно впервые
+        # масштабировать/поворачивать большую RGBA-картинку прямо в кадре.
+        for open_eyes in (False, True):
+            for angle in DOZER_ROT_ANGLES:
+                self._dozer_surface(open_eyes, angle)
 
     def _dozer_note_action(self) -> None:
         """Способность применена: пока у Дозера открыты глаза, это смертный приговор."""
@@ -2007,9 +2014,12 @@ class BattleScene:
 
     def _tick_dozer(self, pf: dict, dt: float) -> None:
         # Покачивание: каждые 0.25 с — новый случайный наклон (-25..25), старт ровно с 0.
-        while pf["t"] >= pf["next_nod"]:
+        # Считаем шаги арифметически: после долгого кадра не крутим while миллионы раз.
+        if pf["t"] >= pf["next_nod"]:
+            steps = int((pf["t"] - pf["next_nod"]) / DOZER_SWAY_PERIOD) + 1
+            steps = max(1, min(steps, 64))
+            pf["next_nod"] += steps * DOZER_SWAY_PERIOD
             pf["angle"] = self.rng.uniform(-25.0, 25.0)
-            pf["next_nod"] += DOZER_SWAY_PERIOD
         if not pf["eyes_open"] and pf["t"] >= DOZER_EYES_AT:
             pf["eyes_open"] = True
             pf["anchor"] = pygame.Vector2(self.player_pos)
@@ -2030,18 +2040,33 @@ class BattleScene:
 
     _dozer_cache: dict = {}
 
-    def _dozer_surface(self, open_eyes: bool) -> pygame.Surface | None:
-        """Смайлик Дозера (загрузка спрайтов: PNG + convert_alpha), масштаб ~360px шириной."""
-        key = "eyes-open-no-bg" if open_eyes else "eyes-closed-no-bg"
+    def _dozer_surface(self, open_eyes: bool, angle: float = 0.0) -> pygame.Surface | None:
+        """Смайлик Дозера: заранее повёрнутый PNG (без runtime rotate/smoothscale).
+
+        Наклоны подготовлены офлайн в assets/dozer/rot/*.png с шагом 5°.
+        Это убирает подвисание первого кадра открытых глаз на старых/экзотических
+        связках pygame+SDL+Wayland.
+        """
+        state = "open" if open_eyes else "closed"
+        bucket = max(-25, min(25, int(round(float(angle) / DOZER_ROT_STEP)) * DOZER_ROT_STEP))
+        key = f"{state}_{bucket:+d}"
         cache = type(self)._dozer_cache
         if key not in cache:
-            path = asset("dozer", key + ".png")
+            path = asset("dozer", "rot", key + ".png")
             img = None
             if path.exists():
                 img = pygame.image.load(str(path)).convert_alpha()
-                target_w = 360
-                target_h = max(1, int(target_w * img.get_height() / max(1, img.get_width())))
-                img = pygame.transform.smoothscale(img, (target_w, target_h))
+            else:
+                # Совместимость со старыми ассетами: базовая картинка без поворота.
+                base_key = "eyes-open-no-bg" if open_eyes else "eyes-closed-no-bg"
+                base_path = asset("dozer", base_key + ".png")
+                if base_path.exists():
+                    img = pygame.image.load(str(base_path)).convert_alpha()
+                    target_w = 360
+                    target_h = max(1, int(target_w * img.get_height() / max(1, img.get_width())))
+                    img = pygame.transform.smoothscale(img, (target_w, target_h))
+                    if bucket:
+                        img = ensure_srcalpha(pygame.transform.rotate(img, float(bucket)))
             cache[key] = img
         return cache[key]
 
@@ -2051,12 +2076,11 @@ class BattleScene:
         pf = self._attack("dozer")
         if not pf:
             return
-        img = self._dozer_surface(bool(pf.get("eyes_open")))
+        img = self._dozer_surface(bool(pf.get("eyes_open")), float(pf.get("angle", 0.0)))
         if img is None:
             return
-        rot = ensure_srcalpha(pygame.transform.rotate(img, float(pf.get("angle", 0.0))))
         sw, sh = surf.get_size()
-        surf.blit(rot, rot.get_rect(center=(sw // 2, int(sh * 0.5) - 165)))
+        surf.blit(img, img.get_rect(center=(sw // 2, int(sh * 0.5) - 165)))
 
     def _draw_chess_board(self, surf: pygame.Surface) -> None:
         """Шахматная доска Сергея 8×8 на траве прямо под игроком."""
