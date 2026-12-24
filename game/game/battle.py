@@ -5032,7 +5032,7 @@ class BattleScene:
         """Кэш мира только в обычной паузе боя (без рулетки, ТикТока и диалога)."""
         if not self.paused or self.state != "fight" or self.roulette is not None or self.tiktok is not None:
             return False
-        if os.environ.get("ARENA_NO_WORLD_FREEZE"):   # диагностика: пауза рисует живой мир без кэша
+        if os.environ.get("ARENA_WORLD_FREEZE") != "1":   # по умолчанию кэш мира выключен (стабильнее на Linux/Wayland)
             return False
         dlg = getattr(self, "dialogue", None)
         return not (dlg is not None and dlg.active)
