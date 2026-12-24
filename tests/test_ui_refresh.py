@@ -4,6 +4,7 @@ import pytest
 
 from game.core.settings import SettingsManager
 from game.video_player import VideoOverlay, TIKTOK_REACTIONS
+from tests.helpers import capture_rendered_texts
 
 
 def click(app, pos):
@@ -233,3 +234,59 @@ def test_emote_animation_transparency_across_fade(app, life):
         for x in range(rotated.get_width()):
             if rotated.get_at((x, y)).a == 0:
                 assert canvas.get_at((r.x + x, r.y + y))[:3] == background
+
+
+def test_main_menu_header_and_footer_are_clean(app):
+    menu = app.scene
+    menu.dismiss_audio_setup()
+    menu.dismiss_tutorial()
+    with capture_rendered_texts() as texts:
+        menu.draw(app.canvas)
+    joined = "\n".join(texts)
+    assert "Музыка меню" not in joined
+    assert "Ты — димас ботяра" not in joined
+    assert "Ачивки" in joined and "Кодекс" in joined and "Концовки" in joined
+    # Счётчики теперь под названием игры (x=30), а не в правом нижнем углу.
+    assert any("Ачивки" in t for t in texts)
+
+
+def test_main_menu_hides_okak_hint_after_unlock(app):
+    menu = app.scene
+    menu.dismiss_audio_setup()
+    menu.dismiss_tutorial()
+    app.profile.unlock("okak_secret")
+    with capture_rendered_texts() as texts:
+        menu.draw(app.canvas)
+    assert "Секрет: набери «окакъ»" not in "\n".join(texts)
+
+
+def test_museums_overlay_skips_background_menu_draw(app):
+    menu = app.scene
+    menu.dismiss_audio_setup()
+    menu.dismiss_tutorial()
+    menu.open_museums()
+    menu.museums_overlay.open_t = menu.museums_overlay.open_duration + 1.0
+    with capture_rendered_texts() as texts:
+        menu.draw(app.canvas)
+    joined = "\n".join(texts)
+    # Фон меню не рисуется: иначе Fira Code заставлял бы каждый кадр
+    # затемнять полноэкранный native-оверлей и ронять FPS.
+    assert "СЕРГЕЙ БОССФАЙТ" not in joined
+    assert "Музеи" in joined
+
+
+def test_cursor_follows_mouse_in_console_and_wipe_confirm(app):
+    app.console.toggle()
+    app.input.mouse_pos = (500, 300)
+    app.step(1 / 60)
+    assert app.cursor_ctrl.last_mouse == (500, 300)
+    app.input.mouse_pos = (700, 400)
+    app.step(1 / 60)
+    assert app.cursor_ctrl.last_mouse == (700, 400)
+
+    from game.ui.wipe_confirm import WipeConfirmOverlay
+    app.console.toggle()
+    app.wipe_confirm_overlay = WipeConfirmOverlay(app)
+    app.input.mouse_pos = (320, 240)
+    app.step(1 / 60)
+    assert app.cursor_ctrl.last_mouse == (320, 240)

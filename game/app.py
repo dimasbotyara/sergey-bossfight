@@ -970,6 +970,18 @@ class App:
           * когда открыт `video_overlay` или стек сцен поверх паузы боя — бой и музыка НЕ продвигаются!
         """
         from game.game.battle import BattleScene
+
+        # Курсор обновляем ДО ранних выходов (консоль/подтверждение удаления):
+        # иначе внутри консоли он замирает на последней позиции.
+        b_now = self.scene if isinstance(self.scene, BattleScene) else None
+        if b_now is not None and self.video_overlay is None and not self.scene_stack:
+            self.cursor_ctrl.mode = "battle"
+        else:
+            self.cursor_ctrl.mode = "menu"
+        mpos = tuple(self.input.mouse_pos)
+        self.cursor_ctrl.last_mouse = mpos
+        self.cursor_ctrl.update(dt, mpos)
+
         if self.console.is_open:
             self.refresh_window_context()
             if clear_input:
@@ -1006,16 +1018,6 @@ class App:
                 if not is_battle and self.video_overlay is None and not self.scene_stack:
                     self.music.update(dt)
                     self.emote_sys.update(dt)
-
-        # Курсор из пака Kenney:
-        b_now = self.scene if isinstance(self.scene, BattleScene) else None
-        if b_now is not None and self.video_overlay is None and not self.scene_stack:
-            self.cursor_ctrl.mode = "battle"
-        else:
-            self.cursor_ctrl.mode = "menu"
-        mpos = tuple(self.input.mouse_pos)
-        self.cursor_ctrl.last_mouse = mpos
-        self.cursor_ctrl.update(dt, mpos)
 
         self.refresh_window_context()
         if self._transition_t > 0.0:
