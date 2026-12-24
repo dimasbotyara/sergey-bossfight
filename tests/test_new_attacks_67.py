@@ -17,6 +17,8 @@ from tests.helpers import step
 
 
 def _battle(app, mode=MODE_ANYA):
+    # Тесты меряют абсолютный урон — фиксируем сложность.
+    app.settings.set("difficulty", "normal", save=False)
     b = app.start_battle(mode, skip_intro=True)
     b.boss_attack_cd = 9999.0
     b.comp_attack_cd = 9999.0

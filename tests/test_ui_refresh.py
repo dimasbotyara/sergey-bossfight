@@ -19,7 +19,8 @@ def test_difficulty_modal_from_menu_and_settings(app):
     menu.dismiss_tutorial()
     click(app, menu.difficulty_btn.rect.center)
     assert menu.difficulty_overlay is not None
-    assert app.settings.get('difficulty') == 'normal'
+    # Новичкам по умолчанию — самая первая сложность «Прогулка».
+    assert app.settings.get('difficulty') == 'story'
     click(app, menu.difficulty_overlay.buttons[3].rect.center)
     assert menu.difficulty_overlay is None
     assert app.settings.get('difficulty') == 'hard'

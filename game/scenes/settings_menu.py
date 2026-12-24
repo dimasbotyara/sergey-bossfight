@@ -10,6 +10,7 @@ from game import __version__
 from game.core.config import FONT_OPTIONS, UI_THEMES
 from game.core.display import resolution_options
 from game.core.input_state import InputState
+from game.core.settings import DEFAULT_SETTINGS
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.scenes.codex_stats import SmoothScrollbar
 from game.scenes.common import BaseScene, draw_bg
@@ -259,7 +260,7 @@ class SettingsScene(BaseScene):
             return
         elif self.tab == 2:
             for k, v in (
-                ("difficulty", "normal"),
+                ("difficulty", DEFAULT_SETTINGS["difficulty"]),
                 ("show_subtitles", True),
                 ("subtitle_size", 1.0),
                 ("show_damage_numbers", True),

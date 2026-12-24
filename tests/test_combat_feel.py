@@ -14,6 +14,8 @@ from tests.helpers import capture_rendered_texts
 
 
 def _battle(app, mode=MODE_ANYA):
+    # Тесты меряют абсолютный урон — фиксируем сложность.
+    app.settings.set("difficulty", "normal", save=False)
     b = app.start_battle(mode, skip_intro=True)
     b.boss_attack_cd = b.comp_attack_cd = b.tiktok_timer = b.roulette_auto_timer = 9999.0
     b.arena.props.clear()

@@ -16,6 +16,9 @@ from game.game.battle import BattleScene, MODE_ANYA
 
 
 def _battle(app: App, phase: int = 1, pos=(350, 0)) -> BattleScene:
+    # Тесты меряют абсолютный урон — фиксируем сложность, чтобы цифры не зависели
+    # от того, какая сложность выбрана по умолчанию для новичка.
+    app.settings.set("difficulty", "normal", save=False)
     b = BattleScene(app, mode=MODE_ANYA)
     b.state = "fight"
     b.boss_pos = pygame.Vector2(0, 0)
