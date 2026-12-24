@@ -317,8 +317,8 @@ class FXManager:
             pygame.draw.line(surf, t["color"], (int(x1), int(y1)), (int(x2), int(y2)), w)
 
     def draw_damage_numbers(self, surf: pygame.Surface, camera, font_manager, avoid_rects: list[pygame.Rect] | None = None) -> None:
-        font = font_manager.get("pixeloid_bold", 20)
-        small = font_manager.get("pixeloid_bold", 16)
+        font = font_manager.current(20, bold=True)
+        small = font_manager.current(16, bold=True)
         sh = surf.get_height()
         for d in self.dmg_nums:
             sx, sy = camera.world_to_screen_xy(d.x, d.y)

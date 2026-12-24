@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""Плавный скролл вкладок настроек (как в Кодексе и Достижениях): колёсико, полоска, клики по прокрутке."""
+from __future__ import annotations
+
+import pygame
+
+from game.core.input_state import InputState
+from game.scenes.settings_menu import BODY_VIEW, SCROLL_TRACK
+from game.ui.widgets import Button
+
+
+def _tall_settings(app, extra_px: int = 500):
+    """Открывает вкладку «Геймплей» и добавляет ниже неё кнопку — как если бы меню расширилось."""
+    scene = app.open_section("settings")
+    next(b for b in scene.tab_buttons if b.id == "set_tab_2").callback()
+    clicked = []
+    last = max(b.base_rect.bottom for b in scene.body_buttons)
+    scene.body_buttons.append(Button(
+        (328, last + extra_px - 60, 914, 60), "Новая настройка", lambda: clicked.append(1),
+        style="normal", font_size=15, button_id="extra_setting",
+    ))
+    scene._remember_body_layout()
+    return scene, clicked
+
+
+def _wheel(scene, wheel: int) -> None:
+    inp = InputState()
+    inp.mouse_pos = (BODY_VIEW.centerx, BODY_VIEW.centery)
+    inp.wheel_y = wheel
+    scene.update(1.0 / 60.0, inp)
+
+
+def _click(app, scene, pos) -> None:
+    """Клик как в игре: кнопки читают состояние ввода приложения (app.input)."""
+    app.input.mouse_pos = (int(pos[0]), int(pos[1]))
+    app.input.pressed_mouse = {1}
+    app.input.held_mouse = {1}
+    scene.update(1.0 / 60.0, app.input)
+    app.input.pressed_mouse.discard(1)
+    app.input.held_mouse.discard(1)
+
+
+def _settle(scene, frames: int = 60) -> None:
+    for _ in range(frames):
+        scene.update(1.0 / 60.0, InputState())
+
+
+def test_settings_body_scrolls_with_wheel(app):
+    scene, _ = _tall_settings(app)
+    assert scene.scrollbar.max_scroll > 100.0
+    before = next(b for b in scene.body_buttons if b.id == "gameplay_sub_titles").rect.y if any(
+        b.id == "gameplay_sub_titles" for b in scene.body_buttons) else scene.body_buttons[0].rect.y
+    _wheel(scene, -3)
+    assert scene.scrollbar.target_y > 0.0
+    _settle(scene)
+    assert abs(scene.scrollbar.scroll_y - scene.scrollbar.target_y) < 2.0
+    after = scene.body_buttons[0].rect.y
+    assert after < before                      # контент уехал вверх вместе с прокруткой
+    _wheel(scene, 10)                          # назад до самого верха, не уходя в минус
+    _settle(scene)
+    assert scene.scrollbar.scroll_y == 0.0
+    assert scene.body_buttons[0].rect.y == before
+
+
+def test_wheel_outside_body_does_not_scroll(app):
+    scene, _ = _tall_settings(app)
+    inp = InputState()
+    inp.mouse_pos = (100, 300)                 # над боковым меню
+    inp.wheel_y = -5
+    scene.update(1.0 / 60.0, inp)
+    assert scene.scrollbar.target_y == 0.0
+
+
+def test_scrolled_button_is_clickable_where_it_is_drawn(app):
+    scene, clicked = _tall_settings(app)
+    _wheel(scene, -20)
+    _settle(scene)
+    extra = next(b for b in scene.body_buttons if b.id == "extra_setting")
+    assert BODY_VIEW.contains(extra.rect) or extra.rect.colliderect(BODY_VIEW)
+    _click(app, scene, extra.rect.center)
+    assert clicked == [1]
+
+
+def test_button_scrolled_above_view_is_not_clickable(app):
+    scene, clicked = _tall_settings(app)
+    _wheel(scene, -20)
+    _settle(scene)
+    _wheel(scene, 20)                          # вернули наверх: «Новая настройка» ниже области
+    _settle(scene)
+    extra = next(b for b in scene.body_buttons if b.id == "extra_setting")
+    assert extra.rect.top > BODY_VIEW.bottom
+    _click(app, scene, (BODY_VIEW.centerx, BODY_VIEW.bottom - 2))
+    assert clicked == []
+
+
+def test_scrollbar_visible_only_when_content_overflows(app):
+    scene = app.open_section("settings")
+    for i in range(5):
+        next(b for b in scene.tab_buttons if b.id == f"set_tab_{i}").callback()
+        assert scene.scrollbar.max_scroll <= 0.5, f"вкладка {i} не должна прокручиваться сейчас"
+    scene, _ = _tall_settings(app)
+    assert scene.scrollbar.max_scroll > 0
+    assert SCROLL_TRACK.right <= 1262          # полоска внутри панели настроек
+    scene.draw(app.canvas)                     # рисуется без ошибок

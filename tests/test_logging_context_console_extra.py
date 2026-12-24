@@ -423,8 +423,8 @@ def test_tab_and_shift_tab_cycle_commands_and_args(app):
     c.caret = len(c.text)
     c._reset_completion()
     c.autocomplete()
-    assert any(x in c.text for x in ("neon", "bar", "grass", "contrast"))
-    assert set(s for s in c.suggestions) & {"neon", "bar", "grass", "contrast"}
+    assert any(x in c.text for x in ("neon", "bar", "grass", "gruvbox"))
+    assert set(s for s in c.suggestions) & {"neon", "bar", "grass", "gruvbox"}
 
 
 # ======================================================================

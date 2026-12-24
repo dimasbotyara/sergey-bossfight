@@ -334,7 +334,7 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     # 2. ВЕРХНЯЯ ШАПКА:
     skull = load_rpg_icon("skull", 34)
     title_txt = "Сергей разочарован..."
-    title_f = fm.get("pixeloid_bold", 34)
+    title_f = fm.current(34, bold=True)
     title_w = title_f.size(title_txt)[0]
     row_w = title_w + (46 if skull is not None else 0)
     rx = sw // 2 - row_w // 2

@@ -9,24 +9,37 @@ import pygame
 import pytest
 
 from game.core import pixel_font
-from game.core.config import FONT_OPTIONS, asset
+from game.core.config import FONT_BOLD_FACE, FONT_FACES, FONT_OPTIONS, asset
 from game.core.display import auto_window_size, resolution_options
-from game.core.pixel_font import PIXEL_GRIDS, PixelFont, SharpFont, load_font
+from game.core.pixel_font import PIXEL_GRIDS, PixelFont, SharpFont, load_font, snap_pixel_size
 from game.core.settings import SettingsManager
 
 TEXT = "Сергей Боссфайт: Ёж, «щи» и 4800 HP — ДОМ у МЫШИ!"
 
 
 def _pixel_font_paths():
-    return [p for p in (asset(*opt["path"]) for opt in FONT_OPTIONS.values()) if p.name in PIXEL_GRIDS]
+    return [p for p in (asset(*path) for path in FONT_FACES.values()) if p.name in PIXEL_GRIDS]
 
 
 def test_interface_fonts_are_pixel_fonts(app):
     assert app.settings.get("font_id") == "pixeloid"
-    assert len(_pixel_font_paths()) == 3
+    assert len(_pixel_font_paths()) == 2
     assert "fira_code" in FONT_OPTIONS
     assert isinstance(app.fonts.current(13), PixelFont)
     assert isinstance(app.fonts.current(22, bold=True), PixelFont)
+
+
+def test_bold_faces_are_not_selectable_but_used_for_headings(app):
+    # Жирные начертания не выбираются в настройках, но подставляются для заголовков.
+    assert "pixeloid_bold" not in FONT_OPTIONS and "departure" not in FONT_OPTIONS
+    assert FONT_BOLD_FACE == {"pixeloid": "pixeloid_bold", "fira_code": "fira_code_bold"}
+    assert asset(*FONT_FACES["fira_code_bold"]).name == "FiraCode-Bold.ttf"
+    assert asset(*FONT_FACES["fira_code_bold"]).exists()
+    app.settings.set("font_id", "fira_code")
+    assert app.fonts.current(20, bold=True).__dict__.get("_path") == str(asset(*FONT_FACES["fira_code_bold"]))
+    app.settings.set("font_id", "pixeloid")
+    assert app.fonts.current(20, bold=True).__dict__.get("_path") == str(asset(*FONT_FACES["pixeloid_bold"]))
+    app.settings.set("font_id", "pixeloid")
 
 
 def test_fira_code_font_option_and_settings_tab(app):
@@ -59,14 +72,28 @@ def test_fira_code_font_option_and_settings_tab(app):
 @pytest.mark.parametrize("size", [10, 13, 14, 16, 22, 28, 48])
 def test_pixel_text_has_no_gray_edges_and_keeps_layout(size):
     for path in _pixel_font_paths():
+        grid = PIXEL_GRIDS[path.name]
         font = load_font(path, size)
-        plain = pygame.font.Font(str(path), size)
+        plain = pygame.font.Font(str(path), snap_pixel_size(size, grid))   # шрифт берётся уже на кратном кегле
         image = font.render(TEXT, True, (255, 240, 230))        # просим сглаживание, как вся игра
         alpha = pygame.surfarray.array_alpha(image)
-        if size >= PIXEL_GRIDS[path.name]:                      # меньше родного кегля — сглаженный запасной путь
-            assert set(np.unique(alpha)) == {0, 255}
+        assert set(np.unique(alpha)) == {0, 255}                # никаких серых краёв
         assert font.size(TEXT) == plain.size(TEXT)              # вёрстка не поехала
         assert image.get_size() == plain.render(TEXT, True, (255, 255, 255)).get_size()
+
+
+@pytest.mark.parametrize("requested, expected", [(8, 9), (10, 9), (11, 9), (13, 9), (14, 18), (16, 18), (22, 18), (23, 27), (48, 45)])
+def test_pixel_sizes_snap_to_nearest_grid_multiple(requested, expected):
+    assert snap_pixel_size(requested, 9) == expected
+
+
+@pytest.mark.parametrize("size", range(8, 61))
+def test_every_pixel_font_size_has_integer_scale(size):
+    for path in _pixel_font_paths():
+        font = load_font(path, size)
+        assert font.px_size % PIXEL_GRIDS[path.name] == 0
+        assert font._scale == font.px_size // PIXEL_GRIDS[path.name]
+        assert font._row_edges is not None
 
 
 def test_native_size_matches_freetype_pixel_for_pixel():

@@ -101,7 +101,7 @@ class BaseScene:
         draw_bg(surf, self.app)
         draw_round_panel(surf, (14, 10, 1252, 56), fill=current_theme(self.app.settings)["panel"],
                          border=current_theme(self.app.settings)["border"], radius=12, width=2, shadow=True)
-        draw_text(surf, self.app.fonts.get("pixeloid_bold", 24), self.title, (168, 24), current_theme(self.app.settings)["text"])
+        draw_text(surf, self.app.fonts.current(24, bold=True), self.title, (168, 24), current_theme(self.app.settings)["text"])
         draw_buttons(surf, self._common_buttons(), self.app)
 
 

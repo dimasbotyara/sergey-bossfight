@@ -54,7 +54,7 @@ class SplashScene:
         self.app = app
         rng = random.Random(seed)
         self.variant_key = variant if variant in SPLASH_VARIANTS else pick_variant(app.profile, rng)
-        nick = NickArt(app.fonts.get("pixeloid_bold", 9))
+        nick = NickArt(app.fonts.current(9, bold=True))
         self.variant = SPLASH_VARIANTS[self.variant_key](nick, random.Random(rng.random()), app.fonts)
         self.title = f"Заставка «{self.variant.title}»"
         self.t = 0.0

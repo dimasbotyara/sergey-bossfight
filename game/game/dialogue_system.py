@@ -362,5 +362,5 @@ class DialogueController:
             mx, my = self.app.input.mouse_pos
             hov = sr.collidepoint(mx, my)
             draw_round_panel(surf, sr, fill=(45, 52, 80) if hov else (28, 34, 56), border=(130, 150, 195) if hov else (75, 85, 120), radius=7, width=1, shadow=False)
-            draw_text(surf, self.app.fonts.get("pixeloid", 14), "Пропустить [Tab]", (sr.centerx, sr.centery), (210, 220, 250), anchor="center")
+            draw_text(surf, self.app.fonts.current(14), "Пропустить [Tab]", (sr.centerx, sr.centery), (210, 220, 250), anchor="center")
             self._skip_button_rect = sr

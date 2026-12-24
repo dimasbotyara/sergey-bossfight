@@ -163,7 +163,7 @@ class MuseumsOverlay:
         a = self.app.assets
 
         draw_round_panel(surf, pr, fill=th["panel"], border=th["accent"], radius=20, width=2, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 28), "Музеи", (pr.x + 32, pr.y + 22), th["text"])
+        draw_text(surf, fm.current(28, bold=True), "Музеи", (pr.x + 32, pr.y + 22), th["text"])
         draw_text(
             surf,
             fm.current(14),

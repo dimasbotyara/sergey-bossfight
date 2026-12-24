@@ -29,7 +29,7 @@ class SymmetryVariant(SplashVariant):
         width = round(PHOTO_CROP[2] * PHOTO_HEIGHT / PHOTO_CROP[3])
         normal = pygame.transform.smoothscale(crop, (width, PHOTO_HEIGHT))
         self.photos = (normal, pygame.transform.flip(normal, True, False))
-        font = fonts.get("pixeloid_bold", 72)
+        font = fonts.current(72, bold=True)
         self.captions = {text: font.render(text, True, (255, 255, 255)) for text in (CAPTION, NICK)}
 
     @staticmethod

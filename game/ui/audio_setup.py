@@ -256,7 +256,7 @@ class AudioSetupOverlay:
         self._draw_equalizer(surf, pr.right - 122, pr.y + 52, th["accent2"], th["accent"], master)
 
         title = "Настройка звука"
-        draw_text(surf, fm.get("pixeloid_bold", 30), title, (pr.centerx, pr.y + 22), th["text"], anchor="midtop")
+        draw_text(surf, fm.current(30, bold=True), title, (pr.centerx, pr.y + 22), th["text"], anchor="midtop")
         sub = "Отрегулируй громкость и проверь звуки перед началом игры"
         draw_text(surf, fit_font(fm, sub, 15, 620), sub, (pr.centerx, pr.y + 66), th["muted"], anchor="midtop")
         div_e = ease_out_cubic(self.open_t / max(0.01, self.open_duration))

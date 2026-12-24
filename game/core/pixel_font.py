@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Чёткий (не «мыльный») текст без изменения кегля и вёрстки.
 
-Pixeloid нарисован на сетке 9 пикселей на кегль, Departure Mono — 11. На других
+Pixeloid нарисован на сетке 9 пикселей на кегль. На других
 размерах FreeType сглаживает буквы в серую кашу, а без сглаживания рвёт тонкие штрихи.
 `PixelFont` берёт каждую букву в родном размере (там она идеальна) и растягивает
 пиксельную сетку до нужного кегля только целыми пикселями, подбирая ширину столбцов
@@ -24,7 +24,6 @@ import pygame
 PIXEL_GRIDS = {
     "PixeloidSans.ttf": 9,
     "PixeloidSans-Bold.ttf": 9,
-    "DepartureMono-Regular.otf": 11,
 }
 
 # Буквы, по которым считается, в каких строках сетки проходят горизонтальные штрихи.
@@ -36,11 +35,20 @@ _CACHE_BYTES = 24 * 1024 * 1024    # готовые строки всех кег
 _EDGE_LUT = np.clip((np.arange(256) - 51) * 255 / 153, 0, 255).astype(np.uint8)  # 0.2..0.8 → 0..1
 
 
+def snap_pixel_size(size: int, grid: int) -> int:
+    """Ближайший кегль, кратный сетке шрифта (9, 18, 27…): каждый пиксель сетки = целое число пикселей.
+
+    Так штрихи всегда одной толщины, а текст не «дышит» по высоте. Минимум — сама сетка.
+    Например, 11–13 → 9, 14–22 → 18, 23–31 → 27.
+    """
+    return grid * max(1, round(int(size) / grid))
+
+
 def load_font(path: str | Path, size: int) -> pygame.font.Font:
     """Единственная точка создания шрифтов игры: все надписи выходят чёткими."""
     grid = PIXEL_GRIDS.get(Path(path).name)
     if grid is not None:
-        return PixelFont(path, size, grid)
+        return PixelFont(path, snap_pixel_size(size, grid), grid)
     # Векторные шрифты (Fira Code) рендерим чистым сглаживанием FreeType без
     # пиксельного `_EDGE_LUT`, который рвёт тонкие кривые на лесенку.
     return SharpFont(path, size, sharpen_edges=False)

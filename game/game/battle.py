@@ -4880,7 +4880,7 @@ class BattleScene:
 
         # Золотая лента победы сверху — работает и поверх живого боя с конфетти, и отдельно от диалога (бокс диалога y=462..684):
         draw_round_panel(surf, (220, 18, 840, 86), fill=(42, 34, 14), border=(255, 218, 96), radius=16, width=3, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 30), "ПОБЕДА! СЕРГЕЙ ПОВЕРЖЕН!", (640, 28), (255, 228, 110), anchor="midtop")
+        draw_text(surf, fm.current(30, bold=True), "ПОБЕДА! СЕРГЕЙ ПОВЕРЖЕН!", (640, 28), (255, 228, 110), anchor="midtop")
         mode_cap = "«Сергей + Аня» сдался — помидоры отменяются!" if self.mode == MODE_ANYA else "«Сергей + Фам Суль» отыгран до конца — бар закрывается!"
         draw_text(surf, fm.current(14), mode_cap, (640, 72), (255, 244, 214), anchor="midtop")
 
@@ -4925,7 +4925,7 @@ class BattleScene:
         if has_cheats:
             ch_v = pygame.Rect(panel.x + 146, panel.bottom - 52, 430, 34)
             draw_round_panel(surf, ch_v, fill=(56, 20, 26), border=(255, 108, 114), radius=10, width=2, shadow=False)
-            draw_text(surf, fm.get("pixeloid_bold", 13), "Читы: без достижений и рекордов", ch_v.center, (255, 156, 156), anchor="center")
+            draw_text(surf, fm.current(13, bold=True), "Читы: без достижений и рекордов", ch_v.center, (255, 156, 156), anchor="center")
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
@@ -5241,7 +5241,7 @@ class BattleScene:
                     draw_ground_ellipse(surf, sx, sy, rx, ry, (255, 110, 60, int(70 + 60 * pulse)),
                                         border=(255, 200, 90), bw=3)
                     pygame.draw.ellipse(surf, (255, 170, 90), (sx - rx, sy - ry, rx * 2, ry * 2), 2)
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОН!", (sx, sy - 8),
+                    draw_text(surf, self.app.fonts.current(14, bold=True), "ЛИМОН!", (sx, sy - 8),
                               (255, 214, 120), anchor="center", outline=2)
                     continue
                 sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
@@ -5253,7 +5253,7 @@ class BattleScene:
                 for j, (ox, oy) in enumerate(((-28, -8), (28, 8), (4, -20))):
                     b_r = 4 + int(2.5 * (0.5 + 0.5 * math.sin(self.time * 5.0 + j * 1.9)))
                     pygame.draw.circle(surf, (255, 252, 195), (sx + ox, sy + int(oy * 0.7)), b_r, 1)
-                draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОН", (sx, sy - 8), (92, 86, 14), anchor="center")
+                draw_text(surf, self.app.fonts.current(14, bold=True), "ЛИМОН", (sx, sy - 8), (92, 86, 14), anchor="center")
 
             elif k == "lemonade":
                 # Лимонадный потоп: сначала красный телеграф-предупреждение, потом огромная лужа:
@@ -5268,7 +5268,7 @@ class BattleScene:
                         border_color=(255, 214, 108), fill_alpha=58,
                         progress=hz["t"] / max(0.05, hz["warn_dur"]), cross_mode="none",
                     )
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "ЛИМОНАД!", (sx, sy - 8), (255, 224, 138), anchor="center", outline=2)
+                    draw_text(surf, self.app.fonts.current(14, bold=True), "ЛИМОНАД!", (sx, sy - 8), (255, 224, 138), anchor="center", outline=2)
                 else:
                     puddle = get_puddle_sprite("lemonade", rx, 0.62, int(hz["x"] * 5 + hz["y"] * 11))
                     surf.blit(puddle, puddle.get_rect(center=(sx, sy)))
@@ -5279,7 +5279,7 @@ class BattleScene:
                         br = 5 + (j % 3) * 2
                         pygame.draw.circle(surf, (255, 248, 172), (bx_, by_), br, 2)
                         pygame.draw.circle(surf, (255, 255, 232), (bx_ - 2, by_ - 2), max(1, br // 3))
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 15), "ЛИМОНАД −ТРЕЗВОСТЬ", (sx, sy - 10), (104, 88, 10), anchor="center")
+                    draw_text(surf, self.app.fonts.current(15, bold=True), "ЛИМОНАД −ТРЕЗВОСТЬ", (sx, sy - 10), (104, 88, 10), anchor="center")
 
             elif k == "countdown_slam":
                 # Крупное золотое кольцо и цифры 3 → 2 → 1, затем ударная волна:
@@ -5298,7 +5298,7 @@ class BattleScene:
                         border_color=(255, 230, 120), fill_alpha=56,
                         progress=prg, cross_mode="plus", blink=(prg > 0.78 and int(self.time * 20) % 2 == 0),
                     )
-                    draw_text(surf, self.app.fonts.get("pixeloid_bold", 42), str(hz["count"]),
+                    draw_text(surf, self.app.fonts.current(42, bold=True), str(hz["count"]),
                               (sx, sy - ry - 24), (255, 246, 190), anchor="center", outline=4)
 
             elif k == "anya_zone_control":
@@ -5620,7 +5620,7 @@ class BattleScene:
             )
             mid_x = int((a0[0] + a1[0]) * 0.5)
             mid_y = int((a0[1] + a1[1]) * 0.5)
-            draw_text(surf, self.app.fonts.get("pixeloid_bold", 20), "НАПРАВО  >>>", (mid_x, mid_y),
+            draw_text(surf, self.app.fonts.current(20, bold=True), "НАПРАВО  >>>", (mid_x, mid_y),
                       (255, 255, 240), anchor="center", outline=3)
 
         # Радиус селфи со вспышкой (`selfie_flash`):
@@ -5680,7 +5680,7 @@ class BattleScene:
                 pygame.draw.circle(disc, (220, 170, 255, 220), c, inner, width=2)
         surf.blit(disc, (sx - int(c.x), sy - int(c.y)))
         if active:
-            draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
+            draw_text(surf, self.app.fonts.current(22, bold=True), "67", (sx, sy - 6), (255, 230, 120), anchor="center", outline=3)
 
     _note_variant_cache: dict = {}
     _note_surface_cache: OrderedDict = OrderedDict()
@@ -5848,7 +5848,7 @@ class BattleScene:
             img = self._note_surface(nt["color"], nt["ang"] + age * 30.0,
                                      max(0.5, scale), int(245 * (1.0 - frac * frac)))
             if img is None:  # пак недоступен — честный текстовый глиф
-                draw_text(surf, self.app.fonts.get("pixeloid_bold", 22), "♪",
+                draw_text(surf, self.app.fonts.current(22, bold=True), "♪",
                           (int(nx), int(ny)), nt["color"], anchor="center", outline=2)
                 continue
             surf.blit(img, img.get_rect(center=(int(nx), int(ny))))
@@ -6913,70 +6913,70 @@ class BattleScene:
         panel_border = (255, 214, 60) if stunned else (255, 108, 138)
         draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=panel_border, radius=14, width=3, shadow=True)
         boss_name = "Сергей (в стане)" if stunned else "Сергей"
-        draw_text(surf, fm.get("pixeloid_bold", 20), boss_name, (322, 18), (255, 230, 90) if stunned else (255, 156, 176))
+        draw_text(surf, fm.current(20, bold=True), boss_name, (322, 18), (255, 230, 90) if stunned else (255, 156, 176))
         if stunned:
             _src = getattr(self, "_stun_source", "")
             st_phrase = f"оглушён ({_src})" if _src else "оглушён!"
         else:
             st_phrase = f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
-        draw_text(surf, fm.get("pixeloid", 14), st_phrase, (958, 24), (255, 230, 140) if stunned else (255, 204, 218), anchor="topright")
+        draw_text(surf, fm.current(14), st_phrase, (958, 24), (255, 230, 140) if stunned else (255, 204, 218), anchor="topright")
         bar_fill = (255, 214, 40) if stunned else (240, 66, 98)
         bar_bg = (96, 78, 10) if stunned else (54, 26, 40)
         draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), bar_fill, bar_bg, border=(255, 214, 222), radius=6)
-        draw_text(surf, fm.get("pixeloid_bold", 16), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
+        draw_text(surf, fm.current(16, bold=True), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
         if getattr(self, "_blackout_t", None) is not None and self.state == "fight":
             left = max(0.0, self._blackout_t)
             hot = left <= 3.0 and int(self.time * 4) % 2 == 0
-            draw_text(surf, fm.get("pixeloid_bold", 28), f"ДО ОТКЛЮЧКИ {math.ceil(left)}",
+            draw_text(surf, fm.current(28, bold=True), f"ДО ОТКЛЮЧКИ {math.ceil(left)}",
                       (640, 140), (255, 110, 60) if hot else (255, 62, 62), anchor="center", outline=3)
 
         # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: режим и подсказка управления / пауза ---
         draw_round_panel(surf, (14, 12, 276, 104), fill=(20, 32, 36), border=(120, 220, 150), radius=12, width=2, shadow=True)
         mlabel = "Сергей + Аня" if self.mode == MODE_ANYA else "Сергей + Фам Суль"
-        draw_text(surf, fm.get("pixeloid_bold", 15), mlabel, (28, 20), (168, 255, 190))
-        draw_text(surf, fm.get("pixeloid", 13), "Диам. 2560 · Обзор 1280", (28, 42), (220, 240, 226))
-        draw_text(surf, fm.get("pixeloid", 13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
-        draw_text(surf, fm.get("pixeloid", 13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
+        draw_text(surf, fm.current(15, bold=True), mlabel, (28, 20), (168, 255, 190))
+        draw_text(surf, fm.current(13), "Диам. 2560 · Обзор 1280", (28, 42), (220, 240, 226))
+        draw_text(surf, fm.current(13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
+        draw_text(surf, fm.current(13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
 
         # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: песня и следующий дроп (для Фам Суль) или трек Ани ---
         if self.mode == MODE_FAMSUL:
             draw_round_panel(surf, (992, 12, 274, 108), fill=(32, 20, 48), border=(216, 118, 238), radius=12, width=2, shadow=True)
             ts = self._song_pos()
-            draw_text(surf, fm.get("pixeloid_bold", 15), "DEMON'S-SHOT", (1006, 20), (255, 184, 244))
-            draw_text(surf, fm.get("pixeloid", 14), f"Песня: {format_clock(ts)} / 4:15", (1006, 43), (238, 226, 255))
+            draw_text(surf, fm.current(15, bold=True), "DEMON'S-SHOT", (1006, 20), (255, 184, 244))
+            draw_text(surf, fm.current(14), f"Песня: {format_clock(ts)} / 4:15", (1006, 43), (238, 226, 255))
             dw = in_drop(ts)
             if dw:
-                draw_text(surf, fm.get("pixeloid_bold", 14), "ДРОП ИДЁТ! Держись!", (1006, 66), (255, 232, 110))
+                draw_text(surf, fm.current(14, bold=True), "ДРОП ИДЁТ! Держись!", (1006, 66), (255, 232, 110))
             else:
                 ni = next_drop_info(ts)
                 if ni:
                     dt_n, w_info = ni
-                    draw_text(surf, fm.get("pixeloid", 12), f"Дроп через {max(0, dt_n):.1f} с:", (1006, 66), (205, 190, 240))
-                    draw_text(surf, fm.get("pixeloid", 12), w_info["title"][:30], (1006, 85), (255, 196, 238))
-            draw_text(surf, fm.get("pixeloid", 12), f"Хмель: {self.player_drunk:.0f}/100 · Фам Суль {self.famsul_drunk:.1f}/40", (1006, 103), (255, 198, 236))
+                    draw_text(surf, fm.current(12), f"Дроп через {max(0, dt_n):.1f} с:", (1006, 66), (205, 190, 240))
+                    draw_text(surf, fm.current(12), w_info["title"][:30], (1006, 85), (255, 196, 238))
+            draw_text(surf, fm.current(12), f"Хмель: {self.player_drunk:.0f}/100 · Фам Суль {self.famsul_drunk:.1f}/40", (1006, 103), (255, 198, 236))
         else:
             draw_round_panel(surf, (992, 12, 274, 76), fill=(20, 32, 48), border=(110, 195, 255), radius=12, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 14), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
-            draw_text(surf, fm.get("pixeloid", 13), "Аня ПРЯЧЕТСЯ!" if self.companion_hiding else "Прятки за Сергеем: <275px", (1006, 46), (255, 170, 205) if self.companion_hiding else (222, 238, 255))
-            draw_text(surf, fm.get("pixeloid", 13), "Аня кидает помидоры!", (1006, 65), (255, 180, 180))
+            draw_text(surf, fm.current(14, bold=True), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
+            draw_text(surf, fm.current(13), "Аня ПРЯЧЕТСЯ!" if self.companion_hiding else "Прятки за Сергеем: <275px", (1006, 46), (255, 170, 205) if self.companion_hiding else (222, 238, 255))
+            draw_text(surf, fm.current(13), "Аня кидает помидоры!", (1006, 65), (255, 180, 180))
 
         # --- ЛЕВЫЙ НИЖНИЙ УГОЛ: HP и мана димаса ---
         bar_panel = pygame.Rect(14, sh - 156, 304, 142)
         draw_round_panel(surf, bar_panel, fill=(22, 30, 40), border=(120, 224, 255), radius=12, width=2, shadow=True)
-        draw_text(surf, fm.get("pixeloid_bold", 14), "димас ботяра" + (" (ФЕМБОЙ!)" if self.femboy_timer > 0 else ""), (bar_panel.x + 12, bar_panel.y + 7), (255, 196, 240) if self.femboy_timer > 0 else (200, 240, 255))
+        draw_text(surf, fm.current(14, bold=True), "димас ботяра" + (" (ФЕМБОЙ!)" if self.femboy_timer > 0 else ""), (bar_panel.x + 12, bar_panel.y + 7), (255, 196, 240) if self.femboy_timer > 0 else (200, 240, 255))
         # HP 140:
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 30, bar_panel.w - 24, 22), self.player_hp / max(1.0, self.max_player_hp), (92, 226, 112), (44, 34, 42), border=(210, 255, 216), radius=5)
-        draw_text(surf, fm.get("pixeloid_bold", 14), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 41), (255, 255, 255), anchor="center", outline=1)
+        draw_text(surf, fm.current(14, bold=True), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 41), (255, 255, 255), anchor="center", outline=1)
         # Мана 100 (+3/с):
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 22), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
-        draw_text(surf, fm.get("pixeloid_bold", 13), f"Мана {int(self.player_mana)}/100 (+{'10' if self.femboy_timer > 0 else '3'}/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
+        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.player_mana)}/100 (+{'10' if self.femboy_timer > 0 else '3'}/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
         if self.mode == MODE_FAMSUL:
             value = self.sobriety
             draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 90, bar_panel.w - 24, 22), value / 100,
                      (230, 180, 78) if value > 35 else (240, 82, 95), (45, 30, 40), border=(255, 220, 160), radius=5)
-            draw_text(surf, fm.get("pixeloid_bold", 13), f"Трезвость {math.ceil(value)}%", (bar_panel.centerx, bar_panel.y + 101), (255, 255, 255), anchor="center", outline=1)
+            draw_text(surf, fm.current(13, bold=True), f"Трезвость {math.ceil(value)}%", (bar_panel.centerx, bar_panel.y + 101), (255, 255, 255), anchor="center", outline=1)
         else:
-            draw_text(surf, fm.get("pixeloid", 12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
+            draw_text(surf, fm.current(12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
         # Анимированные иконки активных эффектов редких зелий (над плашкой Влада):
         chips: list[tuple[str, tuple[int, int, int], pygame.Surface | None, float]] = []
@@ -6998,7 +6998,7 @@ class BattleScene:
         if chips:
             cy = sh - 278
             cx = 14
-            f_ch = fm.get("pixeloid_bold", 11)
+            f_ch = fm.current(11, bold=True)
             for idx, (txt, col, icon_s, frac) in enumerate(chips):
                 tw = f_ch.size(txt)[0] + 38
                 r_ch = pygame.Rect(cx, cy, tw, 34)
@@ -7040,8 +7040,9 @@ class BattleScene:
         else:
             vtxt = f"Влад: перезарядка {math.ceil(vlad_cd)} с"
             vsub = "Звук Влада · урон + стан боссу"
-        draw_text(surf, fm.get("pixeloid_bold", 14), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (255, 228, 120) if v_charges >= 2 else (140, 238, 255))
-        draw_text(surf, fm.get("pixeloid", 12), vsub, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
+        vtext_w = self.vlad_badge_rect.right - (self.vlad_badge_rect.x + 76) - 10   # не вылезаем за плашку
+        draw_text(surf, fit_font_v(fm, vtxt, 14, vtext_w, bold=True), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (255, 228, 120) if v_charges >= 2 else (140, 238, 255))
+        draw_text(surf, fit_font_v(fm, vsub, 12, vtext_w), vsub, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 
         # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактная панель навыков с иконками клавиш из Kenney! ---
         sk_panel = pygame.Rect(sw - 324, sh - 156, 310, 142)
@@ -7062,22 +7063,22 @@ class BattleScene:
                 except Exception:
                     pass
             short_lbl = lbl.replace(" [R]", "")
-            draw_text(surf, fm.get("pixeloid", 11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
+            draw_text(surf, fm.current(11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
             cd = {"parry": self.parry_cd, "blink": self.blink_cd, "ult": self.ult_cd, "shield": self.shield_timer, "slash": self.slash_cd}.get(act, 0.0)
             if act == "blink" and self._blink_no_cd_timer > 0.0:
-                draw_text(surf, fm.get("pixeloid_bold", 13), "∞", (cell_x + 22, cell_y - 10), (220, 134, 255), outline=2)
+                draw_text(surf, fm.current(13, bold=True), "∞", (cell_x + 22, cell_y - 10), (220, 134, 255), outline=2)
             elif cd > 0.05 and act != "ult":
-                draw_text(surf, fm.get("pixeloid_bold", 11), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
+                draw_text(surf, fm.current(11, bold=True), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
 
         # Кнопка шот-рулетки в режиме Фам Суль (в свободном углу справа под панелью песни, не перекрывает субтитры!):
         if self.mode == MODE_FAMSUL:
             self.roulette_btn_rect = pygame.Rect(1012, 132, 254, 42)
             rdy = self.roulette_key_cd <= 0
             draw_round_panel(surf, self.roulette_btn_rect, fill=(74, 32, 86) if rdy else (44, 30, 56), border=(255, 170, 236) if rdy else (110, 92, 128), radius=10, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 14), f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}",
+            draw_text(surf, fm.current(14, bold=True), f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}",
                       (self.roulette_btn_rect.centerx, self.roulette_btn_rect.y + 12), (255, 228, 250), anchor="center")
             # Подпись под панелью рулетки — Фам Суль и перегар:
-            draw_text(surf, fm.get("pixeloid", 12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17), (255, 214, 244), anchor="center", outline=3)
+            draw_text(surf, fm.current(12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17), (255, 214, 244), anchor="center", outline=3)
 
         # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
         # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):
@@ -7090,15 +7091,15 @@ class BattleScene:
 
         def _draw_pause_body(dst: pygame.Surface) -> None:
             draw_round_panel(dst, panel, fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
-            draw_text(dst, self.app.fonts.get("pixeloid_bold", 28), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
+            draw_text(dst, self.app.fonts.current(28, bold=True), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
             draw_buttons(dst, self._pause_buttons, self.app)
             # Маленькие кнопки настройки сложности/громкости прямо в паузе:
-            draw_text(dst, self.app.fonts.get("pixeloid_bold", 15), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
+            draw_text(dst, self.app.fonts.current(15, bold=True), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
                       (640, 546), (232, 238, 255), anchor="midtop")
             draw_bar(dst, (544, 572, 192, 12), self.app.settings.get("master_volume", 0.85), (120, 226, 255), (42, 48, 76), border=(120, 226, 255), radius=5, border_w=1)
             if hasattr(self, "_vol_minus_btn"):
                 draw_buttons(dst, [self._vol_minus_btn, self._vol_plus_btn], self.app)
-            draw_text(dst, self.app.fonts.get("pixeloid", 14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
+            draw_text(dst, self.app.fonts.current(14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
 
         draw_animated_panel(
             surf, panel, p_t, p_dur, _draw_pause_body,
@@ -7109,8 +7110,8 @@ class BattleScene:
             ch_y = int(round(12 - 18 * (1.0 - e_ch)))
             ch_rect = pygame.Rect(14, ch_y, 276, 60)
             draw_round_panel(surf, ch_rect, fill=(56, 20, 26), border=(255, 108, 114), radius=12, width=2, shadow=True)
-            draw_text(surf, self.app.fonts.get("pixeloid_bold", 14), "Читы использованы", (ch_rect.x + 14, ch_rect.y + 10), (255, 148, 148))
-            draw_text(surf, self.app.fonts.get("pixeloid", 11), "Ачивки отключены до нового боя", (ch_rect.x + 14, ch_rect.y + 34), (255, 214, 214))
+            draw_text(surf, self.app.fonts.current(14, bold=True), "Читы использованы", (ch_rect.x + 14, ch_rect.y + 10), (255, 148, 148))
+            draw_text(surf, self.app.fonts.current(11), "Ачивки отключены до нового боя", (ch_rect.x + 14, ch_rect.y + 34), (255, 214, 214))
 
     def _vol_down_pause(self) -> None:
         self.app.settings.adjust("master_volume", -0.1, 0.0, 1.0)
@@ -7321,8 +7322,8 @@ class BattleScene:
             b_bang = pygame.Rect(0, 20, 560, 96)
             b_bang.centerx = sw // 2
             draw_round_panel(surf, b_bang, fill=(30, 16, 28), border=(255, 110, 128), radius=12, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 30), "БАМ!", (sw // 2, b_bang.y + 12), (255, 106, 120), anchor="midtop")
-            draw_text(surf, fm.get("pixeloid", 18), "димас ботяра упал на траву...", (sw // 2, b_bang.y + 62), (255, 238, 242), anchor="midtop")
+            draw_text(surf, fm.current(30, bold=True), "БАМ!", (sw // 2, b_bang.y + 12), (255, 106, 120), anchor="midtop")
+            draw_text(surf, fm.current(18), "димас ботяра упал на траву...", (sw // 2, b_bang.y + 62), (255, 238, 242), anchor="midtop")
 
         elif ph == "vhs":
             self._draw_vhs_glitch(surf)

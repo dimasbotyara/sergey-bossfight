@@ -243,7 +243,7 @@ class CodexScene(BaseScene):
                     im2 = get_smooth_scaled(im, (max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc)))) if sc < 1 else im
                     surf.blit(im2, im2.get_rect(center=(pad_r.centerx, pad_r.centery)))
                 if not unlocked:
-                    draw_text(surf, fm.get("pixeloid_bold", 32), "?", (pad_r.centerx, pad_r.bottom - 40), (220, 230, 255), anchor="center", outline=3)
+                    draw_text(surf, fm.current(32, bold=True), "?", (pad_r.centerx, pad_r.bottom - 40), (220, 230, 255), anchor="center", outline=3)
 
                 em = a.emote_surf(e["emote"], 2) if e.get("emote") in a.emotes else a.emote_surf("wink", 2)
                 surf.blit(em, (r.right - em.get_width() - 12, r.y + 12))
@@ -413,7 +413,7 @@ class AchievementsScene(BaseScene):
         # Шапка поверх прокрутки:
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 25), "Достижения", (166, 22), th["text"])
+        draw_text(surf, fm.current(25, bold=True), "Достижения", (166, 22), th["text"])
         draw_text(
             surf,
             fit_font(fm, f"Открыто: {prof.unlocked_achievements_count()} / {len(self.defs)}", 16, 270, bold=True),
@@ -531,7 +531,7 @@ class StatsScene(BaseScene):
         self.back_btn.rect = pygame.Rect(18, 12, 130, 44)
         draw_round_panel(surf, (14, 8, 1252, 64), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.get("pixeloid_bold", 24), "Статистика димаса ботяра", (166, 20), (230, 244, 255))
+        draw_text(surf, fm.current(24, bold=True), "Статистика димаса ботяра", (166, 20), (230, 244, 255))
         draw_text(surf, fm.current(13), "Колёсико мыши или ползунок справа · ↑ ↓", (1246, 28), (180, 200, 236), anchor="topright")
 
         # Нижняя сводка (вне скролла, поверх обрезанного контента):

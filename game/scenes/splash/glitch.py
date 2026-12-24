@@ -49,7 +49,7 @@ class GlitchVariant(SplashVariant):
             self.scanlines.fill((0, 0, 0, 92), (0, y, CANVAS_W, 2))
         self.stage = pygame.Surface((CANVAS_W, CANVAS_H))
         self.ghost = pygame.Surface((CANVAS_W, CANVAS_H))
-        self.osd = fonts.get("pixeloid_bold", 27)
+        self.osd = fonts.current(27, bold=True)
 
     @staticmethod
     def visible(t: float) -> bool:

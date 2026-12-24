@@ -98,8 +98,8 @@ class MainMenuScene(BaseScene):
         )
 
         nav_items = [
-            ("Достижения", "achievements"),
-            ("Статистика", "stats"),
+            ("Ачивки", "achievements"),
+            ("Рекорды", "stats"),
             ("Обучение", "tutorial"),
             ("Настройки", "settings"),
         ]
@@ -295,7 +295,7 @@ class MainMenuScene(BaseScene):
         mx, my = self.app.input.mouse_pos
 
         # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
-        draw_text(surf, fm.get("pixeloid_bold", 42), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
+        draw_text(surf, fm.current(42, bold=True), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
         draw_text(
             surf, fm.current(14),
             "Ты — димас ботяра · 140 HP · 100 маны · не трогай компаньонок",
@@ -491,5 +491,5 @@ class MainMenuScene(BaseScene):
         if self.okak_banner_t > 0:
             r = pygame.Rect(300, 130, 680, 110)
             draw_round_panel(surf, r, fill=(44, 18, 62), border=(255, 220, 100), radius=18, width=3, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 30), "СЕКРЕТ ПОЙМАН: «ОКАКЪ»!", (640, 150), (255, 232, 120), anchor="midtop")
+            draw_text(surf, fm.current(30, bold=True), "СЕКРЕТ ПОЙМАН: «ОКАКЪ»!", (640, 150), (255, 232, 120), anchor="midtop")
             draw_text(surf, fm.current(16), "Открыто секретное достижение! Сергей в шоке.", (640, 196), (255, 236, 255), anchor="midtop")

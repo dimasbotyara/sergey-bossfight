@@ -26,7 +26,7 @@ This is a game where:
 
 - ⚙️ **Redesigned Settings menu:** vertical **sidebar tabs**, pixel icons from `rpgiab_icon_pack_v1.3` across every tab, row and button, draggable volume sliders with quick presets, animated-style toggle switches, **scrollable dropdown menus** (font, FPS limit, subtitle size, cursor scale), 2×2 theme swatch cards, and a live HUD & typography preview.
 - 🏠 **Main menu redesign & «Museums» overlay:** fresh card layout plus a unified `Музеи` modal for Codex, Sergey stickers, Endings gallery and Cursors museum.
-- 🔤 **Fira Code font option** added alongside Pixeloid, Pixeloid Bold and Departure Mono (all with Cyrillic support).
+- 🔤 **Fira Code font option** added alongside Pixeloid (both with Cyrillic support; bold headings use each font's bold face automatically).
 - ✨ **S/A/B-tier spell & telegraph visual overhaul:** new cached rendering module (`game/fx/spell_visuals.py`) with polygon-chevron dash corridors, glowing plasma / `split_orb` / `neuro` orbs, shaded TNT bundle, organic multi-layer flames & puddles, elliptical rocket reticles, distinct cluster vs frag bomb trails, energy beams with wave ribbons, and upgraded `parry`/`shield` auras (plus `melee_smack` wind-up & slash animation). Hitboxes remain strictly honest.
 - ⚡ **Performance round 2 & GPU output (`SCALED`):** major FPS boost across battle, VHS death, roulette, museums, intro, endings and dialogues with optional hardware-accelerated SDL2 scaling (`hw_accel`), VSync toggle and uncapped FPS by default (`fps_limit = 0`).
 - 🔊 **First-launch audio setup & pause audio:** dedicated volume setup overlay on first launch, and battle/bar audio properly pauses during the pause menu and bar roulette.
