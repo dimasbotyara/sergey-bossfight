@@ -513,6 +513,8 @@ class BattleScene:
         self.drop_rainbow_ring_t = 0.0
         # Скриптовые атаки по таймингу DEMON'S SHOT (только Фам Суль): позиция песни прошлого кадра.
         self._song_script_prev: float | None = None
+        self._song_script_fired: set[tuple[int, float]] = set()
+        self._song_script_loop_seen: int = 0
 
         # ТикТок-вторжения и шот-рулетка:
         self.tiktok_enabled = True  # прежняя настройка выключения больше не применяется
@@ -1435,7 +1437,7 @@ class BattleScene:
             self.app.achievements.grant("poison_pickup")
             self.app.sounds.play_synth("hurt", volume=0.65, cooldown=0.1)
             self.fx.damage_text(px, py, "ОТРАВЛЕНИЕ!", (104, 244, 108), crit=False)
-            self.fx.notice("Выпил зелье отравления! (-5 HP каждые 0.5 с до 30)", (110, 244, 114), duration=2.4)
+            self.fx.notice("Выпил зелье отравления! (-5 HP каждые 0.5 с, не убивает)", (110, 244, 114), duration=2.4)
             self.fx.hit_burst(pk["x"], pk["y"] - 16, color=(86, 232, 92), count=14, speed=180)
             self.emote_sys.emit(["hurt", "scared"], pk["x"], pk["y"], count=3, world_space=True)
         elif kind == "rainbow":
@@ -1488,7 +1490,8 @@ class BattleScene:
     def _update_potion_effects(self, dt: float) -> None:
         if self.state != "fight" or dt <= 0.0:
             return
-        # Зелье отравления: -5 HP каждые 0.5 с, пока не снесёт весь пул (30 урона).
+        # Зелье отравления: -5 HP каждые 0.5 с, пока не снесёт весь пул (30 урона),
+        # но убить не может — всегда оставляет минимум 1 HP.
         if self._poison_dmg_left > 0.0:
             self._poison_tick_t -= dt
             while self._poison_tick_t <= 1e-9 and self._poison_dmg_left > 0.0 and self.state == "fight":
@@ -1497,17 +1500,19 @@ class BattleScene:
                 self._poison_dmg_left = max(0.0, self._poison_dmg_left - dmg)
                 if self.cheat_god:
                     continue
-                self.player_hp = max(0.0, self.player_hp - dmg)
-                self.damage_taken += dmg
-                self.app.profile.add_stat("damage_taken", dmg, save=False)
+                if self.player_hp <= 1.0:
+                    self.player_hp = 1.0
+                    self.hurt_flash = max(self.hurt_flash, 0.12)
+                    self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52, "1 HP (яд)", (102, 242, 108), crit=False)
+                    self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 24, color=(82, 224, 90), count=3, speed=90)
+                    continue
+                applied = min(dmg, self.player_hp - 1.0)
+                self.player_hp = max(1.0, self.player_hp - applied)
+                self.damage_taken += applied
+                self.app.profile.add_stat("damage_taken", applied, save=False)
                 self.hurt_flash = max(self.hurt_flash, 0.14)
-                self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52, f"-{int(round(dmg))} яд", (102, 242, 108), crit=False)
+                self.fx.damage_text(self.player_pos.x, self.player_pos.y - 52, f"-{int(round(applied))} яд", (102, 242, 108), crit=False)
                 self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 24, color=(82, 224, 90), count=5, speed=110)
-                if self.player_hp <= 0 and self.state == "fight":
-                    self._poison_dmg_left = 0.0
-                    self._death_cause = "poison_potion"
-                    self._enter_death()
-                    return
 
         # Радужное зелье: каждые 0.5 с восстанавливает часть случайного пула HP (30..50) и маны (HP-10).
         if self._rainbow_ticks_left > 0:
@@ -4071,22 +4076,40 @@ class BattleScene:
         """
         if self.mode != MODE_FAMSUL or self.state != "fight":
             return
-        pos = self._song_pos()
-        prev, self._song_script_prev = self._song_script_prev, pos
-        if prev is None or pos == prev:
+        raw_time = max(0.0, float(self.app.music.song_time))
+        loop_idx = int(raw_time // DEMONS_DURATION)
+        pos = raw_time % DEMONS_DURATION
+        prev = self._song_script_prev
+        if prev is None:
+            self._song_script_prev = pos
+            self._song_script_loop_seen = loop_idx
             return
-        wrapped = pos < prev
+        if pos == prev:
+            return
+        # Если аудиодрайвер слегка откатил часы назад (< половины трека) — НЕ считаем это
+        # новым кругом песни (`wrapped`) и не сдвигаем `_song_script_prev` назад, чтобы
+        # не спамить один и тот же `cork_salute` десятками пробок!
+        wrapped = pos < prev and (prev - pos) > DEMONS_DURATION * 0.5
+        if pos < prev and not wrapped:
+            return
+        self._song_script_prev = pos
+        if loop_idx != self._song_script_loop_seen or wrapped:
+            self._song_script_fired.clear()
+            self._song_script_loop_seen = loop_idx
         # Срабатываем ЗА 1 секунду до слова песни: отметка в SONG_SCRIPT_CUES — это
         # момент самого слова, а атака обязана стартовать пораньше, чтобы у игрока
         # было время уйти из телеграфа до «взрыва строки».
         crossed = [cue for cue in SONG_SCRIPT_CUES
                    if ((((cue["t"] - 1.0) % DEMONS_DURATION) > prev or ((cue["t"] - 1.0) % DEMONS_DURATION) <= pos)
                        if wrapped else prev < (cue["t"] - 1.0) <= pos)]
+        # Дедуп: каждый cue может сработать не более одного раза за один круг песни.
+        crossed = [cue for cue in crossed if (loop_idx, float(cue["t"])) not in self._song_script_fired]
         if not crossed:
             return
         # Отметки стоят не ближе двух секунд, так что за кадр проходит одна. Если пропущено
         # несколько (подвисло окно), залпом они не прилетают — играет только самая свежая.
         cue = min(crossed, key=lambda c: (pos - (c["t"] - 1.0)) % DEMONS_DURATION)
+        self._song_script_fired.add((loop_idx, float(cue["t"])))
         self.fx.notice(cue["label"], (255, 190, 90), duration=2.2,
                        sub="Атака по скрипту песни — DEMON'S SHOT!")
         self.trigger_attack(cue["attack"])
@@ -4594,6 +4617,8 @@ class BattleScene:
         # Скрипт песни на новую жизнь: позицию переинициализирует следующий кадр
         # (песня при этом продолжается — уже пройденные cue игрок не получит залпом в лицо):
         self._song_script_prev = None
+        self._song_script_fired.clear()
+        self._song_script_loop_seen = int(max(0.0, float(self.app.music.song_time)) // DEMONS_DURATION)
         self.boss_attack_cd = 3.0
         self._melee_proximity_cd = 0.0
         self.boss_stem = "areyouserious"

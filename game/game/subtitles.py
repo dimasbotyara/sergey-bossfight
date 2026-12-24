@@ -181,8 +181,10 @@ class SubtitleRenderer:
     def _font_for(self, size: int) -> pygame.font.Font:
         if size in self._font_cache:
             return self._font_cache[size]
-        # Fira Code для оригинала и перевода; шрифт интерфейса остаётся независимым.
-        path = asset("fonts", "fira-code", "FiraCode-VF.ttf")
+        # Fira Code (статический Medium) для оригинала и перевода; шрифт интерфейса остаётся независимым.
+        path = asset("fonts", "fira-code", "FiraCode-Medium.ttf")
+        if not path.exists():
+            path = asset("fonts", "fira-code", "FiraCode-Regular.ttf")
         f = load_font(path, size) if path.exists() else None
         if f is None and self.font_manager is not None:
             f = self.font_manager.get("pixeloid", size)
