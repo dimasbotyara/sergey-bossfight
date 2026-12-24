@@ -542,6 +542,8 @@ class BattleScene:
         self.death_variant = 0
         self.disapp_key = "disapp_mimimi"
         self._death_quote: Optional[str] = None
+        self._death_snapshot: Optional[dict] = None
+        self._run_stats_base: dict[str, float] = self._snapshot_run_stats_base()
         self._vhs_started = False
         self._disapp_started = False
         self._death_hush = False
@@ -2016,6 +2018,15 @@ class BattleScene:
         sw, sh = surf.get_size()
         surf.blit(rot, rot.get_rect(center=(sw // 2, int(sh * 0.5) - 165)))
 
+    def _draw_chess_board(self, surf: pygame.Surface) -> None:
+        """Шахматная доска Сергея 8×8 на траве прямо под игроком."""
+        pf = self._attack("chess_game")
+        if not pf:
+            return
+        chess_atk = pf.get("chess")
+        if chess_atk is not None:
+            chess_atk.draw(surf, self.camera, self.app.fonts)
+
     # ------------------------------------------------------------------
     # Вирус-вымогатель («ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!»): редкая атака, максимум 1 за бой.
     # Бой при этом НЕ встаёт на паузу: Сергей продолжает атаковать, а игрок бегает
@@ -2926,6 +2937,25 @@ class BattleScene:
             # только в режиме Фам Суль по правилам игры!):
             self.start_roulette(by_player=True)
 
+        elif att_id == "chess_game":
+            from game.game.chess_attack import CHESS_DURATION, ChessAttack
+            chess_atk = ChessAttack(anchor=pygame.Vector2(p), rng=self.rng, duration=CHESS_DURATION)
+            chess_atk.start_audio(self.app.sounds)
+            self.boss_stem = "nerd"
+            self.fx.notice(
+                "ШАХМАТЫ С СЕРГЕЕМ!",
+                (235, 236, 208),
+                duration=2.0,
+                sub="Сергей играет за чёрных. Фигуры бьют слабо — просто не зевай!",
+            )
+            self.say("Сергей", "Смотри, какой у меня дебют! Ща пожертвую ладью!", ["nerd", "laughing"], life=3.6)
+            started = {
+                "id": "chess_game",
+                "t": 0.0,
+                "dur": CHESS_DURATION,
+                "chess": chess_atk,
+            }
+
         if started is not None:
             if proximity_melee and att_id == "melee_smack":
                 # Поверх лимита и БЕЗ вытеснения: текущая атака продолжает идти,
@@ -2957,6 +2987,15 @@ class BattleScene:
 
         if pid == "dozer":
             self._tick_dozer(pf, dt)
+            return
+
+        if pid == "chess_game":
+            chess_atk = pf.get("chess")
+            if chess_atk is not None:
+                def _on_chess_hit(dmg: float, src: str) -> None:
+                    self._hurt_player(dmg, source=src)
+                chess_atk.update(dt, self.player_pos, self.app.sounds, on_hit_player=_on_chess_hit)
+                pf["t"] = chess_atk.t
             return
 
         if pid == "melee_smack":
@@ -4426,10 +4465,46 @@ class BattleScene:
     # ------------------------------------------------------------------
     # СМЕРТЬ, VHS, разочарованный Сергей и возвращение Re:Zero (по `death_timing.py`)
     # ------------------------------------------------------------------
+    def _snapshot_run_stats_base(self) -> dict[str, float]:
+        prof = getattr(self.app, "profile", None)
+        if prof is None:
+            return {}
+        keys = (
+            "shots_fired",
+            "melee_swings",
+            "femboy_ults",
+            "potions_collected",
+            "drinks_won",
+            "drinks_lost",
+            "burgers_dodged",
+        )
+        out: dict[str, float] = {}
+        for k in keys:
+            try:
+                out[k] = float(prof.stat(k))
+            except Exception:
+                out[k] = 0.0
+        return out
+
     def _make_death_buttons(self) -> None:
         self._death_buttons = [
-            Button((380, 632, 350, 56), "Попробовать ещё раз", self.press_retry, style="primary", font_size=23, button_id="death_retry"),
-            Button((750, 632, 250, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="death_menu"),
+            Button(
+                (310, 586, 390, 62),
+                "Попробовать ещё раз",
+                self.press_retry,
+                style="primary",
+                font_size=22,
+                button_id="death_retry",
+                icon="arrow_refresh",
+            ),
+            Button(
+                (726, 586, 260, 62),
+                "В главное меню",
+                lambda: self.app.return_to_main_menu(),
+                font_size=20,
+                button_id="death_menu",
+                icon="arrow_left",
+            ),
         ]
 
     def _enter_death(self) -> None:
@@ -4441,6 +4516,7 @@ class BattleScene:
         self._pending_saliut = None
         self.death_t = 0.0
         self._death_quote = None
+        self._death_snapshot = None
         self.paused = False
         self._clear_hostile_field()
         self.death_variant = self.rng.randrange(3)
@@ -4471,6 +4547,8 @@ class BattleScene:
         # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
         self.app.profile.add_stat("deaths", 1, save=True)
         self.app.session.mark_death()
+        from game.ui.death_screen import build_death_snapshot
+        self._death_snapshot = build_death_snapshot(self)
         self.app.achievements.refresh(silent=False)
         # Уведомление о достижении не должно перекрывать звук смерти.
         self.app.sounds.stop_all_effects()
@@ -4582,6 +4660,10 @@ class BattleScene:
         self.boss_phase = 1
         self.boss_stun = 0.0
         self._death_cause = ""
+        self._death_snapshot = None
+        self._run_stats_base = self._snapshot_run_stats_base()
+        self.parry_count = 0
+        self.reflect_count = 0
         self._dozer_count = 0
         self._dozer_limit = int(self.rng.choice((1, 2)))
         self._dozer_cooldown_left = 0.0
@@ -4616,6 +4698,8 @@ class BattleScene:
         self._virus_coins = []
         self.perf = None
         self._field_attacks.clear()
+        if hasattr(self.app.sounds, "stop_chess_audio"):
+            self.app.sounds.stop_chess_audio()
         self._blink_hold = None
         # Скрипт песни на новую жизнь: позицию переинициализирует следующий кадр
         # (песня при этом продолжается — уже пройденные cue игрок не получит залпом в лицо):
@@ -4887,6 +4971,7 @@ class BattleScene:
 
         # 2. Наземные лужи и телеграфы (риски падения бомб/бургеров/ракет/помидор):
         self._draw_ground_hazards(surf)
+        self._draw_chess_board(surf)
 
         # Кратеры от взрывов на траве:
         self.fx.draw_ground_fx(surf, cam)
@@ -5983,6 +6068,9 @@ class BattleScene:
 
     # ------------------------------------------------------------------
     def _draw_boss(self, surf: pygame.Surface) -> None:
+        if self.state == "dead" and phase_at(self.death_t) == "disappointed":
+            # На обновлённом экране смерти Сергей отрисовывается в оформленной левой карточке.
+            return
         a = self.app.assets
         cam = self.camera
         stem = self.boss_stem if self.boss_stem in a.sergey else "areyouserious"
@@ -7234,16 +7322,10 @@ class BattleScene:
             self._draw_vhs_glitch(surf)
 
         else:
-            # >= 3.5 с: разочарованный Сергей стоит рядом с лежащим плашмя димасом на траве (`_draw_boss` + `_draw_player`)!
-            draw_round_panel(surf, (sw // 2 - 270, 20, 540, 78), fill=(30, 22, 40), border=(230, 170, 190), radius=14, width=2, shadow=True)
-            draw_text(surf, fm.get("pixeloid_bold", 24), "Сергей разочарован...", (sw // 2, 28), (255, 168, 192), anchor="midtop")
-            draw_text(surf, fm.get("pixeloid", 14), "Сергей смотрит на упавшего димаса ботяру...", (sw // 2, 64), (232, 228, 246), anchor="midtop")
-            # Всегда читаемая плашка фирменной фразы Сергея строго между героем и кнопками (y=548..622, кнопки с y=632!):
-            draw_round_panel(surf, (300, 548, 680, 74), fill=(26, 20, 36), border=(255, 178, 140), radius=14, width=2, shadow=True)
-            s_q = f"«{self.rng_disappointed_quote()}»"
-            draw_text(surf, fit_font_v(fm, s_q, 18, 636, bold=True), s_q, (sw // 2, 568), (255, 218, 168), anchor="center")
-            draw_text(surf, fm.get("pixeloid", 12), "Попробуй снова — вернёшься в бой с нуля!", (sw // 2, 601), (196, 212, 240), anchor="center")
-            draw_buttons(surf, self._death_buttons, self.app)
+            # >= 3.5 с: обновлённый кинематографичный экран поражения с портретом, цитатой и статистикой попытки!
+            from game.game.death_timing import DISAPPOINTED_AT
+            from game.ui.death_screen import draw_disappointed_death_screen
+            draw_disappointed_death_screen(surf, self, max(0.0, self.death_t - DISAPPOINTED_AT))
 
     def rng_disappointed_quote(self) -> str:
         """Случайно выбирает одну из дословных фраз Сергея для этой смерти и хранит её до рестарта (не мелькает)."""

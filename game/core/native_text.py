@@ -190,7 +190,12 @@ class NativeTextOverlay:
         self.surf.fill((255, 255, 255, keep), special_flags=pygame.BLEND_RGBA_MULT)
 
     def shift_x(self, dx: int) -> None:
-        """Сдвигает весь нативный текст по горизонтали (для слайд-анимации открытия настроек)."""
+        """Сдвигает весь нативный текст по горизонтали (для слайд-анимации открытия настроек).
+
+        Использует переиспользуемый буфер и неотрицательный `dest=(0, 0)` через `area`
+        вместо `Surface.scroll()`, чтобы гарантированно работать на Linux (SDL 2.32 / sdl2-compat / SDL3)
+        без пропадания элементов и артефактов альфы во время анимации.
+        """
         if not self.used or self.surf is None:
             return
         dx_i = int(dx)
@@ -201,11 +206,18 @@ class NativeTextOverlay:
             self.surf.fill((0, 0, 0, 0))
             self.used = False
             return
-        self.surf.scroll(dx_i, 0)
+        tmp = getattr(self, "_shift_buf", None)
+        if tmp is None or tmp.get_size() != (tw, th):
+            tmp = pygame.Surface((tw, th), pygame.SRCALPHA)
+        tmp.fill((0, 0, 0, 0))
         if dx_i < 0:
-            self.surf.fill((0, 0, 0, 0), (tw + dx_i, 0, -dx_i, th))
+            src_rect = pygame.Rect(-dx_i, 0, tw + dx_i, th)
+            tmp.blit(self.surf, (0, 0), src_rect)
         else:
-            self.surf.fill((0, 0, 0, 0), (0, 0, dx_i, th))
+            src_rect = pygame.Rect(0, 0, tw - dx_i, th)
+            tmp.blit(self.surf, (dx_i, 0), src_rect)
+        self._shift_buf = self.surf
+        self.surf = tmp
 
     def composite_onto(self, dst: pygame.Surface, rect: pygame.Rect | None = None) -> None:
         """Накладывает нативный текст поверх `dst` (если масштаб совпадает — прямой blit, иначе smoothscale).
