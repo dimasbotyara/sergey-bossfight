@@ -643,6 +643,7 @@ class App:
             VladMuseumScene,
         )
         from game.scenes.endings import EndingsGalleryScene
+        from game.scenes.tiktok_museum import TikTokMuseumScene
 
         mapping = {
             "codex": CodexScene,
@@ -664,6 +665,8 @@ class App:
             "endings": EndingsGalleryScene,
             "endings_gallery": EndingsGalleryScene,
             "cinema": CinemaScene,
+            "tiktok": TikTokMuseumScene,
+            "tiktok_museum": TikTokMuseumScene,
             "stats": StatsScene,
             "settings": SettingsScene,
         }

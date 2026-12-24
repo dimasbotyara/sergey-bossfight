@@ -76,7 +76,7 @@ def test_museums_overlay_from_main_menu_and_removed_menus(app):
     click(app, menu.museums_btn.rect.center)
     ov = menu.museums_overlay
     assert ov is not None
-    assert [it["key"] for it in ov.items] == ["codex", "sergey", "endings", "cursors"]
+    assert [it["key"] for it in ov.items] == ["codex", "sergey", "endings", "cursors", "tiktok", "shop"]
     app.draw(app.canvas)
 
     # Esc закрывает оверлей обратно в главное меню
