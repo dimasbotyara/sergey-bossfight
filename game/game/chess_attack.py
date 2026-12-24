@@ -299,6 +299,11 @@ class ChessAttack:
         self.last_sound_event: Optional[tuple[str, Optional[str], bool]] = None  # (move_snd, voice_snd, brilliant)
         self._board_surface: Optional[pygame.Surface] = None
         self._last_move_rendered: Optional[chess.Move] = None
+        # Кэши отрисовки (только производительность, вид не меняется):
+        self._static_key: Optional[tuple] = None
+        self._static_surface: Optional[pygame.Surface] = None
+        self._shadow_key: Optional[tuple] = None
+        self._shadow_surface: Optional[pygame.Surface] = None
         self._intro_played: bool = False
 
     def start_audio(self, sounds) -> None:
@@ -501,28 +506,20 @@ class ChessAttack:
         self._last_move_rendered = self.last_move
         return s
 
-    def draw(self, surf: pygame.Surface, cam, fonts) -> None:
-        alpha = self.alpha_factor()
-        if alpha <= 0.01:
-            return
-        scale = self.scale_factor() * float(cam.zoom)
-        cx, cy = cam.world_to_screen_xy(self.anchor.x, self.anchor.y)
-
-        # 1. Доска 8×8 с мягкой тенью
+    def _static_layer(self, fonts, moving_to: int) -> pygame.Surface:
+        """Доска + неподвижные фигуры (кроме той, что сейчас скользит). Пересобирается только при ходе."""
+        key = (self.board.fen(), moving_to)
+        if self._static_surface is not None and self._static_key == key:
+            return self._static_surface
         board_surf = self._build_board_surface(fonts)
-        base_alpha = int(round(234 * alpha))  # чуть плотнее, чтобы огромная доска хорошо читалась
         full = board_surf.copy()
-
-        # 2. Фигуры на доске (в локальных координатах `full`)
         ox = BOARD_MARGIN
         oy = BOARD_MARGIN
         # Целочисленный масштаб 4x от 16x16 = 64x64 — идеально чёткий пиксель-арт!
         piece_size = 64
-        moving_to = self.active_move.to_square if self.active_move is not None else -1
-
         for sq in chess.SQUARES:
             if sq == moving_to:
-                continue  # рисуем ниже поверх остальных, плавно скользящей!
+                continue  # рисуем поверх, плавно скользящей!
             piece = self.board.piece_at(sq)
             if piece is None:
                 continue
@@ -533,6 +530,83 @@ class ChessAttack:
             # Мягкая тень под фигурой
             pygame.draw.ellipse(full, (20, 24, 16, 95), (int(ox + lx - 22), int(oy + ly + 19), 44, 13))
             full.blit(sp, sp.get_rect(center=(int(ox + lx), int(oy + ly - 2))))
+        self._static_key = key
+        self._static_surface = full
+        self._mult_surface = None
+        return full
+
+    def _static_mult(self, raw: pygame.Surface, alpha: int) -> pygame.Surface:
+        """Статичный слой, уже умноженный на общую прозрачность доски (один раз на пересборку)."""
+        m = getattr(self, "_mult_surface", None)
+        if m is None or self._mult_alpha != alpha:
+            m = raw.copy()
+            m.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            self._mult_surface = m
+            self._mult_alpha = alpha
+        return m
+
+    def _dyn_rect(self, ox: int, oy: int) -> Optional[pygame.Rect]:
+        """Прямоугольник на доске, где рисуются движущаяся фигура, её тень и бейджи (с запасом)."""
+        sqs = []
+        if self.active_move is not None:
+            sqs += [self.active_move.from_square, self.active_move.to_square]
+        if self.brilliant_badge is not None:
+            sqs.append(self.brilliant_badge[0])
+        if self.promo_badge is not None:
+            sqs.append(self.promo_badge[0])
+        if not sqs:
+            return None
+        rects = []
+        pad = 72
+        for sq in sqs:
+            lx, ly = square_to_board_xy(sq)
+            cx, cy = int(ox + lx), int(oy + ly)
+            rects.append(pygame.Rect(cx - 40 - pad, cy - 40 - pad, 80 + 2 * pad, 80 + 2 * pad))
+        return rects[0].unionall(rects[1:]) if len(rects) > 1 else rects[0]
+
+    def _shadow_for(self, w: int, h: int, radius: int, a: int) -> pygame.Surface:
+        key = (w, h, radius, a)
+        if self._shadow_surface is None or self._shadow_key != key:
+            sh = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.rect(sh, (10, 14, 10, a), sh.get_rect(), border_radius=radius)
+            self._shadow_key = key
+            self._shadow_surface = sh
+        return self._shadow_surface
+
+    def draw(self, surf: pygame.Surface, cam, fonts) -> None:
+        alpha = self.alpha_factor()
+        if alpha <= 0.01:
+            return
+        scale = self.scale_factor() * float(cam.zoom)
+        cx, cy = cam.world_to_screen_xy(self.anchor.x, self.anchor.y)
+
+        base_alpha = int(round(234 * alpha))  # чуть плотнее, чтобы огромная доска хорошо читалась
+        ox = BOARD_MARGIN
+        oy = BOARD_MARGIN
+        # Целочисленный масштаб 4x от 16x16 = 64x64 — идеально чёткий пиксель-арт!
+        piece_size = 64
+        moving_to = self.active_move.to_square if self.active_move is not None else -1
+
+        # 1–2. Доска 8×8 и неподвижные фигуры — из кэша.
+        # Быстрый путь (масштаб 1, прозрачность доски < 255): берём кэш, уже умноженный на прозрачность,
+        # и только в прямоугольнике динамики восстанавливаем «сырые» пиксели, рисуем поверх и умножаем
+        # лишь его. Результат побитно совпадает с умножением всей доски, без полного прохода каждый кадр.
+        raw = self._static_layer(fonts, moving_to)
+        fast = abs(scale - 1.0) <= 0.004 and base_alpha < 255
+        dyn = None
+        if fast:
+            full = self._static_mult(raw, base_alpha).copy()
+            dyn = self._dyn_rect(ox, oy)
+            if dyn is not None:
+                dyn = dyn.clip(full.get_rect())
+                if dyn.w > 0 and dyn.h > 0:
+                    region = raw.subsurface(dyn).copy()
+                    full.fill((0, 0, 0, 0), dyn)
+                    full.blit(region, dyn.topleft, special_flags=pygame.BLEND_RGBA_ADD)  # точная копия сырых пикселей
+                else:
+                    dyn = None
+        else:
+            full = raw.copy()
 
         # 3. Активно движущаяся фигура (скольжение + красивый «подъём», у коня — дуга!)
         if self.active_move is not None:
@@ -586,12 +660,15 @@ class ChessAttack:
             tw = max(1, int(round(full.get_width() * scale)))
             th = max(1, int(round(full.get_height() * scale)))
             full = pygame.transform.smoothscale(full, (tw, th))
-        if base_alpha < 255:
+        # Общая прозрачность доски: умножение альфы (set_alpha на SRCALPHA в проекте запрещён).
+        if fast:
+            if dyn is not None:
+                full.fill((255, 255, 255, base_alpha), dyn, special_flags=pygame.BLEND_RGBA_MULT)
+        elif base_alpha < 255:
             full.fill((255, 255, 255, base_alpha), special_flags=pygame.BLEND_RGBA_MULT)
 
-        # Тёмная мягкая тень под всей доской на траве
+        # Тёмная мягкая тень под всей доской на траве (поверхность кэшируется)
         sh_rect = full.get_rect(center=(int(cx), int(cy + 10 * scale)))
-        shadow = pygame.Surface(sh_rect.size, pygame.SRCALPHA)
-        pygame.draw.rect(shadow, (10, 14, 10, int(90 * alpha)), shadow.get_rect(), border_radius=max(6, int(14 * scale)))
+        shadow = self._shadow_for(sh_rect.width, sh_rect.height, max(6, int(14 * scale)), int(90 * alpha))
         surf.blit(shadow, sh_rect)
         surf.blit(full, full.get_rect(center=(int(cx), int(cy))))

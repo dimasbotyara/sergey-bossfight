@@ -21,8 +21,12 @@ def test_seventeen_sergey_stickers_are_real_transparent_cutouts():
     from game.scenes.main_menu import SERGEY_POKE_STEMS
     from game.app import App
     a = AssetLibrary_inst()
-    assert len(a.sergey) == 17
-    for key, im in a.sergey.items():
+    # Проверяем именно вырезанные стикеры (`_sergey_cut`), а не текущий режим `a.sergey`:
+    # настройка «Фон на спрайтах Сергея» подменяет `a.sergey` полными фото (у них углы непрозрачны
+    # по замыслу), и общий экземпляр библиотеки может быть в этом режиме после других тестов.
+    cuts = getattr(a, "_sergey_cut", None) or a.sergey
+    assert len(cuts) == 17
+    for key, im in cuts.items():
         assert im.get_width() > 30 and im.get_height() > 30, f"стикер {key} слишком мал: {im.get_size()}"
         # Проверяем, что у стикера есть прозрачные пиксели (то есть фон вырезан, нет белого/серого квадрата!):
         corners = [

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+from collections import OrderedDict
+
 import pygame
 
 
@@ -18,6 +20,24 @@ def ease_out_back(t: float, overshoot: float = 1.45) -> float:
     return 1.0 + c3 * ((t - 1.0) ** 3) + overshoot * ((t - 1.0) ** 2)
 
 
+_VEIL_CACHE: "OrderedDict[tuple[tuple[int, int], tuple[int, int, int], int], pygame.Surface]" = OrderedDict()
+
+
+def _veil_surface(size: tuple[int, int], color: tuple[int, int, int], a: int) -> pygame.Surface:
+    """Готовая вуаль нужного уровня: в установившемся состоянии (пауза, меню) уровень не меняется — берём из кэша."""
+    key = (size, color, a)
+    veil = _VEIL_CACHE.get(key)
+    if veil is None:
+        veil = pygame.Surface(size, pygame.SRCALPHA)
+        veil.fill((color[0], color[1], color[2], a))
+        _VEIL_CACHE[key] = veil
+        while len(_VEIL_CACHE) > 12:
+            _VEIL_CACHE.popitem(last=False)
+    else:
+        _VEIL_CACHE.move_to_end(key)
+    return veil
+
+
 def draw_modal_veil(
     surf: pygame.Surface,
     alpha_target: int,
@@ -29,9 +49,7 @@ def draw_modal_veil(
     a = max(0, min(255, int(round(alpha_target * e))))
     if a <= 0:
         return
-    veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-    veil.fill((color[0], color[1], color[2], a))
-    surf.blit(veil, (0, 0))
+    surf.blit(_veil_surface(surf.get_size(), (color[0], color[1], color[2]), a), (0, 0))
     from game.core.native_text import active_overlay_for
     ov = active_overlay_for(surf)
     if ov is not None:

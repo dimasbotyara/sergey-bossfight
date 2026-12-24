@@ -28,12 +28,15 @@
 from __future__ import annotations
 
 import colorsys
+import json
 import math
 import random
 from collections import OrderedDict
 from typing import Optional
 
 import pygame
+
+from game.core.native_text import active_overlay_for
 
 from game.assets.sprite_lib import ensure_srcalpha, rotate_ship_up
 from game.core.config import (
@@ -329,6 +332,21 @@ def attacks_clash(a: str, b: str) -> bool:
     if b in MOVING_ATTACKS:
         return a in ANCHORED_ATTACKS
     return a in BEAM_ATTACKS and b in BEAM_ATTACKS
+
+def _snapshot_native(surf: pygame.Surface):
+    ov = active_overlay_for(surf)
+    if ov is None or ov.surf is None:
+        return None
+    return (ov.surf.copy(), bool(ov.used))
+
+
+def _restore_native_snapshot(surf: pygame.Surface, snap) -> None:
+    ov = active_overlay_for(surf)
+    if ov is None or ov.surf is None or snap is None or ov.surf.get_size() != snap[0].get_size():
+        return
+    ov.surf.fill((0, 0, 0, 0))
+    ov.surf.blit(snap[0], (0, 0), special_flags=pygame.BLEND_RGBA_ADD)  # точная копия нативного текста
+    ov.used = snap[1]
 
 
 class BattleScene:
@@ -750,7 +768,8 @@ class BattleScene:
         if self.paused:
             self._pause_anim_t = min(self._pause_anim_dur + 1.0, float(getattr(self, "_pause_anim_t", 0.0)) + dt)
             self._update_pause_buttons()
-            self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y))
+            # Эмоции стоят вместе с кэшем мира (см. `_world_freeze_active`): иначе летящие кубики двигаются на паузе.
+            self.emote_sys.update(0.0 if self._world_freeze_active() else dt, (self.player_pos.x, self.player_pos.y))
             self._apply_world_music_freeze(True)
             return
 
@@ -4962,6 +4981,47 @@ class BattleScene:
     # РИСОВАНИЕ БОЯ
     # ==================================================================
     def draw(self, surf: pygame.Surface) -> None:
+        self.camera.setup_surface(surf)
+        if self._world_freeze_active():
+            # Пауза: мир и HUD не меняются, поэтому их кадр берём из кэша (анимации на паузе стоят).
+            key = self._world_freeze_key(surf)
+            fz = getattr(self, "_world_freeze", None)
+            if fz is not None and fz["key"] == key:
+                surf.blit(fz["surf"], (0, 0))
+                _restore_native_snapshot(surf, fz["nt"])
+                self._draw_state_layers(surf, hud_done=True)
+            else:
+                self._draw_world(surf)
+                self._draw_hud(surf)   # в бою без смерти/победы HUD рисуется сразу после мира — входит в кэш
+                self._world_freeze = {"key": key, "surf": surf.copy(), "nt": _snapshot_native(surf)}
+                self._draw_state_layers(surf, hud_done=True)
+        else:
+            self._world_freeze = None
+            self._draw_world(surf)
+            self._draw_state_layers(surf, hud_done=False)
+
+    def _world_freeze_active(self) -> bool:
+        """Кэш мира только в обычной паузе боя (без рулетки, ТикТока и диалога)."""
+        if not self.paused or self.state != "fight" or self.roulette is not None or self.tiktok is not None:
+            return False
+        dlg = getattr(self, "dialogue", None)
+        return not (dlg is not None and dlg.active)
+
+    def _world_freeze_key(self, surf: pygame.Surface) -> tuple:
+        cam = self.camera
+        ov = active_overlay_for(surf)
+        ov_size = ov.surf.get_size() if ov is not None and ov.surf is not None else None
+        return (
+            surf.get_size(),
+            json.dumps(self.app.settings.data, sort_keys=True, default=str),
+            self.mode, self.state,
+            round(float(cam.zoom), 6), tuple(cam.offset), tuple(cam.center),
+            tuple(self.player_pos), tuple(self.boss_pos), tuple(self.companion_pos),
+            ov_size,
+        )
+
+    def _draw_world(self, surf: pygame.Surface) -> None:
+        """Арена, персонажи, снаряды и HUD (всё, что стоит на паузе)."""
         sw, sh = surf.get_size()
         cam = self.camera
         cam.setup_surface(surf)
@@ -5029,6 +5089,10 @@ class BattleScene:
         if self.state == "fight" and self.mode == MODE_FAMSUL and self.sobriety <= 80:
             self._draw_sobriety_effect(surf)
 
+
+    def _draw_state_layers(self, surf: pygame.Surface, hud_done: bool = False) -> None:
+        """Слои состояния (смерть, победа, пауза, рулетка, ТикТок, вспышки) — рисуются каждый кадр."""
+        sw, sh = surf.get_size()
         # 12. Слои состояния боя:
         if self.state == "dead":
             self._draw_death_screen(surf)
@@ -5060,7 +5124,8 @@ class BattleScene:
             if getattr(self, "dialogue", None) is not None and self.dialogue.active:
                 self.dialogue.draw(surf)
         else:
-            self._draw_hud(surf)
+            if not hud_done:
+                self._draw_hud(surf)
             if self.paused:
                 self._draw_pause_overlay(surf)
 
