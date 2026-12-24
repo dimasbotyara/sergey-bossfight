@@ -16,7 +16,7 @@ This is a game where:
 - 🍸 **Фам Суль** meets you in the **«Пандемониум»** bar to the track **DEMON'S-SHOT** (`126 BPM`, `255.28 s` ≈ `4:15`, **6 drops**, **EN/RU subtitles** and **shot roulette** in the spirit of *Drunken Goddess Reflux*), and you have a **sobriety** scale that really makes the world spin;
 - 📺 **TikTok literally invades the battle** (honestly freezing the battle and song clocks!), **Влад from the voice chat** bursts in on the `V` key with the legendary loud `z.mp4` and hits Sergey with red sound waves, and death turns into a three-act play with a resurrection to **Re:Zero**;
 - 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **49 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
-- 💻 The **in-game console** (`Ё` key) with autocomplete, history search, `unlockall` & `wipedata` (with confirmation dialog), detailed help — plus **`F12` screenshots** and an **FPS counter**.
+- 💻 The **in-game console** (`Ё` key) with autocomplete, history search, `wipedata` (with confirmation dialog), detailed help — plus **`F12` screenshots** and an **FPS counter**.
 
 > 📚 **This README is the short version.** The full, very detailed documentation lives in topic files in [`docs/`](docs/) — see the [documentation map](#-documentation-map-full-details) below. Every topic exists in English and Russian.
 
@@ -24,14 +24,14 @@ This is a game where:
 
 ## ✨ What's new in v0.1.3 (so far)
 
-- ⚙️ **Redesigned Settings menu:** vertical **sidebar tabs**, pixel icons from `rpgiab_icon_pack_v1.3` across every tab, row and button, draggable volume sliders with quick presets, animated-style toggle switches, **scrollable dropdown menus** (font, FPS limit, subtitle size, TikTok frequency, cursor scale), 2×2 theme swatch cards, and a live HUD & typography preview.
+- ⚙️ **Redesigned Settings menu:** vertical **sidebar tabs**, pixel icons from `rpgiab_icon_pack_v1.3` across every tab, row and button, draggable volume sliders with quick presets, animated-style toggle switches, **scrollable dropdown menus** (font, FPS limit, subtitle size, cursor scale), 2×2 theme swatch cards, and a live HUD & typography preview.
 - 🏠 **Main menu redesign & «Museums» overlay:** fresh card layout plus a unified `Музеи` modal for Codex, Sergey stickers, Endings gallery and Cursors museum.
 - 🔤 **Fira Code font option** added alongside Pixeloid, Pixeloid Bold and Departure Mono (all with Cyrillic support).
 - ✨ **S/A/B-tier spell & telegraph visual overhaul:** new cached rendering module (`game/fx/spell_visuals.py`) with polygon-chevron dash corridors, glowing plasma / `split_orb` / `neuro` orbs, shaded TNT bundle, organic multi-layer flames & puddles, elliptical rocket reticles, distinct cluster vs frag bomb trails, energy beams with wave ribbons, and upgraded `parry`/`shield` auras (plus `melee_smack` wind-up & slash animation). Hitboxes remain strictly honest.
 - ⚡ **Performance round 2 & GPU output (`SCALED`):** major FPS boost across battle, VHS death, roulette, museums, intro, endings and dialogues with optional hardware-accelerated SDL2 scaling (`hw_accel`), VSync toggle and uncapped FPS by default (`fps_limit = 0`).
 - 🔊 **First-launch audio setup & pause audio:** dedicated volume setup overlay on first launch, and battle/bar audio properly pauses during the pause menu and bar roulette.
 - ⚖️ **Balance & hitbox fixes:** `ENEMY_DAMAGE_BASE_MULT = 0.60` (keeping `PLAYER_MAX_HP = 140` and difficulty «Честный «67»» multipliers at `1.00`), plus `laser_sweep`, `eye_lasers` and `nerd_beam` honesty fixes.
-- 💻 **Console additions:** `unlockall` / `все_ачивки` and `wipedata` / `удалить_данные` (with warning confirmation overlay).
+- 💻 **Console additions:** `wipedata` / `удалить_данные` (with warning confirmation overlay). Cheats lock achievements for the current battle until retry/new battle, and `unlockall` has been removed.
 - 🪟 **No console window:** the Windows release build is now windowed — double-click and only the game window opens, no black console behind it.
 - 🖼️ **Fresh screenshots:** all 24 reachable frames re-shot in `docs/images/`; unreachable console-only menu shots (`07_museum_sounds.png`, `22_cinema_video.png`) removed from the gallery, and new frames added for the Sound tab, open dropdown, and Museums overlay.
 

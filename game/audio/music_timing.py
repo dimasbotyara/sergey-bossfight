@@ -23,6 +23,7 @@ BPM = 126.0
 BEAT_SECONDS = 60.0 / BPM          # 0.476190476...
 BEAT_OFFSET = 0.2309               # фаза бита, измеренная по всплескам onset
 DEMONS_DURATION = 255.28
+FIREFLIES_DURATION = 198.0
 
 # Окна дропов (секунды, интенсивность расплывания 0..1, русский заголовок)
 DROP_WINDOWS: list[dict] = [

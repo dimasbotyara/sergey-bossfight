@@ -140,8 +140,11 @@ class App:
         self.profile = ProfileData(path=self.data_dir / "profile.json")
         self.session = SessionState()
         self.fonts = FontManager(self.settings)
-        self.assets = AssetLibrary().load_all()
+        self._draw_startup_progress(0.04, "Загрузка шрифтов…")
+        self.assets = AssetLibrary().load_all(progress_cb=self._draw_startup_progress)
+        self._draw_startup_progress(0.90, "Подготовка фонов Сергея…")
         self.assets.set_sergey_background(bool(self.settings.get("sergey_background", True)))
+        self._draw_startup_progress(0.94, "Загрузка звуков и музыки…")
         self.sounds = SoundBank(self.settings)
         self.music = MusicDirector(self.settings)
         self._auto_music_enabled = bool(auto_music)
@@ -151,8 +154,10 @@ class App:
         self.cursor_ctrl = CursorController(self.settings, self.assets)
         self.cursor_ctrl.last_mouse = (CANVAS_W // 2, CANVAS_H // 2)
         self.input = InputState()
+        self._draw_startup_progress(0.98, "Запуск консоли и меню…")
         from game.ui.console import GameConsole
         self.console = GameConsole(self)
+        self._draw_startup_progress(1.0, "Готово!")
 
         # Разделяемый кэш травы арены, чтобы при рестартах боя 2560×2560 не перепекалась заново:
         self._shared_ground_cache: pygame.Surface | None = None
@@ -166,6 +171,11 @@ class App:
         self.last_battle = None
         self._audio_setup_seen = False
         self._tutorial_prompt_seen = False
+        # Плавный кросс-фейд при переключении экранов (включается после первого реального кадра):
+        self._transition_surf: pygame.Surface | None = None
+        self._transition_t: float = 0.0
+        self._transition_dur: float = 0.24
+        self._has_drawn_frame: bool = False
 
         # Цветной стартовый отчёт в терминал: CPU, GPU, ОЗУ, ОС/дистрибутив, SDL, настройки, профиль:
         if log_boot and not (os.environ.get("SERGEY_BOSSFIGHT_QUIET", "") not in ("", "0")):
@@ -367,11 +377,26 @@ class App:
                 pass
         self.scene_stack.clear()
 
+    def _begin_scene_transition(self, duration: float = 0.24) -> None:
+        if not getattr(self, "_has_drawn_frame", False):
+            return
+        canvas = getattr(self, "canvas", None)
+        if canvas is None:
+            return
+        try:
+            self._transition_surf = canvas.copy()
+            self._transition_dur = max(0.05, float(duration))
+            self._transition_t = self._transition_dur
+        except pygame.error:
+            self._transition_surf = None
+            self._transition_t = 0.0
+
     def set_scene(self, scene) -> None:
         """Полная замена базовой сцены (старую выводим через `.leave()`, новую подключаем через `.enter()`)."""
         self._cleanup_overlays_now()
         old = self.scene
         if old is not None and old is not scene:
+            self._begin_scene_transition(0.24)
             old.leave()
         self.scene = scene
         scene.enter()
@@ -384,9 +409,49 @@ class App:
         self.set_scene(s)
         return s
 
+    def _draw_startup_progress(self, pct: float, stage: str) -> None:
+        """Рисует экран загрузки с прогресс-баром, чтобы окно не выглядело зависшим при первом запуске."""
+        if self.headless or getattr(self, "canvas", None) is None or getattr(self, "screen", None) is None:
+            return
+        p = max(0.0, min(1.0, float(pct)))
+        try:
+            c = self.canvas
+            c.fill((16, 18, 34))
+            # Неоновая карточка загрузки по центру 1280×720:
+            card = pygame.Rect(300, 250, 680, 220)
+            pygame.draw.rect(c, (26, 30, 56), card, border_radius=18)
+            pygame.draw.rect(c, (124, 214, 255), card, width=3, border_radius=18)
+
+            f_title = self.fonts.get("pixeloid_bold", 30)
+            f_sub = self.fonts.get("pixeloid", 16)
+            f_pct = self.fonts.get("pixeloid_bold", 16)
+
+            t_surf = f_title.render("СЕРГЕЙ БОССФАЙТ", True, (255, 224, 128))
+            c.blit(t_surf, t_surf.get_rect(center=(640, 308)))
+
+            s_surf = f_sub.render(stage, True, (214, 232, 255))
+            c.blit(s_surf, s_surf.get_rect(center=(640, 356)))
+
+            bar_bg = pygame.Rect(360, 392, 560, 28)
+            pygame.draw.rect(c, (14, 16, 30), bar_bg, border_radius=12)
+            fill_w = max(0, int(round((bar_bg.w - 6) * p)))
+            if fill_w > 0:
+                pygame.draw.rect(c, (108, 220, 255), (bar_bg.x + 3, bar_bg.y + 3, fill_w, bar_bg.h - 6), border_radius=9)
+            pygame.draw.rect(c, (166, 228, 255), bar_bg, width=2, border_radius=12)
+
+            p_surf = f_pct.render(f"{int(round(p * 100))}%", True, (255, 255, 255))
+            c.blit(p_surf, p_surf.get_rect(center=(640, 442)))
+
+            self._present_canvas()
+            pygame.event.pump()
+        except Exception:
+            pass
+
     def go_main_menu(self):
         """Возврат в главное меню (идёт под `Sketchbook` — меню-трек стартует в `MainMenuScene.enter`)."""
         from game.scenes.main_menu import MainMenuScene
+        if getattr(self, "achievements", None) is not None:
+            self.achievements.unlock_battle_lock()
         self.go_main_menu_count = getattr(self, "go_main_menu_count", 0) + 1
         m = MainMenuScene(self)
         self.set_scene(m)
@@ -441,6 +506,7 @@ class App:
         # Аккуратно снимаем старые сцены стека и старую сцену боя (если рестарт из паузы или выбора концовки):
         self._cleanup_overlays_now()
         if old is not None and old is not b:
+            self._begin_scene_transition(0.28)
             old.leave()
         self.scene = b
         self.last_battle = b
@@ -840,6 +906,10 @@ class App:
         self.cursor_ctrl.update(dt, mpos)
 
         self.refresh_window_context()
+        if self._transition_t > 0.0:
+            self._transition_t = max(0.0, self._transition_t - dt)
+            if self._transition_t <= 0.0:
+                self._transition_surf = None
         if clear_input:
             self.input.begin_frame()
 
@@ -885,6 +955,22 @@ class App:
         if self.video_overlay is not None and not self.video_overlay.closed:
             self.video_overlay.draw(target)
             self.emote_sys.draw(target, None, screen_layer=True)
+
+        # Плавный переход между экранами (кросс-фейд предыдущего кадра поверх новой сцены):
+        if self._transition_surf is not None and self._transition_t > 0.0:
+            frac = max(0.0, min(1.0, self._transition_t / max(0.01, self._transition_dur)))
+            # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
+            t_alpha = int(round(255 * (frac * frac)))
+            if t_alpha > 0:
+                if self._transition_surf.get_size() == target.get_size():
+                    self._transition_surf.set_alpha(t_alpha)
+                    target.blit(self._transition_surf, (0, 0))
+                else:
+                    sc = pygame.transform.smoothscale(self._transition_surf, target.get_size())
+                    sc.set_alpha(t_alpha)
+                    target.blit(sc, (0, 0))
+        if surf is None or surf is self.canvas:
+            self._has_drawn_frame = True
 
         # Тосты ачивок:
         if not hidden_fx:

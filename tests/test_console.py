@@ -122,6 +122,14 @@ def test_god_prevents_intoxication_death(app):
     b.cheat_god = False
     b._update_player(.01, app.input)
     assert b.state == 'fight' and b._blackout_t is not None   # отключачка: ещё ~10 секунд, не мгновенная смерть
+    # Включение god во время активной отключачки полностью убирает таймер:
+    b.cheat_god = True
+    b._update_player(.01, app.input)
+    assert b.state == 'fight' and b._blackout_t is None
+    # Выключение god при трезвости 0% снова запускает таймер отключачки:
+    b.cheat_god = False
+    b._update_player(.01, app.input)
+    assert b.state == 'fight' and b._blackout_t is not None
     b._blackout_t = 0.0
     b._update_player(.01, app.input)
     assert b.state == 'dead'

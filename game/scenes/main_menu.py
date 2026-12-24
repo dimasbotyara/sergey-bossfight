@@ -21,6 +21,7 @@ from game.data.codex_data import CODEX_LIST
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.audio_setup import AudioSetupOverlay
 from game.ui.difficulty import DifficultyOverlay
+from game.ui.modal_anim import draw_animated_panel
 from game.ui.museums_overlay import MuseumsOverlay
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
@@ -71,6 +72,8 @@ class MainMenuScene(BaseScene):
             self.tutorial_prompt = want_tutorial
             if self.tutorial_prompt:
                 app._tutorial_prompt_seen = True
+        self.tutorial_prompt_t = 0.0
+        self.tutorial_prompt_duration = 0.30
         self.tutorial_yes = Button((410, 415, 210, 50), "Да, начать!", self.accept_tutorial, style="primary", button_id="tutorial_yes")
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
@@ -165,6 +168,7 @@ class MainMenuScene(BaseScene):
         if self._pending_tutorial_prompt:
             self._pending_tutorial_prompt = False
             self.tutorial_prompt = True
+            self.tutorial_prompt_t = 0.0
             self.app._tutorial_prompt_seen = True
 
     def dismiss_audio_setup(self) -> None:
@@ -244,18 +248,19 @@ class MainMenuScene(BaseScene):
                 self._on_audio_setup_done()
             return
         if self.tutorial_prompt:
+            self.tutorial_prompt_t = min(self.tutorial_prompt_duration + 1.0, self.tutorial_prompt_t + dt)
             handle_buttons([self.tutorial_yes, self.tutorial_no], self.app)
             if inp.esc_pressed():
                 self.dismiss_tutorial()
             return
         if self.difficulty_overlay is not None:
-            self.difficulty_overlay.update(inp)
+            self.difficulty_overlay.update(inp, dt=dt)
             if self.difficulty_overlay.closed:
                 self.difficulty_overlay = None
                 self._refresh_difficulty_label()
             return
         if self.museums_overlay is not None:
-            self.museums_overlay.update(inp)
+            self.museums_overlay.update(inp, dt=dt)
             if self.museums_overlay.closed:
                 self.museums_overlay = None
             return
@@ -465,18 +470,22 @@ class MainMenuScene(BaseScene):
             return
 
         if self.tutorial_prompt:
-            veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-            veil.fill((0, 0, 0, 185))
-            surf.blit(veil, (0, 0))
             panel = pygame.Rect(340, 230, 600, 260)
-            draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
-            draw_text(surf, fm.current(25, bold=True), "Пройти обучение?", (640, 258), th["text"], anchor="midtop")
-            draw_text_lines(
-                surf, fm.current(17),
-                "Сергей покажет основные приёмы. Здоровье бесконечно, а вернуться к обучению можно из главного меню.",
-                (380, 315), 520, color=th["muted"], line_height=24, max_lines=3,
+
+            def _draw_tut(dst: pygame.Surface) -> None:
+                draw_round_panel(dst, panel, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
+                draw_text(dst, fm.current(25, bold=True), "Пройти обучение?", (640, 258), th["text"], anchor="midtop")
+                draw_text_lines(
+                    dst, fm.current(17),
+                    "Сергей покажет основные приёмы. Здоровье бесконечно, а вернуться к обучению можно из главного меню.",
+                    (380, 315), 520, color=th["muted"], line_height=24, max_lines=3,
+                )
+                draw_buttons(dst, [self.tutorial_yes, self.tutorial_no], self.app)
+
+            draw_animated_panel(
+                surf, panel, self.tutorial_prompt_t, self.tutorial_prompt_duration, _draw_tut,
+                veil_alpha=185, veil_color=(0, 0, 0), start_scale=0.86, slide_y=24.0, overshoot=1.5,
             )
-            draw_buttons(surf, [self.tutorial_yes, self.tutorial_no], self.app)
             return
 
         if self.okak_banner_t > 0:

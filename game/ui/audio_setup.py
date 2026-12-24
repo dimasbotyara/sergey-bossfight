@@ -7,6 +7,7 @@ import math
 import pygame
 
 from game.core.utils import draw_round_panel, draw_text
+from game.ui.modal_anim import draw_animated_panel, ease_out_cubic
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
 AUDIO_ROWS: tuple[tuple[str, str, str, str], ...] = (
@@ -34,6 +35,8 @@ class AudioSetupOverlay:
         self.on_done = on_done
         self.closed = False
         self.time = 0.0
+        self.open_t = 0.0
+        self.open_duration = 0.34
         self.dragging_key: str | None = None
         self.active_test_key: str | None = None
         self.active_test_t: float = 0.0
@@ -180,6 +183,7 @@ class AudioSetupOverlay:
 
     def update(self, dt: float, inp) -> None:
         self.time += dt
+        self.open_t = min(self.open_duration + 1.0, self.open_t + max(0.0, float(dt)))
         if self.active_test_t > 0.0:
             self.active_test_t = max(0.0, self.active_test_t - dt)
             if self.active_test_t <= 0.0:
@@ -238,13 +242,7 @@ class AudioSetupOverlay:
                 c = (96, 104, 128)
             pygame.draw.rect(surf, c, (bx, by, bar_w, h), border_radius=4)
 
-    def draw(self, surf: pygame.Surface) -> None:
-        sw, sh = surf.get_size()
-        if self._veil is None or self._veil.get_size() != (sw, sh):
-            self._veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            self._veil.fill((6, 6, 16, 205))
-        surf.blit(self._veil, (0, 0))
-
+    def _draw_body(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         pr = self.panel_rect
@@ -261,7 +259,10 @@ class AudioSetupOverlay:
         draw_text(surf, fm.get("pixeloid_bold", 30), title, (pr.centerx, pr.y + 22), th["text"], anchor="midtop")
         sub = "Отрегулируй громкость и проверь звуки перед началом игры"
         draw_text(surf, fit_font(fm, sub, 15, 620), sub, (pr.centerx, pr.y + 66), th["muted"], anchor="midtop")
-        pygame.draw.line(surf, th["border"], (pr.x + 36, pr.y + 98), (pr.right - 36, pr.y + 98), 2)
+        div_e = ease_out_cubic(self.open_t / max(0.01, self.open_duration))
+        half_w = int(((pr.w - 72) // 2) * div_e)
+        if half_w > 2:
+            pygame.draw.line(surf, th["border"], (pr.centerx - half_w, pr.y + 98), (pr.centerx + half_w, pr.y + 98), 2)
 
         # --- Быстрые пресеты ---
         draw_text(surf, fm.current(13, bold=True), "Быстрый выбор:", (pr.x + 38, 176), th["accent2"], anchor="midleft")
@@ -315,3 +316,9 @@ class AudioSetupOverlay:
         hint_col = th["accent2"] if self.status_t > 0 else th["muted"]
         draw_text(surf, fit_font(fm, self.status_text, 13, 600), self.status_text, (pr.x + 38, 628), hint_col, anchor="midleft")
         draw_buttons(surf, [self.done_btn], self.app)
+
+    def draw(self, surf: pygame.Surface) -> None:
+        draw_animated_panel(
+            surf, self.panel_rect, self.open_t, self.open_duration, self._draw_body,
+            veil_alpha=205, veil_color=(6, 6, 16), start_scale=0.89, slide_y=22.0,
+        )

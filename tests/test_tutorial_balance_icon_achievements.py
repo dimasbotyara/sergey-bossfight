@@ -12,7 +12,7 @@ def test_removed_achievements_do_not_count_or_destroy_old_progress(app):
         app.profile.data['achievements'][key] = {'unlocked': True, 'progress': 1}
     app.profile.data['achievements']['first_step'] = {'unlocked': True, 'progress': 1}
     assert not set(old) & set(ACHIEVEMENT_MAP)
-    assert len(ACHIEVEMENT_DEFS) == 49
+    assert len(ACHIEVEMENT_DEFS) == 51
     assert app.profile.unlocked_achievements_count() == 1
     app.profile.save()
     app.profile.load()
@@ -21,7 +21,7 @@ def test_removed_achievements_do_not_count_or_destroy_old_progress(app):
     app.draw()
     scene = app.open_section('achievements')
     scene.draw(app.canvas)
-    assert len(scene.defs) == 49
+    assert len(scene.defs) == 51
 
 
 def test_tutorial_reflection_flies_then_hits_sergey_without_real_damage(app, monkeypatch):
