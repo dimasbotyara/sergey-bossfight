@@ -272,7 +272,8 @@ class MuseumsOverlay:
 
             alpha = int(round(255 * _ease_out_cubic(cp)))
             if alpha < 255:
-                card_layer.set_alpha(alpha)
+                from game.core.utils import apply_alpha_safe
+                card_layer = apply_alpha_safe(card_layer, alpha)
             surf.blit(card_layer, (r.x - 8, r.y - 8))
 
         draw_buttons(surf, [self.close_btn], self.app)
@@ -287,10 +288,8 @@ class MuseumsOverlay:
 
     def draw(self, surf: pygame.Surface) -> None:
         raw_p = self.open_t / max(0.01, self.open_duration)
-        veil_p = _ease_out_cubic(min(1.0, raw_p * 1.25))
-        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-        veil.fill((6, 6, 16, int(round(204 * veil_p))))
-        surf.blit(veil, (0, 0))
+        from game.ui.modal_anim import draw_modal_veil
+        draw_modal_veil(surf, 204, min(1.0, raw_p * 1.25), color=(6, 6, 16))
 
         mx, my = self.app.input.mouse_pos
         pr = self.panel_rect
@@ -333,5 +332,14 @@ class MuseumsOverlay:
         sw_t = max(1, int(round(bw * scale)))
         sh_t = max(1, int(round(bh * scale)))
         scaled = pygame.transform.smoothscale(buf, (sw_t, sh_t))
-        scaled.set_alpha(int(round(255 * _ease_out_cubic(min(1.0, raw_p * 1.4)))))
+        a = int(round(255 * _ease_out_cubic(min(1.0, raw_p * 1.4))))
+        if a < 255:
+            from game.core.utils import apply_alpha_safe
+            scaled = apply_alpha_safe(scaled, a)
+        from game.core.native_text import active_overlay_for
+        ov = active_overlay_for(surf)
+        if ov is not None:
+            panel_dst = pygame.Rect(0, 0, int(round(pr.w * scale)), int(round(pr.h * scale)))
+            panel_dst.center = (pr.centerx, pr.centery + drop_y)
+            ov.fade_rect(panel_dst, a, radius=20)
         surf.blit(scaled, scaled.get_rect(center=(pr.centerx, pr.centery + drop_y)))

@@ -225,6 +225,8 @@ class SharpFont(pygame.font.Font):
     def __init__(self, path: str | Path, size: int, *, sharpen_edges: bool = True) -> None:
         super().__init__(str(path), size)
         self._serial = next(_SERIALS)
+        self._path = str(path)
+        self._px_size = int(size)
         self._sharpen_edges = bool(sharpen_edges)
         self._size_cache: dict[str, tuple[int, int]] = {}
 

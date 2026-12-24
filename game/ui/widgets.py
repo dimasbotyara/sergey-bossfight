@@ -465,7 +465,7 @@ class CursorController:
         # След курсора отключён для всех настроек, включая старые сохранения.
         self.trail.clear()
 
-    def draw(self, surf: pygame.Surface) -> None:
+    def draw(self, surf: pygame.Surface, *, scale: float = 1.0, offset: tuple[int, int] = (0, 0)) -> None:
         if self.assets is None:
             return
         if self.settings is not None and not self.settings.get("custom_cursor", True):
@@ -473,17 +473,19 @@ class CursorController:
             return
         pygame.mouse.set_visible(False)
         scale_mul = float(self.settings.get("cursor_scale", 1.0)) if self.settings else 1.0
-        # Базовый размер курсора — РОВНО ×2 к тайлу 16x16, то есть 32x32 px!
-        base_px = max(16, int(round(32.0 * scale_mul)))
+        # Базовый размер курсора — РОВНО ×2 к тайлу 16x16, то есть 32x32 px (масштабируется на Hi-DPI)!
+        base_px = max(16, int(round(32.0 * scale_mul * scale)))
         cid = self.current_cursor_id()
         # Прицел и «запрещено» центрируем по острию/центру, стрелку привязываем остриём в левом верхнем углу!
         mx, my = self.last_mouse if hasattr(self, "last_mouse") else (0, 0)
+        sx = int(round(offset[0] + mx * scale))
+        sy = int(round(offset[1] + my * scale))
         img = self.assets.cursor_surface(cid, base_px)
         rect = img.get_rect()
         if cid == self.BATTLE_DEFAULT or cid == self.FORBIDDEN:
-            rect.center = (int(self.last_mouse[0]), int(self.last_mouse[1]))
+            rect.center = (sx, sy)
         else:
-            rect.topleft = (int(self.last_mouse[0]), int(self.last_mouse[1]))
+            rect.topleft = (sx, sy)
         # Мягкая тень под курсором, чтобы стрелка/прицел читался на любом фоне
         sh = pygame.Surface(img.get_size(), pygame.SRCALPHA)
         pygame.draw.rect(sh, (0, 0, 0, 55), (2, 3, max(4, base_px - 6), max(4, base_px - 6)), border_radius=6)
@@ -491,5 +493,5 @@ class CursorController:
             # Прицел не получает прямоугольную тень — он уже с чёрной обводкой в паке
             pass
         else:
-            surf.blit(sh, (rect.x + 1, rect.y + 2))
+            surf.blit(sh, (rect.x + max(1, int(round(scale))), rect.y + max(1, int(round(2 * scale)))))
         surf.blit(img, rect)

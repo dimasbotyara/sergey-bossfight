@@ -1454,14 +1454,22 @@ class GameConsole:
 
     def _draw_colored_line(self, surf, font, line: str, x: int, y: int, th: dict) -> None:
         """Раскрашивает строки справки (категории, команды, алиасы, примеры) без изменения raw self.lines."""
+        from game.core.native_text import active_overlay_for
+        ov = active_overlay_for(surf)
+        use_ov = ov is not None and ov.is_vector_font(font)
+
         def _spans(parts: list[tuple[str, tuple[int, int, int]]]) -> None:
             cx = x
             for txt, col in parts:
                 if not txt:
                     continue
-                im = font.render(txt, True, col)
-                surf.blit(im, (cx, y))
-                cx += im.get_width()
+                if use_ov:
+                    ov.draw_surface_text(font, txt, (cx, y), col)
+                    cx += font.size(txt)[0]
+                else:
+                    im = font.render(txt, True, col)
+                    surf.blit(im, (cx, y))
+                    cx += im.get_width()
 
         base = th["text"]
         muted = th.get("muted", (175, 190, 215))
@@ -1521,16 +1529,26 @@ class GameConsole:
         panel.fill((*th["bg"], 240))
         surf.blit(panel, (0, 0))
         pygame.draw.rect(surf, th["border"], (0, 0, w, height), 2)
+        from game.core.native_text import active_overlay_for
+        ov = active_overlay_for(surf)
+        if ov is not None:
+            ov.occlude_rect((0, 0, w, height))
+
+        def _cblit(fnt, txt: str, pos: tuple[int, int], col) -> None:
+            if ov is not None and ov.is_vector_font(fnt):
+                ov.draw_surface_text(fnt, txt, pos, col)
+            else:
+                surf.blit(fnt.render(txt, True, col), pos)
 
         font = self.app.fonts.current(16)
         title = self.app.fonts.current(19, bold=True)
         hint_f = self.app.fonts.current(13)
-        surf.blit(title.render(self.tr("КОНСОЛЬ v" + __version__ + "  •  ` / Ё — закрыть", "CONSOLE v" + __version__ + "  •  ` / Ё — close"), True, th["accent2"]), (16, 10))
+        _cblit(title, self.tr("КОНСОЛЬ v" + __version__ + "  •  ` / Ё — закрыть", "CONSOLE v" + __version__ + "  •  ` / Ё — close"), (16, 10), th["accent2"])
         hint_text = self.tr(
             "help <cmd>  |  Tab — дополнить  |  Ctrl+R — поиск  |  F12 — скриншот",
             "help <cmd>  |  Tab — autocomplete  |  Ctrl+R — search  |  F12 — screenshot",
         )
-        surf.blit(hint_f.render(hint_text, True, th.get("muted", th["text"])), (16, 38))
+        _cblit(hint_f, hint_text, (16, 38), th.get("muted", th["text"]))
         pygame.draw.line(surf, th["border"], (12, 60), (w - 12, 60))
 
         # Переносим длинные строки по ширине шрифта, чтобы справка и таблицы читались любым выбранным шрифтом:
@@ -1576,7 +1594,7 @@ class GameConsole:
             )
             while sug_txt and font.size(sug_txt)[0] > w - 32:
                 sug_txt = sug_txt[:-1]
-            surf.blit(font.render(sug_txt, True, th["accent2"]), (16, sug_y))
+            _cblit(font, sug_txt, (16, sug_y), th["accent2"])
         else:
             hint_status = self.tr(
                 f"Команды в истории: {len(self.history)} (сохраняется на диск)  •  Напишите help — все команды по категориям",
@@ -1584,7 +1602,7 @@ class GameConsole:
             )
             while hint_status and hint_f.size(hint_status)[0] > w - 32:
                 hint_status = hint_status[:-1]
-            surf.blit(hint_f.render(hint_status, True, th.get("muted", th["text"])), (16, sug_y + 2))
+            _cblit(hint_f, hint_status, (16, sug_y + 2), th.get("muted", th["text"]))
 
         pygame.draw.line(surf, th["border"], (12, height - 36), (w - 12, height - 36))
         if self.search_mode:
@@ -1595,7 +1613,7 @@ class GameConsole:
             shown = before + "|" + after
             while shown and font.size(shown)[0] > w - 30:
                 shown = shown[:-1]
-            surf.blit(font.render(shown, True, (255, 225, 110)), (16, height - 30))
+            _cblit(font, shown, (16, height - 30), (255, 225, 110))
         else:
             before = self.text[:self.caret]
             after = self.text[self.caret:]
@@ -1604,4 +1622,4 @@ class GameConsole:
             shown = "> " + before + "|" + after
             while shown and font.size(shown)[0] > w - 30:
                 shown = shown[:-1]
-            surf.blit(font.render(shown, True, th["accent2"]), (16, height - 30))
+            _cblit(font, shown, (16, height - 30), th["accent2"])

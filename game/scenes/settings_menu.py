@@ -915,7 +915,8 @@ class SettingsScene(BaseScene):
             color=(255, 246, 212), line_height=18, max_lines=2,
         )
         if alpha_k < 1.0:
-            panel_s.set_alpha(int(255 * alpha_k))
+            from game.core.utils import apply_alpha_safe
+            panel_s = apply_alpha_safe(panel_s, int(255 * alpha_k))
         surf.blit(panel_s, nr.topleft)
 
     # --- Вкладка 0: Звук ------------------------------------------------

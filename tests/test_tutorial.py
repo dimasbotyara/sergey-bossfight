@@ -118,12 +118,26 @@ def test_training_actions_full_sequence_and_isolation(app, monkeypatch):
         app.step(.1)
         if STAGES[b.stage][3] == 'blink_tap': break
     assert STAGES[b.stage][3] == 'blink_tap'
-    # Блинк прыгает при отпускании E: тап (нажал-отпустил) прыгает к курсору:
+    # Быстрый тап E (без удержания) не должен засчитывать этап телепорта:
     tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
+    assert STAGES[b.stage][3] == 'blink_tap'
+    assert b.blink_cd == 0.0
+    # Зажимаем E (>= 0.35 с) и отпускаем — этап засчитывается:
+    app.input.feed_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_e, scancode=pygame.KSCAN_E, unicode=''))
+    for _ in range(10):
+        app.step(.05)
+    app.input.feed_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_e, scancode=pygame.KSCAN_E))
+    app.step(.016)
+    app.input.begin_frame()
     assert STAGES[b.stage][3] == 'blink_far'
-    # Этап дальности: курсор далеко → прыжок на максимальный ренж в его сторону:
+    # Этап дальности: курсор далеко + удержание E → прыжок на максимальный ренж в его сторону:
     app.input.mouse_pos = (1200, 360)
-    tap(app, pygame.K_e, pygame.KSCAN_E, release_frame=True)
+    app.input.feed_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_e, scancode=pygame.KSCAN_E, unicode=''))
+    for _ in range(10):
+        app.step(.05)
+    app.input.feed_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_e, scancode=pygame.KSCAN_E))
+    app.step(.016)
+    app.input.begin_frame()
     assert STAGES[b.stage][3] == 'ult'
     tap(app, pygame.K_f, pygame.KSCAN_F)
     assert STAGES[b.stage][3] == 'ult_attack'

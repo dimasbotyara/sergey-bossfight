@@ -13,6 +13,9 @@ from game.game.battle import BattleScene
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
 
+# Минимальное время удержания клавиши блинка (E) на учебных этапах с телепортом.
+BLINK_HOLD_REQUIRED = 0.35
+
 # Текст целей описывает механику; названия назначенных клавиш подставляются отдельно.
 STAGES = (
     ('Передвижение', 'Пройди немного по арене. Управление можно изменить в настройках.', 'Сергей: «Начнём с движения!»', 'move'),
@@ -22,8 +25,8 @@ STAGES = (
     ('Отражение', 'Отбей снаряд дугой в сторону курсора. Синяя обводка исчезает через 0,5 секунды — тогда снаряд можно отбить.', 'Сергей: «Верни мне снаряд!»', 'slash'),
     ('Парирование', 'Подожди, пока снаряд подлетит и синяя обводка исчезнет, затем парируй рядом с собой.', 'Сергей: «А теперь парируй!»', 'parry'),
     ('Щит', 'Включи щит и прими им выстрел Сергея. Щит поглощает урон, но тратит ману.', 'Сергей: «Защищайся!»', 'shield'),
-    ('Телепорт (тап)', 'Наведи курсор, зажми E — увидишь круг дальности, отпусти E: прыгнешь к нему и ненадолго станешь неуязвимым.', 'Сергей: «Куда пропал?!»', 'blink_tap'),
-    ('Телепорт (дальность)', 'Наведи курсор ДАЛЕКО, зажми E — круг покажет ренжу, отпусти: прыгнешь на максимальную дальность в его сторону.', 'Сергей: «Далековато!»', 'blink_far'),
+    ('Телепорт (удержание)', 'Наведи курсор, ЗАЖМИ E (увидишь круг дальности) и отпусти E: прыгнешь к нему и ненадолго станешь неуязвимым.', 'Сергей: «Куда пропал?!»', 'blink_tap'),
+    ('Телепорт (дальность)', 'Наведи курсор ДАЛЕКО, ЗАЖМИ E — круг покажет ренжу, отпусти: прыгнешь на максимальную дальность в его сторону.', 'Сергей: «Далековато!»', 'blink_far'),
     ('Особая форма', 'Активируй фембой-прилив: выстрелы станут веером сердечек, а мана восстанавливается быстрее.', 'Сергей: «Вот это превращение!»', 'ult'),
     ('Выстрел в форме', 'Пока действует фембой-прилив (15 с статично), выстрели: вместо одного снаряда полетит веер сердечек. После выстрела таймер переключится на 3 с.', 'Сергей: «Сразу три?!»', 'ult_attack'),
     ('Зелье маны', 'Подбери синее зелье на земле: оно восстанавливает ману. Красное зелье лечит.', 'Сергей: «Подбирай припасы!»', 'pickup'),
@@ -59,8 +62,8 @@ HINTS = {
     'slash': 'Подсказка: дождись исчезновения синего контура и отбей снаряд дугой.',
     'parry': 'Подсказка: парируй готовый снаряд рядом с игроком.',
     'shield': 'Подсказка: включи щит и дождись попадания снаряда.',
-    'blink_tap': 'Подсказка: наведи курсор, зажми E (круг дальности) и отпусти — или просто тапни E.',
-    'blink_far': 'Подсказка: наведи курсор подальше, зажми E — круг покажет ренжу, отпусти — прыгнет на всю дальность.',
+    'blink_tap': 'Подсказка: наведи курсор, зажми E и подержи (появится круг дальности), затем отпусти.',
+    'blink_far': 'Подсказка: наведи курсор подальше, зажми E и подержи — круг покажет ренжу, затем отпусти.',
     'ult': 'Подсказка: активируй особую форму назначенной клавишей.',
     'ult_attack': 'Подсказка: стреляй в форме; таймер статичен до выстрела, затем 3 с.',
     'pickup': 'Подсказка: подойди к синему зелью на земле.',
@@ -98,7 +101,13 @@ class TutorialScene(BattleScene):
         self.completed = False
         self._demo_next = 0.0
         self._blink_far_dist = 0.0
+        self._blink_hold_peak = 0.0
+        self._last_blink_hold_dur = 0.0
         self._props_targets: list = []
+        self._props_alive_crates_start: set[int] = set()
+        self._props_alive_barrels_start: set[int] = set()
+        self._stage_picked_mana = False
+        self._stage_picked_hp = False
         self._laser_demo_idx = 0
         self._target_pickup = None
         # Игровые методы могут писать статистику: учебная копия не сохраняется и не даёт ачивок.
@@ -190,17 +199,30 @@ class TutorialScene(BattleScene):
             self.stage_reflections += 1
         return result
 
+    def _apply_pickup(self, pk: dict) -> None:
+        kind = str(pk.get('kind', ''))
+        super()._apply_pickup(pk)
+        action = STAGES[self.stage][3]
+        if action == 'pickup' and kind in ('potion', 'rainbow'):
+            self._stage_picked_mana = True
+        if action == 'health_pickup' and kind in ('heart', 'rainbow'):
+            self._stage_picked_hp = True
+
     def _update_pickups(self, dt):
-        super()._update_pickups(dt)
-        # В обучении только целевое зелье: случайные дропы не оставляем, иначе игроку
-        # приходится собирать два зелья вместо одного (баг ожидания на этапе маны).
-        if STAGES[self.stage][3] in ('pickup', 'health_pickup'):
-            tgt = getattr(self, '_target_pickup', None)
-            if tgt is not None:
-                self.pickups = [p for p in self.pickups if p is tgt]
+        import math as _math
+        keep = []
+        for pk in self.pickups:
+            pk['t'] += dt
+            d = _math.hypot(pk['x'] - self.player_pos.x, pk['y'] - self.player_pos.y)
+            if d < (62.0 if self.femboy_timer > 0 else 44.0):
+                self._apply_pickup(pk)
+                continue
+            keep.append(pk)
+        self.pickups = keep
+        self._update_potion_effects(dt)
 
     def _spawn_props_stage(self):
-        """Ставит ящик и бочку рядом с игроком для этапа с реквизитом."""
+        """Ставит ящик и бочку рядом с игроком для этапа с реквизитом (ломать можно любые на карте)."""
         from game.game.arena import Prop
         a = self.app.assets
         def _nearby(kind, surf, hp, radius, dx):
@@ -226,6 +248,9 @@ class TutorialScene(BattleScene):
         crate = _nearby('crate', a.crate_surf, 30.0, 20.0, 130.0)
         barrel = _nearby('barrel', a.barrel_surf, 24.0, 18.0, -130.0)
         self._props_targets = [crate, barrel]
+        # Запоминаем все живые ящики и бочки — ломать можно абсолютно любые на карте!
+        self._props_alive_crates_start = {id(p) for p in self.arena.props if p.kind == 'crate' and p.alive}
+        self._props_alive_barrels_start = {id(p) for p in self.arena.props if p.kind == 'barrel' and p.alive}
 
     def _clear_demo_field(self):
         self.perf = None
@@ -265,8 +290,9 @@ class TutorialScene(BattleScene):
         if old_action in PRACTICE_ATTACKS:
             self._clear_demo_field()
         if old_action == 'props':
-            self.pickups.clear()
             self._props_targets = []
+            self._props_alive_crates_start = set()
+            self._props_alive_barrels_start = set()
         self.stage = min(self.stage + 1, len(STAGES) - 1)
         self.stage_time = 0
         self._demo_next = 0.0
@@ -276,6 +302,8 @@ class TutorialScene(BattleScene):
         self.stage_femboy_shots = 0
         self.stage_vlad_calls = 0
         self.stage_shield_blocks = 0
+        self._stage_picked_mana = False
+        self._stage_picked_hp = False
         self.shot_timer = .8
         # Отбитые снаряды должны оставаться видимыми и долетать до Сергея.
         self.projectiles = [p for p in self.projectiles if p.get('reflected')]
@@ -284,6 +312,8 @@ class TutorialScene(BattleScene):
         # чтобы зелья были заметны. Только подтягиваем до 30, если совсем пусто.
         self.player_mana = min(self.max_player_mana, max(self.player_mana, 30.0))
         self._blink_far_dist = 0.0
+        self._blink_hold_peak = 0.0
+        self._last_blink_hold_dur = 0.0
         if STAGES[self.stage][3] == 'ult':
             self.femboy_timer = 0
             self.ult_cd = 0
@@ -295,6 +325,8 @@ class TutorialScene(BattleScene):
         if STAGES[self.stage][3] in ('blink_tap', 'blink_far'):
             self.blink_cd = 0
             self._blink_far_dist = 0.0
+            self._blink_hold_peak = 0.0
+            self._last_blink_hold_dur = 0.0
         if STAGES[self.stage][3] == 'vlad':
             self._vlad_cd = 0
         if STAGES[self.stage][3] in ('pickup', 'health_pickup'):
@@ -303,9 +335,11 @@ class TutorialScene(BattleScene):
             target = clamp_to_arena(self.arena.push_out(target, 35), margin=80)
             kind = 'heart' if STAGES[self.stage][3] == 'health_pickup' else 'potion'
             self._target_pickup = {'kind': kind, 'x': target.x, 'y': target.y, 't': 0.0}
-            self.pickups = [self._target_pickup]
-            if kind == 'potion': self.player_mana = 15.0
-            else: self.player_hp = 20.0
+            self.pickups.append(self._target_pickup)
+            if kind == 'potion':
+                self.player_mana = min(self.player_mana, 15.0)
+            else:
+                self.player_hp = min(self.player_hp, 20.0)
         if STAGES[self.stage][3] == 'props':
             self._spawn_props_stage()
 
@@ -385,9 +419,24 @@ class TutorialScene(BattleScene):
         try:
             if inp.scancode_pressed(pygame.KSCAN_V):
                 self.trigger_vlad_voice()
+            hold_before = self._blink_hold
+            if hold_before is not None:
+                self._blink_hold_peak = max(self._blink_hold_peak, float(hold_before))
             self._update_player(dt, inp)
-            if before[2] <= 0 and self.blink_cd > 0:
+            if self._blink_hold is not None:
+                self._blink_hold_peak = max(self._blink_hold_peak, float(self._blink_hold))
+            blink_fired = before[2] <= 0 and self.blink_cd > 0
+            if blink_fired:
+                self._last_blink_hold_dur = float(self._blink_hold_peak)
+                self._blink_hold_peak = 0.0
                 self._blink_far_dist = max(self._blink_far_dist, self.player_pos.distance_to(old_pos))
+                if stage in ('blink_tap', 'blink_far') and self._last_blink_hold_dur < BLINK_HOLD_REQUIRED:
+                    # Быстрый тап не засчитываем: нужно именно зажать E, чтобы увидеть круг дальности!
+                    self.blink_cd = 0.0
+                    self._blink_far_dist = 0.0
+                    self.fx.notice('Зажми E чуть дольше (увидишь круг дальности)!', (255, 224, 110), duration=1.8)
+            elif self._blink_hold is None and hold_before is not None:
+                self._blink_hold_peak = 0.0
             if stage == 'ult_attack' and self.stage_femboy_shots == 0:
                 # Базовый бой успел отнять dt от таймера — возвращаем статичные 15 с:
                 # отсчёт начнётся только после первого выстрела (там появятся 3 с).
@@ -413,8 +462,7 @@ class TutorialScene(BattleScene):
                     self._fire_practice_shot()
                     self.shot_timer = 2.5
             self._update_projectiles(dt)
-            if stage in ('pickup', 'health_pickup'):
-                self._update_pickups(dt)
+            self._update_pickups(dt)
             self.arena.update(dt)
             self.fx.update(dt)
             self.camera.update_shake(dt)
@@ -425,6 +473,9 @@ class TutorialScene(BattleScene):
         self.camera.follow(self.player_pos * .82 + self.boss_pos * .18 + pygame.Vector2(0, -72), dt, stiffness=5)
         # Урон в обучении отключён, а результат учебного лечения остаётся видимым.
         self.walked += self.player_pos.distance_to(old_pos)
+        broken_crate = any(id(p) in self._props_alive_crates_start and not p.alive for p in self.arena.props)
+        broken_barrel = any(id(p) in self._props_alive_barrels_start and not p.alive for p in self.arena.props)
+        hold_ok = self._last_blink_hold_dur >= BLINK_HOLD_REQUIRED
         checks = {
             'move': self.walked >= 100,
             'dash': before[0] <= 0 and self.dash_cd > 0,
@@ -432,12 +483,12 @@ class TutorialScene(BattleScene):
             'slash': self.stage_reflections > 0,
             'parry': self.stage_reflections > 0,
             'shield': self.stage_shield_blocks > 0,
-            'blink_tap': before[2] <= 0 and self.blink_cd > 0,
-            'blink_far': before[2] <= 0 and self.blink_cd > 0 and self._blink_far_dist >= 200.0,
+            'blink_tap': blink_fired and hold_ok,
+            'blink_far': blink_fired and hold_ok and self._blink_far_dist >= 200.0,
             'ult': before[3] <= 0 and self.femboy_timer > 0,
-            'pickup': all(p is not self._target_pickup for p in self.pickups) if stage == 'pickup' else False,
-            'health_pickup': all(p is not self._target_pickup for p in self.pickups) if stage == 'health_pickup' else False,
-            'props': bool(self._props_targets) and all(not p.alive for p in self._props_targets),
+            'pickup': self._stage_picked_mana,
+            'health_pickup': self._stage_picked_hp,
+            'props': broken_crate and broken_barrel,
             'vlad': self.stage_vlad_calls > 0 and self._vlad_blast_t <= 0.0,
         }
         if checks.get(stage, False):
@@ -546,7 +597,8 @@ class TutorialScene(BattleScene):
         if action == 'ui_tour':
             self._draw_ui_tour(surf)
         if self.paused:
-            veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA); veil.fill((0, 0, 0, 185)); surf.blit(veil, (0, 0))
+            from game.ui.modal_anim import draw_modal_veil
+            draw_modal_veil(surf, 185, 1.0, color=(0, 0, 0))
             draw_round_panel(surf, (405, 230, 470, 240), fill=th['panel'], border=th['accent'], radius=16, width=3, shadow=True)
             draw_text(surf, fm.current(25, bold=True), 'Обучение на паузе', (640, 260), th['text'], anchor='midtop')
             draw_buttons(surf, [self.resume_btn, self.exit_btn], self.app)

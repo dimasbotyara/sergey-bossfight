@@ -153,6 +153,9 @@ class App:
         self.emote_sys = EmoteSystem(self.assets)
         self.cursor_ctrl = CursorController(self.settings, self.assets)
         self.cursor_ctrl.last_mouse = (CANVAS_W // 2, CANVAS_H // 2)
+        from game.core.native_text import NativeTextOverlay
+        self._native_text = NativeTextOverlay()
+        self._defer_cursor_to_present = False
         self.input = InputState()
         self._draw_startup_progress(0.98, "Запуск консоли и меню…")
         from game.ui.console import GameConsole
@@ -336,10 +339,26 @@ class App:
         self.refresh_window_context(force=True)
 
     def take_screenshot(self, name: str | None = None) -> Path:
-        """Сохраняет текущий холст 1280×720 в `<папка данных>/screenshots/` и сообщает путь."""
+        """Сохраняет текущий кадр в `<папка данных>/screenshots/` (с нативным Fira Code при Hi-DPI) и сообщает путь."""
         from game.core.screenshots import save_screenshot
 
-        path = save_screenshot(self.canvas, data_dir=self.data_dir, name=name)
+        src = self.canvas
+        nt = getattr(self, "_native_text", None)
+        if nt is not None and nt.used:
+            # На Hi-DPI сохраняем собранный снимок, чтобы Fira Code не терялся и оставался чётким.
+            try:
+                br = getattr(self, "_blit_rect", None)
+                if br is not None and br.w > CANVAS_W:
+                    src = self.screen.subsurface(br).copy()
+                else:
+                    snap = self.canvas.copy()
+                    nt.composite_onto(snap)
+                    src = snap
+            except pygame.error:
+                snap = self.canvas.copy()
+                nt.composite_onto(snap)
+                src = snap
+        path = save_screenshot(src, data_dir=self.data_dir, name=name)
         self._shot_notice = f"Скриншот сохранён: {path.name}"
         self._shot_notice_until = time.monotonic() + 3.5
         self._emit_debug(f"Скриншот сохранён: {path}", tag="SCREEN", level="ok", tag_color=Colors.BRIGHT_GREEN)
@@ -384,7 +403,11 @@ class App:
         if canvas is None:
             return
         try:
-            self._transition_surf = canvas.copy()
+            snap = canvas.copy()
+            nt = getattr(self, "_native_text", None)
+            if nt is not None and nt.used:
+                nt.composite_onto(snap)
+            self._transition_surf = snap
             self._transition_dur = max(0.05, float(duration))
             self._transition_t = self._transition_dur
         except pygame.error:
@@ -918,6 +941,25 @@ class App:
         target = self.canvas if surf is None else surf
         from game.game.battle import BattleScene
 
+        nt = getattr(self, "_native_text", None)
+        nt_active = False
+        if nt is not None and target is self.canvas:
+            screen_size = self.screen.get_size() if getattr(self, "screen", None) is not None else (CANVAS_W, CANVAS_H)
+            if screen_size != (CANVAS_W, CANVAS_H):
+                br = self._compute_blit_rect()
+                self._blit_rect = br
+                nt_active = nt.begin(target, (br.w, br.h), CANVAS_W)
+            else:
+                nt.begin(target, screen_size, CANVAS_W)
+        self._defer_cursor_to_present = False
+
+        try:
+            return self._draw_frame(target, BattleScene, nt if nt_active else None)
+        finally:
+            if nt is not None:
+                nt.end()
+
+    def _draw_frame(self, target: pygame.Surface, BattleScene, nt) -> pygame.Surface:
         # В бою и в сценах с полным непрозрачным фоном (`draw_bg`) экономим лишний fill 1280×720.
         if not isinstance(self.scene, BattleScene) and not getattr(self.scene, "opaque_bg", False):
             target.fill((14, 18, 30))
@@ -962,14 +1004,24 @@ class App:
             # Квадратичное затухание: старт мягкий, уходит быстро и без «мыльного» хвоста.
             t_alpha = int(round(255 * (frac * frac)))
             if t_alpha > 0:
+                if nt is not None:
+                    nt.dim(t_alpha)
                 if self._transition_surf.get_size() == target.get_size():
-                    self._transition_surf.set_alpha(t_alpha)
-                    target.blit(self._transition_surf, (0, 0))
+                    if self._transition_surf.get_flags() & pygame.SRCALPHA:
+                        from game.core.utils import apply_alpha_safe
+                        target.blit(apply_alpha_safe(self._transition_surf, t_alpha), (0, 0))
+                    else:
+                        self._transition_surf.set_alpha(t_alpha)
+                        target.blit(self._transition_surf, (0, 0))
                 else:
                     sc = pygame.transform.smoothscale(self._transition_surf, target.get_size())
-                    sc.set_alpha(t_alpha)
-                    target.blit(sc, (0, 0))
-        if surf is None or surf is self.canvas:
+                    if sc.get_flags() & pygame.SRCALPHA:
+                        from game.core.utils import apply_alpha_safe
+                        target.blit(apply_alpha_safe(sc, t_alpha), (0, 0))
+                    else:
+                        sc.set_alpha(t_alpha)
+                        target.blit(sc, (0, 0))
+        if target is self.canvas:
             self._has_drawn_frame = True
 
         # Тосты ачивок:
@@ -1001,7 +1053,11 @@ class App:
         if getattr(self.scene, "hide_cursor", False) and not show_over:
             pygame.mouse.set_visible(False)
         elif (not hidden_fx or show_over) and getattr(self, "mouse_in_window", True):
-            self.cursor_ctrl.draw(target)
+            if nt is not None and nt.used:
+                # Курсор рисуем в present() поверх нативного текста!
+                self._defer_cursor_to_present = True
+            else:
+                self.cursor_ctrl.draw(target)
         return target
 
     def present(self) -> None:
@@ -1040,8 +1096,18 @@ class App:
                     self._present_buf = scaled
                 scaler(self.canvas, target_size, scaled)
                 self.screen.blit(scaled, br)
+            nt = getattr(self, "_native_text", None)
+            if nt is not None and nt.used:
+                nt.composite_onto(self.screen, br)
+            if getattr(self, "_defer_cursor_to_present", False):
+                self._defer_cursor_to_present = False
+                sc = br.w / float(max(1, CANVAS_W))
+                self.cursor_ctrl.draw(self.screen, scale=sc, offset=(br.x, br.y))
         else:
             self.screen.blit(self.canvas, (0, 0))
+            if getattr(self, "_defer_cursor_to_present", False):
+                self._defer_cursor_to_present = False
+                self.cursor_ctrl.draw(self.screen)
         pygame.display.flip()
 
     def run(self) -> None:

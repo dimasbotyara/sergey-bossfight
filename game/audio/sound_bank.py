@@ -196,11 +196,17 @@ class SoundBank:
     def battle_audio_paused(self) -> bool:
         return self._battle_audio_paused
 
-    def pause_battle_audio(self) -> None:
+    def pause_battle_audio(self, *, keep_video: bool = False) -> None:
         """Ставит на паузу все активные звуки боя (гимн, мемы, SFX, голос Влада и др.),
         не трогая звуки интерфейса (`UI_SYNTH_KEYS`). Повторные вызовы идемпотентны.
+        При `keep_video=True` (вторжение ТикТока) канал `CH_VIDEO` продолжает играть!
         """
         if self._battle_audio_paused:
+            if keep_video and self.available:
+                ch_v = self._chan(CH_VIDEO)
+                if ch_v in self._paused_channels:
+                    ch_v.unpause()
+                    self._paused_channels = [c for c in self._paused_channels if c is not ch_v]
             return
         self._battle_audio_paused = True
         if not self.available:
@@ -209,6 +215,8 @@ class SoundBank:
         paused: list[pygame.mixer.Channel] = []
         for idx, ch in self._channels.items():
             if not ch.get_busy():
+                continue
+            if keep_video and idx == CH_VIDEO:
                 continue
             if idx >= POOL_FIRST and ch.get_sound() in keep:
                 continue
