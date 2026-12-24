@@ -532,7 +532,37 @@ class ChessAttack:
             full.blit(sp, sp.get_rect(center=(int(ox + lx), int(oy + ly - 2))))
         self._static_key = key
         self._static_surface = full
+        self._mult_surface = None
         return full
+
+    def _static_mult(self, raw: pygame.Surface, alpha: int) -> pygame.Surface:
+        """Статичный слой, уже умноженный на общую прозрачность доски (один раз на пересборку)."""
+        m = getattr(self, "_mult_surface", None)
+        if m is None or self._mult_alpha != alpha:
+            m = raw.copy()
+            m.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            self._mult_surface = m
+            self._mult_alpha = alpha
+        return m
+
+    def _dyn_rect(self, ox: int, oy: int) -> Optional[pygame.Rect]:
+        """Прямоугольник на доске, где рисуются движущаяся фигура, её тень и бейджи (с запасом)."""
+        sqs = []
+        if self.active_move is not None:
+            sqs += [self.active_move.from_square, self.active_move.to_square]
+        if self.brilliant_badge is not None:
+            sqs.append(self.brilliant_badge[0])
+        if self.promo_badge is not None:
+            sqs.append(self.promo_badge[0])
+        if not sqs:
+            return None
+        rects = []
+        pad = 72
+        for sq in sqs:
+            lx, ly = square_to_board_xy(sq)
+            cx, cy = int(ox + lx), int(oy + ly)
+            rects.append(pygame.Rect(cx - 40 - pad, cy - 40 - pad, 80 + 2 * pad, 80 + 2 * pad))
+        return rects[0].unionall(rects[1:]) if len(rects) > 1 else rects[0]
 
     def _shadow_for(self, w: int, h: int, radius: int, a: int) -> pygame.Surface:
         key = (w, h, radius, a)
@@ -557,8 +587,26 @@ class ChessAttack:
         piece_size = 64
         moving_to = self.active_move.to_square if self.active_move is not None else -1
 
-        # 1–2. Доска 8×8 и неподвижные фигуры — из кэша; копия нужна, т.к. сверху рисуем движущееся и бейджи.
-        full = self._static_layer(fonts, moving_to).copy()
+        # 1–2. Доска 8×8 и неподвижные фигуры — из кэша.
+        # Быстрый путь (масштаб 1, прозрачность доски < 255): берём кэш, уже умноженный на прозрачность,
+        # и только в прямоугольнике динамики восстанавливаем «сырые» пиксели, рисуем поверх и умножаем
+        # лишь его. Результат побитно совпадает с умножением всей доски, без полного прохода каждый кадр.
+        raw = self._static_layer(fonts, moving_to)
+        fast = abs(scale - 1.0) <= 0.004 and base_alpha < 255
+        dyn = None
+        if fast:
+            full = self._static_mult(raw, base_alpha).copy()
+            dyn = self._dyn_rect(ox, oy)
+            if dyn is not None:
+                dyn = dyn.clip(full.get_rect())
+                if dyn.w > 0 and dyn.h > 0:
+                    region = raw.subsurface(dyn).copy()
+                    full.fill((0, 0, 0, 0), dyn)
+                    full.blit(region, dyn.topleft, special_flags=pygame.BLEND_RGBA_ADD)  # точная копия сырых пикселей
+                else:
+                    dyn = None
+        else:
+            full = raw.copy()
 
         # 3. Активно движущаяся фигура (скольжение + красивый «подъём», у коня — дуга!)
         if self.active_move is not None:
@@ -612,8 +660,11 @@ class ChessAttack:
             tw = max(1, int(round(full.get_width() * scale)))
             th = max(1, int(round(full.get_height() * scale)))
             full = pygame.transform.smoothscale(full, (tw, th))
-        # Общая прозрачность доски (как раньше: умножение альфы на всю поверхность; set_alpha на SRCALPHA в проекте запрещён).
-        if base_alpha < 255:
+        # Общая прозрачность доски: умножение альфы (set_alpha на SRCALPHA в проекте запрещён).
+        if fast:
+            if dyn is not None:
+                full.fill((255, 255, 255, base_alpha), dyn, special_flags=pygame.BLEND_RGBA_MULT)
+        elif base_alpha < 255:
             full.fill((255, 255, 255, base_alpha), special_flags=pygame.BLEND_RGBA_MULT)
 
         # Тёмная мягкая тень под всей доской на траве (поверхность кэшируется)

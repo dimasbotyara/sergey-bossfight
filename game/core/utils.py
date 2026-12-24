@@ -235,6 +235,11 @@ def draw_round_panel(
     shadow: bool = True,
 ) -> None:
     r = pygame.Rect(rect)
+    if _panel_cacheable(surf, r, fill, border, width):
+        cp = _panel_surface(r.w, r.h, fill, border, radius, width, shadow)
+        surf.blit(cp, (r.x - 8, r.y) if shadow else r.topleft)
+        _occlude_native(surf, r, radius)
+        return
     if shadow:
         skey = (r.w, r.h, radius)
         sh = _PANEL_SHADOW_CACHE.get(skey)
@@ -250,10 +255,56 @@ def draw_round_panel(
     pygame.draw.rect(surf, fill, r, border_radius=radius)
     if border is not None and width > 0:
         pygame.draw.rect(surf, border, r, width=width, border_radius=radius)
+    _occlude_native(surf, r, radius)
+
+
+def _occlude_native(surf: pygame.Surface, r: pygame.Rect, radius: int) -> None:
     from game.core.native_text import active_overlay_for
     ov = active_overlay_for(surf)
     if ov is not None:
         ov.occlude_rect(r, radius=radius)
+
+
+# Готовые панели (тень + заливка + рамка) для непрозрачного холста: один блит вместо 2–3 вызовов рисования.
+_PANEL_CACHE: "OrderedDict[tuple, pygame.Surface]" = OrderedDict()
+_PANEL_CACHE_MAX_PX = 6_000_000          # суммарная площадь кэша (пикселей), чтобы не раздувать память
+_PANEL_CACHE_ITEM_MAX_PX = 700_000       # крупные модалки не кэшируем (их и так мало)
+
+
+def _panel_cacheable(surf: pygame.Surface, r: pygame.Rect, fill, border, width: int) -> bool:
+    if surf.get_flags() & pygame.SRCALPHA:
+        return False                      # на SRCALPHA-целях результат блита отличается от прямого рисования
+    if len(fill) != 3 or (border is not None and (len(border) != 3 or width <= 0)):
+        return False
+    if r.w <= 0 or r.h <= 0 or (r.w + 16) * (r.h + 16) > _PANEL_CACHE_ITEM_MAX_PX:
+        return False
+    return True
+
+
+def _panel_surface(w: int, h: int, fill, border, radius: int, width: int, shadow: bool) -> pygame.Surface:
+    key = (w, h, tuple(fill), None if border is None else tuple(border), radius, width, shadow)
+    cp = _PANEL_CACHE.get(key)
+    if cp is not None:
+        _PANEL_CACHE.move_to_end(key)
+        return cp
+    if shadow:
+        cp = pygame.Surface((w + 16, h + 16), pygame.SRCALPHA)
+        sh = pygame.Surface((w + 16, h + 16), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (0, 0, 0, 95), sh.get_rect(), border_radius=radius + 3)
+        cp.blit(sh, (0, 0))
+        body = pygame.Rect(8, 0, w, h)
+    else:
+        cp = pygame.Surface((w, h), pygame.SRCALPHA)
+        body = pygame.Rect(0, 0, w, h)
+    pygame.draw.rect(cp, (*fill, 255), body, border_radius=radius)
+    if border is not None and width > 0:
+        pygame.draw.rect(cp, (*border, 255), body, width=width, border_radius=radius)
+    _PANEL_CACHE[key] = cp
+    total = sum(v.get_width() * v.get_height() for v in _PANEL_CACHE.values())
+    while total > _PANEL_CACHE_MAX_PX and len(_PANEL_CACHE) > 1:
+        _, old = _PANEL_CACHE.popitem(last=False)
+        total -= old.get_width() * old.get_height()
+    return cp
 
 
 def make_vertical_gradient(size: tuple[int, int], top: Color, bottom: Color) -> pygame.Surface:

@@ -817,9 +817,8 @@ class SettingsScene(BaseScene):
         fm = self.app.fonts
 
         # Мягкая затемняющая вуаль, чтобы интерфейс читался дорого и контрастно:
-        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-        veil.fill((6, 6, 16, 108))
-        surf.blit(veil, (0, 0))
+        from game.ui.modal_anim import _veil_surface
+        surf.blit(_veil_surface(surf.get_size(), (6, 6, 16), 108), (0, 0))
 
         self._draw_sidebar(surf, th, fm)
         self._draw_content_shell(surf, th, fm)
@@ -828,7 +827,7 @@ class SettingsScene(BaseScene):
         # прокрутки со сдвигом: так все подписи и карточки едут вместе, а вылезшее обрезается.
         scroll = int(round(self.scrollbar.scroll_y))
         buf_h = max(surf.get_height(), BODY_VIEW.bottom + int(self.scrollbar.max_scroll) + 8)
-        body = pygame.Surface((surf.get_width(), buf_h))
+        body = self._body_buffer(surf.get_width(), buf_h)
         body.fill(th["panel"])
         self._apply_scroll(0)                  # в буфер — базовые координаты, сдвиг сделает blit ниже
         if self.tab == 0:
@@ -857,6 +856,14 @@ class SettingsScene(BaseScene):
             self.difficulty_overlay.draw(surf)
         if self.resolution_overlay is not None:
             self.resolution_overlay.draw(surf)
+
+    def _body_buffer(self, w: int, h: int) -> pygame.Surface:
+        """Буфер тела вкладки переиспользуется между кадрами (пересоздаётся только при смене размера)."""
+        buf = getattr(self, "_body_buf", None)
+        if buf is None or buf.get_size() != (w, h):
+            buf = pygame.Surface((w, h))
+            self._body_buf = buf
+        return buf
 
     def _draw_sidebar(self, surf: pygame.Surface, th: dict, fm) -> None:
         sb = SIDEBAR_RECT

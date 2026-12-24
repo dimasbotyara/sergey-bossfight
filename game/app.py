@@ -141,6 +141,11 @@ class App:
         pygame.display.set_caption(self._current_window_title)
         self.window_title_override: str | None = None
         self.canvas = pygame.Surface((CANVAS_W, CANVAS_H))
+        # Прогрев тяжёлого импорта шахмат (python-chess строит таблицы атак ~150 мс) — до первой атаки, а не в бою.
+        try:
+            import game.game.chess_attack  # noqa: F401
+        except Exception:
+            pass
         self.clock = pygame.time.Clock()
         self.running = True
         self.time = 0.0
