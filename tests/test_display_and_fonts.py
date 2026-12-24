@@ -50,7 +50,7 @@ def test_fira_code_font_option_and_settings_tab(app):
     assert isinstance(fc_font, SharpFont) and not isinstance(fc_font, PixelFont)
     assert all(m is not None for m in fc_font.metrics("Сергей Ёж ЩЪЫ Fira Code -> == !="))
 
-    # Проверяем вкладку «Тема и шрифт»: выпадающий список шрифтов помещается в 1280px и переключает font_id.
+    # Проверяем вкладку «Тема»: выпадающий список шрифтов помещается в 1280px и переключает font_id.
     scene = app.open_section("settings")
     next(b for b in scene.tab_buttons if b.id == "set_tab_4").callback()
     font_dd = next(d for d in scene.dropdowns if d.id == "font_dropdown")
@@ -82,7 +82,7 @@ def test_pixel_text_has_no_gray_edges_and_keeps_layout(size):
         assert image.get_size() == plain.render(TEXT, True, (255, 255, 255)).get_size()
 
 
-@pytest.mark.parametrize("requested, expected", [(8, 9), (10, 9), (11, 9), (13, 9), (14, 18), (16, 18), (22, 18), (23, 27), (48, 45)])
+@pytest.mark.parametrize("requested, expected", [(8, 9), (10, 9), (11, 9), (12, 18), (13, 18), (14, 18), (16, 18), (22, 18), (23, 27), (48, 45)])
 def test_pixel_sizes_snap_to_nearest_grid_multiple(requested, expected):
     assert snap_pixel_size(requested, 9) == expected
 

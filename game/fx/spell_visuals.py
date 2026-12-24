@@ -222,7 +222,9 @@ def get_tnt_sprite() -> pygame.Surface:
     pygame.draw.rect(sf, (248, 232, 198), (15, 25, 34, 14), border_radius=3)
     pygame.draw.rect(sf, (124, 30, 34), (15, 25, 34, 14), 1, border_radius=3)
     # Пиксельно-чистые буквы TNT:
-    fnt = pygame.font.Font(None, 18)
+    from game.core.config import FONT_FACES, asset
+    from game.core.pixel_font import load_font
+    fnt = load_font(asset(*FONT_FACES["pixeloid"]), 9)  # Pixeloid на кратной сетке 9
     lbl = fnt.render("TNT", True, (176, 20, 32))
     sf.blit(lbl, lbl.get_rect(center=(32, 33)))
     # Изогнутый плетёный фитиль:

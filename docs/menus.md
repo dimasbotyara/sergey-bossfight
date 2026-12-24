@@ -271,9 +271,9 @@ Header №14 in data is recorded with the typo **`Вставка №14 — дл�
 ## 🎨 Settings: 5 tabs, 4 themes, 3 fonts, 5 difficulties
 
 ![Settings — Theme and font tab](images/03_settings_theme_font.png)
-*🖼️ The `Тема и шрифт` tab (`tab=4`, fifth of the five tab buttons on the right). Shown are exactly its controls: label `Цветовая тема меню и панелей:` and 4 theme buttons (`Неон из чата`, `Паб «Пандемониум»` — selected pink, `Огород Ани`, `Gruvbox Dark`); label `Шрифт интерфейса (у всех есть русские буквы!):` and 2 font buttons (`Pixeloid (по умолчанию)` — selected pink, `Fira Code`); below them two cursor buttons `Курсор из пака (220 шт.): ДА` and `Масштаб курсора: ×1.00`. At the bottom, a bordered font sample box with `Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!` and `Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы Pixeloid.`. Screen-shake or cursor-trail buttons are NOT on this tab (neither in the code nor on the frame).*
+*🖼️ The `Тема` tab (`tab=4`, fifth of the five tab buttons on the right). Shown are exactly its controls: label `Цветовая тема меню и панелей:` and 4 theme buttons (`Неон из чата`, `Паб «Пандемониум»` — selected pink, `Огород Ани`, `Gruvbox Dark`); label `Шрифт интерфейса (у всех есть русские буквы!):` and 2 font buttons (`Pixeloid (по умолчанию)` — selected pink, `Fira Code`); below them two cursor buttons `Курсор из пака (220 шт.): ДА` and `Масштаб курсора: ×1.00`. At the bottom, a bordered font sample box with `Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!` and `Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы Pixeloid.`. Screen-shake or cursor-trail buttons are NOT on this tab (neither in the code nor on the frame).*
 
-The screen — `SettingsScene` (`game/scenes/settings_menu.py`), the window title depends on the tab (`Настройки • Звук` etc.; with the difficulty modal open — `Настройки • Выбор сложности`, while listening to a bind — `Настройки • <вкладка> • Нажмите клавишу`!). At the top there is always the `← Назад` button and **5 tabs** (`TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема и шрифт"]`, `tab` 0–4). Hint in the header on the right: `Звучит Sketchbook из пака (только .ogg)` (music in the settings themselves!).
+The screen — `SettingsScene` (`game/scenes/settings_menu.py`), the window title depends on the tab (`Настройки • Звук` etc.; with the difficulty modal open — `Настройки • Выбор сложности`, while listening to a bind — `Настройки • <вкладка> • Нажмите клавишу`!). At the top there is always the `← Назад` button and **5 tabs** (`TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема"]`, `tab` 0–4). Hint in the header on the right: `Звучит Sketchbook из пака (только .ogg)` (music in the settings themselves!).
 
 In `DEFAULT_SETTINGS` there are in total **40 keys**; only a subset of **25** can be changed via the console (`SETTINGS`, full table — in `sec-c-set`!). Below is what really sits on each tab (verified per `_draw_*_tab` and `body_buttons` construction!):
 
@@ -310,14 +310,14 @@ At the bottom a separate panel (`y=500`): caption **`Частота ТикТок
 - `Фильтр масштабирования`: button `Сглаживание: ВКЛ`/`ВЫКЛ` (`smooth_scaling`, default `False` — pixel-sharp vs smooth-soft). A window smaller than the canvas (e.g. `960×540`) is always smoothed: otherwise letters lose strokes when shrunk.
 - `Счётчик производительности`: button `Счётчик FPS: ВКЛ`/`ВЫКЛ` (`show_fps`, default `False`) — fully dissected in `sec-fps`!
 
-### Tab «Тема и шрифт» (`tab=4`) — frame `03` above!
+### Tab «Тема» (`tab=4`) — frame `03` above!
 
 - Caption `Цветовая тема меню и панелей:` and **4 theme buttons**: `Неон из чата` (`neon`), `Паб «Пандемониум»` (`bar`, **default** `ui_theme`), `Огород Ани` (`grass`), `Gruvbox Dark` (`gruvbox`). The current theme is highlighted pink (`primary`).
 - Caption `Шрифт интерфейса (у всех есть русские буквы!):` and **3 font buttons**: `Pixeloid (по умолчанию)` (`pixeloid`, default `font_id`), `Fira Code` (`fira_code`). Both with Cyrillic; bold headings use each font's bold face automatically (Pixeloid Bold / Fira Code Bold, not selectable).
 - Below only two cursor buttons: `Курсор из пака (220 шт.): ДА`/`НЕТ (системный)` (`custom_cursor`, default `True`) and `Масштаб курсора: ×N.NN` (`cursor_scale`, default `1.0`; the button walks within UI sanitization limits!). **There is no cursor trail on this tab** — the `cursor_trail` setting (default `False`) is not delivered to draw code at all: `CursorController.update` forcibly does `self.trail.clear()` every frame (see `sec-c-set` about «dead» settings!).
 - At the bottom a sample frame with two font-check lines: `Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!` and `Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы Pixeloid.`
 
-Separately about subtitles: their font (**Fira Code**) does **not** depend on this tab — subtitles are always drawn with Fira Code from `assets/fonts/fira-code/FiraCode-VF.ttf` (`game/game/subtitles.py`), while the «Тема и шрифт» tab chooses only the interface font!
+Separately about subtitles: their font (**Fira Code**) does **not** depend on this tab — subtitles are always drawn with Fira Code from `assets/fonts/fira-code/FiraCode-VF.ttf` (`game/game/subtitles.py`), while the «Тема» tab chooses only the interface font!
 
 ### Difficulty: 5 levels, modal and honest multipliers
 

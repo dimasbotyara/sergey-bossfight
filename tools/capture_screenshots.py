@@ -127,11 +127,11 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("02_settings_graphics.png", settings_graphics))
 
-    # 03 — Настройки, вкладка «Тема и шрифт»
+    # 03 — Настройки, вкладка «Тема»
     def settings_theme(app, out_dir, fn):
         reset_to_menu(app)
         s = app.open_settings_overlay()
-        s._make_tab_cb(4)()  # вкладка «Тема и шрифт»
+        s._make_tab_cb(4)()  # вкладка «Тема»
         step_game(app, 0.4)
         snap(app, out_dir, fn, clear_fx=True)
 

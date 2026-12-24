@@ -341,7 +341,7 @@ Many game descriptions invent “two bindings each” — we **printed the `DEFA
 
 #### The `Управление` screen (`tab = 1` in settings) — 2 slots per action, `0.2` s listening, saved to disk
 
-In `game/scenes/settings_menu.py` settings have **5 tab buttons**: `Звук` (`tab=0`), `Управление` (`tab=1`), `Геймплей` (`tab=2`), `Графика` (`tab=3`), `Тема и шрифт` (`tab=4`). You can see those 5 buttons with your own eyes on frames `02` and `03` (`Звук`, `Управление`, `Геймплей`, `Графика`, `Тема и шрифт` — plus the separate narrow `← Назад` button on the left).
+In `game/scenes/settings_menu.py` settings have **5 tab buttons**: `Звук` (`tab=0`), `Управление` (`tab=1`), `Геймплей` (`tab=2`), `Графика` (`tab=3`), `Тема` (`tab=4`). You can see those 5 buttons with your own eyes on frames `02` and `03` (`Звук`, `Управление`, `Геймплей`, `Графика`, `Тема` — plus the separate narrow `← Назад` button on the left).
 
 Inside the `Управление` tab (`self.tab == 1`):
 - exactly **`22` binding buttons** are created — two buttons for each of the 11 `ACTION_LABELS` rows: left slot `0` (`button_id = f"bind_{act}_0"`, `226×34` px) and right slot `1` (`button_id = f"bind_{act}_1"`), plus a controls-reset button (`button_id = "bind_reset_all"`, `style="danger"`) and the `← Назад` button;
@@ -363,7 +363,7 @@ Inside the `Управление` tab (`self.tab == 1`):
 
 Mouse control is tightly tied to the custom Kenney-pack cursor:
 
-- By default `custom_cursor` is on (`True`): the game hides the standard OS mouse cursor (`pygame.mouse.set_visible(False)`) and draws a pack cursor tile at the mouse position! If you turn the setting off (`set custom_cursor off` in the console or the `Курсор из пака (220 шт.): НЕТ (системный)` button on the `Тема и шрифт` tab), `CursorController.draw` simply calls `pygame.mouse.set_visible(True)` and exits — the ordinary OS cursor is visible.
+- By default `custom_cursor` is on (`True`): the game hides the standard OS mouse cursor (`pygame.mouse.set_visible(False)`) and draws a pack cursor tile at the mouse position! If you turn the setting off (`set custom_cursor off` in the console or the `Курсор из пака (220 шт.): НЕТ (системный)` button on the `Тема` tab), `CursorController.draw` simply calls `pygame.mouse.set_visible(True)` and exits — the ordinary OS cursor is visible.
 - The drawn pack cursor's base size on canvas is `base_px = max(16, int(round(32.0 * scale_mul)))` pixels (where `scale_mul = cursor_scale` from settings), so at `cursor_scale = 1.0` it is exactly **`32` px (2× the 16×16 pack tile)**!
 - Which pack tile number is drawn now is decided by `current_cursor_id()` (order in code):
   1. if a temporary “override” is running (`self.override_timer > 0.0` and `override_id` is not `None`) — it returns `override_id` (in battle usually `15` — the “FORBIDDEN” sign set by `show_forbidden` for the violation duration!);
