@@ -284,6 +284,14 @@ class MainMenuScene(BaseScene):
     # ------------------------------------------------------------------
     def draw(self, surf: pygame.Surface) -> None:
         draw_bg(surf, self.app)
+        # Когда список музеев уже полностью открыт, фон меню не рисуем: под вуалью
+        # он почти не виден, а его нативный текст (Fira Code) заставлял бы каждый кадр
+        # затемнять полноэкранный оверлей и ронять FPS до 20. Во время самой анимации
+        # открытия фон оставляем — переход остаётся плавным.
+        museums = self.museums_overlay
+        if museums is not None and museums.open_t >= museums.open_duration:
+            museums.draw(surf)
+            return
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         a = self.app.assets
@@ -296,16 +304,9 @@ class MainMenuScene(BaseScene):
 
         # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
         draw_text(surf, fm.current(42, bold=True), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
-        draw_text(
-            surf, fm.current(14),
-            "Ты — димас ботяра · 140 HP · 100 маны · не трогай компаньонок",
-            (30, 72), th["muted"],
-        )
+        # Счётчики коллекций — под названием игры, на месте бывшей подписи про димаса.
         prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6"
-        draw_text(surf, fm.current(13, bold=True), prog_line, (1252, 76), th["accent2"], anchor="midright")
-
-        # Тонкая акцентная линия под шапкой
-        pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
+        draw_text(surf, fm.current(13, bold=True), prog_line, (30, 72), th["accent2"])
 
         # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
         cards = [
@@ -452,9 +453,9 @@ class MainMenuScene(BaseScene):
         draw_text(surf, fm.current(13, bold=True), poke_hint, (rp.centerx, rp.bottom - 28), th["muted"], anchor="center")
 
         # --- МИНИМАЛИСТИЧНЫЙ ПОДВАЛ ---
-        pygame.draw.line(surf, th["border"], (28, 646), (1252, 646), 1)
-        draw_text(surf, fm.current(12), "Музыка меню: Sketchbook", (28, 676), th["muted"], anchor="midleft")
-        draw_text(surf, fm.current(12), "Секрет: набери «окакъ» на клавиатуре прямо в меню", (1252, 676), th["muted"], anchor="midright")
+        # Подсказку про секрет показываем только пока достижение не открыто.
+        if not self.app.profile.is_unlocked("okak_secret"):
+            draw_text(surf, fm.current(12), "Секрет: набери «окакъ» на клавиатуре прямо в меню", (1252, 676), th["muted"], anchor="midright")
 
         # --- ВСЕ КНОПКИ ПОВЕРХ ПАНЕЛЕЙ ---
         draw_buttons(surf, self.all_buttons, self.app)
@@ -462,8 +463,8 @@ class MainMenuScene(BaseScene):
         # --- МОДАЛЬНЫЕ ОВЕРЛЕИ ---
         if self.difficulty_overlay is not None:
             self.difficulty_overlay.draw(surf)
-        if self.museums_overlay is not None:
-            self.museums_overlay.draw(surf)
+        if museums is not None:
+            museums.draw(surf)
 
         if self.audio_setup_overlay is not None:
             self.audio_setup_overlay.draw(surf)
