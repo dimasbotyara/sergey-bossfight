@@ -21,7 +21,10 @@ import json
 from pathlib import Path
 
 import pygame
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # старый CPU без рабочего NumPy
+    np = None
 
 from game.core.config import asset
 
@@ -430,6 +433,10 @@ class SoundBank:
         source = self._load_rel(rel)
         if source is None:
             return None
+        if np is None:
+            # Без NumPy отдаём исходный клип целиком: звук остаётся, только без среза/усиления.
+            self._segment_cache[key] = source
+            return source
         rate, _fmt, _channels = pygame.mixer.get_init()
         samples = pygame.sndarray.array(source)
         begin = max(0, int(round(start * rate)))
@@ -606,6 +613,10 @@ class SoundBank:
         needs_trim = max_duration is not None and source.get_length() > float(max_duration)
         needs_gain = abs(gain_f - 1.0) > 1e-4
         if not needs_trim and not needs_gain:
+            self._segment_cache[cache_key] = source
+            return source
+        if np is None:
+            # Без NumPy не режем и не усиливаем PCM, но звук проигрывается.
             self._segment_cache[cache_key] = source
             return source
         rate, _fmt, _channels = pygame.mixer.get_init()

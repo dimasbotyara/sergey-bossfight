@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None
 import pygame
 
 from game.core.config import DIFFICULTY_LABELS, MODE_LABELS
@@ -91,17 +94,32 @@ def _get_vignette(size: tuple[int, int]) -> pygame.Surface:
     if cached is not None:
         return cached
     w, h = max(1, int(size[0])), max(1, int(size[1]))
-    # Плавная радиальная тёмно-вишнёвая виньетка без резких колец и муара:
-    ys = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None]
-    xs = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :]
-    dist = np.sqrt((xs * 0.92) ** 2 + (ys * 1.05) ** 2)
-    edge = np.clip((dist - 0.15) / 1.15, 0.0, 1.0) ** 1.45
-    rgba = np.empty((h, w, 4), dtype=np.uint8)
-    rgba[:, :, 0] = np.clip(12 + edge * 28, 0, 255).astype(np.uint8)
-    rgba[:, :, 1] = np.clip(8 + (1.0 - edge) * 6, 0, 255).astype(np.uint8)
-    rgba[:, :, 2] = np.clip(22 + edge * 10, 0, 255).astype(np.uint8)
-    rgba[:, :, 3] = np.clip(172 + edge * 70, 0, 255).astype(np.uint8)
-    vig = pygame.image.frombuffer(np.ascontiguousarray(rgba).tobytes(), (w, h), "RGBA")
+    if np is not None:
+        # Плавная радиальная тёмно-вишнёвая виньетка без резких колец и муара:
+        ys = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None]
+        xs = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :]
+        dist = np.sqrt((xs * 0.92) ** 2 + (ys * 1.05) ** 2)
+        edge = np.clip((dist - 0.15) / 1.15, 0.0, 1.0) ** 1.45
+        rgba = np.empty((h, w, 4), dtype=np.uint8)
+        rgba[:, :, 0] = np.clip(12 + edge * 28, 0, 255).astype(np.uint8)
+        rgba[:, :, 1] = np.clip(8 + (1.0 - edge) * 6, 0, 255).astype(np.uint8)
+        rgba[:, :, 2] = np.clip(22 + edge * 10, 0, 255).astype(np.uint8)
+        rgba[:, :, 3] = np.clip(172 + edge * 70, 0, 255).astype(np.uint8)
+        vig = pygame.image.frombuffer(np.ascontiguousarray(rgba).tobytes(), (w, h), "RGBA")
+    else:
+        raw = bytearray(w * h * 4)
+        for y in range(h):
+            yy = (y / max(1, h - 1) * 2.0 - 1.0) * 1.05
+            row = y * w * 4
+            for x in range(w):
+                xx = (x / max(1, w - 1) * 2.0 - 1.0) * 0.92
+                edge = min(1.0, max(0.0, (math.hypot(xx, yy) - 0.15) / 1.15)) ** 1.45
+                i = row + x * 4
+                raw[i] = int(min(255, max(0, 12 + edge * 28)))
+                raw[i + 1] = int(min(255, max(0, 8 + (1.0 - edge) * 6)))
+                raw[i + 2] = int(min(255, max(0, 22 + edge * 10)))
+                raw[i + 3] = int(min(255, max(0, 172 + edge * 70)))
+        vig = pygame.image.frombuffer(bytes(raw), (w, h), "RGBA")
     try:
         vig = vig.convert_alpha()
     except pygame.error:
@@ -153,20 +171,22 @@ def _draw_framed_portrait(
     glow = pygame.Surface((inner.w, inner.h), pygame.SRCALPHA)
     pulse = 0.86 + 0.14 * math.sin(t * 2.2)
     gw, gh = inner.w, inner.h
-    gys = np.linspace(-1.0, 1.0, gh, dtype=np.float32)[:, None]
-    gxs = np.linspace(-1.0, 1.0, gw, dtype=np.float32)[None, :]
-    gd = np.clip(1.0 - np.sqrt((gxs * 1.15) ** 2 + (gys * 1.05) ** 2), 0.0, 1.0) ** 1.8
-    grgba = np.zeros((gh, gw, 4), dtype=np.uint8)
-    grgba[:, :, 0] = 212
-    grgba[:, :, 1] = 66
-    grgba[:, :, 2] = 108
-    grgba[:, :, 3] = np.clip(gd * (88.0 * pulse), 0, 255).astype(np.uint8)
-    glow = pygame.image.frombuffer(np.ascontiguousarray(grgba).tobytes(), (gw, gh), "RGBA")
-    try:
-        glow = glow.convert_alpha()
-    except pygame.error:
-        pass
-    surf.blit(glow, inner.topleft)
+    if np is not None:
+        gys = np.linspace(-1.0, 1.0, gh, dtype=np.float32)[:, None]
+        gxs = np.linspace(-1.0, 1.0, gw, dtype=np.float32)[None, :]
+        gd = np.clip(1.0 - np.sqrt((gxs * 1.15) ** 2 + (gys * 1.05) ** 2), 0.0, 1.0) ** 1.8
+        grgba = np.zeros((gh, gw, 4), dtype=np.uint8)
+        grgba[:, :, 0] = 212
+        grgba[:, :, 1] = 66
+        grgba[:, :, 2] = 108
+        grgba[:, :, 3] = np.clip(gd * (88.0 * pulse), 0, 255).astype(np.uint8)
+        glow = pygame.image.frombuffer(np.ascontiguousarray(grgba).tobytes(), (gw, gh), "RGBA")
+        try:
+            glow = glow.convert_alpha()
+        except pygame.error:
+            pass
+        surf.blit(glow, inner.topleft)
+    # Без NumPy мягкое свечение просто пропускается — портрет и рамка остаются.
 
     if src is not None:
         iw, ih = src.get_size()

@@ -23,6 +23,16 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# Проверяем NumPy ДО импорта игровых модулей: на старых CPU его импорт
+# может завершиться SIGILL, который невозможно поймать в этом процессе.
+from game.core.numpy_compat import ensure_numpy_usable
+
+if not ensure_numpy_usable():
+    print(
+        "NumPy недоступен на этом процессоре; игра запущена в режиме без NumPy.",
+        file=sys.stderr,
+    )
+
 from game import __version__
 
 

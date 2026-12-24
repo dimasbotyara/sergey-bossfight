@@ -539,7 +539,10 @@ class VideoOverlay:
         sc = min(area.w / max(1, fr.get_width()), area.h / max(1, fr.get_height()))
         dw = max(8, int(round(fr.get_width() * sc)))
         dh = max(8, int(round(fr.get_height() * sc)))
-        scaled = pygame.transform.scale(fr, (dw, dh)) if abs(sc - 1.0) > 0.01 else fr
+        # Сглаживание важно для 12 fps-кадров: nearest-neighbour превращал каждый
+        # исходный пиксель в крупный квадрат. smoothscale работает только для текущего
+        # кадра и не создаёт кэша из всех кадров видео.
+        scaled = pygame.transform.smoothscale(fr, (dw, dh)) if abs(sc - 1.0) > 0.01 else fr
         r = scaled.get_rect(center=area.center)
         surf.blit(scaled, r)
         # Тонкая рамка вокруг собственно кадра

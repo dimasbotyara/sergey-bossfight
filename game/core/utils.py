@@ -9,7 +9,10 @@ from collections import OrderedDict
 from functools import lru_cache
 from typing import Iterable, Sequence
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # NumPy может быть недоступен на старых CPU
+    np = None
 import pygame
 
 Color = tuple[int, int, int]
@@ -374,19 +377,23 @@ def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
             out = out.convert_alpha()
         except pygame.error:
             pass
-    try:
-        px = pygame.surfarray.pixels_alpha(out)
-        px[:] = ((px.astype(np.uint16) * a) // 255).astype(np.uint8)
-        del px
-        return out
-    except (ValueError, pygame.error):
-        buf = np.frombuffer(pygame.image.tobytes(surf, "RGBA"), dtype=np.uint8).reshape((h, w, 4)).copy()
-        buf[:, :, 3] = ((buf[:, :, 3].astype(np.uint16) * a) // 255).astype(np.uint8)
-        fallback = pygame.image.frombuffer(buf.tobytes(), (w, h), "RGBA")
+    if np is not None:
         try:
-            return fallback.convert_alpha()
-        except pygame.error:
-            return fallback
+            px = pygame.surfarray.pixels_alpha(out)
+            px[:] = ((px.astype(np.uint16) * a) // 255).astype(np.uint8)
+            del px
+            return out
+        except (ImportError, ValueError, pygame.error):
+            pass
+    # Чистый Python/pygame-путь: RGBA-буфер без NumPy.
+    buf = bytearray(pygame.image.tobytes(surf, "RGBA"))
+    for i in range(3, len(buf), 4):
+        buf[i] = (buf[i] * a) // 255
+    fallback = pygame.image.frombuffer(bytes(buf), (w, h), "RGBA")
+    try:
+        return fallback.convert_alpha()
+    except pygame.error:
+        return fallback
 
 
 def apply_alpha_cached(surf: pygame.Surface, alpha: int) -> pygame.Surface:
