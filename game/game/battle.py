@@ -2901,7 +2901,7 @@ class BattleScene:
                 })
             self.app.sounds.play_synth("sonic_boom", volume=0.75)
             self.fx.notice("ВИХРЬ «67»!", (190, 130, 255), duration=1.6, sub="Пешком не выйти — рывок и блинк за круг!")
-            self.say("Сергей", "67! Окакъ! Вихрем вокруг своего огорода!", ["SOshocked", "evil"], life=3.2)
+            self.say("Сергей", "67! Окакъ! Вихрем вокруг этой дачи!", ["SOshocked", "evil"], life=3.2)
 
         elif att_id == "famsul_corks":
             # Пробки Пандемониума: отскакивают от края арены до 10 раз (только режим Фам Суль

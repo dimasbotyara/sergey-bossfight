@@ -1006,11 +1006,11 @@ class GameConsole:
                                  'There is no inventory in this game yet. Mana cans and hearts are picked up on touch right on the meadow!'))
             elif cmd == 'start':
                 if len(args) != 1 or args[0].lower() not in ('anya', 'famsul', 'аня', 'фамсуль'):
-                    raise ConsoleError('Укажите режим: start anya (Сергей + Аня, огород) или start famsul (Сергей + Фам Суль, бар Пандемониум)')
+                    raise ConsoleError('Укажите режим: start anya (Сергей + Аня, моя дача) или start famsul (Сергей + Фам Суль, моя дача)')
                 mode = 'anya' if args[0].lower() in ('anya', 'аня') else 'famsul'
                 self.close()
                 self.app.start_battle(mode, skip_intro=True)
-                self.log(self.tr(f"[OK] Запущен бой: {'Сергей + Аня (огород Сергея)' if mode == 'anya' else 'Сергей + Фам Суль (бар «Пандемониум»)'}. Сложность: {self.app.settings.get('difficulty')}",
+                self.log(self.tr(f"[OK] Запущен бой: {'Сергей + Аня (моя дача)' if mode == 'anya' else 'Сергей + Фам Суль (моя дача)'}. Сложность: {self.app.settings.get('difficulty')}",
                                  f"[OK] Battle started: {mode} mode. Difficulty: {self.app.settings.get('difficulty')}"))
             elif cmd == 'pause':
                 b = self._can_pause_toggle()

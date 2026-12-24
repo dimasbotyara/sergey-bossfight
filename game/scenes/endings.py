@@ -66,7 +66,7 @@ class EndingChoiceScene(BaseScene):
             return 2  # «Закрытие бара Пандемониум»
         if src is not None and getattr(src, "femboy_timer", 0.0) > 0:
             return 1  # «Розовый ультиматум»
-        return 0  # «Лох пузатый и его огород»
+        return 0  # «Лох пузатый и моя дача»
 
     def _make_pick(self, idx: int):
         def _run():

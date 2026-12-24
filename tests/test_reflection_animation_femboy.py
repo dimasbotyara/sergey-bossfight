@@ -15,6 +15,10 @@ def test_famsul_animation_uses_milliseconds_and_menu_advances(app):
     menu = app.scene
     menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
+    # Во второй карточке меню теперь выбирается соперница — берём Фам Суль.
+    from game.core.config import MODE_FAMSUL
+    menu.companion_choice = MODE_FAMSUL
+    menu.companion_dropdown.set_value(MODE_FAMSUL)
     menu.time = .01
     before = pygame.Surface((1280, 720)); menu.draw(before)
     menu.time = .07

@@ -38,9 +38,10 @@ class FontSetupOverlay:
         self._veil: pygame.Surface | None = None
 
         self.panel_rect = pygame.Rect(140, 44, 1000, 632)
+        # Карточки опущены ниже подписи «Нажми на карточку…», чтобы не залезать на неё.
         self.card_rects: dict[str, pygame.Rect] = {
-            "pixeloid": pygame.Rect(180, 150, 450, 330),
-            "fira_code": pygame.Rect(650, 150, 450, 330),
+            "pixeloid": pygame.Rect(180, 172, 450, 320),
+            "fira_code": pygame.Rect(650, 172, 450, 320),
         }
         self.buttons: list[Button] = [
             Button((490, 560, 300, 46), "Продолжить", self.confirm, style="accent", font_size=18),
