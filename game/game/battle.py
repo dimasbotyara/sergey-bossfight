@@ -123,6 +123,7 @@ from game.fx.spell_visuals import (
     get_tnt_sprite,
 )
 from game.game.arena import ArenaWorld
+from game.game.house import draw_house
 from game.game.death_timing import (
     DISAPPOINTED_CLIP_KEYS,
     control_returned,
@@ -5092,8 +5093,9 @@ class BattleScene:
         cam = self.camera
         cam.setup_surface(surf)
 
-        # 1. Трава круглой арены Ø2560:
+        # 1. Трава круглой арены Ø2560 + мой дом под южной кромкой (видна крыша).
         self.arena.draw_ground(surf, cam)
+        draw_house(surf, cam, smoke_t=self.time)
 
         # 2. Наземные лужи и телеграфы (риски падения бомб/бургеров/ракет/помидор):
         self._draw_ground_hazards(surf)

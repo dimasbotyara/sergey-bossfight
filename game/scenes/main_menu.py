@@ -188,11 +188,13 @@ class MainMenuScene(BaseScene):
         self.app.start_battle(MODE_FAMSUL)
 
     def start_story_mode(self) -> None:
-        """Кнопка «Сюжет»: защита моей дачи от Сергея (и его двух девушек)."""
-        self.app.start_story(MODE_ANYA)
+        """Кнопка «Сюжет»: сюжетный хаб «Моя дача»."""
+        self.app.start_story_scene()
 
     def start_companion_battle(self) -> None:
         """Кнопка «Сергей +»: свободный бой с выбранной соперницей."""
+        # Это НЕ сюжетный бой: прогресс «Моей дачи» не двигается.
+        self.app._story_battle = False
         self.app.start_battle(self.companion_choice)
 
     def _on_companion_choice(self, value) -> None:

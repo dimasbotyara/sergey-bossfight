@@ -16,6 +16,8 @@ PROFILE_FILENAME = "profile.json"
 def _default_profile() -> dict:
     return {
         "version": 1,
+        # Прогресс сюжетной ветки «Моя дача»: день и закрытые задания.
+        "story": {"day": 1, "done": []},
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -110,6 +112,11 @@ class ProfileData:
                         elif k == "discovered_attacks" and isinstance(v, list):
                             migrated = (CODEX_ID_MIGRATIONS.get(str(x), str(x)) for x in v)
                             fresh["discovered_attacks"] = list(dict.fromkeys(migrated))
+                        elif k == "story" and isinstance(v, dict):
+                            fresh["story"] = {
+                                "day": max(1, int(v.get("day", 1))),
+                                "done": [str(x) for x in v.get("done", []) if x],
+                            }
                         elif k == "viewed_emotes" and isinstance(v, list):
                             fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))
                         elif k == "viewed_evidence" and isinstance(v, list):
