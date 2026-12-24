@@ -72,6 +72,7 @@ class Button:
         tooltip: str = "",
         button_id: str = "",
         icon: str | None = None,
+        enabled: bool = True,
     ) -> None:
         self.rect = pygame.Rect(rect)
         self.text = text
@@ -81,11 +82,14 @@ class Button:
         self.tooltip = tooltip
         self.id = button_id or text
         self.icon = icon
+        self.enabled = bool(enabled)
 
     def contains(self, pos: tuple[int, int]) -> bool:
         return self.rect.collidepoint(int(pos[0]), int(pos[1]))
 
     def handle(self, input_state, sounds=None) -> bool:
+        if not self.enabled:
+            return False
         if input_state.mouse_pressed(1) and self.contains(input_state.mouse_pos):
             if sounds is not None:
                 sounds.play_synth("ui_click", volume=0.9, cooldown=0.03, category="ui")
@@ -108,8 +112,10 @@ class Button:
         if self.style in ("primary", "accent") and not hovered:
             fill = tuple(max(0, int(c * 0.86)) for c in hi)
         border = th["accent2"] if hovered else th["border"]
-        draw_round_panel(surf, self.rect, fill, border=border, radius=10, width=2, shadow=True)
+        draw_round_panel(surf, self.rect, fill, border=border, radius=10, width=2, shadow=self.enabled)
         text_col = (22, 24, 38) if self.style in ("primary", "accent") else th["text"]
+        if not self.enabled:
+            text_col = th["muted"]
         # Иконки привязаны к назначению кнопки, а не к случайному тексту.
         icon_map = {
             "play_anya": "sword", "play_famsul": "swords", "menu_museums": "chest",
@@ -142,7 +148,7 @@ class Button:
 def draw_buttons(surf: pygame.Surface, buttons: list[Button], app) -> None:
     mx, my = app.input.mouse_pos
     for b in buttons:
-        b.draw(surf, app, hovered=b.contains((mx, my)))
+        b.draw(surf, app, hovered=b.enabled and b.contains((mx, my)))
 
 
 def handle_buttons(buttons: list[Button], app) -> bool:

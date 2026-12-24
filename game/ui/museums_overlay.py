@@ -33,17 +33,20 @@ class MuseumsOverlay:
         self.app = app
         self.closed = False
         self.selected_key: str | None = None
-        # Состояние анимации открытия (веил, вылет панели, каскад карточек 2×2):
+        # Состояние анимации открытия (веил, вылет панели, каскад карточек 2×3):
         self.open_t: float = 0.0
-        self.open_duration: float = 0.34
-        self._card_stagger: float = 0.055
+        self.open_duration: float = 0.36
+        self._card_stagger: float = 0.045
         self._card_anim_dur: float = 0.24
-        self._card_hover_t: list[float] = [0.0, 0.0, 0.0, 0.0]
+        self._card_hover_t: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         self._panel_buf: pygame.Surface | None = None
+
+        from game.video_player import TIKTOK_VIDEO_IDS
 
         prof = app.profile.data
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
+        c_tiktok = len(set(prof.get("tiktok_videos_seen", {})) & set(TIKTOK_VIDEO_IDS))
 
         self.items = [
             {
@@ -82,9 +85,29 @@ class MuseumsOverlay:
                 "sticker": None,
                 "accent": (176, 240, 168),
             },
+            {
+                "key": "tiktok",
+                "title": "Музей ТикТоков",
+                "badge": f"{c_tiktok}/{len(TIKTOK_VIDEO_IDS)}",
+                "desc": "Ролики, собранные во время ТикТок-вторжений в бою.",
+                "icon": "tiktok",
+                "sticker": None,
+                "accent": (255, 112, 180),
+            },
+            {
+                "key": "shop",
+                "title": "Магазин",
+                "badge": "Скоро",
+                "desc": "",
+                "tooltip": "",
+                "icon": "coins",
+                "sticker": None,
+                "accent": (255, 214, 118),
+                "enabled": False,
+            },
         ]
 
-        self.panel_rect = pygame.Rect(180, 86, 920, 548)
+        self.panel_rect = pygame.Rect(180, 40, 920, 620)
         self.close_btn = Button(
             (self.panel_rect.right - 144, self.panel_rect.y + 26, 112, 42),
             "Назад",
@@ -94,13 +117,13 @@ class MuseumsOverlay:
             button_id="museums_close",
         )
 
-        # Сетка 2×2: карточки шириной 422, высотой 178
+        # Сетка 2×3: карточки шириной 422, высотой 140; магазин закрывает последнюю ячейку.
         self.card_rects: list[pygame.Rect] = []
         self.buttons: list[Button] = []
         start_x = self.panel_rect.x + 28
         start_y = self.panel_rect.y + 118
-        cw, ch = 422, 178
-        gx, gy = 20, 18
+        cw, ch = 422, 140
+        gx, gy = 20, 14
         for idx, item in enumerate(self.items):
             col, row = idx % 2, idx // 2
             r = pygame.Rect(start_x + col * (cw + gx), start_y + row * (ch + gy), cw, ch)
@@ -109,10 +132,12 @@ class MuseumsOverlay:
             b = Button(
                 (r.x, r.y, r.w, r.h),
                 item["title"],
-                lambda k=item["key"]: self.choose(k),
+                (lambda k=item["key"]: self.choose(k)) if item.get("enabled", True) else None,
                 style="normal",
                 font_size=18,
+                tooltip=item.get("tooltip", ""),
                 button_id=f"museums_{item['key']}",
+                enabled=item.get("enabled", True),
             )
             self.buttons.append(b)
         self.all_buttons = self.buttons + [self.close_btn]
@@ -120,8 +145,13 @@ class MuseumsOverlay:
     @classmethod
     def _get_icon(cls, name: str) -> pygame.Surface | None:
         if name not in cls._ICON_CACHE:
-            path = asset("rpgiab_icon_pack_v1.3", "16x16", name + ".png")
-            cls._ICON_CACHE[name] = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
+            path = (asset("videos", "TikTok.png") if name == "tiktok"
+                    else asset("rpgiab_icon_pack_v1.3", "16x16", name + ".png"))
+            raw = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
+            # TikTok.png уже имеет родные 24×24: не растягиваем его и не раздуваем интерфейс.
+            cls._ICON_CACHE[name] = raw if raw is not None and name == "tiktok" else (
+                pygame.transform.scale(raw, (24, 24)) if raw is not None else None
+            )
         return cls._ICON_CACHE[name]
 
     def choose(self, key: str) -> None:
@@ -139,7 +169,8 @@ class MuseumsOverlay:
         self.open_t += dt
         mx, my = inp.mouse_pos
         for i, r in enumerate(self.card_rects):
-            target = 1.0 if r.collidepoint(mx, my) else 0.0
+            enabled = self.items[i].get("enabled", True)
+            target = 1.0 if enabled and r.collidepoint(mx, my) else 0.0
             self._card_hover_t[i] += (target - self._card_hover_t[i]) * min(1.0, dt * 16.0)
         if inp.esc_pressed():
             self.close()
@@ -149,12 +180,14 @@ class MuseumsOverlay:
         if inp.mouse_pressed(1):
             for r, item in zip(self.card_rects, self.items):
                 if r.collidepoint(mx, my):
-                    self.choose(item["key"])
+                    if item.get("enabled", True):
+                        self.choose(item["key"])
                     return
         if self.app.cursor_ctrl is not None:
             self.app.cursor_ctrl.hover_button = (
                 self.close_btn.contains(inp.mouse_pos)
-                or any(r.collidepoint(inp.mouse_pos) for r in self.card_rects)
+                or any(item.get("enabled", True) and r.collidepoint(inp.mouse_pos)
+                       for r, item in zip(self.card_rects, self.items))
             )
 
     def _draw_panel_contents(self, surf: pygame.Surface, pr: pygame.Rect, mx: int, my: int, *, card_progress: list[float]) -> None:
@@ -167,7 +200,7 @@ class MuseumsOverlay:
         draw_text(
             surf,
             fm.current(14),
-            "Кодекс атак, стикеры Сергея, галерея концовок и музей курсоров",
+            "Кодекс, Сергей, концовки, курсоры, ТикТоки и магазин",
             (pr.x + 32, pr.y + 62),
             th["muted"],
         )
@@ -182,54 +215,72 @@ class MuseumsOverlay:
             cp = card_progress[idx]
             if cp <= 0.01:
                 continue
-            hov = r_base.collidepoint(mx, my)
+            enabled = item.get("enabled", True)
+            hov = enabled and r_base.collidepoint(mx, my)
             hov_amt = self._card_hover_t[idx] if idx < len(self._card_hover_t) else (1.0 if hov else 0.0)
+            if not enabled:
+                hov_amt = 0.0
             # Каскадный подъём при открытии + мягкий подъём на 3 px при наведении:
             offset_y = int(round((1.0 - _ease_out_back(cp)) * 28.0 - hov_amt * 3.0))
             r = r_base.move(0, offset_y)
             card_layer = pygame.Surface((r.w + 16, r.h + 16), pygame.SRCALPHA)
             lr = pygame.Rect(8, 8, r.w, r.h)
-            accent = item["accent"]
-            card_fill = th["panel_hover"] if hov else th["bg"]
+            accent = item["accent"] if enabled else th["muted"]
+            card_fill = th["panel_hover"] if hov else (th["bg"] if enabled else th["panel"])
             card_border = accent if hov else th["border"]
             draw_round_panel(card_layer, lr, fill=card_fill, border=card_border, radius=14, width=2 if hov else 1, shadow=hov)
 
-            # Превью-рамка справа
-            prev = pygame.Rect(lr.right - 122, lr.y + 16, 106, lr.h - 32)
+            # Компактное превью-рамка справа — место для всех шести карточек без перегруза.
+            prev = pygame.Rect(lr.right - 100, lr.y + 12, 84, lr.h - 24)
             draw_round_panel(card_layer, prev, fill=th["panel"], border=accent if hov else th["border"], radius=10, width=1, shadow=False)
 
             sticker = item["sticker"]
             if sticker is not None:
                 im = a.sergey.get(sticker) or a.sergey.get("areyouserious")
                 if im is not None:
-                    sc = min(90.0 / max(1, im.get_width()), 132.0 / max(1, im.get_height()))
+                    sc = min(68.0 / max(1, im.get_width()), 88.0 / max(1, im.get_height()))
                     sw, sh = max(1, int(im.get_width() * sc)), max(1, int(im.get_height() * sc))
                     bob = int(round(math.sin(self.open_t * 3.5 + idx) * 2.0 * hov_amt))
                     card_layer.blit(
                         get_smooth_scaled(im, (sw, sh)),
                         pygame.Rect(0, 0, sw, sh).move(prev.centerx - sw // 2, prev.bottom - sh - 6 + bob),
                     )
+            elif item["key"] == "tiktok":
+                # Узнаваемый телефон и родная иконка 24×24 — без чужеродной крупной обёртки.
+                phone = pygame.Rect(prev.centerx - 22, prev.y + 10, 44, 72)
+                draw_round_panel(card_layer, phone, fill=(16, 16, 26), border=(244, 100, 186), radius=9, width=2, shadow=False)
+                icon = self._get_icon("tiktok")
+                if icon is not None:
+                    bob = int(round(math.sin(self.open_t * 4.0) * 2.0 * hov_amt))
+                    card_layer.blit(icon, icon.get_rect(center=(prev.centerx, prev.centery - 4 + bob)))
+                pygame.draw.polygon(card_layer, (255, 214, 128),
+                                    [(prev.centerx - 5, prev.bottom - 22), (prev.centerx - 5, prev.bottom - 12),
+                                     (prev.centerx + 5, prev.bottom - 17)])
+            elif item["key"] == "shop":
+                coins = self._get_icon("coins")
+                if coins is not None:
+                    card_layer.blit(coins, coins.get_rect(center=(prev.centerx, prev.centery)))
             else:
                 # Превью курсоров из пака Kenney (несколько иконок в аккуратной сетке)
                 ids = (26, 122, 15, 72)
                 positions = [
-                    (prev.centerx - 24, prev.centery - 28),
-                    (prev.centerx + 24, prev.centery - 28),
-                    (prev.centerx - 24, prev.centery + 24),
-                    (prev.centerx + 24, prev.centery + 24),
+                    (prev.centerx - 20, prev.centery - 22),
+                    (prev.centerx + 20, prev.centery - 22),
+                    (prev.centerx - 20, prev.centery + 22),
+                    (prev.centerx + 20, prev.centery + 22),
                 ]
                 for ci, (cid, pos) in enumerate(zip(ids, positions)):
-                    cim = a.cursor_surface(cid, size_px=34) if hasattr(a, "cursor_surface") else None
+                    cim = a.cursor_surface(cid, size_px=30) if hasattr(a, "cursor_surface") else None
                     if cim is not None:
                         bob = int(round(math.sin(self.open_t * 4.5 + ci * 1.1) * 2.5 * hov_amt))
                         card_layer.blit(cim, cim.get_rect(center=(pos[0], pos[1] + bob)))
 
-            # Иконка раздела и заголовок слева
+            # Иконка раздела и заголовок слева: единый размер 24×24 для всего ряда.
             tx = lr.x + 20
             icon = self._get_icon(item["icon"])
             if icon is not None:
-                card_layer.blit(pygame.transform.scale(icon, (26, 26)), (tx, lr.y + 20))
-                title_x = tx + 36
+                card_layer.blit(icon, (tx, lr.y + 20))
+                title_x = tx + 34
             else:
                 title_x = tx
 
@@ -239,7 +290,7 @@ class MuseumsOverlay:
                 fit_font(fm, item["title"], 20, avail_w, bold=True),
                 item["title"],
                 (title_x, lr.y + 22),
-                accent if hov else th["text"],
+                accent if hov else (th["text"] if enabled else th["muted"]),
             )
 
             # Бейдж прогресса / количества
@@ -254,19 +305,19 @@ class MuseumsOverlay:
                 card_layer,
                 fm.current(13),
                 item["desc"],
-                (tx, lr.y + 94),
+                (tx, lr.y + 82),
                 prev.x - tx - 14,
                 color=th["muted"],
-                line_height=19,
+                line_height=15,
                 max_lines=2,
             )
 
-            # Подсказка действия внизу карточки
+            # Подсказка действия внизу карточки; у магазина описание намеренно пустое.
             draw_text(
                 card_layer,
-                fm.current(13, bold=True),
-                "Открыть ›" if hov else "Выбрать",
-                (tx, lr.bottom - 28),
+                fm.current(12, bold=True),
+                ("Открыть ›" if hov else "Выбрать") if enabled else "Недоступно",
+                (tx, lr.bottom - 24),
                 accent if hov else th["muted"],
             )
 

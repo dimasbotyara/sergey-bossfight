@@ -46,6 +46,40 @@ VIDEO_IDS: tuple[str, ...] = (
 # (2.1 с) слишком короткий для обязательного просмотра 10 с — он тоже только в кинотеатре.
 TIKTOK_VIDEO_IDS: tuple[str, ...] = tuple(vid for vid in VIDEO_IDS if vid not in ("vlad_z", "homelander"))
 
+# Нерешённые экспонаты получают заметный, но не абсолютный приоритет: уже виденные
+# ролики никогда не исключаются и с каждым пропуском становятся вероятнее.
+UNSEEN_TIKTOK_WEIGHT = 12
+
+
+def tiktok_video_weights(
+    video_ids: tuple[str, ...] = TIKTOK_VIDEO_IDS,
+    last_seen: dict[str, int] | None = None,
+    show_number: int = 0,
+) -> list[int]:
+    """Вес каждого ролика: новые — 12, старые — 1 + число пропущенных показов."""
+    seen = last_seen or {}
+    weights: list[int] = []
+    for vid in video_ids:
+        try:
+            last = int(seen.get(vid, 0))
+        except (TypeError, ValueError):
+            last = 0
+        weights.append(UNSEEN_TIKTOK_WEIGHT if last <= 0 else max(1, 1 + int(show_number) - last))
+    return weights
+
+
+def choose_tiktok_video(rng, video_ids: tuple[str, ...] = TIKTOK_VIDEO_IDS,
+                        last_seen: dict[str, int] | None = None, show_number: int = 0) -> str:
+    """Выбирает ролик с приоритетом новых и давно не показанных видео."""
+    if not video_ids:
+        raise ValueError("Пул ТикТок-видео пуст")
+    return rng.choices(
+        tuple(video_ids),
+        weights=tiktok_video_weights(video_ids, last_seen, show_number),
+        k=1,
+    )[0]
+
+
 VIDEO_TITLES: dict[str, str] = {
     "5": "Вставка №5 — чат улетает в космос",
     "9": "Вставка №9 — короткий мем на весь зал",

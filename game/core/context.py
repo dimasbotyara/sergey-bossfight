@@ -31,6 +31,7 @@ _EXTRA_SCENE_KINDS: dict[str, str] = {
     "SoundsMuseumScene": "museum",
     "EvidenceScene": "museum",
     "CinemaScene": "cinema",
+    "TikTokMuseumScene": "museum",
     "MainMenuScene": "menu",
     "IntroScene": "intro",
     "SplashScene": "intro",

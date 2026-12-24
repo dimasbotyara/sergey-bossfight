@@ -137,7 +137,7 @@ from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
 from game.ui.modal_anim import draw_animated_panel, ease_out_cubic
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
-from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, load_video_manifest
+from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, choose_tiktok_video, load_video_manifest
 from game.game.dialogue_system import DialogueController
 from game.data.dialogue_lines import DRINK_CHALLENGE_REACT
 
@@ -4384,7 +4384,13 @@ class BattleScene:
             # В обучении берём самое длинное видео, чтобы игрок успел понажимать реакции.
             vid_id = max(TIKTOK_VIDEO_IDS, key=lambda v: float((manifest.get(v) or {}).get("duration", 0.0)))
         else:
-            vid_id = self.rng.choice(TIKTOK_VIDEO_IDS)
+            profile_data = self.app.profile.data
+            vid_id = choose_tiktok_video(
+                self.rng,
+                TIKTOK_VIDEO_IDS,
+                profile_data.get("tiktok_last_seen", {}),
+                self.app.profile.tiktok_show_count(),
+            )
         entry = manifest.get(vid_id) or {}
         dur = float(entry.get("duration", 12.0))
         max_dur = dur
@@ -4393,6 +4399,9 @@ class BattleScene:
         self._spawn_boss_emotes(em, count=10)
         self.tiktok = VideoOverlay(self.app, vid_id, mode="tiktok", max_duration=max_dur,
                                    tutorial_mode=bool(tutorial_mode))
+        # В музей ролик попадает только из настоящего боя; обучение прогресс не меняет.
+        if not tutorial_mode:
+            self.app.profile.record_tiktok_video(vid_id)
         self.tiktok_shown_this_round = True
         self.tiktok_timer = self.rng.uniform(72.0, 112.0) / max(0.4, float(self.app.settings.get("tiktok_intensity", 1.0)))
         return self.tiktok

@@ -85,12 +85,12 @@ def test_video_pool_keeps_vlad_in_cinema_but_never_tiktok(app, monkeypatch):
     assert 'homelander' in VIDEO_IDS and 'homelander' not in TIKTOK_VIDEO_IDS
     b = app.start_battle('anya')
     seen = []
-    original = b.rng.choice
-    def choice(pool):
-        if pool == TIKTOK_VIDEO_IDS:
+    original = b.rng.choices
+    def choices(pool, *args, **kwargs):
+        if tuple(pool) == TIKTOK_VIDEO_IDS:
             seen.append(tuple(pool))
-        return original(pool)
-    monkeypatch.setattr(b.rng, 'choice', choice)
+        return original(pool, *args, **kwargs)
+    monkeypatch.setattr(b.rng, 'choices', choices)
     for _ in range(16):
         overlay = b.trigger_tiktok(force=True)
         assert overlay.stream.vid_id != 'vlad_z'

@@ -62,6 +62,11 @@ def _default_profile() -> dict:
         "discovered_attacks": [],    # id атак, которые игрок видел в деле
         "viewed_emotes": [],
         "viewed_evidence": [],          # какие скрины «Вещдоков» игрок открыл полностью
+        # Коллекция ТикТоков и история показов. `last_seen` хранит номер показа,
+        # поэтому вес ролика растёт с каждым пропущенным вторжением.
+        "tiktok_videos_seen": {},      # id -> сколько раз видео показали
+        "tiktok_last_seen": {},        # id -> номер последнего показа
+        "tiktok_show_number": 0,       # общий счётчик ТикТок-вторжений в бою
         "splash_seen": [],              # заставки, уже показанные в текущем круге
         "splash_last": "",              # последняя показанная (не повторяем подряд)
         "first_launch_completed": False,
@@ -109,6 +114,14 @@ class ProfileData:
                             fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))
                         elif k == "viewed_evidence" and isinstance(v, list):
                             fresh["viewed_evidence"] = list(dict.fromkeys(str(x) for x in v))
+                        elif k in ("tiktok_videos_seen", "tiktok_last_seen") and isinstance(v, dict):
+                            fresh[k] = {
+                                str(vid): max(0, int(number))
+                                for vid, number in v.items()
+                                if isinstance(number, (int, float)) and not isinstance(number, bool)
+                            }
+                        elif k == "tiktok_show_number" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                            fresh[k] = max(0, int(v))
                         elif k in fresh and k != "version":
                             fresh[k] = v
         except (OSError, ValueError, TypeError) as exc:
@@ -181,7 +194,38 @@ class ProfileData:
             self.save()
         return changed
 
-    # --- Атаки, концовки, рекорды ---
+    # --- ТикТоки, атаки, концовки, рекорды ---
+    def record_tiktok_video(self, video_id: str) -> bool:
+        """Записывает показ боевого ролика. Возвращает True только для нового экспоната."""
+        vid = str(video_id)
+        counts = self.data.setdefault("tiktok_videos_seen", {})
+        last_seen = self.data.setdefault("tiktok_last_seen", {})
+        if not isinstance(counts, dict):
+            counts = {}
+            self.data["tiktok_videos_seen"] = counts
+        if not isinstance(last_seen, dict):
+            last_seen = {}
+            self.data["tiktok_last_seen"] = last_seen
+        is_new = vid not in counts
+        try:
+            show_number = int(self.data.get("tiktok_show_number", 0)) + 1
+        except (TypeError, ValueError):
+            show_number = 1
+        try:
+            counts[vid] = int(counts.get(vid, 0)) + 1
+        except (TypeError, ValueError):
+            counts[vid] = 1
+        last_seen[vid] = show_number
+        self.data["tiktok_show_number"] = show_number
+        self.save()
+        return is_new
+
+    def tiktok_show_count(self) -> int:
+        try:
+            return max(0, int(self.data.get("tiktok_show_number", 0)))
+        except (TypeError, ValueError):
+            return 0
+
     def discover_attack(self, attack_id: str) -> bool:
         lst = self.data["discovered_attacks"]
         if attack_id in lst:
