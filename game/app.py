@@ -573,7 +573,7 @@ class App:
         return tutorial
 
     def start_story_scene(self, day: int = 1):
-        """Сюжетный хаб «Моя дача»: участок сверху, дом, задания сбоку."""
+        """Сюжетный хаб «Дача димаса ботяры»: участок сверху, дом, задания сбоку."""
         from game.scenes.story import StoryScene
         s = StoryScene(self, day=day)
         self.set_scene(s)

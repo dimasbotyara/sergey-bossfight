@@ -16,7 +16,7 @@ PROFILE_FILENAME = "profile.json"
 def _default_profile() -> dict:
     return {
         "version": 1,
-        # Прогресс сюжетной ветки «Моя дача»: день и закрытые задания.
+        # Прогресс сюжетной ветки «Дача димаса ботяры»: день и закрытые задания.
         "story": {"day": 1, "done": []},
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {

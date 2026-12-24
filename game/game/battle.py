@@ -5093,7 +5093,7 @@ class BattleScene:
         cam = self.camera
         cam.setup_surface(surf)
 
-        # 1. Трава круглой арены Ø2560 + мой дом под южной кромкой (видна крыша).
+        # 1. Трава круглой арены Ø2560 + дом димаса ботяры под южной кромкой (видна крыша).
         self.arena.draw_ground(surf, cam)
         draw_house(surf, cam, smoke_t=self.time)
 

@@ -93,7 +93,7 @@ class MainMenuScene(BaseScene):
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
         # Две карточки режимов (x=28..388 и x=410..770, y=128..444):
-        # 1) «Сюжет» — защита моей дачи; 2) «Сергей + [Аня / Фам Суль]» — свободный бой.
+        # 1) «Сюжет» — защита дачи димаса ботяры; 2) «Сергей + [Аня / Фам Суль]» — свободный бой.
         self.story_btn = Button(
             (48, 382, 320, 46), "Сюжет", self.start_story_mode,
             style="primary", font_size=17, button_id="menu_story",
@@ -188,12 +188,12 @@ class MainMenuScene(BaseScene):
         self.app.start_battle(MODE_FAMSUL)
 
     def start_story_mode(self) -> None:
-        """Кнопка «Сюжет»: сюжетный хаб «Моя дача»."""
+        """Кнопка «Сюжет»: сюжетный хаб «Дача димаса ботяры»."""
         self.app.start_story_scene()
 
     def start_companion_battle(self) -> None:
         """Кнопка «Сергей +»: свободный бой с выбранной соперницей."""
-        # Это НЕ сюжетный бой: прогресс «Моей дачи» не двигается.
+        # Это НЕ сюжетный бой: прогресс «Дачи димаса ботяры» не двигается.
         self.app._story_battle = False
         self.app.start_battle(self.companion_choice)
 
@@ -388,7 +388,7 @@ class MainMenuScene(BaseScene):
         # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
         companion_lbl = "Аня" if self.companion_choice == MODE_ANYA else "Фам Суль"
         cards = [
-            (pygame.Rect(28, 128, 360, 316), "Сюжет", "Моя дача · защити её", MODE_ANYA, (255, 232, 118)),
+            (pygame.Rect(28, 128, 360, 316), "Сюжет", "Дача димаса ботяры · защити её", MODE_ANYA, (255, 232, 118)),
             (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", "Свободный бой", self.companion_choice, (236, 122, 236)),
         ]
         for r, title, sub, mode, col in cards:
