@@ -97,7 +97,10 @@ def test_scrollbar_visible_only_when_content_overflows(app):
     scene = app.open_section("settings")
     for i in range(5):
         next(b for b in scene.tab_buttons if b.id == f"set_tab_{i}").callback()
-        assert scene.scrollbar.max_scroll <= 0.5, f"вкладка {i} не должна прокручиваться сейчас"
+        if i == 3:   # «Графика»: 4 переключателя в столбик + подсказка → прокрутка нужна
+            assert scene.scrollbar.max_scroll > 0, "графика должна прокручиваться"
+        else:
+            assert scene.scrollbar.max_scroll <= 0.5, f"вкладка {i} не должна прокручиваться сейчас"
     scene, _ = _tall_settings(app)
     assert scene.scrollbar.max_scroll > 0
     assert SCROLL_TRACK.right <= 1262          # полоска внутри панели настроек

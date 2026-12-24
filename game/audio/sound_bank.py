@@ -651,12 +651,8 @@ class SoundBank:
         snd = self.load_chess_sound(filename, max_duration=max_duration, gain=gain)
         if snd is None:
             return None
-        if is_voice and self._chess_voice_ch is not None and self._chess_voice_ch.get_busy():
-            ch = self._chess_voice_ch
-            self._untrack_paused(ch)
-            ch.stop()
-        else:
-            ch = self._pool_chan(is_meme=(category == "meme"))
+        # Каждый звук шахмат — на своём канале пула: голос и ход (и голоса разных ходов) могут звучать вместе.
+        ch = self._pool_chan(is_meme=(category == "meme"))
         if ch is None:
             return None
         self._untrack_paused(ch)
@@ -669,10 +665,21 @@ class SoundBank:
         else:
             self._chess_move_ch = ch
         self._sfx_chans.append(ch)
+        chans = getattr(self, "_chess_chans", None)
+        if chans is None:
+            chans = self._chess_chans = []
+        chans.append(ch)
+        if len(chans) > 32:
+            del chans[:-32]
         return ch
 
     def stop_chess_audio(self) -> None:
         """Останавливает все активные звуки шахматной атаки (голос и звук хода)."""
+        for ch in getattr(self, "_chess_chans", None) or []:
+            self._untrack_paused(ch)
+            if self.available:
+                ch.stop()
+        self._chess_chans = []
         for attr in ("_chess_voice_ch", "_chess_move_ch"):
             ch = getattr(self, attr, None)
             if ch is not None:

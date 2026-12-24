@@ -177,6 +177,13 @@ class App:
         self.cursor_ctrl.last_mouse = (CANVAS_W // 2, CANVAS_H // 2)
         from game.core.native_text import NativeTextOverlay
         self._native_text = NativeTextOverlay()
+        # Прогрев доски шахмат: первая сборка растеризует шрифты подписей и спрайты (~40 мс) — на старте, а не в момент атаки.
+        try:
+            import random as _rnd
+            from game.game.chess_attack import ChessAttack as _ChessAttack
+            _ChessAttack(anchor=pygame.Vector2(0, 0), rng=_rnd.Random(0), duration=1.0)._static_layer(self.fonts, -1)
+        except Exception:
+            pass
         self._defer_cursor_to_present = False
         self.input = InputState()
         self._draw_startup_progress(0.98, "Запуск консоли и меню…")

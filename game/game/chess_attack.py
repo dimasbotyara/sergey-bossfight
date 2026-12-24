@@ -27,7 +27,7 @@ BOARD_PX = int(CELL_SIZE * 8)
 BOARD_MARGIN = 14
 CHESS_PIECE_DMG = 6.0
 CHESS_HIT_COOLDOWN = 0.9
-CHESS_DISMISS_DIST = BOARD_PX * 0.90  # 576 px от центра доски (~3 клетки за край)
+CHESS_DISMISS_DIST = BOARD_PX * 1.50  # 960 px от центра доски: доску надо реально уйти (было 576 px)
 SPAWN_FADE_DUR = 0.85
 DESPAWN_FADE_DUR = 0.9
 DISMISS_FADE_DUR = 0.45
@@ -535,6 +535,51 @@ class ChessAttack:
         self._mult_surface = None
         return full
 
+    def _composed_fade(self, raw: pygame.Surface, scale: float, base_alpha: int) -> pygame.Surface:
+        """Готовая доска для фазы появления/исчезновения: масштаб + прозрачность, с кэшем.
+
+        Шаги: масштаб 0.01, прозрачность 8 — за фазу получается десяток готовых кадров вместо
+        пересчёта (масштаб + умножение альфы по всей доске) на каждом кадре.
+        """
+        qs = int(round(scale * 100))
+        qa = min(255, int(round(base_alpha / 8.0)) * 8)
+        key = (self._static_key, id(raw))
+        cache = getattr(self, "_composed_cache", None)
+        if cache is None or getattr(self, "_composed_key", None) != key:
+            cache = {}
+            self._composed_cache = cache
+            self._composed_key = key
+        hit = cache.get((qs, qa))
+        if hit is not None:
+            return hit
+        base = self._scaled_raw(raw, qs / 100.0)
+        if qa < 255:
+            base = base.copy()
+            base.fill((255, 255, 255, qa), special_flags=pygame.BLEND_RGBA_MULT)
+        if len(cache) >= 16:
+            cache.clear()
+        cache[(qs, qa)] = base
+        return base
+
+    def _scaled_raw(self, raw: pygame.Surface, scale: float) -> pygame.Surface:
+        """Доска, смасштабированная до шага 0.005 (кэш сбрасывается при смене статичного слоя)."""
+        q = int(round(scale * 200))
+        key = (self._static_key, id(raw))
+        if getattr(self, "_scaled_key", None) != key:
+            self._scaled_cache = {}
+            self._scaled_key = key
+        cache = self._scaled_cache
+        s = cache.get(q)
+        if s is None:
+            sq = q / 200.0
+            tw = max(1, int(round(raw.get_width() * sq)))
+            th = max(1, int(round(raw.get_height() * sq)))
+            s = pygame.transform.smoothscale(raw, (tw, th))
+            if len(cache) >= 48:
+                cache.clear()
+            cache[q] = s
+        return s
+
     def _static_mult(self, raw: pygame.Surface, alpha: int) -> pygame.Surface:
         """Статичный слой, уже умноженный на общую прозрачность доски (один раз на пересборку)."""
         m = getattr(self, "_mult_surface", None)
@@ -566,9 +611,20 @@ class ChessAttack:
 
     def _shadow_for(self, w: int, h: int, radius: int, a: int) -> pygame.Surface:
         key = (w, h, radius, a)
+        sc = getattr(self, "_shadow_cache", None)
+        if sc is None:
+            sc = self._shadow_cache = {}
+        hit = sc.get(key)
+        if hit is not None:
+            self._shadow_surface = hit
+            self._shadow_key = key
+            return hit
+        if len(sc) >= 24:
+            sc.clear()
         if self._shadow_surface is None or self._shadow_key != key:
             sh = pygame.Surface((w, h), pygame.SRCALPHA)
             pygame.draw.rect(sh, (10, 14, 10, a), sh.get_rect(), border_radius=radius)
+            sc[key] = sh
             self._shadow_key = key
             self._shadow_surface = sh
         return self._shadow_surface
@@ -594,7 +650,14 @@ class ChessAttack:
         raw = self._static_layer(fonts, moving_to)
         fast = abs(scale - 1.0) <= 0.004 and base_alpha < 255
         dyn = None
-        if fast:
+        # Появление/исчезновение без движущейся фигуры: масштабируем кэшированную доску (шаг 0.005),
+        # а не копируем и масштабируем её заново на каждом кадре (это и давало просадку до 30 FPS).
+        simple = self.active_move is None and self.brilliant_badge is None and self.promo_badge is None
+        scaled_done = False
+        if simple and not fast and abs(scale - 1.0) > 0.004:
+            full = self._composed_fade(raw, scale, base_alpha)
+            scaled_done = True
+        elif fast:
             full = self._static_mult(raw, base_alpha).copy()
             dyn = self._dyn_rect(ox, oy)
             if dyn is not None:
@@ -656,12 +719,14 @@ class ChessAttack:
             pygame.draw.circle(full, (*PROMO_GOLD, int(120 + 80 * pulse)), (int(ox + plx), int(oy + ply)), int(CELL_SIZE * 0.46), width=3)
             draw_text(full, fonts.current(17, bold=True), "=Q!", (px, py), PROMO_GOLD, anchor="center", outline=2)
 
-        if abs(scale - 1.0) > 0.004:
+        if abs(scale - 1.0) > 0.004 and not scaled_done:
             tw = max(1, int(round(full.get_width() * scale)))
             th = max(1, int(round(full.get_height() * scale)))
             full = pygame.transform.smoothscale(full, (tw, th))
         # Общая прозрачность доски: умножение альфы (set_alpha на SRCALPHA в проекте запрещён).
-        if fast:
+        if scaled_done:
+            pass                        # масштаб и прозрачность уже применены в _composed_fade
+        elif fast:
             if dyn is not None:
                 full.fill((255, 255, 255, base_alpha), dyn, special_flags=pygame.BLEND_RGBA_MULT)
         elif base_alpha < 255:
@@ -669,6 +734,6 @@ class ChessAttack:
 
         # Тёмная мягкая тень под всей доской на траве (поверхность кэшируется)
         sh_rect = full.get_rect(center=(int(cx), int(cy + 10 * scale)))
-        shadow = self._shadow_for(sh_rect.width, sh_rect.height, max(6, int(14 * scale)), int(90 * alpha))
+        shadow = self._shadow_for(sh_rect.width, sh_rect.height, max(6, int(14 * scale)), (int(90 * alpha) // 8) * 8)
         surf.blit(shadow, sh_rect)
         surf.blit(full, full.get_rect(center=(int(cx), int(cy))))

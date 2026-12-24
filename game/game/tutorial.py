@@ -118,8 +118,8 @@ class TutorialScene(BattleScene):
         self.exit_btn = Button((450, 382, 380, 50), 'В главное меню', self.exit_tutorial, style='dark', button_id='tutorial_exit')
         self.next_btn = Button((1000, 430, 250, 32), 'Далее', self._next_stage, style='primary', font_size=15, button_id='tutorial_resume')
         self.retry_btn = Button((1000, 465, 250, 32), 'Попробовать снова', self._retry_stage, style='normal', font_size=15, button_id='tutorial_retry')
-        self.video_btn = Button((1000, 450, 250, 46), 'Посмотреть видео', self._start_training_video, style='primary', font_size=16, button_id='tutorial_resume')
-        self.finish_btn = Button((1000, 450, 250, 46), 'Завершить обучение', self.finish_tutorial, style='primary', font_size=16, button_id='tutorial_yes')
+        self.video_btn = Button((930, 450, 320, 46), 'Посмотреть видео', self._start_training_video, style='primary', font_size=16, button_id='tutorial_resume')
+        self.finish_btn = Button((930, 450, 320, 46), 'Завершить обучение', self.finish_tutorial, style='primary', font_size=16, button_id='tutorial_yes')
 
     def enter(self):
         self.app.sounds.stop_video_audio()

@@ -289,8 +289,8 @@ class VladMuseumScene(BaseScene):
         self._thumb: pygame.Surface | None = None
         self._load_thumb()
 
-        self.open_loud_btn = Button((596, 520, 314, 50), "Смотреть z.mp4", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
-        self.invite_btn = Button((924, 520, 316, 50), "Подготовить Влада к вызову!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
+        self.open_loud_btn = Button((596, 520, 230, 50), "Смотреть z.mp4", self.ask_play, style="danger", font_size=14, button_id="vlad_play_loud")
+        self.invite_btn = Button((838, 520, 402, 50), "Подготовить Влада к вызову!", self.invite_vlad, style="primary", font_size=14, button_id="vlad_invite")
         self.battle_now_btn = Button((596, 582, 644, 48), "Сразу в бой с Фам Суль — вызови Влада по V!", self.invite_and_fight, style="accent", font_size=15, button_id="vlad_fight_now")
 
         # Кнопки модалки:

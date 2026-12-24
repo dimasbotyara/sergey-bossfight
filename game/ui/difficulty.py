@@ -13,12 +13,12 @@ class DifficultyOverlay:
         self.closed = False
         self.open_t = 0.0
         self.open_duration = 0.28
-        self.panel_rect = pygame.Rect(300, 88, 680, 566)
-        self.buttons = [Button((330, 176 + i * 88, 620, 46), DIFFICULTY_LABELS[key],
+        self.panel_rect = pygame.Rect(260, 88, 760, 580)
+        self.buttons = [Button((300, 210 + i * 88, 700, 46), DIFFICULTY_LABELS[key],
                                lambda k=key: self.choose(k), style='normal', font_size=18,
                                button_id=f'difficulty_{key}')
                         for i, key in enumerate(DIFFICULTIES)]
-        self.buttons.append(Button((842, 108, 116, 36), 'Назад', self.close,
+        self.buttons.append(Button((888, 108, 116, 36), 'Назад', self.close,
                                    style='dark', font_size=14, button_id='difficulty_close'))
 
     def choose(self, key):
@@ -39,18 +39,18 @@ class DifficultyOverlay:
     def _draw_body(self, surf):
         th = current_theme(self.app.settings)
         draw_round_panel(surf, self.panel_rect, fill=th['panel'], border=th['accent'], radius=18, width=3, shadow=True)
-        draw_text(surf, self.app.fonts.current(24, bold=True), 'Выбери сложность', (330, 108), th['text'])
+        draw_text(surf, self.app.fonts.current(24, bold=True), 'Выбери сложность', (300, 108), th['text'])
         draw_text_lines(
             surf, self.app.fonts.current(13),
             'Чем выше сложность, тем больше HP у Сергея, больнее урон, быстрее снаряды '
             'и больше атак разом. Множители — от «Честного 67».',
-            (330, 139), 620, color=th['muted'], line_height=16, max_lines=2,
+            (300, 154), 700, color=th['muted'], line_height=16, max_lines=2,
         )
         # Раскрывающийся разделитель под заголовком
         div_e = ease_out_cubic(self.open_t / max(0.01, self.open_duration))
-        half_w = int(310 * div_e)
+        half_w = int(330 * div_e)
         if half_w > 2:
-            pygame.draw.line(surf, th['border'], (640 - half_w, 169), (640 + half_w, 169), 1)
+            pygame.draw.line(surf, th['border'], (640 - half_w, 201), (640 + half_w, 201), 1)
         for b, key in zip(self.buttons, DIFFICULTIES):
             b.style = 'primary' if key == self.app.settings.get('difficulty') else 'normal'
         draw_buttons(surf, self.buttons[:len(DIFFICULTIES)], self.app)
