@@ -71,6 +71,8 @@ def reset_to_menu(app) -> None:
     while app.scene_stack:
         app.scene_stack.pop()
     clean_ui_fx(app)
+    app.settings.set("audio_setup_done", True)
+    app.settings.set("tutorial_completed", True)
     app.go_main_menu()
     app.console.is_open = False
     app.settings.set("difficulty", "normal")
@@ -179,16 +181,6 @@ def build_shots() -> list[tuple[str, object]]:
         snap(app, out_dir, fn, clear_fx=True)
 
     shots.append(("06_achievements.png", achievements))
-
-    # 07 — Музей звуков (80 мемов)
-    def museum_sounds(app, out_dir, fn):
-        random.seed(SEED + 7)
-        reset_to_menu(app)
-        app.open_section("sounds")
-        step_game(app, 0.5)
-        snap(app, out_dir, fn, clear_fx=True)
-
-    shots.append(("07_museum_sounds.png", museum_sounds))
 
     # 08 — Музей курсоров (220 слотов пака)
     def museum_cursors(app, out_dir, fn):
@@ -438,29 +430,6 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("21_ending_bar.png", ending_bar))
 
-    # 22 — Мем-кинотеатр / видеоплеер
-    def cinema_video(app, out_dir, fn):
-        random.seed(SEED + 91)
-        reset_to_menu(app)
-        app.open_video("5")
-        ov = app.video_overlay
-        for _ in range(65):
-            if ov is not None and not ov.closed:
-                try:
-                    ov.update(DT, app.input)
-                except Exception:
-                    break
-            app.step(DT)
-        snap(app, out_dir, fn, clear_fx=True)
-        if app.video_overlay is not None:
-            try:
-                app.video_overlay.close()
-            except Exception:
-                pass
-            app.video_overlay = None
-
-    shots.append(("22_cinema_video.png", cinema_video))
-
     # 23 — Внутриигровая консоль (справка и автодополнение Tab)
     def console_screen(app, out_dir, fn):
         random.seed(SEED + 101)
@@ -498,6 +467,41 @@ def build_shots() -> list[tuple[str, object]]:
         app.settings.set("ui_theme", "bar")
 
     shots.append(("23_console.png", console_screen))
+
+    # 24 — Новые настройки: вкладка «Звук» (боковые вкладки, иконки и ползунки)
+    def settings_sound(app, out_dir, fn):
+        reset_to_menu(app)
+        s = app.open_settings_overlay()
+        s._make_tab_cb(0)()
+        step_game(app, 0.35)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("24_settings_sound.png", settings_sound))
+
+    # 25 — Новые настройки: вкладка «Геймплей» с открытым выпадающим списком
+    def settings_gameplay_dd(app, out_dir, fn):
+        reset_to_menu(app)
+        s = app.open_settings_overlay()
+        s._make_tab_cb(2)()
+        step_game(app, 0.25)
+        if s.dropdowns:
+            s.dropdowns[0].open()
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("25_settings_gameplay_dropdown.png", settings_gameplay_dd))
+
+    # 26 — Оверлей «Музеи» (доступные из главного меню разделы)
+    def museums_overlay(app, out_dir, fn):
+        reset_to_menu(app)
+        m = app.scene
+        if hasattr(m, "open_museums"):
+            m.open_museums()
+        elif hasattr(m, "museums_btn"):
+            m.museums_btn.callback()
+        step_game(app, 0.35)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("26_museums_overlay.png", museums_overlay))
 
     return shots
 

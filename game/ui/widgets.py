@@ -18,6 +18,28 @@ def current_theme(settings) -> dict:
 
 
 _FIT_FONT_CACHE: OrderedDict[tuple, int] = OrderedDict()
+_RPG_ICON_CACHE: dict[tuple[str, int, str], pygame.Surface | None] = {}
+
+
+def load_rpg_icon(name: str, size: int = 24, folder: str = "32x32") -> pygame.Surface | None:
+    """Загружает и кэширует пиксельную иконку из `assets/rpgiab_icon_pack_v1.3`."""
+    sz = max(8, int(size))
+    key = (name, sz, folder)
+    if key in _RPG_ICON_CACHE:
+        return _RPG_ICON_CACHE[key]
+    path = asset("rpgiab_icon_pack_v1.3", folder, f"{name}.png")
+    if not path.exists() and folder != "16x16":
+        path = asset("rpgiab_icon_pack_v1.3", "16x16", f"{name}.png")
+    if not path.exists():
+        _RPG_ICON_CACHE[key] = None
+        return None
+    try:
+        raw = pygame.image.load(str(path)).convert_alpha()
+        surf = raw if raw.get_size() == (sz, sz) else pygame.transform.scale(raw, (sz, sz))
+    except pygame.error:
+        surf = None
+    _RPG_ICON_CACHE[key] = surf
+    return surf
 
 
 def fit_font(fonts, text: str, base_size: int, max_w: int, bold: bool = False) -> pygame.font.Font:
@@ -49,6 +71,7 @@ class Button:
         font_size: int = 20,
         tooltip: str = "",
         button_id: str = "",
+        icon: str | None = None,
     ) -> None:
         self.rect = pygame.Rect(rect)
         self.text = text
@@ -57,6 +80,7 @@ class Button:
         self.font_size = font_size
         self.tooltip = tooltip
         self.id = button_id or text
+        self.icon = icon
 
     def contains(self, pos: tuple[int, int]) -> bool:
         return self.rect.collidepoint(int(pos[0]), int(pos[1]))
@@ -99,21 +123,18 @@ class Button:
             "death_retry": "arrow_rotate_clockwise", "death_menu": "arrow_left",
             "win_endings": "flag_blue", "win_replay": "arrow_refresh", "win_menu": "arrow_left",
         }
-        icon_name = icon_map.get(self.id)
+        icon_name = self.icon or icon_map.get(self.id)
+        if not hasattr(Button, "_icons"):
+            Button._icons = {}
+        icon_px = min(28, max(12, self.rect.h - 10), max(12, self.rect.w // 5)) if icon_name else 0
+        icon = load_rpg_icon(icon_name, icon_px, folder="32x32") if icon_name else None
         if icon_name:
-            if not hasattr(Button, "_icons"):
-                Button._icons = {}
-            if icon_name not in Button._icons:
-                path = asset("rpgiab_icon_pack_v1.3", "16x16", icon_name + ".png")
-                Button._icons[icon_name] = pygame.image.load(str(path)).convert_alpha() if path.exists() else None
-            icon = Button._icons[icon_name]
-        else:
-            icon = None
-        icon_px = min(28, self.rect.h - 10, self.rect.w // 5) if icon is not None else 0
+            Button._icons[icon_name] = icon
+        if icon is None:
+            icon_px = 0
         gap = icon_px + 12 if icon_px else 0
         if icon is not None:
-            img = pygame.transform.scale(icon, (icon_px, icon_px))
-            surf.blit(img, img.get_rect(midleft=(self.rect.x + 10, self.rect.centery)))
+            surf.blit(icon, icon.get_rect(midleft=(self.rect.x + 10, self.rect.centery)))
         f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 20), bold=self.style in ("primary", "accent"))
         draw_text(surf, f, self.text, (self.rect.centerx + gap // 2, self.rect.centery), text_col, anchor="center")
 
@@ -129,6 +150,199 @@ def handle_buttons(buttons: list[Button], app) -> bool:
         if b.handle(app.input, app.sounds):
             return True
     return False
+
+
+# ---------------------------------------------------------------------------
+# Выпадающий список (Dropdown) с иконками из пака, прокруткой и тенью
+# ---------------------------------------------------------------------------
+class Dropdown:
+    """Компактный выпадающий список с выбором, галочкой активного пункта и прокруткой."""
+
+    def __init__(
+        self,
+        rect: tuple[int, int, int, int] | pygame.Rect,
+        options: list[tuple[object, str]],
+        value: object,
+        on_change: Callable[[object], None] | None = None,
+        *,
+        font_size: int = 15,
+        dropdown_id: str = "",
+        icon: str | None = None,
+        max_visible: int = 6,
+        row_h: int = 36,
+    ) -> None:
+        self.rect = pygame.Rect(rect)
+        self.options = list(options)
+        self.value = value
+        self.on_change = on_change
+        self.font_size = font_size
+        self.id = dropdown_id or "dropdown"
+        self.icon = icon
+        self.max_visible = max(2, int(max_visible))
+        self.row_h = max(28, int(row_h))
+        self.is_open = False
+        self.scroll = 0
+
+    def selected_label(self) -> str:
+        for val, lbl in self.options:
+            if val == self.value:
+                return lbl
+        return self.options[0][1] if self.options else "—"
+
+    def set_value(self, value: object) -> None:
+        self.value = value
+
+    def select_index(self, idx: int, *, notify: bool = True) -> None:
+        if not (0 <= idx < len(self.options)):
+            return
+        val, _lbl = self.options[idx]
+        self.value = val
+        self.is_open = False
+        if notify and self.on_change is not None:
+            self.on_change(val)
+
+    def open(self) -> None:
+        self.is_open = True
+        # Прокручиваем так, чтобы выбранный пункт сразу был виден:
+        cur_i = next((i for i, (v, _l) in enumerate(self.options) if v == self.value), 0)
+        max_scroll = max(0, len(self.options) - self.max_visible)
+        self.scroll = max(0, min(max_scroll, cur_i - self.max_visible // 2))
+
+    def close(self) -> None:
+        self.is_open = False
+
+    def _popup_rect(self, screen_h: int = 720) -> pygame.Rect:
+        vis = min(len(self.options), self.max_visible)
+        ph = vis * self.row_h + 10
+        py = self.rect.bottom + 5
+        if py + ph > screen_h - 14 and self.rect.top - 5 - ph >= 14:
+            py = self.rect.top - 5 - ph
+        return pygame.Rect(self.rect.x, py, self.rect.w, ph)
+
+    def _visible_range(self) -> tuple[int, int]:
+        vis = min(len(self.options), self.max_visible)
+        max_scroll = max(0, len(self.options) - vis)
+        self.scroll = max(0, min(max_scroll, self.scroll))
+        return self.scroll, self.scroll + vis
+
+    def contains(self, pos: tuple[int, int]) -> bool:
+        if self.rect.collidepoint(pos):
+            return True
+        if self.is_open and self._popup_rect().collidepoint(pos):
+            return True
+        return False
+
+    def handle(self, inp, sounds=None, screen_h: int = 720) -> bool:
+        """Возвращает True, если событие было поглощено этим списком (клик/скролл/Esc)."""
+        mx, my = inp.mouse_pos
+        if self.is_open:
+            pr = self._popup_rect(screen_h)
+            if inp.esc_pressed():
+                self.close()
+                if sounds is not None:
+                    sounds.play_synth("ui_tab", volume=0.6, cooldown=0.03, category="ui")
+                return True
+            wheel = getattr(inp, "wheel_y", 0)
+            if wheel and pr.collidepoint(mx, my):
+                max_scroll = max(0, len(self.options) - self.max_visible)
+                self.scroll = max(0, min(max_scroll, self.scroll - int(wheel)))
+                return True
+            if inp.mouse_pressed(1):
+                if self.rect.collidepoint(mx, my):
+                    self.close()
+                    if sounds is not None:
+                        sounds.play_synth("ui_click", volume=0.75, cooldown=0.03, category="ui")
+                    return True
+                if pr.collidepoint(mx, my):
+                    start, end = self._visible_range()
+                    idx = start + int((my - (pr.y + 5)) // self.row_h)
+                    if start <= idx < end:
+                        if sounds is not None:
+                            sounds.play_synth("ui_toggle", volume=0.85, cooldown=0.03, category="ui")
+                        self.select_index(idx, notify=True)
+                    return True
+                # Клик мимо списка — аккуратно закрываем:
+                self.close()
+                return True
+            return False
+
+        if inp.mouse_pressed(1) and self.rect.collidepoint(mx, my):
+            self.open()
+            if sounds is not None:
+                sounds.play_synth("ui_click", volume=0.8, cooldown=0.03, category="ui")
+            return True
+        return False
+
+    def draw(self, surf: pygame.Surface, app) -> None:
+        """Рисует закрытое/активное поле выпадающего списка (сама панель — через draw_popup)."""
+        th = current_theme(app.settings)
+        hov = self.rect.collidepoint(app.input.mouse_pos) or self.is_open
+        fill = th["panel_hover"] if hov else th["bg"]
+        border = th["accent"] if self.is_open else (th["accent2"] if hov else th["border"])
+        draw_round_panel(surf, self.rect, fill=fill, border=border, radius=10, width=2, shadow=True)
+
+        left_pad = 12
+        if self.icon:
+            ic = load_rpg_icon(self.icon, min(22, self.rect.h - 12))
+            if ic is not None:
+                surf.blit(ic, ic.get_rect(midleft=(self.rect.x + 10, self.rect.centery)))
+                left_pad = 38
+
+        lbl = self.selected_label()
+        max_w = max(20, self.rect.w - left_pad - 36)
+        f = fit_font(app.fonts, lbl, self.font_size, max_w, bold=True)
+        draw_text(surf, f, lbl, (self.rect.x + left_pad, self.rect.centery), th["text"], anchor="midleft")
+
+        # Аккуратная векторная стрелка-шеврон справа (переворачивается при открытии):
+        cx, cy = self.rect.right - 20, self.rect.centery
+        if self.is_open:
+            pts = [(cx - 6, cy + 3), (cx, cy - 4), (cx + 6, cy + 3)]
+        else:
+            pts = [(cx - 6, cy - 3), (cx, cy + 4), (cx + 6, cy - 3)]
+        pygame.draw.lines(surf, th["accent"] if self.is_open else th["accent2"], False, pts, 3)
+
+    def draw_popup(self, surf: pygame.Surface, app) -> None:
+        if not self.is_open:
+            return
+        th = current_theme(app.settings)
+        pr = self._popup_rect(surf.get_height())
+        # Мягкая тень под выпадающим меню:
+        sh = pygame.Surface((pr.w + 10, pr.h + 10), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (0, 0, 0, 140), (4, 6, pr.w, pr.h), border_radius=12)
+        surf.blit(sh, (pr.x - 4, pr.y - 2))
+        draw_round_panel(surf, pr, fill=th["panel"], border=th["accent"], radius=11, width=2, shadow=False)
+
+        mx, my = app.input.mouse_pos
+        start, end = self._visible_range()
+        has_scroll = len(self.options) > self.max_visible
+        check_ic = load_rpg_icon("checkmark", 16)
+        row_w = pr.w - (18 if has_scroll else 10)
+        for slot, idx in enumerate(range(start, end)):
+            val, lbl = self.options[idx]
+            rr = pygame.Rect(pr.x + 5, pr.y + 5 + slot * self.row_h, row_w, self.row_h - 2)
+            active = val == self.value
+            hov = rr.collidepoint(mx, my)
+            if hov:
+                pygame.draw.rect(surf, th["panel_hover"], rr, border_radius=7)
+            elif active:
+                pygame.draw.rect(surf, (*th["accent"][:3], 42) if surf.get_flags() & pygame.SRCALPHA else tuple(int(th["panel"][i] * 0.72 + th["accent"][i] * 0.28) for i in range(3)), rr, border_radius=7)
+            if active and check_ic is not None:
+                surf.blit(check_ic, check_ic.get_rect(midleft=(rr.x + 8, rr.centery)))
+                tx = rr.x + 30
+            else:
+                tx = rr.x + 12
+            f = fit_font(app.fonts, lbl, max(12, self.font_size - 1), max(20, rr.right - tx - 10), bold=active)
+            col = th["accent2"] if active else (th["text"] if hov else th["text"])
+            draw_text(surf, f, lbl, (tx, rr.centery), col, anchor="midleft")
+
+        if has_scroll:
+            track = pygame.Rect(pr.right - 9, pr.y + 8, 4, pr.h - 16)
+            pygame.draw.rect(surf, th["bg"], track, border_radius=2)
+            vis = end - start
+            thumb_h = max(18, int(track.h * vis / len(self.options)))
+            max_scroll = max(1, len(self.options) - vis)
+            thumb_y = track.y + int((track.h - thumb_h) * (self.scroll / max_scroll))
+            pygame.draw.rect(surf, th["accent"], (track.x, thumb_y, track.w, thumb_h), border_radius=2)
 
 
 # ---------------------------------------------------------------------------
