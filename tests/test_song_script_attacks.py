@@ -19,6 +19,8 @@ def _corks(b):
 
 
 def test_cork_salute_is_exactly_three_corks_with_ten_bounces(app):
+    # Скорость пробок зависит от сложности — фиксируем «Честный 67», чтобы цифры были стабильны.
+    app.settings.set("difficulty", "normal", save=False)
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     b.invuln_timer = 9999.0
     assert b.trigger_attack("cork_salute")
@@ -153,6 +155,8 @@ def test_song_script_no_catchup_when_starting_mid_song(app):
 
 
 def test_countdown_is_three_telegraphed_slams_and_hurts_on_impact(app):
+    # Урон зависит от сложности — фиксируем «Честный 67».
+    app.settings.set("difficulty", "normal", save=False)
     b = app.start_battle(MODE_FAMSUL, skip_intro=True)
     assert b.trigger_attack("countdown_slams")
     assert b.perf is not None and b.perf["id"] == "countdown_slams"

@@ -39,6 +39,8 @@ def test_movement_works_by_scancodes_in_russian_layout(app):
 
 
 def test_max_hp_mana_and_abilities_costs_shield_parry_blink_dash(app):
+    # Щит поглощает урон, а он зависит от сложности — фиксируем «Честный 67».
+    app.settings.set("difficulty", "normal", save=False)
     b = app.start_battle(MODE_ANYA, skip_intro=True)
     assert b.player_hp == 140.0 and b.max_player_hp == 140.0
     assert b.player_mana == pytest.approx(100.0)

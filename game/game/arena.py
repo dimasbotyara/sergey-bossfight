@@ -49,10 +49,16 @@ class Prop:
         return pygame.Vector2(self.x, self.y)
 
 
+# Сколько деревьев венка вырвать в южной кромке, чтобы получился проход к дому.
+# В бою проход «зарастает» обратно (path_open=False), в сюжетке — открыт.
+PATH_TREE_INDEXES = (15, 16, 17)
+
+
 class ArenaWorld:
-    def __init__(self, assets, ground_cache: pygame.Surface | None = None) -> None:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = False) -> None:
         self.assets = assets
         self.rng = random.Random(20261220)
+        self.path_open = bool(path_open)
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
@@ -142,8 +148,12 @@ class ArenaWorld:
                 return pine
             return a.tree_surf
 
-        # 1) Опоясывающий лесной венок у кромки круга (76 деревьев):
+        # 1) Опоясывающий лесной венок у кромки круга (76 деревьев).
+        #    В сюжетке в южной кромке вырван проход к дому (path_open=True):
+        #    одно из деревьев отсутствует, и дорожка видна с арены.
         for i in range(64):
+            if self.path_open and i in PATH_TREE_INDEXES:
+                continue
             ang = math.tau * i / 64.0 + self.rng.uniform(-0.018, 0.018)
             rr = ARENA_RADIUS - 16.0 + self.rng.uniform(-28.0, 8.0)
             px, py = math.cos(ang) * rr, math.sin(ang) * rr

@@ -121,6 +121,15 @@ class TutorialScene(BattleScene):
         self.video_btn = Button((930, 450, 320, 46), 'Посмотреть видео', self._start_training_video, style='primary', font_size=16, button_id='tutorial_resume')
         self.finish_btn = Button((930, 450, 320, 46), 'Завершить обучение', self.finish_tutorial, style='primary', font_size=16, button_id='tutorial_yes')
 
+    def _proj_speed_mult(self) -> float:
+        """Скорость снарядов в обучении не зависит от сложности.
+
+        Демонстрация должна выглядеть одинаково для новичка на «Прогулке» и на «Кошмаре»:
+        иначе учебный выстрел Сергея (130 px/s × 0,60 на «Прогулке») не успевает долететь
+        до игрока за 3,5 с действия щита, и этап «Щит» залипает.
+        """
+        return float(getattr(self, "cheat_proj_speed_mult", 1.0))
+
     def enter(self):
         self.app.sounds.stop_video_audio()
         self.app.music.start_tutorial_music()

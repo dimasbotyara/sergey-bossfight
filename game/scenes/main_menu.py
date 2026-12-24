@@ -14,7 +14,7 @@ import random
 
 import pygame
 
-from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, difficulty_preset
+from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.achievements import ACHIEVEMENT_DEFS
 from game.data.codex_data import CODEX_LIST
@@ -24,7 +24,7 @@ from game.ui.difficulty import DifficultyOverlay
 from game.ui.font_setup import FontSetupOverlay
 from game.ui.modal_anim import draw_animated_panel
 from game.ui.museums_overlay import MuseumsOverlay
-from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
+from game.ui.widgets import Button, Dropdown, current_theme, draw_buttons, fit_font, handle_buttons
 
 SERGEY_POKE_STEMS = (
     "areyouserious", "shocked", "chill2", "nerd", "tryingnottolaugh",
@@ -93,13 +93,26 @@ class MainMenuScene(BaseScene):
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
 
         # Две карточки режимов (x=28..388 и x=410..770, y=128..444):
-        self.play_anya_btn = Button(
-            (48, 382, 320, 46), "Играть: Сергей + Аня!", self.start_anya_story,
-            style="primary", font_size=17, button_id="play_anya",
+        # 1) «Сюжет» — защита дачи димаса ботяры; 2) «Сергей + [Аня / Фам Суль]» — свободный бой.
+        self.story_btn = Button(
+            (48, 382, 320, 46), "Сюжет", self.start_story_mode,
+            style="primary", font_size=17, button_id="menu_story",
         )
-        self.play_famsul_btn = Button(
-            (430, 382, 320, 46), "Играть: Сергей + Фам Суль!", self.start_famsul_story,
-            style="accent", font_size=16, button_id="play_famsul",
+        self.companion_choice = str(app.settings.get("companion_choice", MODE_ANYA))
+        if self.companion_choice not in (MODE_ANYA, MODE_FAMSUL):
+            self.companion_choice = MODE_ANYA
+        self.companion_btn = Button(
+            (430, 382, 132, 46), "Сергей +", self.start_companion_battle,
+            style="accent", font_size=16, button_id="menu_companion",
+        )
+        self.companion_dropdown = Dropdown(
+            (570, 382, 180, 46),
+            [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")],
+            self.companion_choice,
+            on_change=self._on_companion_choice,
+            font_size=17,
+            dropdown_id="menu_companion_dd",
+            row_h=42,
         )
 
         # Компактная навигация: единая кнопка «Музеи» + ряд из 4 основных разделов:
@@ -138,7 +151,7 @@ class MainMenuScene(BaseScene):
             (916, 20, 336, 44), "", self.toggle_difficulty,
             style="dark", font_size=15, button_id="quick_diff",
         )
-        self.all_buttons = [self.play_anya_btn, self.play_famsul_btn] + self.grid_buttons + [self.difficulty_btn]
+        self.all_buttons = [self.story_btn, self.companion_btn] + self.grid_buttons + [self.difficulty_btn]
 
         # Правая сцена с кликабельным Сергеем (x=800..1252, y=128..608):
         self.sergey_stem = "areyouserious"
@@ -173,6 +186,21 @@ class MainMenuScene(BaseScene):
 
     def start_famsul_story(self) -> None:
         self.app.start_battle(MODE_FAMSUL)
+
+    def start_story_mode(self) -> None:
+        """Кнопка «Сюжет»: сюжетный хаб «Дача димаса ботяры»."""
+        self.app.start_story_scene()
+
+    def start_companion_battle(self) -> None:
+        """Кнопка «Сергей +»: свободный бой с выбранной соперницей."""
+        # Это НЕ сюжетный бой: прогресс «Дачи димаса ботяры» не двигается.
+        self.app._story_battle = False
+        self.app.start_battle(self.companion_choice)
+
+    def _on_companion_choice(self, value) -> None:
+        """Выбор в выпадающем списке сохраняется между запусками."""
+        self.companion_choice = MODE_ANYA if value == MODE_ANYA else MODE_FAMSUL
+        self.app.settings.set("companion_choice", self.companion_choice)
 
     def start_mode(self, mode: str) -> None:
         """Удобный метод для тестов и кнопок — запускает сюжетный путь выбранного режима."""
@@ -309,6 +337,9 @@ class MainMenuScene(BaseScene):
                 self.museums_overlay = None
             return
 
+        if self.companion_dropdown.handle(inp, self.app.sounds):
+            return
+
         handle_buttons(self.all_buttons, self.app)
 
         if inp.mouse_pressed(1) and self.poke_rect.collidepoint(inp.mouse_pos):
@@ -322,6 +353,7 @@ class MainMenuScene(BaseScene):
         if self.app.cursor_ctrl is not None:
             self.app.cursor_ctrl.hover_button = (
                 any(b.contains(inp.mouse_pos) for b in self.all_buttons)
+                or self.companion_dropdown.contains(inp.mouse_pos)
                 or self.poke_rect.collidepoint(inp.mouse_pos)
             )
 
@@ -343,7 +375,6 @@ class MainMenuScene(BaseScene):
         c_ach = self.app.profile.unlocked_achievements_count()
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
-        boss_hp = difficulty_preset(self.app.settings.get("difficulty", "normal"))["boss_hp"]
         mx, my = self.app.input.mouse_pos
 
         # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
@@ -351,11 +382,14 @@ class MainMenuScene(BaseScene):
         # Счётчики коллекций — под названием игры, на месте бывшей подписи про димаса.
         prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6"
         draw_text(surf, fm.current(13, bold=True), prog_line, (30, 72), th["accent2"])
+        # Верхняя полоска-разделитель (нижнюю убрали по просьбе, а эта — вернули).
+        pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
 
         # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
+        companion_lbl = "Аня" if self.companion_choice == MODE_ANYA else "Фам Суль"
         cards = [
-            (pygame.Rect(28, 128, 360, 316), "Сергей + Аня", "«Светлячки в небе»", MODE_ANYA, (255, 152, 206)),
-            (pygame.Rect(410, 128, 360, 316), "Сергей + Фам Суль", "DEMON'S-SHOT · 126 BPM", MODE_FAMSUL, (236, 122, 236)),
+            (pygame.Rect(28, 128, 360, 316), "Сюжет", "Дача димаса ботяры · защити её", MODE_ANYA, (255, 232, 118)),
+            (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", "Свободный бой", self.companion_choice, (236, 122, 236)),
         ]
         for r, title, sub, mode, col in cards:
             hov = r.collidepoint(mx, my)
@@ -369,14 +403,6 @@ class MainMenuScene(BaseScene):
             )
             draw_text(surf, fit_font_menu(fm, title, 22, r.w - 28, bold=True), title, (r.centerx, r.y + 16), col, anchor="midtop")
             draw_text(surf, fm.current(13), sub, (r.centerx, r.y + 46), th["muted"], anchor="midtop")
-
-            # Компактная плашка с HP Сергея
-            hp_txt = f"HP Сергея: {boss_hp}"
-            hf = fm.current(12, bold=True)
-            hw = hf.size(hp_txt)[0] + 22
-            hp_rect = pygame.Rect(r.centerx - hw // 2, r.y + 70, hw, 24)
-            draw_round_panel(surf, hp_rect, fill=th["bg"], border=col, radius=10, width=1, shadow=False)
-            draw_text(surf, hf, hp_txt, hp_rect.center, th["text"], anchor="center")
 
             # Постамент под спрайтами (кэш)
             plat = getattr(self, "_plat_cache", None)
@@ -503,6 +529,8 @@ class MainMenuScene(BaseScene):
 
         # --- ВСЕ КНОПКИ ПОВЕРХ ПАНЕЛЕЙ ---
         draw_buttons(surf, self.all_buttons, self.app)
+        self.companion_dropdown.draw(surf, self.app)
+        self.companion_dropdown.draw_popup(surf, self.app)
 
         # --- МОДАЛЬНЫЕ ОВЕРЛЕИ ---
         if self.difficulty_overlay is not None:

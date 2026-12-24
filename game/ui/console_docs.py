@@ -341,14 +341,14 @@ COMMANDS_DOC: dict[str, dict] = {
         "short": ("Мгновенно начать бой на выбранном уровне (сразу в бой, без интро)", "Start a battle on a chosen level right away (skips intro)"),
         "desc": (
             "Запускает `BattleScene` с `skip_intro=True` — сразу на арену без предбоевого диалога! "
-            "Уровни (режимы): `anya` («Сергей + Аня», огород Сергея, трек `fireflies.ogg` — «Светлячки в небе») и `famsul` («Сергей + Фам Суль», "
+            "Уровни (режимы): `anya` («Сергей + Аня», дача димаса ботяры, трек `fireflies.ogg` — «Светлячки в небе») и `famsul` («Сергей + Фам Суль», "
             "бар «Пандемониум», трек `demons_shot.ogg` — DEMON'S-SHOT со словами и трезвостью). Старый бой и оверлеи при этом аккуратно закрываются.",
             "Starts `BattleScene` with `skip_intro=True` — straight into the arena with no intro dialogue! "
             "Levels (modes): `anya` (Sergey + Anya, Sergey's garden, `fireflies.ogg`) and `famsul` (Sergey + Famsul, Pandemonium bar, "
             "`demons_shot.ogg` with lyrics and sobriety). Any previous battle and overlays are cleaned up properly.",
         ),
         "args": [
-            ("<anya|famsul>", "anya (синоним аня) — бой с Аней на огороде; famsul (фамсуль/фам) — бой с Фам Суль в баре", "anya (аня) — Anya mode on the meadow; famsul (фамсуль/фам) — Famsul bar mode"),
+            ("<anya|famsul>", "anya (синоним аня) — бой с Аней на даче димаса ботяры; famsul (фамсуль/фам) — бой с Фам Суль на даче димаса ботяры", "anya (аня) — Anya mode at the dacha of димас ботяра; famsul (фамсуль/фам) — Famsul mode at the dacha of димас ботяра"),
         ],
         "examples": [("start anya", "Начать «Сергей + Аня»", "Start Sergey + Anya"), ("бой famsul", "Начать «Сергей + Фам Суль»", "Start Sergey + Famsul")],
     },
@@ -620,7 +620,7 @@ COMMANDS_DOC: dict[str, dict] = {
         "desc": (
             "Без аргументов показывает текущий заголовок окна (через `pygame.display.get_caption()`). "
             "Команда `title <любой текст>` ставит ваш собственный текст в заголовок окна (слова можно писать без кавычек!). "
-            "По умолчанию заголовок игры автоматически меняется под ситуацию: настройки с названием вкладки, уровень боя («Сергей + Аня» на огороде "
+            "По умолчанию заголовок игры автоматически меняется под ситуацию: настройки с названием вкладки, уровень боя («Сергей + Аня» на даче димаса ботяры "
             "или «Сергей + Фам Суль» в баре «Пандемониум»), пауза, шот-рулетка, тикток, текущий дроп музыки, этап обучения, экран смерти (лежит тушка / VHS / "
             "разочарованный Сергей), возрождение Re:Zero, победа, музеи и кодекс. Чтобы вернуть автоматический режим после ручного текста — `title reset` (или `auto`). "
             "Выключить автоматическую смену заголовка совсем можно командой `toggle dynamic_window_title`.",

@@ -6,7 +6,8 @@ import math
 
 import pytest
 
-from game.core.config import DIFFICULTIES, DIFFICULTY_DESCRIPTIONS, MODE_ANYA, MODE_FAMSUL
+from game.core.config import DIFFICULTIES, DIFFICULTY_DESCRIPTIONS, DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL
+from game.core.settings import DEFAULT_SETTINGS
 from game.game.battle import ATTACK_GAP, VORTEX_ACTIVE, VORTEX_WARN, attacks_clash
 from game.ui.difficulty import DifficultyOverlay
 from tests.helpers import capture_rendered_texts, step
@@ -139,3 +140,10 @@ def test_difficulty_picker_displays_all_current_effects(app):
         for mult in (damage_mult, speed_mult):
             assert f"×{mult:.2f}".replace(".", ",") in DIFFICULTY_DESCRIPTIONS[key]
         assert ("по одной атаке" if attacks == 1 else f"{attacks} атаки разом") in DIFFICULTY_DESCRIPTIONS[key]
+
+
+def test_newcomers_default_to_the_first_and_gentlest_difficulty():
+    """Новичку по умолчанию — «Прогулка», самая первая сложность."""
+    assert DEFAULT_SETTINGS["difficulty"] == DIFFICULTIES[0] == "story"
+    assert DIFFICULTY_LABELS["story"] == "Прогулка"
+    assert DEFAULT_SETTINGS["difficulty"] != "normal"

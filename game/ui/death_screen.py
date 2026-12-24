@@ -15,7 +15,9 @@ from game.core.utils import draw_round_panel, draw_text, draw_text_lines, wrap_t
 from game.data.codex_data import CODEX_MAP
 from game.ui.widgets import draw_buttons, fit_font, load_rpg_icon
 
-# Человекочитаемые названия особых источников смерти (всё остальное берём из CODEX_MAP):
+# Человекочитаемые названия особых источников смерти (всё остальное берём из CODEX_MAP).
+# Сюда же попадают «виды» вражеских снарядов и наземных ловушек: без перевода на экране
+# смерти появлялись английские слова вроде «Смерть от: Shmup».
 SPECIAL_DEATH_CAUSES: dict[str, str] = {
     "blackout": "Отключачка от алкоголя",
     "dozer": "Дозер",
@@ -26,6 +28,22 @@ SPECIAL_DEATH_CAUSES: dict[str, str] = {
     "projectile": "Снаряд Сергея",
     "hazard": "Ловушка на поле",
     "lethal_test": "Смертельный удар",
+    # Виды вражеских снарядов (`kind` снаряда, см. `_spawn_enemy_proj`):
+    "shmup": "Шутер-веер пуль",
+    "orb": "Сфера маны",
+    "flag": "Барабан с флагами",
+    "neuro": "Нейро-орбы короля нейронки",
+    "split_orb": "Разделяшки",
+    "cork": "Пробка Пандемониума",
+    "head": "Головокружительный спин-шот",
+    "bullet": "Снаряд Сергея",
+    # Наземные ловушки и взрывы:
+    "bomb": "Бомба с неба",
+    "fire": "Фосфорный пожар",
+    "gas": "Газовая атака",
+    "lemon": "Кислый лимонад",
+    "rocket": "Ракетная сирена",
+    "tnt": "Динамитная цепочка",
 }
 
 _VIGNETTE_CACHE: dict[tuple[int, int], pygame.Surface] = {}

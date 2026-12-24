@@ -22,6 +22,29 @@ def test_humanize_death_cause_maps_special_and_codex():
     assert humanize_death_cause("") == "Ярость Сергея"
 
 
+def test_death_cause_is_never_left_in_english():
+    """«Смерть от: Shmup» — непонятно. Все виды снарядов и ловушек переведены."""
+    for src, expected in {
+        "shmup": "Шутер-веер пуль",
+        "orb": "Сфера маны",
+        "flag": "Барабан с флагами",
+        "neuro": "Нейро-орбы короля нейронки",
+        "split_orb": "Разделяшки",
+        "cork": "Пробка Пандемониума",
+        "head": "Головокружительный спин-шот",
+        "bullet": "Снаряд Сергея",
+        "bomb": "Бомба с неба",
+        "fire": "Фосфорный пожар",
+        "gas": "Газовая атака",
+        "lemon": "Кислый лимонад",
+        "rocket": "Ракетная сирена",
+        "tnt": "Динамитная цепочка",
+    }.items():
+        assert humanize_death_cause(src) == expected, src
+        # Ни одного латинского слова в подписи причины смерти.
+        assert not any("a" <= ch.lower() <= "z" for ch in humanize_death_cause(src)), src
+
+
 def test_death_snapshot_tracks_stats_best_progress_and_resets_on_retry():
     with tempfile.TemporaryDirectory() as td:
         app = App(

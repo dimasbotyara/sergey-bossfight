@@ -123,6 +123,7 @@ from game.fx.spell_visuals import (
     get_tnt_sprite,
 )
 from game.game.arena import ArenaWorld
+from game.game.house import draw_house
 from game.game.death_timing import (
     DISAPPOINTED_CLIP_KEYS,
     control_returned,
@@ -2901,7 +2902,7 @@ class BattleScene:
                 })
             self.app.sounds.play_synth("sonic_boom", volume=0.75)
             self.fx.notice("ВИХРЬ «67»!", (190, 130, 255), duration=1.6, sub="Пешком не выйти — рывок и блинк за круг!")
-            self.say("Сергей", "67! Окакъ! Вихрем вокруг своего огорода!", ["SOshocked", "evil"], life=3.2)
+            self.say("Сергей", "67! Окакъ! Вихрем вокруг этой дачи!", ["SOshocked", "evil"], life=3.2)
 
         elif att_id == "famsul_corks":
             # Пробки Пандемониума: отскакивают от края арены до 10 раз (только режим Фам Суль
@@ -5092,8 +5093,9 @@ class BattleScene:
         cam = self.camera
         cam.setup_surface(surf)
 
-        # 1. Трава круглой арены Ø2560:
+        # 1. Трава круглой арены Ø2560 + дом димаса ботяры под южной кромкой (видна крыша).
         self.arena.draw_ground(surf, cam)
+        draw_house(surf, cam, smoke_t=self.time)
 
         # 2. Наземные лужи и телеграфы (риски падения бомб/бургеров/ракет/помидор):
         self._draw_ground_hazards(surf)

@@ -61,7 +61,8 @@ DEFAULT_SETTINGS: dict = {
     "font_setup_done": False,
     "tutorial_completed": False,
     "console_language": "ru",  # пока интерфейс игры существует только на русском
-    "difficulty": "normal",
+    # Новичкам по умолчанию — самая первая и щадящая сложность «Прогулка».
+    "difficulty": "story",
     # Управление
     "bindings": make_default_bindings(),
 }
