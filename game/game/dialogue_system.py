@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import random
+import re
 from typing import Callable
 
 import pygame
 
 from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SERGEY
-from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
+from game.core.utils import draw_round_panel, draw_text, get_smooth_scaled
 
 # Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
 SERGEY_MOOD_SPRITE = {
@@ -280,6 +281,58 @@ class DialogueController:
         card = assets.sergey_card.get(key) or assets.sergey_card.get("chill2")
         return card, (255, 118, 132)
 
+    _EMOTE_RE = re.compile(r"\[emote:([A-Za-z0-9_\-]+)\]")
+
+    def _draw_rich_text(self, surf, font, text, pos, max_width, color=(238, 242, 255),
+                        line_height=None, max_lines=None):
+        """Текст с инлайн-картинками эмоций: `[emote:SOshocked]` → иконка прямо в строке."""
+        lh = line_height or (font.get_height() + 6)
+        x, y = float(pos[0]), float(pos[1])
+        emote_size = max(16, int(font.get_height() * 0.95))
+        lines_used = 0
+        # Разбиваем на слова, сохраняя маркеры эмоций как отдельные «слова»
+        tokens: list[tuple[str, str]] = []
+        for part in re.split(r"(\s+)", text):
+            if not part:
+                continue
+            m = self._EMOTE_RE.fullmatch(part)
+            if m:
+                tokens.append(("emote", m.group(1)))
+            elif part.isspace():
+                tokens.append(("space", part))
+            else:
+                tokens.append(("word", part))
+        i = 0
+        while i < len(tokens):
+            kind, val = tokens[i]
+            if kind == "space":
+                x += font.size(val)[0]
+                i += 1
+                continue
+            if kind == "emote":
+                w = emote_size + 3
+                if x + w > pos[0] + max_width and x > pos[0]:
+                    x = float(pos[0]); y += lh; lines_used += 1
+                    if max_lines is not None and lines_used >= max_lines:
+                        return
+                img = self.app.assets.emote_surf(val, 2)
+                if img is not None:
+                    img = pygame.transform.smoothscale(img, (emote_size, emote_size))
+                    surf.blit(img, (int(x), int(y + (lh - emote_size) * 0.5)))
+                x += w
+                i += 1
+                continue
+            # Обычное слово: переносим, если не влезает
+            w = font.size(val)[0]
+            if x + w > pos[0] + max_width and x > pos[0]:
+                x = float(pos[0]); y += lh; lines_used += 1
+                if max_lines is not None and lines_used >= max_lines:
+                    return
+            draw_text(surf, font, val, (x, y), color)
+            x += w
+            i += 1
+        return lines_used * lh
+
     def draw(self, surf: pygame.Surface) -> None:
         if not self.active or self.current_line is None:
             return
@@ -320,19 +373,19 @@ class DialogueController:
                     im = get_smooth_scaled(im, (nw, nh))
             surf.blit(im, im.get_rect(center=(pbox.centerx, pbox.centery)))
 
-        # Имя персонажа + подпись «димас ботяра» (всегда маленькими!)
+        # Имя персонажа. Мысли подписываются «(думает)» — как просил автор.
         name_font = self.app.fonts.current(24, bold=True)
         body_font = self.app.fonts.current(21)
         small_font = self.app.fonts.current(16)
-        draw_text(surf, name_font, who, (pbox.right + 20, box.y + 16), name_color)
-        role_text = "игрок" if who == SPEAKER_PLAYER else ("босс (Ведешкин Сергей)" if who == SPEAKER_SERGEY else ("компаньон Сергея" if who == SPEAKER_ANYA else "компаньон для выпивки"))
-        role_x = pbox.right + 20 + name_font.size(who)[0] + 30
-        draw_text(surf, small_font, role_text, (role_x, box.y + 27), (175, 188, 215))
+        name_label = f"{who} (думает)" if line.get("think") else who
+        draw_text(surf, name_font, name_label, (pbox.right + 20, box.y + 16), name_color)
 
-        # Печатающийся текст реплики
+        # Печатающийся текст реплики. Эмоции — картинками прямо в тексте, как эмодзи.
         shown = line.get("text", "")[:int(self.visible_chars)]
         is_choosing = bool(int(self.visible_chars) >= self.current_full_len and self.choice_labels)
-        draw_text_lines(surf, body_font, shown, (pbox.right + 20, box.y + 52), box.w - (pbox.w + 58), color=(238, 242, 255), line_height=25, max_lines=2 if is_choosing else 5)
+        self._draw_rich_text(surf, body_font, shown, (pbox.right + 20, box.y + 52),
+                             box.w - (pbox.w + 58), color=(238, 242, 255), line_height=27,
+                             max_lines=2 if is_choosing else 5)
 
         # Если реплика открыта и есть варианты выбора — рисуем 3 кнопки вариантов внутри правой части
         self.choice_buttons.clear()
