@@ -39,6 +39,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
     применяет маску/ободок поверх этого результата; участок дачи печёт просто
     прямоугольник — получится одна и та же трава везде.
     """
+    ratio = (width * height) / (2560.0 * 2560.0)
     ground = pygame.Surface((width, height)).convert()
     ground.fill((64, 108, 52))
     rr = random.Random(seed)
@@ -59,7 +60,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     # Очень мягкие светлые лужайки (почти незаметные, без жёстких контуров).
     light_layer = pygame.Surface((width, height), pygame.SRCALPHA)
-    for _ in range(int(52 * (width * height) / (2560.0 * 2560.0) * 3.1) + 40):
+    for _ in range(int(52 * ratio * 3.1) + 40):
         ang = rr.uniform(0, math.tau)
         rad = rr.uniform(0, max(width, height) * 0.55)
         lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
@@ -69,7 +70,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     # Неброские пучки травы разного оттенка и размера.
     blades = pygame.Surface((width, height), pygame.SRCALPHA)
-    for _ in range(6800):
+    for _ in range(int(6800 * ratio)):
         x, y = rr.randrange(width), rr.randrange(height)
         color = rr.choice(((38, 92, 40, 105), (188, 232, 116, 120), (66, 128, 50, 125)))
         h = rr.randint(4, 12)
@@ -78,7 +79,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     # Разнообразие тона травы: заметные мягкие лужайки/тени.
     patches = pygame.Surface((width, height), pygame.SRCALPHA)
-    for _ in range(110):
+    for _ in range(int(110 * ratio)):
         ang = rr.uniform(0, math.tau)
         rad = rr.uniform(0, max(width, height) * 0.55)
         lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
@@ -86,7 +87,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         col = rr.choice(((46, 88, 38, 72), (162, 210, 112, 58), (80, 132, 60, 52), (56, 108, 46, 64)))
         pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
     # Редкие земляные прогалины.
-    for _ in range(10):
+    for _ in range(max(6, int(10 * ratio))):
         ang = rr.uniform(0, math.tau)
         rad = rr.uniform(0, max(width, height) * 0.55)
         lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
@@ -96,7 +97,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков.
     tufts = pygame.Surface((width, height), pygame.SRCALPHA)
-    for _ in range(int(950 * (width * height) / (2560.0 * 2560.0) * 3.1) + 550):
+    for _ in range(int(950 * ratio * 3.1) + 550):
         tx_, ty_ = rr.randrange(width), rr.randrange(height)
         if not _inside(tx_, ty_):
             continue
@@ -108,7 +109,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     # Мелкие крапинки разного оттенка.
     dots = pygame.Surface((width, height), pygame.SRCALPHA)
-    for _ in range(3400):
+    for _ in range(int(3400 * ratio)):
         dx_, dy_ = rr.randrange(width), rr.randrange(height)
         if not _inside(dx_, dy_):
             continue
@@ -119,7 +120,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
     # Одиночные луговые цветочки по всей траве.
     singles = pygame.Surface((width, height), pygame.SRCALPHA)
     _flower_cols = ((252, 228, 112, 240), (252, 162, 202, 240), (192, 172, 252, 240), (255, 255, 255, 240))
-    for _ in range(int(1100 * (width * height) / (2560.0 * 2560.0) * 3.1) + 600):
+    for _ in range(int(1100 * ratio * 3.1) + 600):
         sx_, sy_ = rr.randrange(width), rr.randrange(height)
         if not _inside(sx_, sy_):
             continue
@@ -131,7 +132,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
     # Цветочные полянки.
     fg = pygame.Surface((width, height), pygame.SRCALPHA)
     flower_surfs = [_make_flower_sprite(k) for k in range(4)]
-    for _ in range(int(92 * (width * height) / (2560.0 * 2560.0) * 3.1) + 45):
+    for _ in range(int(92 * ratio * 3.1) + 45):
         ca = rr.uniform(0, math.tau)
         cr = rr.uniform(120, max(width, height) * 0.55)
         cx, cy = width / 2 + math.cos(ca) * cr, height / 2 + math.sin(ca) * cr
@@ -508,15 +509,17 @@ class ArenaWorld:
     def draw_ground(self, surf: pygame.Surface, camera, *, clear: bool = True) -> None:
         """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир.
 
-        ``clear=False`` — не заливать экран фоновым цветом за пределами кэша (сюжетка
-        сначала рисует траву участка, поэтому арена только «докладывает» свой круг)."""
+        ``clear=False`` — не заливать экран фоновым цветом за пределами кэша
+        (сюжетка сначала рисует траву участка, поэтому арена только «докладывает»
+        свой круг; сама по себе «тёмная поляна» этого кэша в сюжетке НЕ рисуется —
+        снаружи круга остаётся трава участка, та же, что в бою, везде)."""
         sw, sh = surf.get_size()
         # Переводим экранный прямоугольник видимой области в мировые координаты:
         wx0, wy0 = camera.screen_to_world_xy(0, 0)
         wx1, wy1 = camera.screen_to_world_xy(sw, sh)
         wxa, wxb = min(wx0, wx1), max(wx0, wx1)
         wya, wyb = min(wy0, wy1), max(wy0, wy1)
-        src_surf = self.ground_cache if clear else self._circle_clipped()
+        src_surf = self.ground_cache if clear else self._circle_clipped()  # вне круга — прозрачно (трава участка под аренной видна)
         S = src_surf.get_width()
         # В кэше мировая точка (wx, wy) лежит в пикселе (wx + ARENA_RADIUS, wy + ARENA_RADIUS):
         gx0 = int(math.floor(wxa + ARENA_RADIUS))
@@ -540,24 +543,121 @@ class ArenaWorld:
         if (dw, dh) != piece.get_size():
             piece = pygame.transform.scale(piece, (dw, dh))
         surf.blit(piece, (ex, ey))
+
+
+PLOT_GROUND_CACHE_VERSION = 7
+
+
+def _plot_ground_cache_path():
+    try:
+        return get_data_dir() / f"plot_ground_v{PLOT_GROUND_CACHE_VERSION}.png"
+    except Exception:
+        return None
+
+
+def _load_png_cache(p, size: tuple[int, int]) -> pygame.Surface | None:
+    """PNG-кэш с диска (общая схема для запечёнок арены/участка/леса)."""
+    if p is None or not p.exists():
+        return None
+    try:
+        im = pygame.image.load(str(p))
+        if im.get_size() != size:
+            return None
+        try:
+            im = im.convert()
+        except pygame.error:
+            pass
+        return im
+    except Exception:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def _save_png_cache(p, surf: pygame.Surface) -> None:
+    if p is None:
+        return
+    try:
+        tmp = p.with_name(f"{p.stem}.tmp.png")
+        pygame.image.save(surf, str(tmp), "PNG")
+        tmp.replace(p)
+    except Exception:
+        pass
+
+
+def _load_plot_ground(rect: pygame.Rect) -> pygame.Surface | None:
+    """Готовую запеканку участка с диска (та же схема, что у кэша арены)."""
+    p = _plot_ground_cache_path()
+    if p is None or not p.exists():
+        return None
+    return _load_png_cache(p, (rect.w, rect.h))
+
+
+def _save_plot_ground(surf: pygame.Surface) -> None:
+    _save_png_cache(_plot_ground_cache_path(), surf)
+
+
 class PlotGround:
     """Трава всего участка дачи — ровно та же запеканка, что и у арены.
 
     Использует общий `bake_grass_base` (ту же плитку, те же мягкие пятна,
     травинки, пучки, крапинки и цветочные полянки), поэтому «арена» и «участок»
-    выглядят как одна земля. За пределами запечённого прямоугольника — тёмный
-    лес (за забором).
+    выглядят как одна земля. И за забором — ровно та же трава: бесшовная плитка
+    `grass_base`, выровненная по миру, под запечённым прямоугольником участка.
     """
 
     def __init__(self, assets, rect: pygame.Rect) -> None:
         self.rect = pygame.Rect(rect)
-        self.surf = bake_grass_base(assets, self.rect.w, self.rect.h, seed=918273)
+        self._tile = getattr(assets, "grass_base", None)
+        if self._tile is None:
+            chunks = getattr(assets, "grass_chunks", [None])
+            self._tile = chunks[0] if chunks else None
+        self._tile_scaled: dict[int, pygame.Surface] = {}
+        cached = _load_plot_ground(self.rect)
+        if cached is not None:
+            self.surf = cached
+        else:
+            self.surf = bake_grass_base(assets, self.rect.w, self.rect.h, seed=7777)
+            _save_plot_ground(self.surf)
+
+    def _draw_tiled_grass(self, surf: pygame.Surface, camera, z: float) -> None:
+        """Бесшовная плитка травы по всему экрану (мировое выравнивание) — «та же земля» и за забором."""
+        tile = self._tile
+        if tile is None:
+            return
+        sw, sh = surf.get_size()
+        tw, th = tile.get_width(), tile.get_height()
+        ts = max(8, int(round(tw * z)))
+        if ts != tw:
+            use = self._tile_scaled.get(ts)
+            if use is None:
+                use = pygame.transform.scale(tile, (ts, max(1, int(round(th * z)))))
+                self._tile_scaled[ts] = use
+            tw, th = use.get_width(), use.get_height()
+        else:
+            use = tile
+        wx0, wy0 = camera.screen_to_world_xy(0, 0)
+        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+        wya, wyb = min(wy0, wy1), max(wy0, wy1)
+        step_w, step_h = tile.get_width(), tile.get_height()
+        wy = math.floor(wya / step_h) * step_h
+        while wy < wyb:
+            wx = math.floor(wxa / step_w) * step_w
+            while wx < wxb:
+                ex, ey = camera.world_to_screen_xy(wx, wy)
+                surf.blit(use, (ex, ey))
+                wx += step_w
+            wy += step_h
 
     def draw(self, surf: pygame.Surface, camera) -> None:
-        """Заливает экран тёмным лесом за забором, затем кладёт видимую часть травы участка."""
+        """Заливает экран той же травой (плитка вне участка), затем кладёт видимую часть запечённой травы."""
         sw, sh = surf.get_size()
-        surf.fill((46, 74, 44))
+        surf.fill((64, 108, 52))
         z = float(getattr(camera, "zoom", 1.0)) or 1.0
+        self._draw_tiled_grass(surf, camera, z)
         wx0, wy0 = camera.screen_to_world_xy(0, 0)
         wx1, wy1 = camera.screen_to_world_xy(sw, sh)
         wxa, wxb = min(wx0, wx1), max(wx0, wx1)
