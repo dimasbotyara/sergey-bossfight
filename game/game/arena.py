@@ -67,6 +67,7 @@ class ArenaWorld:
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
+        self._circle_cache: pygame.Surface | None = None
         self._build_props()
         if ground_cache is not None:
             self.ground_cache = ground_cache
@@ -418,7 +419,10 @@ class ArenaWorld:
             if pr.shake_t > 0:
                 pr.shake_t = max(0.0, pr.shake_t - dt)
 
-    def push_out(self, pos: pygame.Vector2, radius: float, only_solid: bool = True) -> pygame.Vector2:
+    def push_out(self, pos: pygame.Vector2, radius: float, only_solid: bool = True,
+                 *, clamp_circle: bool = True) -> pygame.Vector2:
+        """Выталкивает из твёрдых пропсов. ``clamp_circle=False`` — не ограничивать круг
+        арены (нужно для выхода через южный проём к дому, например при сдаче в бою)."""
         out = pygame.Vector2(pos)
         for pr in self.props:
             if not pr.alive or (only_solid and not pr.solid):
@@ -434,18 +438,42 @@ class ArenaWorld:
                 out.y += dy * push
             elif d2 <= 1e-6:
                 out.x += rr
-        return clamp_to_arena(out, margin=radius)
+        if clamp_circle:
+            return clamp_to_arena(out, margin=radius)
+        return out
+
+    def _circle_clipped(self) -> pygame.Surface:
+        """Копия земли, обрезанная строго по кругу арены (камень rim и пунктир внутри).
+
+        Нужна сюжетке: там под ареной лежит такая же трава участка, поэтому «внешний»
+        плоский прямоугольник запечёнки показывать нельзя — только сам круг с ободком.
+        """
+        if self._circle_cache is not None:
+            return self._circle_cache
+        src = self.ground_cache
+        S = src.get_width()
+        cc = pygame.Surface((S, S), pygame.SRCALPHA)
+        cc.blit(src, (0, 0))
+        mask = pygame.Surface((S, S), pygame.SRCALPHA)
+        pygame.draw.circle(mask, (255, 255, 255, 255), (S // 2, S // 2), S // 2)
+        cc.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        self._circle_cache = cc
+        return cc
 
     # ------------------------------------------------------------------
-    def draw_ground(self, surf: pygame.Surface, camera) -> None:
-        """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир."""
+    def draw_ground(self, surf: pygame.Surface, camera, *, clear: bool = True) -> None:
+        """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир.
+
+        ``clear=False`` — не заливать экран фоновым цветом за пределами кэша (сюжетка
+        сначала рисует траву участка, поэтому арена только «докладывает» свой круг)."""
         sw, sh = surf.get_size()
         # Переводим экранный прямоугольник видимой области в мировые координаты:
         wx0, wy0 = camera.screen_to_world_xy(0, 0)
         wx1, wy1 = camera.screen_to_world_xy(sw, sh)
         wxa, wxb = min(wx0, wx1), max(wx0, wx1)
         wya, wyb = min(wy0, wy1), max(wy0, wy1)
-        S = self.ground_cache.get_width()
+        src_surf = self.ground_cache if clear else self._circle_clipped()
+        S = src_surf.get_width()
         # В кэше мировая точка (wx, wy) лежит в пикселе (wx + ARENA_RADIUS, wy + ARENA_RADIUS):
         gx0 = int(math.floor(wxa + ARENA_RADIUS))
         gy0 = int(math.floor(wya + ARENA_RADIUS))
@@ -453,16 +481,123 @@ class ArenaWorld:
         gy1 = int(math.ceil(wyb + ARENA_RADIUS))
         src_r = pygame.Rect(gx0, gy0, max(1, gx1 - gx0), max(1, gy1 - gy0)).clip(pygame.Rect(0, 0, S, S))
         if src_r.w <= 0 or src_r.h <= 0:
-            surf.fill((64, 108, 52))
+            if clear:
+                surf.fill((64, 108, 52))
             return
-        piece = self.ground_cache.subsurface(src_r)
+        piece = src_surf.subsurface(src_r)
         z = camera.zoom
         # Экранные координаты верхнего левого угла выбранного куска (мировая точка = src_r.left - ARENA_RADIUS):
         ex, ey = camera.world_to_screen_xy(src_r.left - ARENA_RADIUS, src_r.top - ARENA_RADIUS)
         dw, dh = max(1, int(math.ceil(src_r.w * z))), max(1, int(math.ceil(src_r.h * z)))
-        # Заливаем фон только если кусок земли не перекрывает весь экран:
-        if ex > 0 or ey > 0 or ex + dw < sw or ey + dh < sh:
+        # Заливаем фон только если кусок земли не перекрывает весь экран
+        # (и только если вызывающий этого не отключил):
+        if clear and (ex > 0 or ey > 0 or ex + dw < sw or ey + dh < sh):
             surf.fill((64, 108, 52))
+        if (dw, dh) != piece.get_size():
+            piece = pygame.transform.scale(piece, (dw, dh))
+        surf.blit(piece, (ex, ey))
+class PlotGround:
+    """Трава всего участка дачи — тем же стилем, что и земля арены.
+
+    Аренная запеканка (`ArenaWorld.ground_cache`) покрывает только круг Ø2560,
+    а вокруг был однотонный `(64, 108, 52)` — выглядело плоской «клеёнкой».
+    Здесь тот же `grass_base` тайлится по всему прямоугольнику участка и
+    покрывается теми же мягкими пятнами/травинками/крапинками, поэтому граница
+    круга арены читается как бордюр (каменный ободок рисует сама арена), а не
+    как «разрыв» в траве.
+    """
+
+    def __init__(self, assets, rect: pygame.Rect) -> None:
+        self.rect = pygame.Rect(rect)
+        self.surf = self._bake(assets)
+
+    def _bake(self, assets) -> pygame.Surface:
+        W, H = self.rect.w, self.rect.h
+        ground = pygame.Surface((W, H)).convert()
+        ground.fill((64, 108, 52))
+        tile = getattr(assets, "grass_base", None)
+        if tile is None:
+            tile = getattr(assets, "grass_chunks", [None])[0]
+        if tile is not None:
+            tw, th = tile.get_size()
+            for ty in range(0, H, th):
+                for tx in range(0, W, tw):
+                    ground.blit(tile, (tx, ty))
+
+        rr = random.Random(918273)
+
+        def _soft_ellipse(cx: int, cy: int, rx: int, ry: int, col) -> None:
+            ell = pygame.Surface((rx * 2, ry * 2), pygame.SRCALPHA)
+            pygame.draw.ellipse(ell, col, ell.get_rect())
+            ground.blit(ell, (cx - rx, cy - ry))
+
+        # Светлые мягкие лужайки.
+        for _ in range(130):
+            _soft_ellipse(rr.randrange(W), rr.randrange(H), rr.randint(90, 240), rr.randint(70, 180),
+                          rr.choice(((186, 236, 128, 26), (162, 210, 112, 44), (150, 124, 78, 28))))
+        # Заметные мягкие пятна тона + редкие земляные прогалины.
+        for _ in range(150):
+            _soft_ellipse(rr.randrange(W), rr.randrange(H), rr.randint(70, 230), rr.randint(55, 170),
+                          rr.choice(((46, 88, 38, 42), (80, 132, 60, 40), (56, 108, 46, 40), (162, 210, 112, 46))))
+
+        # Тонкие травинки (плотность как у арены на единицу площади).
+        for _ in range(15000):
+            x, y = rr.randrange(W), rr.randrange(H)
+            color = rr.choice(((38, 92, 40), (188, 232, 116), (66, 128, 50)))
+            h = rr.randint(4, 12)
+            pygame.draw.line(ground, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
+
+        # Пушистые вееры травинок.
+        for _ in range(2100):
+            tx_, ty_ = rr.randrange(W), rr.randrange(H)
+            for _b in range(rr.randint(3, 5)):
+                col = rr.choice(((50, 114, 44), (154, 210, 98), (70, 140, 58)))
+                h = rr.randint(10, 17)
+                pygame.draw.line(ground, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
+
+        # Мелкие крапинки — трава перестаёт быть однотонной.
+        for _ in range(6000):
+            x, y = rr.randrange(W), rr.randrange(H)
+            col = rr.choice(((38, 90, 38), (180, 226, 120), (86, 140, 62), (222, 240, 152)))
+            pygame.draw.rect(ground, col, (x, y, rr.randint(2, 4), rr.randint(2, 3)))
+
+        # Одиночные луговые цветочки.
+        for _ in range(1700):
+            x, y = rr.randrange(W), rr.randrange(H)
+            col = rr.choice(((252, 228, 112), (252, 162, 202), (192, 172, 252), (255, 255, 255)))
+            pygame.draw.rect(ground, col, (x - 2, y, 5, 2))
+            pygame.draw.rect(ground, col, (x, y - 2, 2, 5))
+
+        # Цветочные полянки (как на арене, только реже — участок рабочий).
+        for _ in range(85):
+            cx, cy = rr.randrange(W), rr.randrange(H)
+            for _j in range(rr.randint(4, 7)):
+                fx, fy = int(cx + rr.gauss(0, 26)), int(cy + rr.gauss(0, 20))
+                if 0 <= fx < W - 12 and 0 <= fy < H - 12:
+                    col = rr.choice(((252, 228, 112), (252, 162, 202), (192, 172, 252), (255, 255, 255)))
+                    pygame.draw.circle(ground, col, (fx + 6, fy + 4), 2)
+                    pygame.draw.circle(ground, (255, 196, 70), (fx + 6, fy + 4), 1)
+        return ground
+
+    def draw(self, surf: pygame.Surface, camera) -> None:
+        """Заливает экран базой и кладёт видимую часть запечённой травы участка."""
+        sw, sh = surf.get_size()
+        # За забором участка — тёмный лес, а не однотонная «клеёнка» в цвет травы:
+        surf.fill((46, 74, 44))
+        z = float(getattr(camera, "zoom", 1.0)) or 1.0
+        wx0, wy0 = camera.screen_to_world_xy(0, 0)
+        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+        wya, wyb = min(wy0, wy1), max(wy0, wy1)
+        gx0 = max(0, int(math.floor(wxa - self.rect.left)))
+        gy0 = max(0, int(math.floor(wya - self.rect.top)))
+        gx1 = min(self.surf.get_width(), int(math.ceil(wxb - self.rect.left)))
+        gy1 = min(self.surf.get_height(), int(math.ceil(wyb - self.rect.top)))
+        if gx1 <= gx0 or gy1 <= gy0:
+            return
+        piece = self.surf.subsurface(pygame.Rect(gx0, gy0, gx1 - gx0, gy1 - gy0))
+        ex, ey = camera.world_to_screen_xy(gx0 + self.rect.left, gy0 + self.rect.top)
+        dw, dh = max(1, int(math.ceil(piece.get_width() * z))), max(1, int(math.ceil(piece.get_height() * z)))
         if (dw, dh) != piece.get_size():
             piece = pygame.transform.scale(piece, (dw, dh))
         surf.blit(piece, (ex, ey))

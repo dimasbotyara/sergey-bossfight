@@ -16,17 +16,26 @@ import pygame
 
 from game.core.config import ARENA_RADIUS
 
-HOUSE_W = 1040
-HOUSE_H = 600
-ROOF_H = 372
-# Южная кромка арены (мир): y = +ARENA_RADIUS. Крыша начинается чуть ВЫШЕ кромки,
-# чтобы её было видно из арены (в проёме между деревьями).
-HOUSE_TOP = ARENA_RADIUS - 40
+# Дом и сарай подобраны под рост игрока «димас ботяра» (~56 мировых пикселей,
+# спрайт 16×32 в ×3.5): дверь чуть выше и шире него, чтобы было видно, что в неё
+# можно войти. Соотношения примерно реальные (дом ≈ 3 роста человека в высоту).
+HOUSE_W = 250
+HOUSE_H = 185
+ROOF_H = 95
+# Южная кромка арены (мир): y = +ARENA_RADIUS. Между ареной и домом — заметный
+# кусок участка с дорожкой (раньше дом стоял вплотную к кругу и крыша даже
+# наезжала на его кромку).
+HOUSE_GAP = 260
+HOUSE_TOP = ARENA_RADIUS + HOUSE_GAP
 HOUSE_CX = 0.0
 
-PATH_W = 168
+PATH_W = 110
 PATH_TOP = ARENA_RADIUS - 70
-PATH_BOTTOM = HOUSE_TOP + ROOF_H + 30
+PATH_BOTTOM = HOUSE_TOP + ROOF_H + 16
+
+# Дымоход (общая точка для отрисовки дома и дымка):
+CHIMNEY_DX = int(HOUSE_W * 0.68)
+CHIMNEY_W = 34
 
 _HOUSE_CACHE: pygame.Surface | None = None
 _HOUSE_ZOOM_CACHE: dict[float, pygame.Surface] = {}
@@ -38,68 +47,72 @@ def house_world_rect() -> pygame.Rect:
 
 
 def build_house_surface() -> pygame.Surface:
-    """Статичная картинка дома (крыша + стены + дверь + труба)."""
+    """Статичная картинка дома (крыша + стены + дверь + труба) под рост игрока."""
     s = pygame.Surface((HOUSE_W, HOUSE_H), pygame.SRCALPHA)
     ridge_y = ROOF_H // 2
+    eave = 30  # скос фронтона по бокам
 
     # --- Крыша: два ската, разные оттенки, чтобы читался изморозенный top-down ---
-    pygame.draw.polygon(s, (158, 66, 60), [(0, 0), (HOUSE_W, 0), (HOUSE_W - 64, ridge_y), (64, ridge_y)])
-    pygame.draw.polygon(s, (120, 46, 44), [(64, ridge_y), (HOUSE_W - 64, ridge_y), (HOUSE_W, ROOF_H), (0, ROOF_H)])
+    pygame.draw.polygon(s, (158, 66, 60), [(0, 0), (HOUSE_W, 0), (HOUSE_W - eave, ridge_y), (eave, ridge_y)])
+    pygame.draw.polygon(s, (120, 46, 44), [(eave, ridge_y), (HOUSE_W - eave, ridge_y), (HOUSE_W, ROOF_H), (0, ROOF_H)])
 
     # Ровная черепица: горизонтальные полосы на обоих скатах.
-    for y in range(14, ROOF_H, 22):
+    for y in range(10, ROOF_H, 12):
         if y < ridge_y:
             t = y / float(ridge_y)
-            x0 = int(64 * t)
+            x0 = int(eave * t)
             x1 = HOUSE_W - x0
-            pygame.draw.line(s, (176, 84, 76, 120), (x0, y), (x1, y), 2)
+            pygame.draw.line(s, (176, 84, 76, 120), (x0, y), (x1, y), 1)
         else:
             t = (y - ridge_y) / float(ROOF_H - ridge_y)
-            x0 = int(64 * (1.0 - t))
+            x0 = int(eave * (1.0 - t))
             x1 = HOUSE_W - x0
-            pygame.draw.line(s, (96, 34, 34, 130), (x0, y), (x1, y), 2)
+            pygame.draw.line(s, (96, 34, 34, 130), (x0, y), (x1, y), 1)
 
     # Конёк.
-    pygame.draw.line(s, (206, 120, 96), (64, ridge_y), (HOUSE_W - 64, ridge_y), 5)
-    pygame.draw.line(s, (86, 30, 30), (64, ridge_y + 4), (HOUSE_W - 64, ridge_y + 4), 2)
+    pygame.draw.line(s, (206, 120, 96), (eave, ridge_y), (HOUSE_W - eave, ridge_y), 3)
+    pygame.draw.line(s, (86, 30, 30), (eave, ridge_y + 3), (HOUSE_W - eave, ridge_y + 3), 1)
 
     # Контур крыши.
-    pygame.draw.polygon(s, (74, 26, 26), [(0, 0), (HOUSE_W, 0), (HOUSE_W - 64, ridge_y),
-                                          (HOUSE_W, ROOF_H), (0, ROOF_H), (64, ridge_y)], 5)
+    pygame.draw.polygon(s, (74, 26, 26), [(0, 0), (HOUSE_W, 0), (HOUSE_W - eave, ridge_y),
+                                          (HOUSE_W, ROOF_H), (0, ROOF_H), (eave, ridge_y)], 3)
 
     # Труба с лёгкой шляпкой.
-    ch = pygame.Rect(HOUSE_W - 250, ridge_y - 74, 84, 118)
-    pygame.draw.rect(s, (96, 96, 104), ch, border_radius=6)
-    pygame.draw.rect(s, (64, 64, 72), ch, 4, border_radius=6)
-    pygame.draw.rect(s, (120, 120, 130), (ch.x - 8, ch.y - 12, ch.w + 16, 22), border_radius=5)
+    ch = pygame.Rect(CHIMNEY_DX, ridge_y - 26, CHIMNEY_W, 46)
+    pygame.draw.rect(s, (96, 96, 104), ch, border_radius=3)
+    pygame.draw.rect(s, (64, 64, 72), ch, 2, border_radius=3)
+    pygame.draw.rect(s, (120, 120, 130), (ch.x - 5, ch.y - 7, ch.w + 10, 11), border_radius=2)
 
     # --- Стены ниже крыши: полоса с дверью и двумя окнами ---
     wall = pygame.Rect(0, ROOF_H, HOUSE_W, HOUSE_H - ROOF_H)
     pygame.draw.rect(s, (196, 172, 132), wall)
-    pygame.draw.rect(s, (150, 126, 96), wall, 5)
-    # Доски стены.
-    for y in range(ROOF_H + 18, HOUSE_H, 26):
-        pygame.draw.line(s, (176, 152, 116, 150), (6, y), (HOUSE_W - 6, y), 2)
+    pygame.draw.rect(s, (150, 126, 96), wall, 3)
+    # Горизонтальные швы досок.
+    for y in range(ROOF_H + 12, HOUSE_H, 15):
+        pygame.draw.line(s, (176, 152, 116, 150), (4, y), (HOUSE_W - 4, y), 1)
 
-    # Дверь по центру.
-    door = pygame.Rect(HOUSE_W // 2 - 74, ROOF_H + 34, 148, HOUSE_H - ROOF_H - 44)
-    pygame.draw.rect(s, (108, 68, 42), door, border_radius=8)
-    pygame.draw.rect(s, (72, 44, 26), door, 4, border_radius=8)
-    pygame.draw.rect(s, (86, 52, 32), (door.x + 12, door.y + 14, door.w - 24, door.h - 26), border_radius=6)
-    pygame.draw.circle(s, (232, 200, 96), (door.right - 26, door.centery), 6)
+    # Дверь по центру — чуть выше и шире игрока (56px спрайт): в неё реально «пролезешь».
+    door_w, door_h = 46, 66
+    door = pygame.Rect(HOUSE_W // 2 - door_w // 2, HOUSE_H - 5 - door_h, door_w, door_h)
+    pygame.draw.rect(s, (108, 68, 42), door, border_radius=4)
+    pygame.draw.rect(s, (72, 44, 26), door, 2, border_radius=4)
+    pygame.draw.rect(s, (86, 52, 32), (door.x + 6, door.y + 8, door.w - 12, door.h - 13), border_radius=3)
+    # Вертикальная филёнка двери + ручка.
+    pygame.draw.line(s, (72, 44, 26), (door.centerx, door.y + 9), (door.centerx, door.bottom - 6), 2)
+    pygame.draw.circle(s, (232, 200, 96), (door.right - 9, door.centery), 2)
 
     # Два окна.
-    for wx in (HOUSE_W // 4 - 62, HOUSE_W * 3 // 4 - 62):
-        win = pygame.Rect(wx, ROOF_H + 58, 124, 104)
-        pygame.draw.rect(s, (74, 96, 120), win, border_radius=6)
-        pygame.draw.rect(s, (58, 44, 34), win, 5, border_radius=6)
-        pygame.draw.line(s, (58, 44, 34), (win.centerx, win.y + 4), (win.centerx, win.bottom - 4), 4)
-        pygame.draw.line(s, (58, 44, 34), (win.x + 4, win.centery), (win.right - 4, win.centery), 4)
+    for wx in (HOUSE_W // 4 - 20, HOUSE_W * 3 // 4 - 20):
+        win = pygame.Rect(wx, ROOF_H + 24, 40, 28)
+        pygame.draw.rect(s, (74, 96, 120), win, border_radius=3)
+        pygame.draw.rect(s, (58, 44, 34), win, 3, border_radius=3)
+        pygame.draw.line(s, (58, 44, 34), (win.centerx, win.y + 2), (win.centerx, win.bottom - 2), 2)
+        pygame.draw.line(s, (58, 44, 34), (win.x + 2, win.centery), (win.right - 2, win.centery), 2)
 
     # Крыльцо перед дверью.
-    porch = pygame.Rect(door.centerx - 108, HOUSE_H - 26, 216, 30)
-    pygame.draw.rect(s, (168, 150, 122), porch, border_radius=6)
-    pygame.draw.rect(s, (128, 110, 88), porch, 3, border_radius=6)
+    porch = pygame.Rect(door.centerx - 40, HOUSE_H - 8, 80, 9)
+    pygame.draw.rect(s, (168, 150, 122), porch, border_radius=3)
+    pygame.draw.rect(s, (128, 110, 88), porch, 2, border_radius=3)
     return s
 
 
@@ -163,7 +176,7 @@ def draw_house(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
 
     # Дымок из трубы — лёгкое движение, чтобы дом не выглядел мёртвым.
     if smoke_t:
-        cx, cy = camera.world_to_screen_xy(HOUSE_CX + HOUSE_W // 2 - 250 + 42, HOUSE_TOP + ROOF_H // 2 - 92)
+        cx, cy = camera.world_to_screen_xy(HOUSE_CX + CHIMNEY_DX + CHIMNEY_W // 2, HOUSE_TOP + ROOF_H // 2 - 32)
         for i in range(3):
             ph = (smoke_t * 0.6 + i * 0.33) % 1.0
             r = int((10 + 26 * ph) * zoom)
@@ -183,30 +196,31 @@ def draw_house(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
 FENCE_Y_TOP = ARENA_RADIUS + 60          # верхний край забора (под ареной)
 FENCE_X = 2100                            # боковые стойки забора
 FENCE_Y_BOTTOM = HOUSE_TOP + HOUSE_H + 300
-FENCE_H = 96
+FENCE_H = 44
 
-BASEMENT_W = 320
-BASEMENT_H = 210
-BASEMENT_X = int(HOUSE_CX + HOUSE_W // 2 + 150)   # справа от дома
-BASEMENT_Y = int(HOUSE_TOP + ROOF_H + 90)
+BASEMENT_W = 112
+BASEMENT_H = 80
+BASEMENT_X = int(HOUSE_CX + HOUSE_W // 2 + 64)   # справа от дома
+BASEMENT_Y = int(HOUSE_TOP + ROOF_H + 26)
 
-SHED_W = 460
-SHED_H = 420
-SHED_ROOF_H = 250
-SHED_X = int(HOUSE_CX - HOUSE_W // 2 - SHED_W - 180)   # слева от дома
-SHED_Y = int(HOUSE_TOP + 60)
+# Сарай под рост игрока: дверь 44×56 при спрайте 56px.
+SHED_W = 150
+SHED_H = 128
+SHED_ROOF_H = 56
+SHED_X = int(HOUSE_CX - HOUSE_W // 2 - SHED_W - 70)   # слева от дома
+SHED_Y = int(HOUSE_TOP + 34)
 
-# Тазик с водой — рядом с сараем.
-BASIN_W = 190
-BASIN_H = 120
-BASIN_X = SHED_X + SHED_W - 30
-BASIN_Y = int(SHED_Y + SHED_H - 20)
+# Тазик с водой — слева от сарая.
+BASIN_W = 78
+BASIN_H = 48
+BASIN_X = int(SHED_X - BASIN_W - 14)
+BASIN_Y = int(SHED_Y + SHED_H - BASIN_H)
 
 # Грядки — справа от арены (в бою не видны: камера не докатывается так далеко).
-BEDS_ORIGIN = pygame.Vector2(ARENA_RADIUS + 100, 150.0)
-BED_W = 150
-BED_H = 110
-BED_GAP = 40
+BEDS_ORIGIN = pygame.Vector2(ARENA_RADIUS + 170, 150.0)
+BED_W = 92
+BED_H = 66
+BED_GAP = 44
 BEDS_COUNT = 4
 
 _FENCE_CACHE: dict[int, pygame.Surface] = {}
@@ -251,11 +265,11 @@ def _fence_tile() -> pygame.Surface:
     dark = (96, 104, 116)
     # Решётка
     for x in (10, 22, 34, 46, 58):
-        pygame.draw.line(s, dark, (x, 12), (x, FENCE_H - 6), 2)
-        pygame.draw.line(s, iron, (x + 1, 12), (x + 1, FENCE_H - 6), 1)
+        pygame.draw.line(s, dark, (x, 6), (x, FENCE_H - 3), 2)
+        pygame.draw.line(s, iron, (x + 1, 6), (x + 1, FENCE_H - 3), 1)
     # Горизонтали
-    pygame.draw.line(s, iron, (0, 20), (64, 20), 3)
-    pygame.draw.line(s, iron, (0, FENCE_H - 20), (64, FENCE_H - 20), 3)
+    pygame.draw.line(s, iron, (0, 10), (64, 10), 2)
+    pygame.draw.line(s, iron, (0, FENCE_H - 12), (64, FENCE_H - 12), 2)
     # Стойка с навершием
     pygame.draw.rect(s, dark, (0, 4, 9, FENCE_H - 8), border_radius=3)
     pygame.draw.polygon(s, iron, [(0, 4), (9, 4), (4.5, -6)])
@@ -359,12 +373,16 @@ def draw_shed(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
     for i in range(6):
         yy = wall.y + int(wall.h * (i + 1) / 7)
         pygame.draw.line(surf, (152, 128, 94), (wall.x + 6, yy), (wall.right - 6, yy), max(1, int(2 * z)))
-    # Дверной проём (тёмный — внутрь не видно)
-    door = pygame.Rect(wall.centerx - int(wall.w * 0.2), wall.y + int(wall.h * 0.18), int(wall.w * 0.4), int(wall.h * 0.72))
-    pygame.draw.rect(surf, (30, 22, 18), door, border_radius=max(3, int(6 * z)))
-    pygame.draw.rect(surf, (96, 70, 48), door, max(2, int(3 * z)), border_radius=max(3, int(6 * z)))
+    # Дверной проём — чуть выше и шире игрока (56px спрайт): в него можно войти.
+    door_w, door_h = 44, 56
+    door = pygame.Rect(wall.centerx - int(door_w * z) // 2, wall.bottom - int(door_h * z) - int(2 * z),
+                       int(door_w * z), int(door_h * z))
+    pygame.draw.rect(surf, (30, 22, 18), door, border_radius=max(3, int(5 * z)))
+    pygame.draw.rect(surf, (96, 70, 48), door, max(2, int(3 * z)), border_radius=max(3, int(5 * z)))
+    # Створки двери (тёмные доски с щелью посередине).
+    pygame.draw.line(surf, (52, 38, 28), (door.centerx, door.y + int(3 * z)), (door.centerx, door.bottom - int(3 * z)), max(1, int(2 * z)))
     # Ручка
-    pygame.draw.circle(surf, (214, 190, 120), (door.right - int(12 * z), door.centery), max(2, int(4 * z)))
+    pygame.draw.circle(surf, (214, 190, 120), (door.right - int(8 * z), door.centery), max(1, int(3 * z)))
 
 
 def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:

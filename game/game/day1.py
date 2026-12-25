@@ -5,8 +5,8 @@
 
 Порядок фаз:
 
-  farm     — участок: инструменты ЛЕЖАТ на земле у сарая (Enter — подобрать),
-             грядки справа от арены, тазик с водой (только с ведром)
+  farm     — участок: инструменты внутри сарая (E у двери — димас сам сходит
+             за ними), грядки справа от арены, тазик с водой (только с ведром)
   sergey   — игрок встал на арену → Сергей плавно приходит снизу с Аней
              и Фам Суль, идёт диалог
   arena2   — цель: встать в центр арены
@@ -24,10 +24,10 @@ from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.story_day1 import DAY1_GOALS, SERGEY_ARRIVAL, SERGEY_DEFEAT
-from game.game.arena import ArenaWorld
+from game.game.arena import ArenaWorld, PlotGround
 from game.game.dialogue_system import DialogueController
-from game.game.house import (basin_rect, bed_rects, draw_basement, draw_fence, draw_house,
-                             draw_shed, shed_rect)
+from game.game.house import (basin_rect, bed_rects, draw_basement, draw_basin, draw_beds,
+                             draw_fence, draw_house, draw_shed, shed_rect)
 from game.game.story_sprites import WeakSergeySprites
 from game.scenes.common import BaseScene
 from game.ui.widgets import current_theme
@@ -36,27 +36,13 @@ from game.ui.widgets import current_theme
 # Спрайты Kenney Tiny Farm (папка Tiles — там тайлы без общих полей!)
 # ---------------------------------------------------------------------------
 KENNEY = {
-    "grass": 80,        # трава
-    "furrow_dry": 0,    # одиночная вертикальная сухая пашня
-    "furrow_wet": 1,    # одиночная вертикальная мокрая пашня
-    "plant": 81,        # растение-сорняк
     "shovel": 86,       # лопата
     "hoe": 87,          # мотыга
     "bucket_empty": 72,  # пустое ведро
     "bucket_water": 73,  # ведро с водой
-    "basin_start": 110,  # начало деревянного тазика с водой
-    "basin_end": 111,    # конец деревянного тазика с водой
-    "barrel": 85,        # бочка
-    "stump": 79,         # пень
-    "sunflower": 83,     # подсолнух
-    "stone": 77,         # камни (декор)
-    "crate": 76,         # пустой ящик
-    "tomato": 44,        # помидор как предмет
     "grow0": 40,         # помидор: стадия 1
     "grow1": 41,         # помидор: стадия 2
     "grow2": 42,         # помидор: стадия 3
-    "carrot": 8,         # морковь как предмет
-    "cabbage": 56,       # капуста как предмет
 }
 
 TOOLS = (
@@ -68,7 +54,7 @@ TOOLS = (
 # Площадь участка (забор по периметру — арена и дом внутри участка!)
 PLOT_LEFT = -2000.0
 PLOT_RIGHT = 2000.0
-PLOT_TOP = -1420.0
+PLOT_TOP = -2000.0
 PLOT_BOTTOM = 2200.0
 
 
@@ -97,8 +83,10 @@ class StoryDay1Scene(BaseScene):
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None),
                                 path_open=True)
         app._shared_ground_cache = self.arena.ground_cache
-        self.camera = Camera(view_radius=520.0)
-        self.player_pos = pygame.Vector2(0.0, 180.0)
+        self.camera = Camera(view_radius=640.0)
+        # Стартуем на дорожке между южными воротами арены и домом.
+        self.player_pos = pygame.Vector2(0.0, ARENA_RADIUS + 150.0)
+        self.camera.center = pygame.Vector2(self.player_pos)
         self.player_dir = "down"
         self.player_moving = False
         self.player_aim = pygame.Vector2(0, -1)
@@ -120,27 +108,30 @@ class StoryDay1Scene(BaseScene):
         self.done_goals: set[str] = set()
         self._kenney: dict[str, pygame.Surface] = {}
         self._kenney_scaled: dict[tuple[str, int], pygame.Surface] = {}
-        self._grass_cache: dict[int, pygame.Surface] = {}
+        # Вся трава участка — той же «запечённой» травой, что и арена:
+        self.plot_ground = PlotGround(app.assets, pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
+                                                              int(PLOT_RIGHT - PLOT_LEFT),
+                                                              int(PLOT_BOTTOM - PLOT_TOP)))
 
-        # --- Сергей и компаньоны ---
-        self.sergey_pos = pygame.Vector2(0.0, ARENA_RADIUS + 420.0)
+        # --- Сергей и компаньоны (стартуют вместе, на дорожке у ворот арены) ---
+        self.sergey_pos = pygame.Vector2(0.0, ARENA_RADIUS + 120.0)
         self.sergey_dir = "up"
         self.sergey_moving = False
         self.sergey_arrived = False
         self.companions = (
-            dict(pos=self.sergey_pos + pygame.Vector2(-120, 90), dir="up", kind="anya"),
-            dict(pos=self.sergey_pos + pygame.Vector2(120, 90), dir="up", kind="famsul"),
+            dict(pos=self.sergey_pos + pygame.Vector2(-120, 110), dir="up", kind="anya"),
+            dict(pos=self.sergey_pos + pygame.Vector2(120, 110), dir="up", kind="famsul"),
         )
         self.anya_surf = app.assets.anya_battle
         self.famsul_t = 0.0
 
-        # --- инструменты лежат на земле у сарая ---
+        # --- инструменты лежат ВНУТРИ сарая: сначала квест "сходить в сарай" ---
         shed = shed_rect()
         gx, gy = shed.x + 120, shed.bottom + 150
         self.ground_tools = [
-            dict(id="shovel", pos=pygame.Vector2(gx, gy), taken=False),
-            dict(id="hoe", pos=pygame.Vector2(gx + 110, gy + 40), taken=False),
-            dict(id="bucket", pos=pygame.Vector2(gx + 220, gy - 30), taken=False),
+            dict(id="shovel", pos=pygame.Vector2(gx, gy), taken=True),
+            dict(id="hoe", pos=pygame.Vector2(gx + 110, gy + 40), taken=True),
+            dict(id="bucket", pos=pygame.Vector2(gx + 220, gy - 30), taken=True),
         ]
         self.held_tool: str | None = None
 
@@ -372,10 +363,10 @@ class StoryDay1Scene(BaseScene):
         if self._current_goal() == "tools" and self._near_shed_door():
             self._start_shed_autopilot()
             return
-        # 1) Инструмент на земле
+        # 1) Инструмент на земле (строго ОДИН предмет в руках за раз)
         gt = self._nearest_ground_tool()
         if gt is not None:
-            # Если что-то уже в руках — возвращаем старое на его место
+            # Если рука занята — обмениваемся: старое возвращается на землю одним действием.
             if self.held_tool is not None:
                 for t in self.ground_tools:
                     if t["id"] == self.held_tool:
@@ -383,9 +374,7 @@ class StoryDay1Scene(BaseScene):
                         break
             gt["taken"] = True
             self.held_tool = gt["id"]
-            self.done_goals.add("tools")
             self.app.sounds.play_synth("ui_click", volume=0.8)
-            self._check_farm_done()
             return
         # 2) Тазик с водой — только когда это текущая цель
         basin = basin_rect()
@@ -397,19 +386,24 @@ class StoryDay1Scene(BaseScene):
             else:
                 self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
             return
-        # 3) Грядки — только когда это текущая цель
+        # 3) Грядки — только когда это текущая цель (берём БЛИЖАЙШУЮ грядку:
+        #    у соседних грядок круги взаимодействия перекрываются!)
+        best_i, best_d = None, 150.0
         for i, bed in enumerate(bed_rects()):
-            if self.player_pos.distance_to(pygame.Vector2(bed.centerx, bed.centery)) < 150.0:
-                if (self._current_goal() == "beds" and self.held_tool in ("shovel", "hoe")
-                        and i not in self.dug):
-                    self.dug.add(i)
-                    self.growing[i] = self.time
-                    self.app.sounds.play_synth("ui_click", volume=0.8)
-                    if len(self.dug) >= len(bed_rects()):
-                        self._complete_goal("beds")
-                else:
-                    self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
-                return
+            d = self.player_pos.distance_to(pygame.Vector2(bed.centerx, bed.centery))
+            if d < best_d:
+                best_i, best_d = i, d
+        if best_i is not None:
+            if (self._current_goal() == "beds" and self.held_tool in ("shovel", "hoe")
+                    and best_i not in self.dug):
+                self.dug.add(best_i)
+                self.growing[best_i] = self.time
+                self.app.sounds.play_synth("ui_click", volume=0.8)
+                if len(self.dug) >= len(bed_rects()):
+                    self._complete_goal("beds")
+            else:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            return
         self.app.sounds.play_synth("ui_error", volume=0.35, cooldown=0.2)
 
     def _current_goal(self) -> str | None:
@@ -566,31 +560,6 @@ class StoryDay1Scene(BaseScene):
         self._start_dialogue(SERGEY_DEFEAT)
 
     # ------------------------------------------------------------------ отрисовка
-    def _draw_grass(self, surf: pygame.Surface) -> None:
-        """Нормальная трава по всему экрану (плитка из kenney tiny farm)."""
-        tile = self.kenney("grass", 4)
-        if tile is None:
-            tile = self.app.assets.grass_base
-        if tile is None:
-            surf.fill((64, 108, 52))
-            return
-        z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
-        key = int(round(z * 100))
-        scaled = self._grass_cache.get(key)
-        if scaled is None:
-            scaled = pygame.transform.smoothscale(tile, (max(8, int(tile.get_width() * z)),
-                                                        max(8, int(tile.get_height() * z))))
-            self._grass_cache[key] = scaled
-        sw, sh = surf.get_size()
-        step_x, step_y = scaled.get_size()
-        wx0, wy0 = self.camera.screen_to_world_xy(0, 0)
-        start_x = int(math.floor(wx0 / tile.get_width())) * tile.get_width()
-        start_y = int(math.floor(wy0 / tile.get_height())) * tile.get_height()
-        sx0, sy0 = self.camera.world_to_screen_xy(start_x, start_y)
-        for y in range(sy0 - step_y, sh + step_y, step_y):
-            for x in range(sx0 - step_x, sw + step_x, step_x):
-                surf.blit(scaled, (x, y))
-
     def _draw_plot_fence(self, surf: pygame.Surface) -> None:
         """Железный забор по периметру участка (арена и дом — ВНУТРИ участка)."""
         draw_fence(surf, self.camera, rect=pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
@@ -604,24 +573,30 @@ class StoryDay1Scene(BaseScene):
         cam.setup_surface(surf)
         if self.phase != "fight":
             cam.center += (self.player_pos - cam.center) * 0.12
-        self._draw_grass(surf)
+        # Трава всего участка (та же «запечённая» трава, что и у арены),
+        # затем каменный ободок арены поверх неё:
+        self.plot_ground.draw(surf, cam)
         self._draw_plot_fence(surf)
-
-        # Арена (круглая трава + деревья кольца + пропсы):
-        self.arena.draw_ground(surf, cam)
+        self.arena.draw_ground(surf, cam, clear=False)
 
         # Постройки участка:
         draw_house(surf, cam, smoke_t=self.time)
         draw_basement(surf, cam, locked=True)
         draw_shed(surf, cam, smoke_t=self.time)
-        self._draw_basin(surf)
-        self._draw_beds(surf)
+        draw_basin(surf, cam, t=self.time)
+        undone = {i for i in range(len(bed_rects())) if i not in self.dug} \
+            if self._current_goal() == "beds" else set()
+        draw_beds(surf, cam, t=self.time, dug=self.dug, highlight=undone)
+        self._draw_grow_overlay(surf)
         self._draw_ground_tools(surf)
 
-        # Актёры:
+        # Пропсы арены + актёры (одной y-сортировкой, как в бою):
         self._draw_actors(surf)
         self._draw_markers(surf)
+        self._draw_prompts(surf, th, fm)
         self._draw_goals(surf, th, fm)
+        self._draw_hint_bar(surf, th, fm)
+        self._draw_held_chip(surf, th, fm)
         if self.phase == "fight":
             self._draw_fight_hud(surf, th, fm)
         if self.phase == "black":
@@ -630,127 +605,127 @@ class StoryDay1Scene(BaseScene):
             self.dialogue.draw(surf)
 
     # ------------------------------------------------------------------ объекты
-    def _draw_basin(self, surf: pygame.Surface) -> None:
-        """Деревянный тазик с водой (kenney 0110 + 0111)."""
-        basin = basin_rect()
-        x, y = self.camera.world_to_screen_xy(basin.x, basin.y)
-        z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
-        start = self.kenney("basin_start", 4)
-        end = self.kenney("basin_end", 4)
-        if start is None or end is None:
-            return
-        w = int(start.get_width() * z)
-        h = int(start.get_height() * z)
-        if w <= 0 or h <= 0:
-            return
-        surf.blit(pygame.transform.smoothscale(start, (w, h)), (x, y))
-        surf.blit(pygame.transform.smoothscale(end, (w, h)), (x + w, y))
-
-    def _draw_beds(self, surf: pygame.Surface) -> None:
-        """Грядки: пока не вскопаны — сорняки; после — сухая пашня."""
+    def _draw_grow_overlay(self, surf: pygame.Surface) -> None:
+        """Помидоры на уже вскопанных грядках (3 стадии роста)."""
         z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
         for i, bed in enumerate(bed_rects()):
-            x, y = self.camera.world_to_screen_xy(bed.x, bed.y)
-            w = int(bed.w * z)
-            h = int(bed.h * z)
-            if w <= 0 or h <= 0:
+            if i not in self.dug:
                 continue
-            if i in self.dug:
-                # Вспаханные борозды (kenney 0000)
-                tile = self.kenney("furrow_dry", 4)
-                tw = int(tile.get_width() * z) if tile else 0
-                th_ = int(tile.get_height() * z) if tile else 0
-                if tile and tw > 0:
-                    for r in range(max(1, h // max(1, th_))):
-                        for c in range(max(1, w // max(1, tw))):
-                            surf.blit(pygame.transform.smoothscale(tile, (tw, th_)),
-                                      (x + c * tw, y + r * th_))
-                pygame.draw.rect(surf, (96, 66, 44), (x, y, w, h), max(2, int(3 * z)))
-                # На вскопанной грядке растёт помидор (3 стадии)
-                planted = self.growing.get(i)
-                if planted is not None:
-                    age = max(0.0, self.time - planted)
-                    stage = 0 if age < 2.5 else (1 if age < 5.0 else 2)
-                    img = self.kenney(f"grow{stage}", 3)
-                    if img is not None:
-                        iw = int(img.get_width() * z)
-                        ih = int(img.get_height() * z)
-                        for r in range(2):
-                            for c in range(3):
-                                px = x + int((c + 0.5) * w / 3.0 - iw / 2)
-                                py = y + int((r + 0.5) * h / 2.0 - ih / 2)
-                                surf.blit(pygame.transform.smoothscale(img, (iw, ih)), (px, py))
-            else:
-                # Сорняки на невзрванной земле
-                pygame.draw.rect(surf, (112, 82, 56), (x, y, w, h), border_radius=max(3, int(6 * z)))
-                plant = self.kenney("plant", 3)
-                if plant is not None:
-                    pw = int(plant.get_width() * z)
-                    ph = int(plant.get_height() * z)
-                    for r in range(2):
-                        for c in range(3):
-                            px = x + int((c + 0.5) * w / 3.0 - pw / 2)
-                            py = y + int((r + 0.5) * h / 2.0 - ph / 2)
-                            surf.blit(pygame.transform.smoothscale(plant, (pw, ph)), (px, py))
-                pygame.draw.rect(surf, (76, 52, 34), (x, y, w, h), max(2, int(3 * z)),
-                                 border_radius=max(3, int(6 * z)))
+            planted = self.growing.get(i)
+            if planted is None:
+                continue
+            age = max(0.0, self.time - planted)
+            stage = 0 if age < 2.5 else (1 if age < 5.0 else 2)
+            img = self.kenney(f"grow{stage}", 2)
+            if img is None:
+                continue
+            x, y = self.camera.world_to_screen_xy(bed.x, bed.y)
+            w, h = int(bed.w * z), int(bed.h * z)
+            iw, ih = int(img.get_width() * z), int(img.get_height() * z)
+            for r in range(2):
+                for c in range(3):
+                    px = x + int((c + 0.5) * w / 3.0 - iw / 2)
+                    py = y + int((r + 0.5) * h / 2.0 - ih / 2)
+                    surf.blit(pygame.transform.smoothscale(img, (iw, ih)), (px, py))
 
     def _draw_ground_tools(self, surf: pygame.Surface) -> None:
-        """Инструменты лежат на земле — их надо подобрать (Enter)."""
+        """Инструменты, лежащие на траве у сарая (появляются после похода в сарай)."""
         z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
+        fm = self.app.fonts
         for t in self.ground_tools:
             if t["taken"]:
                 continue
             spec = next((x for x in TOOLS if x["id"] == t["id"]), None)
             if spec is None:
                 continue
-            img = self.kenney(spec["tile"], 3)
+            img = self.kenney(spec["tile"], 2)   # 32px — чуть больше ладони игрока
             if img is None:
                 continue
             x, y = self.camera.world_to_screen_xy(t["pos"].x, t["pos"].y)
-            w = int(img.get_width() * z)
-            h = int(img.get_height() * z)
+            w, h = int(img.get_width() * z), int(img.get_height() * z)
             if w <= 0 or h <= 0:
                 continue
-            bob = math.sin(self.time * 3.0) * 2.0 * z
+            bob = math.sin(self.time * 3.0 + t["pos"].x * 0.05) * 2.0 * z
             surf.blit(pygame.transform.smoothscale(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
-            # Подсветка, когда рядом:
-            if self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS:
-                pygame.draw.rect(surf, (255, 232, 96), (int(x - w / 2) - 4, int(y - h) - 4, w + 8, h + 8),
-                                 max(1, int(2 * z)))
+            near = self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS
+            if near:
+                # Подсветка предмета, когда рядом:
+                pygame.draw.rect(surf, (255, 232, 96), (int(x - w / 2) - 5, int(y - h) - 5, w + 10, h + 10),
+                                 max(1, int(2 * z)), border_radius=4)
+            # Прыгающая стрелка-подсказка над каждым лежащим предметом:
+            arrow_y = int(y - h - 14 + math.sin(self.time * 4.0 + t["pos"].y * 0.03) * 3 * z)
+            draw_text(surf, fm.current(15, bold=True), "▼", (x, arrow_y),
+                      (255, 232, 96) if near else (255, 244, 180), anchor="midbottom", outline=2)
 
     # ------------------------------------------------------------------ актёры
     def _draw_actors(self, surf: pygame.Surface) -> None:
+        """Пропсы арены + все актёры — одной y-сортировкой (как в бою)."""
         cam = self.camera
         z = float(getattr(cam, "zoom", 1.0)) or 1.0
+        sw_scr, sh_scr = surf.get_size()
+        items: list[tuple[float, str, object]] = []
+        # Деревья кольца, внутренние деревья, кусты, ящики, бочки:
+        for pr in self.arena.props:
+            if not pr.alive:
+                continue
+            sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+            im = pr.surf
+            hw = max(pr.radius + 16, im.get_width() // 2 + 12)
+            if sx + hw < 0 or sx - hw > sw_scr:
+                continue
+            if sy + 12 - im.get_height() > sh_scr:
+                continue
+            items.append((pr.y, "prop", pr))
         # Игрок (внутри сарая его не видно):
-        if self.player_hidden:
-            pass
-        else:
-            self._draw_player(surf, cam, z)
-        if self.phase in ("sergey", "arena2", "fight", "win"):
-            # Сергей и компаньоны:
+        if not self.player_hidden:
+            items.append((self.player_pos.y, "player", None))
+        sergey_visible = self.phase in ("sergey", "arena2", "fight", "win")
+        if sergey_visible:
+            items.append((self.sergey_pos.y, "sergey", None))
             for i, cp in enumerate(self.companions):
-                cx, cy = cam.world_to_screen_xy(cp["pos"].x, cp["pos"].y)
-                if cp["kind"] == "anya" and self.anya_surf is not None:
-                    im = pygame.transform.smoothscale(self.anya_surf,
-                                                      (int(self.anya_surf.get_width() * z),
-                                                       int(self.anya_surf.get_height() * z)))
-                    surf.blit(im, (cx - im.get_width() // 2, cy - im.get_height()))
-                else:
-                    im = self.app.assets.famsul_sprite_frame(self.famsul_t + i)
-                    iw = int(im.get_width() * z)
-                    ih = int(im.get_height() * z)
-                    surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
-            sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
-            sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
-            surf.blit(sprite, (sx - sprite.get_width() // 2, sy - sprite.get_height()))
-            if self.phase == "fight":
-                for sh in self.shots:
-                    px, py = cam.world_to_screen_xy(sh["pos"].x, sh["pos"].y)
-                    r = max(3, int(6 * z))
-                    pygame.draw.circle(surf, (150, 220, 255), (px, py), r)
-                    pygame.draw.circle(surf, (230, 250, 255), (px, py), max(1, r - 2))
+                items.append((cp["pos"].y, "comp", i))
+        items.sort(key=lambda t: t[0])
+        for _y, tag, obj in items:
+            if tag == "prop":
+                pr = obj  # type: ignore[assignment]
+                sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+                rx = pr.radius + 10
+                ry = max(4, int(rx * 0.4))
+                pygame.draw.ellipse(surf, (34, 72, 34),
+                                    (int(sx - rx), int(sy + 2 - ry), int(rx * 2), int(ry * 2)))
+                r = pr.surf.get_rect(midbottom=(sx, sy + 12))
+                surf.blit(pr.surf, r)
+            elif tag == "player":
+                self._draw_player(surf, cam, z)
+            elif tag == "sergey":
+                self._draw_sergey(surf, cam, z)
+            elif tag == "comp":
+                self._draw_companion(surf, cam, z, int(obj))
+        # Снаряды — поверх всех:
+        if self.phase == "fight":
+            for sh in self.shots:
+                px, py = cam.world_to_screen_xy(sh["pos"].x, sh["pos"].y)
+                r = max(3, int(6 * z))
+                pygame.draw.circle(surf, (150, 220, 255), (px, py), r)
+                pygame.draw.circle(surf, (230, 250, 255), (px, py), max(1, r - 2))
+
+    def _draw_companion(self, surf: pygame.Surface, cam, z: float, i: int) -> None:
+        cp = self.companions[i]
+        cx, cy = cam.world_to_screen_xy(cp["pos"].x, cp["pos"].y)
+        if cp["kind"] == "anya" and self.anya_surf is not None:
+            im = pygame.transform.smoothscale(self.anya_surf,
+                                              (int(self.anya_surf.get_width() * z),
+                                               int(self.anya_surf.get_height() * z)))
+            surf.blit(im, (cx - im.get_width() // 2, cy - im.get_height()))
+        else:
+            im = self.app.assets.famsul_sprite_frame(self.famsul_t + i)
+            iw, ih = int(im.get_width() * z), int(im.get_height() * z)
+            surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
+
+    def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
+        sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
+        sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
+        surf.blit(sprite, (sx - sprite.get_width() // 2, sy - sprite.get_height()))
 
     def _draw_player(self, surf: pygame.Surface, cam, z: float) -> None:
         """димас ботяра + инструмент в руке (или все три, когда идёт из сарая)."""
@@ -760,46 +735,23 @@ class StoryDay1Scene(BaseScene):
         if self.phase == "shed" and self._shed_step == 2:
             # Идёт из сарая со всеми инструментами в руках
             for k, spec in enumerate(TOOLS):
-                img = self.kenney(spec["tile"], 2)
+                img = self.kenney(spec["tile"], 1)   # 16px — по карману
                 if img is not None:
-                    iw = int(img.get_width() * z)
-                    ih = int(img.get_height() * z)
+                    iw, ih = int(img.get_width() * z), int(img.get_height() * z)
                     surf.blit(pygame.transform.smoothscale(img, (iw, ih)),
-                              (sx + int((10 + k * 14) * z), sy - int(40 * z)))
+                              (sx + int((7 + k * 10) * z), sy - int(38 * z)))
             return
         if self.held_tool:
             spec = next((x for x in TOOLS if x["id"] == self.held_tool), None)
             if spec:
-                img = self.kenney(spec["tile"], 2)
+                tile = spec["tile"]
+                if spec["id"] == "bucket" and self.has_water:
+                    tile = "bucket_water"
+                img = self.kenney(tile, 2)   # 32px — инструмент в руке
                 if img is not None:
-                    iw = int(img.get_width() * z)
-                    ih = int(img.get_height() * z)
+                    iw, ih = int(img.get_width() * z), int(img.get_height() * z)
                     surf.blit(pygame.transform.smoothscale(img, (iw, ih)),
-                              (sx + int(12 * z), sy - int(40 * z)))
-
-        # Сергей и компаньоны:
-        if self.phase in ("sergey", "arena2", "fight", "win"):
-            for i, cp in enumerate(self.companions):
-                cx, cy = cam.world_to_screen_xy(cp["pos"].x, cp["pos"].y)
-                if cp["kind"] == "anya" and self.anya_surf is not None:
-                    im = pygame.transform.smoothscale(self.anya_surf,
-                                                      (int(self.anya_surf.get_width() * z),
-                                                       int(self.anya_surf.get_height() * z)))
-                    surf.blit(im, (cx - im.get_width() // 2, cy - im.get_height()))
-                else:
-                    im = self.app.assets.famsul_sprite_frame(self.famsul_t + i)
-                    iw = int(im.get_width() * z)
-                    ih = int(im.get_height() * z)
-                    surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
-            sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
-            sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
-            surf.blit(sprite, (sx - sprite.get_width() // 2, sy - sprite.get_height()))
-            if self.phase == "fight":
-                for sh in self.shots:
-                    px, py = cam.world_to_screen_xy(sh["pos"].x, sh["pos"].y)
-                    r = max(3, int(6 * z))
-                    pygame.draw.circle(surf, (150, 220, 255), (px, py), r)
-                    pygame.draw.circle(surf, (230, 250, 255), (px, py), max(1, r - 2))
+                              (sx + int(13 * z), sy - int(38 * z)))
 
     # ------------------------------------------------------------------ маркеры
     def _draw_markers(self, surf: pygame.Surface) -> None:
@@ -808,13 +760,19 @@ class StoryDay1Scene(BaseScene):
         targets: list[tuple[pygame.Vector2, str]] = []
         if self.phase == "farm":
             goal = self._current_goal()
-            if goal == "tools":
+            if any(not t["taken"] for t in self.ground_tools):
+                text = "Подбери инструменты: подойди к предмету и нажми E"
+            elif goal == "tools":
                 shed = shed_rect()
                 targets.append((pygame.Vector2(shed.centerx, shed.bottom), "Сарай"))
             elif goal == "beds":
-                for i, bed in enumerate(bed_rects()):
-                    if i not in self.dug:
-                        targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка"))
+                # Метка на ближайшей невспаханной грядке (иначе их четыре — шумно):
+                remaining = [i for i in range(len(bed_rects())) if i not in self.dug]
+                if remaining:
+                    best = min(remaining, key=lambda i: self.player_pos.distance_to(
+                        pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
+                    bed = bed_rects()[best]
+                    targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка"))
             elif goal == "water":
                 basin = basin_rect()
                 targets.append((pygame.Vector2(basin.centerx, basin.centery), "Тазик"))
@@ -849,27 +807,149 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ HUD
     def _draw_goals(self, surf: pygame.Surface, th: dict, fm) -> None:
-        panel = pygame.Rect(982, 130, 282, 250)
-        draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16, width=3, shadow=True)
-        draw_text(surf, fm.current(14, bold=True), "ЗАДАНИЯ", (1000, 146), th["accent2"])
+        """ЗАДАНИЯ: только текущая цель (цели открываются строго по очереди)."""
+        if self.phase not in ("farm", "arena"):
+            return
         keys = ("tools", "beds", "water", "arena")
         current = self._current_goal()
-        y = 178
-        for i, ((title, desc), key) in enumerate(zip(DAY1_GOALS, keys)):
-            done = key in self.done_goals
-            active = key == current
-            if done:
-                mark, col = "✓", (120, 220, 140)
-            elif active:
-                mark, col = "▶", (255, 232, 96)
-            else:
-                mark, col = "○", (110, 118, 136)
-            draw_text(surf, fm.current(15, bold=True), f"{mark} {title}", (1000, y), col)
-            y += 22
-            draw_text_lines(surf, fm.current(12), desc, (1014, y), 230,
-                            color=th["muted"] if active else (96, 104, 120),
-                            line_height=16, max_lines=2)
-            y += 16 * min(2, max(1, (len(desc) // 34) + 1)) + 8
+        done_n = sum(1 for k in keys if k in self.done_goals)
+        panel = pygame.Rect(982, 130, 282, 158)
+        draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16, width=3, shadow=True)
+        draw_text(surf, fm.current(14, bold=True), "ЗАДАНИЯ", (1000, 144), th["accent2"])
+        draw_text(surf, fm.current(12, bold=True), f"{done_n}/{len(keys)}", (panel.right - 16, 146),
+                  th["muted"], anchor="topright")
+        pygame.draw.line(surf, th["accent2"], (1000, 168), (panel.right - 16, 168), 1)
+        if current is not None:
+            idx = keys.index(current)
+            title, desc = DAY1_GOALS[idx]
+            draw_text(surf, fm.current(17, bold=True), f"▶ {title}", (1000, 180), (255, 232, 96))
+            draw_text_lines(surf, fm.current(12), desc, (1014, 208), 236,
+                            color=th["muted"], line_height=17, max_lines=2)
+            draw_text(surf, fm.current(11), "Следующее — после этого",
+                      (1000, panel.bottom - 4), (110, 118, 136), anchor="bottomleft")
+        else:
+            draw_text(surf, fm.current(16, bold=True), "Все дела сделаны ✓", (1000, 186), (120, 220, 140))
+
+    # ------------------------------------------------------------------ подсказки
+    def _prompt_panel(self, surf: pygame.Surface, sx: int, sy: int, text: str,
+                      accent=(255, 232, 96)) -> None:
+        """Плавающая плашка с подсказкой (над объектом), не выходит за экран."""
+        fm = self.app.fonts
+        img = fm.current(15, bold=True).render(text, True, accent)
+        pad_x, pad_y = 14, 8
+        w, h = img.get_width() + pad_x * 2, img.get_height() + pad_y * 2
+        x = max(8, min(surf.get_width() - w - 8, int(sx - w / 2)))
+        y = max(8, min(surf.get_height() - h - 8, int(sy - h / 2)))
+        panel = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (16, 20, 34, 224), panel.get_rect(), border_radius=10)
+        pygame.draw.rect(panel, accent, panel.get_rect(), 2, border_radius=10)
+        panel.blit(img, (pad_x, pad_y))
+        surf.blit(panel, (x, y))
+
+    def _prompt_state(self):
+        """Что сейчас можно сделать (E) напротив того, что рядом."""
+        if self.phase != "farm":
+            return None
+        # Предмет на земле в радиусе подбора — важнее всего:
+        gt = self._nearest_ground_tool()
+        if gt is not None:
+            spec = next((x for x in TOOLS if x["id"] == gt["id"]), None)
+            if spec is not None:
+                if self.held_tool:
+                    old = next((x for x in TOOLS if x["id"] == self.held_tool), None)
+                    old_name = old["name"] if old else "?"
+                    return (gt["pos"].x, gt["pos"].y, f"E — обменять: отдать «{old_name}», взять «{spec['name']}»")
+                return (gt["pos"].x, gt["pos"].y, f"E — взять «{spec['name']}»")
+        goal = self._current_goal()
+        if goal == "tools" and self._near_shed_door():
+            shed = shed_rect()
+            return (shed.centerx, shed.y, "E — войти в сарай")
+        if goal == "water":
+            basin = basin_rect()
+            bp = pygame.Vector2(basin.centerx, basin.centery)
+            if self.player_pos.distance_to(bp) < 150.0:
+                if self.held_tool == "bucket":
+                    if not self.has_water:
+                        return (basin.centerx, basin.y, "E — набрать воды в ведро")
+                else:
+                    return (basin.centerx, basin.y, "Нужно ведро в руках")
+        if goal == "beds":
+            for i, bed in enumerate(bed_rects()):
+                if i in self.dug:
+                    continue
+                bp = pygame.Vector2(bed.centerx, bed.centery)
+                if self.player_pos.distance_to(bp) < 150.0:
+                    if self.held_tool in ("shovel", "hoe"):
+                        return (bed.centerx, bed.y, "E — вскопать грядку")
+                    return (bed.centerx, bed.y, "Нужна лопата или мотыга в руках")
+        return None
+
+    def _draw_prompts(self, surf: pygame.Surface, th: dict, fm) -> None:
+        st = self._prompt_state()
+        if st is None:
+            return
+        wx, wy, text = st
+        sx, sy = self.camera.world_to_screen_xy(wx, wy)
+        self._prompt_panel(surf, sx, sy - 26, text)
+
+    def _draw_hint_bar(self, surf: pygame.Surface, th: dict, fm) -> None:
+        """Нижняя строка-подсказка: что делать сейчас по сюжету."""
+        text = None
+        if self.phase == "farm":
+            goal = self._current_goal()
+            if goal == "tools":
+                text = "Подойди к двери сарая и нажми E — димас сам всё соберёт"
+            elif goal == "beds":
+                text = "Вскопай грядки справа от арены: лопата/мотыга + E у грядки"
+            elif goal == "water":
+                text = "Возьми ведро (E у инструментов) и набери воды в тазике у сарая"
+            elif goal == "arena":
+                text = "Подойди на арену — жёлтый маркер"
+        elif self.phase == "arena":
+            text = "Подойди на арену — жёлтый маркер"
+        elif self.phase == "arena2":
+            text = "Встань на жёлтый маркер в центре арены"
+        if not text:
+            return
+        img = fm.current(14).render(text, True, (232, 238, 252))
+        pad_x, pad_y = 16, 8
+        w, h = img.get_width() + pad_x * 2, img.get_height() + pad_y * 2
+        sw, sh = surf.get_size()
+        x, y = (sw - w) // 2, sh - h - 22
+        panel = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (16, 20, 34, 190), panel.get_rect(), border_radius=10)
+        pygame.draw.rect(panel, (90, 100, 130), panel.get_rect(), 1, border_radius=10)
+        panel.blit(img, (pad_x, pad_y))
+        surf.blit(panel, (x, y))
+
+    def _draw_held_chip(self, surf: pygame.Surface, th: dict, fm) -> None:
+        """Слева внизу: пусто ли в руках сейчас (один предмет за раз)."""
+        if self.phase != "farm":
+            return
+        spec = next((x for x in TOOLS if x["id"] == self.held_tool), None) if self.held_tool else None
+        if spec is not None:
+            text = f"В руке: {spec['name']}"
+            tile_key = "bucket_water" if (spec["id"] == "bucket" and self.has_water) else spec["tile"]
+            accent = (255, 232, 96)
+        else:
+            text = "Руки пусты"
+            tile_key = None
+            accent = (200, 208, 224)
+        img = fm.current(14, bold=True).render(text, True, accent)
+        icon = self.kenney(tile_key, 1) if tile_key else None
+        icon_w = (icon.get_width() + 8) if icon else 0
+        pad_x, pad_y = 12, 8
+        w, h = img.get_width() + pad_x * 2 + icon_w, max(img.get_height(), 16) + pad_y * 2
+        sh = surf.get_height()
+        panel = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (16, 20, 34, 205), panel.get_rect(), border_radius=10)
+        pygame.draw.rect(panel, (90, 100, 130), panel.get_rect(), 1, border_radius=10)
+        tx = pad_x
+        if icon is not None:
+            panel.blit(icon, (pad_x, (h - icon.get_height()) // 2))
+            tx += icon_w
+        panel.blit(img, (tx, (h - img.get_height()) // 2))
+        surf.blit(panel, (16, sh - h - 22))
 
     def _draw_fight_hud(self, surf: pygame.Surface, th: dict, fm) -> None:
         bar = pygame.Rect(240, 22, 800, 34)
