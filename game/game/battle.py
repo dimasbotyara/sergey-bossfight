@@ -1105,11 +1105,11 @@ class BattleScene:
         # ИСКЛЮЧЕНИЕ: в южной кромке вырвано 4 дерева — там есть проём к дому.
         # Через него игрок может выйти из арены: это сдача (см. `_check_surrender_zone`).
         if not self.cheat_noclip:
-            self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
             if self._in_south_gap():
-                # В проёме не удерживаем кругом — можно уйти домой.
-                pass
+                # В проёме круговое ограничение не действует — можно уйти домой (сдача).
+                self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS, clamp_circle=False)
             else:
+                self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
                 self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
             self._check_surrender_zone()
 
