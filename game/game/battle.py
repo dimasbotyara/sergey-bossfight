@@ -123,7 +123,8 @@ from game.fx.spell_visuals import (
     get_tnt_sprite,
 )
 from game.game.arena import ArenaWorld
-from game.game.house import draw_house
+from game.game.house import (draw_basement, draw_basin, draw_beds, draw_fence, draw_house,
+                             draw_shed)
 from game.game.death_timing import (
     DISAPPOINTED_CLIP_KEYS,
     control_returned,
@@ -972,6 +973,40 @@ class BattleScene:
         mx, my = self.app.input.mouse_pos
         return self.camera.screen_to_world_xy(mx, my)
 
+    # Ширина проёма в южной кромке арены (мировые единицы, по x) и точка «выхода».
+    SOUTH_GAP_HALF_W = 190.0
+    SURRENDER_Y = ARENA_SAFE_RADIUS + 70.0
+
+    def _in_south_gap(self) -> bool:
+        """Игрок стоит в проёме южной кромки (между вырванными деревьями)."""
+        return abs(self.player_pos.x) < self.SOUTH_GAP_HALF_W and self.player_pos.y > ARENA_SAFE_RADIUS - 220.0
+
+    def _check_surrender_zone(self) -> None:
+        """Игрок вышел из арены через южный проём — бой заканчивается (сдача/побег домой)."""
+        if self.state != "fight" or self.paused:
+            return
+        if abs(self.player_pos.x) > self.SOUTH_GAP_HALF_W + 60.0:
+            return
+        if self.player_pos.y < self.SURRENDER_Y:
+            return
+        self._surrender_to_home()
+
+    def _surrender_to_home(self) -> None:
+        """Выход из боя через южный проём: димас уходит домой.
+
+        Бой не считается ни победой, ни смертью — просто возвращаемся в меню
+        (в сюжетке — обратно на участок)."""
+        self._surrendered = True
+        self._clear_hostile_field()
+        try:
+            self.app.sounds.play_synth("ui_back", volume=0.9)
+        except Exception:
+            pass
+        try:
+            self.app.return_to_main_menu()
+        except Exception:
+            pass
+
     def _update_player(self, dt: float, inp) -> None:
         # Отключачка: трезвость 0 — не мгновенная смерть, а последние BLACKOUT_GRACE секунд
         # боя (скорость ×BLACKOUT_SLOW_MULT, тикает в `_tick_blackout`). Бар в этот момент закрыт:
@@ -1066,10 +1101,17 @@ class BattleScene:
         self._ghost_trail = [g for g in self._ghost_trail
                              if self.time - g[2] < GHOST_TRAIL_LIFE and self.sobriety <= 40][-GHOST_TRAIL_MAX:]
 
-        # Толкание из твёрдых ящиков/деревьев и удержание в круге арены (`ARENA_SAFE_RADIUS`):
+        # Толкание из твёрдых ящиков/деревьев и удержание в круге арены (`ARENA_SAFE_RADIUS`).
+        # ИСКЛЮЧЕНИЕ: в южной кромке вырвано 4 дерева — там есть проём к дому.
+        # Через него игрок может выйти из арены: это сдача (см. `_check_surrender_zone`).
         if not self.cheat_noclip:
             self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
-            self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
+            if self._in_south_gap():
+                # В проёме не удерживаем кругом — можно уйти домой.
+                pass
+            else:
+                self.player_pos = clamp_to_arena(self.player_pos, margin=PLAYER_RADIUS + 4.0)
+            self._check_surrender_zone()
 
         # Направление взгляда/стикера димаса:
         face_vec = self._facing_direction()
@@ -5093,9 +5135,14 @@ class BattleScene:
         cam = self.camera
         cam.setup_surface(surf)
 
-        # 1. Трава круглой арены Ø2560 + дом димаса ботяры под южной кромкой (видна крыша).
+        # 1. Трава круглой арены Ø2560 + участок дачи димаса ботяры под ней:
+        #    дом с крышей, железный забор, подвал (закрыт), сарай, тазик с водой.
         self.arena.draw_ground(surf, cam)
+        draw_fence(surf, cam)
         draw_house(surf, cam, smoke_t=self.time)
+        draw_basement(surf, cam, locked=True)
+        draw_shed(surf, cam, smoke_t=self.time)
+        draw_basin(surf, cam, t=self.time)
 
         # 2. Наземные лужи и телеграфы (риски падения бомб/бургеров/ракет/помидор):
         self._draw_ground_hazards(surf)

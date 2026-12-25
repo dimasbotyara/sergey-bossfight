@@ -16,8 +16,8 @@ PROFILE_FILENAME = "profile.json"
 def _default_profile() -> dict:
     return {
         "version": 1,
-        # Прогресс сюжетной ветки «Дача димаса ботяры»: день и закрытые задания.
-        "story": {"day": 1, "done": []},
+        # Прогресс сюжетной ветки «Дача димаса ботяры»: день, задания и пройденные дни.
+        "story": {"day": 1, "done": [], "completed": []},
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -116,6 +116,7 @@ class ProfileData:
                             fresh["story"] = {
                                 "day": max(1, int(v.get("day", 1))),
                                 "done": [str(x) for x in v.get("done", []) if x],
+                                "completed": [int(x) for x in v.get("completed", []) if isinstance(x, (int, float))],
                             }
                         elif k == "viewed_emotes" and isinstance(v, list):
                             fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))

@@ -172,3 +172,235 @@ def draw_house(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
                 smoke = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
                 pygame.draw.circle(smoke, (226, 226, 232, a), (r, r), r)
                 surf.blit(smoke, (cx - r + int(math.sin(ph * 5.0 + i) * 12 * zoom), cy - r - int(ph * 90 * zoom)))
+
+
+# ===========================================================================
+#  Участок дачи: железный забор, подвал, грядки, сарай, тазик с водой
+# ===========================================================================
+# Всё это видно в основном геймплее (и в сюжетке), кроме грядок: они лежат
+# справа от арены, за пределами обзора камеры в бою.
+
+FENCE_Y_TOP = ARENA_RADIUS + 60          # верхний край забора (под ареной)
+FENCE_X = 2100                            # боковые стойки забора
+FENCE_Y_BOTTOM = HOUSE_TOP + HOUSE_H + 300
+FENCE_H = 96
+
+BASEMENT_W = 320
+BASEMENT_H = 210
+BASEMENT_X = int(HOUSE_CX + HOUSE_W // 2 + 150)   # справа от дома
+BASEMENT_Y = int(HOUSE_TOP + ROOF_H + 90)
+
+SHED_W = 460
+SHED_H = 420
+SHED_ROOF_H = 250
+SHED_X = int(HOUSE_CX - HOUSE_W // 2 - SHED_W - 180)   # слева от дома
+SHED_Y = int(HOUSE_TOP + 60)
+
+# Тазик с водой — рядом с сараем.
+BASIN_W = 190
+BASIN_H = 120
+BASIN_X = SHED_X + SHED_W - 30
+BASIN_Y = int(SHED_Y + SHED_H - 20)
+
+# Грядки — справа от арены (в бою не видны: камера не докатывается так далеко).
+BEDS_ORIGIN = pygame.Vector2(ARENA_RADIUS + 100, 150.0)
+BED_W = 150
+BED_H = 110
+BED_GAP = 40
+BEDS_COUNT = 4
+
+_FENCE_CACHE: dict[int, pygame.Surface] = {}
+
+
+def fence_rect() -> pygame.Rect:
+    return pygame.Rect(-FENCE_X, FENCE_Y_TOP, FENCE_X * 2, FENCE_Y_BOTTOM - FENCE_Y_TOP)
+
+
+def basement_rect() -> pygame.Rect:
+    return pygame.Rect(BASEMENT_X, BASEMENT_Y, BASEMENT_W, BASEMENT_H)
+
+
+def shed_rect() -> pygame.Rect:
+    return pygame.Rect(SHED_X, SHED_Y, SHED_W, SHED_H)
+
+
+def basin_rect() -> pygame.Rect:
+    return pygame.Rect(BASIN_X, BASIN_Y, BASIN_W, BASIN_H)
+
+
+def bed_rects() -> list[pygame.Rect]:
+    """Четыре грядки справа от арены (одна и та же раскладка всегда — без рандома)."""
+    out = []
+    for i in range(BEDS_COUNT):
+        col = i % 2
+        row = i // 2
+        x = int(BEDS_ORIGIN.x + col * (BED_W + BED_GAP))
+        y = int(BEDS_ORIGIN.y + row * (BED_H + BED_GAP))
+        out.append(pygame.Rect(x, y, BED_W, BED_H))
+    return out
+
+
+def _fence_tile() -> pygame.Surface:
+    """Один пролёт железного забора: две стойки + решётка (64×96)."""
+    key = 64
+    cached = _FENCE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    s = pygame.Surface((64, FENCE_H), pygame.SRCALPHA)
+    iron = (150, 158, 168)
+    dark = (96, 104, 116)
+    # Решётка
+    for x in (10, 22, 34, 46, 58):
+        pygame.draw.line(s, dark, (x, 12), (x, FENCE_H - 6), 2)
+        pygame.draw.line(s, iron, (x + 1, 12), (x + 1, FENCE_H - 6), 1)
+    # Горизонтали
+    pygame.draw.line(s, iron, (0, 20), (64, 20), 3)
+    pygame.draw.line(s, iron, (0, FENCE_H - 20), (64, FENCE_H - 20), 3)
+    # Стойка с навершием
+    pygame.draw.rect(s, dark, (0, 4, 9, FENCE_H - 8), border_radius=3)
+    pygame.draw.polygon(s, iron, [(0, 4), (9, 4), (4.5, -6)])
+    pygame.draw.rect(s, iron, (1, 8, 7, FENCE_H - 14), border_radius=2)
+    _FENCE_CACHE[key] = s
+    return s
+
+
+def draw_fence(surf: pygame.Surface, camera) -> None:
+    """Железный забор по периметру участка (виден в бою снизу/по бокам)."""
+    tile = _fence_tile()
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    sw, sh = surf.get_size()
+
+    def _row(y_world: float, x0: int, x1: int, step: int = 64) -> None:
+        x = x0
+        while x < x1:
+            sx, sy = camera.world_to_screen_xy(x, y_world)
+            tw, th = int(round(tile.get_width() * z)), int(round(tile.get_height() * z))
+            if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
+                surf.blit(pygame.transform.smoothscale(tile, (tw, th)), (sx, sy))
+            x += step
+
+    _row(FENCE_Y_TOP, -FENCE_X, FENCE_X)
+    _row(FENCE_Y_BOTTOM - FENCE_H, -FENCE_X, FENCE_X)
+
+
+def draw_basement(surf: pygame.Surface, camera, *, locked: bool = True) -> None:
+    """Подвал справа от дома: крыльцо с решёткой (пока закрыт)."""
+    x, y = camera.world_to_screen_xy(BASEMENT_X, BASEMENT_Y)
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    w, h = int(BASEMENT_W * z), int(BASEMENT_H * z)
+    r = pygame.Rect(x, y, w, h)
+    if not r.colliderect(surf.get_rect()):
+        return
+    # Ступеньки вниз
+    pygame.draw.rect(surf, (128, 118, 108), r.inflate(18, 18), border_radius=10)
+    pygame.draw.rect(surf, (78, 70, 64), r, border_radius=8)
+    for i in range(4):
+        sy = r.y + int(r.h * (0.22 + i * 0.19))
+        pygame.draw.rect(surf, (150, 140, 128), (r.x + 8, sy, r.w - 16, max(3, int(r.h * 0.07))))
+    # Решётка/дверь
+    door = pygame.Rect(r.centerx - int(r.w * 0.26), r.y + int(r.h * 0.14), int(r.w * 0.52), int(r.h * 0.7))
+    pygame.draw.rect(surf, (60, 62, 68), door, border_radius=6)
+    for i in range(6):
+        dx = door.x + int(door.w * (i + 0.5) / 6)
+        pygame.draw.line(surf, (140, 146, 156), (dx, door.y + 4), (dx, door.bottom - 4), max(1, int(2 * z)))
+    if locked:
+        # Замок
+        lock = pygame.Rect(door.centerx - int(14 * z), door.centery - int(16 * z), int(28 * z), int(30 * z))
+        pygame.draw.rect(surf, (226, 186, 70), lock, border_radius=5)
+        pygame.draw.arc(surf, (226, 186, 70), (lock.x + int(6 * z), lock.y - int(10 * z), int(16 * z), int(20 * z)), 0, math.pi, max(2, int(3 * z)))
+
+
+def draw_shed(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
+    """Сарай слева от дома: крыша сверху, дверной проём снизу (внутрь не видно)."""
+    x, y = camera.world_to_screen_xy(SHED_X, SHED_Y)
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    w, h = int(SHED_W * z), int(SHED_H * z)
+    roof_h = int(SHED_ROOF_H * z)
+    r = pygame.Rect(x, y, w, h)
+    if not r.colliderect(surf.get_rect()):
+        return
+    # Крыша (двускатная, вид сверху)
+    pygame.draw.polygon(surf, (122, 84, 62), [(r.x, r.y), (r.right, r.y), (r.centerx, r.y + roof_h)])
+    pygame.draw.polygon(surf, (96, 62, 44), [(r.x, r.y), (r.centerx, r.y + roof_h), (r.x, r.y + roof_h + int(h * 0.28))])
+    pygame.draw.polygon(surf, (140, 98, 72), [(r.right, r.y), (r.centerx, r.y + roof_h), (r.right, r.y + roof_h + int(h * 0.28))])
+    # Доски крыши
+    for i in range(1, 7):
+        t = i / 7.0
+        yy = r.y + int(roof_h * t)
+        half = int((w / 2.0) * t)
+        pygame.draw.line(surf, (78, 48, 34), (r.centerx - half, yy), (r.centerx + half, yy), max(1, int(2 * z)))
+    pygame.draw.polygon(surf, (64, 38, 26), [(r.x, r.y), (r.right, r.y), (r.centerx, r.y + roof_h),
+                                             (r.right, r.y + roof_h + int(h * 0.28)), (r.x, r.y + roof_h + int(h * 0.28))],
+                        max(2, int(4 * z)))
+    # Стены
+    wall = pygame.Rect(r.x, r.y + roof_h, w, h - roof_h)
+    pygame.draw.rect(surf, (176, 150, 112), wall)
+    pygame.draw.rect(surf, (128, 104, 76), wall, max(2, int(4 * z)))
+    for i in range(6):
+        yy = wall.y + int(wall.h * (i + 1) / 7)
+        pygame.draw.line(surf, (152, 128, 94), (wall.x + 6, yy), (wall.right - 6, yy), max(1, int(2 * z)))
+    # Дверной проём (тёмный — внутрь не видно)
+    door = pygame.Rect(wall.centerx - int(wall.w * 0.2), wall.y + int(wall.h * 0.18), int(wall.w * 0.4), int(wall.h * 0.72))
+    pygame.draw.rect(surf, (30, 22, 18), door, border_radius=max(3, int(6 * z)))
+    pygame.draw.rect(surf, (96, 70, 48), door, max(2, int(3 * z)), border_radius=max(3, int(6 * z)))
+    # Ручка
+    pygame.draw.circle(surf, (214, 190, 120), (door.right - int(12 * z), door.centery), max(2, int(4 * z)))
+
+
+def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:
+    """Деревянный тазик с водой рядом с сараем."""
+    x, y = camera.world_to_screen_xy(BASIN_X, BASIN_Y)
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    w, h = int(BASIN_W * z), int(BASIN_H * z)
+    r = pygame.Rect(x, y, w, h)
+    if not r.colliderect(surf.get_rect()):
+        return
+    # Деревянные бока
+    pygame.draw.rect(surf, (150, 110, 70), r, border_radius=max(4, int(10 * z)))
+    pygame.draw.rect(surf, (104, 74, 46), r, max(2, int(3 * z)), border_radius=max(4, int(10 * z)))
+    # Вода
+    water = r.inflate(-int(14 * z), -int(18 * z))
+    water.y += int(8 * z)
+    pygame.draw.ellipse(surf, (86, 168, 214), water)
+    pygame.draw.ellipse(surf, (140, 214, 246), water, max(1, int(2 * z)))
+    # Блики на воде
+    for i in range(3):
+        ph = (t * 0.7 + i * 0.33) % 1.0
+        bx = water.x + int(water.w * (0.2 + 0.6 * ph))
+        by = water.centery + int(math.sin(ph * 6.28 + i) * water.h * 0.18)
+        pygame.draw.ellipse(surf, (206, 240, 255), (bx, by, max(2, int(16 * z)), max(1, int(4 * z))))
+
+
+def draw_beds(surf: pygame.Surface, camera, *, t: float = 0.0, dug: set[int] | None = None,
+              highlight: set[int] | None = None) -> None:
+    """Грядки справа от арены. dug — какие уже вскопаны, highlight — какие надо сделать."""
+    dug = dug or set()
+    highlight = highlight or set()
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    for i, bed in enumerate(bed_rects()):
+        x, y = camera.world_to_screen_xy(bed.x, bed.y)
+        w, h = int(bed.w * z), int(bed.h * z)
+        r = pygame.Rect(x, y, w, h)
+        if not r.colliderect(surf.get_rect()):
+            continue
+        # Земля
+        base = (96, 66, 44) if i in dug else (128, 92, 62)
+        pygame.draw.rect(surf, base, r, border_radius=max(3, int(8 * z)))
+        pygame.draw.rect(surf, (72, 48, 32), r, max(2, int(3 * z)), border_radius=max(3, int(8 * z)))
+        # Бордюр
+        pygame.draw.rect(surf, (160, 122, 82), r.inflate(int(6 * z), int(6 * z)), max(2, int(3 * z)),
+                         border_radius=max(4, int(10 * z)))
+        if i in dug:
+            # Вспаханные борозды
+            for k in range(4):
+                by = r.y + int(r.h * (k + 0.5) / 4)
+                pygame.draw.line(surf, (74, 50, 34), (r.x + int(10 * z), by), (r.right - int(10 * z), by), max(1, int(3 * z)))
+        if i in highlight:
+            pulse = 0.55 + 0.45 * math.sin(t * 5.0)
+            col = (255, 232, 96)
+            pygame.draw.rect(surf, col, r.inflate(int(10 * z), int(10 * z)), max(2, int(4 * z)),
+                             border_radius=max(5, int(12 * z)))
+            # Жёлтая заливка-подсветка
+            glow = pygame.Surface((r.w + 20, r.h + 20), pygame.SRCALPHA)
+            pygame.draw.rect(glow, (255, 232, 96, int(70 * pulse)), glow.get_rect(), border_radius=12)
+            surf.blit(glow, (r.x - 10, r.y - 10))
