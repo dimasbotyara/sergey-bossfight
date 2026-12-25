@@ -49,13 +49,18 @@ class Prop:
         return pygame.Vector2(self.x, self.y)
 
 
-# Сколько деревьев венка вырвать в южной кромке, чтобы получился проход к дому.
-# В бою проход «зарастает» обратно (path_open=False), в сюжетке — открыт.
-PATH_TREE_INDEXES = (15, 16, 17)
+# Деревья южной кромки, которые ВЫРВАНЫ всегда — это проём к дому.
+# В обычном бою он тоже есть: если игрок заходит в эту зону, бой заканчивается
+# (сдача / побег домой) — см. game/game/battle.py: BattleScene._check_surrender_zone().
+PATH_TREE_INDEXES = (14, 15, 16, 17)
+
+# Зона «прохода» в южной кромке (мировые координаты): если игрок заходит сюда в бою,
+# он уходит домой — бой считается проигранным без смерти.
+SURRENDER_ZONE = pygame.Rect(-330, ARENA_RADIUS - 300, 660, 620)
 
 
 class ArenaWorld:
-    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = False) -> None:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True) -> None:
         self.assets = assets
         self.rng = random.Random(20261220)
         self.path_open = bool(path_open)
@@ -149,15 +154,18 @@ class ArenaWorld:
             return a.tree_surf
 
         # 1) Опоясывающий лесной венок у кромки круга (76 деревьев).
-        #    В сюжетке в южной кромке вырван проход к дому (path_open=True):
-        #    одно из деревьев отсутствует, и дорожка видна с арены.
+        #    В южной кромке вырвано 4 дерева (PATH_TREE_INDEXES) — проём к дому.
+        #    ВАЖНО: RNG тратится ОДИНАКОВО для каждого индекса кольца, даже для вырванных
+        #    деревьев — иначе смещается последовательность и вся остальная раскладка
+        #    (внутренние деревья, кусты, ящики, бочки) меняется местами.
         for i in range(64):
-            if self.path_open and i in PATH_TREE_INDEXES:
-                continue
             ang = math.tau * i / 64.0 + self.rng.uniform(-0.018, 0.018)
             rr = ARENA_RADIUS - 16.0 + self.rng.uniform(-28.0, 8.0)
+            surf = _tree_surf()
+            if self.path_open and i in PATH_TREE_INDEXES:
+                continue
             px, py = math.cos(ang) * rr, math.sin(ang) * rr
-            t = Prop("tree", px, py, _tree_surf(), hp=9999, solid=False, radius=22.0)
+            t = Prop("tree", px, py, surf, hp=9999, solid=False, radius=22.0)
             # Деревья на самом кольце 1235 мягко отталкивают (solid=True, но центр ствола за краем):
             t.solid = True
             self.props.append(t)

@@ -572,23 +572,39 @@ class App:
         self.set_scene(tutorial)
         return tutorial
 
-    def start_story_scene(self, day: int = 1):
-        """Сюжетный хаб «Дача димаса ботяры»: участок сверху, дом, задания сбоку."""
-        from game.scenes.story import StoryScene
-        s = StoryScene(self, day=day)
+    def start_story_scene(self):
+        """Сюжет: экран выбора дня (3 дня, строго по очереди)."""
+        from game.scenes.story import StoryDaySelectScene
+        s = StoryDaySelectScene(self)
         self.set_scene(s)
         return s
 
-    def story_mark_fight_won(self) -> None:
-        """Сюжетная победа: закрываем задание «отстоять дачу» и переводим день."""
+    def start_story_day(self, day: int):
+        """Запуск конкретного дня сюжета. Сложность на сюжет не влияет."""
+        day = max(1, min(3, int(day)))
+        if day == 1:
+            from game.game.day1 import StoryDay1Scene
+            s = StoryDay1Scene(self, on_done=self.story_day_completed)
+            self.set_scene(s)
+            return s
+        # Дни 2 и 3 пока не написаны — возвращаемся на выбор дня.
+        from game.scenes.story import StoryDaySelectScene
+        s = StoryDaySelectScene(self)
+        self.set_scene(s)
+        return s
+
+    def story_day_completed(self, day: int = 1) -> None:
+        """День сюжета пройден: отмечаем и возвращаемся к выбору дня."""
         prog = self.profile.data.get("story")
         if not isinstance(prog, dict):
-            prog = {"day": 1, "done": []}
+            prog = {"day": 1, "done": [], "completed": []}
             self.profile.data["story"] = prog
-        if "fight" not in prog["done"]:
-            prog["done"].append("fight")
-            prog["day"] = max(1, int(prog.get("day", 1))) + 1
-            self.profile.save()
+        prog.setdefault("completed", [])
+        if day not in prog["completed"]:
+            prog["completed"].append(day)
+        prog["day"] = max(int(prog.get("day", 1)), day + 1)
+        self.profile.save()
+        self.start_story_scene()
 
     def start_story(self, mode: str):
         """Сюжетный путь из меню: интро на Sketchbook с выбором 1 из 3 ответов → бой выбранного босса."""
@@ -740,9 +756,6 @@ class App:
         m = mode or (getattr(source_battle, "mode", None)) or getattr(self.last_battle, "mode", MODE_FAMSUL) or MODE_FAMSUL
         self.profile.data["last_win_mode"] = m
         self.profile.save()
-        # Сюжетный бой: закрываем задание «отстоять дачу» и уходим на следующий день.
-        if getattr(self, "_story_battle", False) and m == MODE_ANYA:
-            self.story_mark_fight_won()
         scene = EndingChoiceScene(self, source_battle=None, mode=m)
         self.set_scene(scene)
         return scene

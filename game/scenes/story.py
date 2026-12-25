@@ -1,98 +1,99 @@
 # -*- coding: utf-8 -*-
-"""Сюжетная сценка «Дача димаса ботяры» — хаб между боями.
+"""Сюжетный режим «Дача димаса ботяры»: выбор дня.
 
-Здесь видно участок сверху: круглая арена, проход в южной кромке (одно дерево
-вырвано — туда ведёт дорожка к дому) и дом димаса ботяры с крышей. Сбоку — задания,
-как в обучении, только посложнее и без кнопки «Далее»: они закрываются сами,
-когда игрок делает нужное.
-
-В бою проход «зарастает» обратно: деревья возвращаются (`path_open=False`).
+Три дня, проходятся строго по очереди — сразу на третий не попасть.
+Выбранная сложность на сюжет НЕ влияет (в сюжете своя балансировка).
 """
 from __future__ import annotations
 
-import math
-
 import pygame
 
-from game.core.camera import Camera
-from game.core.config import MODE_ANYA
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.game.arena import ArenaWorld
 from game.game.house import draw_house
-from game.scenes.common import BaseScene
+from game.scenes.common import BaseScene, draw_bg
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
-# Задания дня. Закрываются сами: «осмотреть» — по кнопке, «поговорить» — при старте
-# боя, «отстоять» — после победы.
 STORY_DAYS: tuple[dict, ...] = (
     {
         "day": 1,
-        "title": "День 1 · Дача димаса ботяры",
-        "subtitle": "Сергей приехал на дачу димаса ботяры и хочет забрать её для двух своих девушек.",
-        "objectives": (
-            ("Осмотреть дачу", "Пройдись по участку димаса ботяры: Сергей уже разбил бочки и вырыл ямы."),
-            ("Поговорить с Сергеем", "Он считает, что дача димаса ботяры идеально подходит его двум девушкам."),
-            ("Отстоять дачу", "Победи Сергея и Аню на арене — дача останется у димаса ботяры."),
-        ),
+        "title": "День 1 · Участок",
+        "sub": "Поливка, грядки и визит Сергея с двумя девушками.",
+        "color": (255, 232, 118),
+    },
+    {
+        "day": 2,
+        "title": "День 2 · Восстановление",
+        "sub": "Сергей в сильной форме возвращается на дачу.",
+        "color": (160, 220, 255),
+    },
+    {
+        "day": 3,
+        "title": "День 3 · Разборки",
+        "sub": "Финальный день на участке димаса ботяры.",
+        "color": (255, 150, 170),
     },
 )
 
 
-class StoryScene(BaseScene):
-    name = "story"
+class StoryDaySelectScene(BaseScene):
+    """Экран выбора дня сюжета."""
+
+    name = "story_day_select"
     opaque_bg = True
 
-    def __init__(self, app, day: int = 1) -> None:
-        super().__init__(app, title="", on_back=app.go_main_menu)
+    def __init__(self, app) -> None:
+        super().__init__(app, title="СЮЖЕТ · ДАЧА ДИМАСА БОТЯРЫ", on_back=app.go_main_menu)
         self.esc_to_back = True
-        self.day = max(1, int(day))
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None), path_open=True)
         app._shared_ground_cache = self.arena.ground_cache
-        self.camera = Camera(view_radius=980.0)
-        # Центр ниже центра арены: в кадр входят и южная кромка с проходом,
-        # и крыша дома (в проёме между деревьями).
-        self.camera.center.update(0.0, 900.0)
-        self.fight_btn = Button((430, 630, 420, 56), "Начать бой", self.start_fight, style="primary", font_size=20, button_id="story_fight")
-        self.look_btn = Button((150, 630, 250, 56), "Осмотреть дачу", self.look_around, style="dark", font_size=18, button_id="story_look")
-        self.buttons = [self.look_btn, self.fight_btn]
+        self.day_buttons: list[Button] = []
+        for i, d in enumerate(STORY_DAYS):
+            x = 130 + i * 350
+            btn = Button((x, 300, 320, 250), "", lambda day=d["day"]: self._choose(day),
+                         style="dark", font_size=20, button_id=f"story_day_{d['day']}")
+            self.day_buttons.append(btn)
 
     # ------------------------------------------------------------------ прогресс
     def _story(self) -> dict:
-        """Прогресс сюжета (профиль сам его хранит)."""
         prog = self.app.profile.data.get("story")
         if not isinstance(prog, dict):
-            prog = {"day": 1, "done": []}
+            prog = {"day": 1, "done": [], "completed": []}
             self.app.profile.data["story"] = prog
-        return prog
-
-    def _progress(self) -> dict:
-        data = self.app.profile.data
-        prog = data.get("story")
-        if not isinstance(prog, dict):
-            prog = {"day": 1, "done": []}
-            data["story"] = prog
-        prog.setdefault("day", 1)
+        prog.setdefault("completed", [])
         prog.setdefault("done", [])
         return prog
 
-    def _is_done(self, key: str) -> bool:
-        return key in self._progress().get("done", [])
+    def _unlocked(self) -> int:
+        """Сколько дней открыто: 1 + количество пройденных (по порядку)."""
+        done = set(self._story().get("completed", []))
+        n = 1
+        while n + 1 in done or (n in done and n < len(STORY_DAYS)):
+            if n + 1 <= len(STORY_DAYS) and (n + 1) in done:
+                n += 1
+            else:
+                break
+        # Последовательность: день k открыт, если пройден k-1
+        unlocked = 1
+        for k in range(1, len(STORY_DAYS)):
+            if k in done:
+                unlocked = k + 1
+            else:
+                break
+        return min(unlocked, len(STORY_DAYS))
 
-    def _mark(self, key: str) -> None:
-        prog = self._progress()
-        if key not in prog["done"]:
-            prog["done"].append(key)
-            self.app.profile.save()
+    # Дни, которые уже написаны (2 и 3 появятся позже).
+    READY_DAYS = (1,)
 
-    # ------------------------------------------------------------------ действия
-    def look_around(self) -> None:
-        self._mark("look")
-
-    def start_fight(self) -> None:
-        self._mark("talk")
-        # Помечаем бой как сюжетный: после победы сцена закроет задание «отстоять дачу».
-        self.app._story_battle = True
-        self.app.start_story(MODE_ANYA)
+    def _choose(self, day: int) -> None:
+        if day > self._unlocked():
+            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            return
+        if day not in self.READY_DAYS:
+            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            return
+        self.app.sounds.play_synth("ui_click", volume=0.8)
+        self.app.start_story_day(day)
 
     # ------------------------------------------------------------------ цикл
     def enter(self) -> None:
@@ -101,10 +102,7 @@ class StoryScene(BaseScene):
 
     def update(self, dt: float, inp) -> None:
         self.time += dt
-        # Камера медленно «дышит» над участком.
-        self.camera.center.update(0.0, 900.0 + math.sin(self.time * 0.35) * 30.0)
-        self.camera.drift.update(math.sin(self.time * 0.21) * 26.0, math.cos(self.time * 0.17) * 18.0)
-        handle_buttons(self.buttons, self.app)
+        handle_buttons(self.day_buttons + [self.back_btn], self.app)
         if inp.esc_pressed() and self.time > 0.12:
             self.go_back()
 
@@ -112,31 +110,52 @@ class StoryScene(BaseScene):
     def draw(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         fm = self.app.fonts
-        cam = self.camera
+        draw_bg(surf, self.app, variant="meadow")
+
+        # Фон: участок сверху (арена + дом), приглушённый.
+        from game.core.camera import Camera
+        cam = Camera(view_radius=1500.0)
+        cam.center.update(0.0, 700.0)
         cam.setup_surface(surf)
         self.arena.draw_ground(surf, cam)
         draw_house(surf, cam, smoke_t=self.time)
+        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        veil.fill((8, 12, 24, 150))
+        surf.blit(veil, (0, 0))
 
-        day = STORY_DAYS[min(self.day - 1, len(STORY_DAYS) - 1)]
-        draw_text(surf, fm.current(30, bold=True), "ДАЧА ДИМАСА БОТЯРЫ", (28, 20), (255, 232, 118), shadow=True)
-        draw_text(surf, fm.current(15, bold=True), day["title"], (30, 62), th["accent2"])
-        draw_text_lines(surf, fm.current(14), day["subtitle"], (30, 88), 420, color=th["muted"], line_height=20, max_lines=3)
-
-        self._draw_objectives(surf, day, th, fm)
-        draw_buttons(surf, self.buttons, self.app)
+        # Шапка
+        draw_round_panel(surf, (14, 10, 1252, 56), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
+        draw_text(surf, fm.current(24, bold=True), "СЮЖЕТ · ДАЧА ДИМАСА БОТЯРЫ", (168, 24), th["text"])
         draw_buttons(surf, [self.back_btn], self.app)
 
-    def _draw_objectives(self, surf: pygame.Surface, day: dict, th: dict, fm) -> None:
-        panel = pygame.Rect(982, 130, 282, 300)
-        draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16, width=3, shadow=True)
-        draw_text(surf, fm.current(14, bold=True), "ЗАДАНИЯ", (1000, 146), th["accent2"])
-        y = 178
-        keys = ("look", "talk", "fight")
-        for (title, desc), key in zip(day["objectives"], keys):
-            done = self._is_done(key)
-            mark = "✓" if done else "○"
-            col = (120, 220, 140) if done else th["text"]
-            draw_text(surf, fm.current(16, bold=True), f"{mark} {title}", (1000, y), col)
-            y += 24
-            draw_text_lines(surf, fm.current(13), desc, (1014, y), 230, color=th["muted"], line_height=18, max_lines=3)
-            y += 20 * min(3, max(1, (len(desc) // 34) + 1)) + 12
+        draw_text(surf, fm.current(15), "Дни проходятся строго по очереди. Сложность на сюжет не влияет.",
+                  (130, 92), th["muted"])
+
+        unlocked = self._unlocked()
+        done = set(self._story().get("completed", []))
+        for i, (d, btn) in enumerate(zip(STORY_DAYS, self.day_buttons)):
+            locked = d["day"] > unlocked
+            passed = d["day"] in done
+            r = btn.rect
+            hov = r.collidepoint(self.app.input.mouse_pos) and not locked
+            draw_round_panel(surf, r, fill=th["panel_hover"] if hov else th["panel"],
+                             border=(90, 96, 116) if locked else d["color"], radius=16, width=3, shadow=True)
+            draw_text(surf, fm.current(20, bold=True), f"ДЕНЬ {d['day']}", (r.centerx, r.y + 20),
+                      (120, 128, 146) if locked else d["color"], anchor="midtop")
+            draw_text_lines(surf, fm.current(15, bold=True), d["title"].split("·", 1)[-1].strip(),
+                            (r.x + 20, r.y + 62), r.w - 40,
+                            color=(120, 128, 146) if locked else th["text"], line_height=20, max_lines=2)
+            draw_text_lines(surf, fm.current(13), d["sub"], (r.x + 20, r.y + 112), r.w - 40,
+                            color=(96, 104, 120) if locked else th["muted"], line_height=18, max_lines=4)
+            if passed:
+                draw_text(surf, fm.current(16, bold=True), "✓ ПРОЙДЕН", (r.centerx, r.bottom - 44),
+                          (120, 220, 140), anchor="midtop")
+            elif locked:
+                draw_text(surf, fm.current(15, bold=True), "🔒 ЗАКРЫТ", (r.centerx, r.bottom - 44),
+                          (140, 148, 164), anchor="midtop")
+            elif d["day"] not in self.READY_DAYS:
+                draw_text(surf, fm.current(15, bold=True), "В РАЗРАБОТКЕ", (r.centerx, r.bottom - 44),
+                          (180, 170, 120), anchor="midtop")
+            else:
+                draw_text(surf, fm.current(16, bold=True), "НАЧАТЬ", (r.centerx, r.bottom - 44),
+                          d["color"], anchor="midtop")

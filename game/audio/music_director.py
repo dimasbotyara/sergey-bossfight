@@ -37,6 +37,7 @@ class MusicDirector:
         self.anya_path = asset("generated", "audio", "music", "fireflies.ogg")
         self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
         self.splash_path = asset("generated", "audio", "memes", "sasha-tania-smeshnoi-zvuk.ogg")
+        self.sahur_path = asset("music", "Flow-x-Last-Sahur.mp3")
 
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
@@ -61,6 +62,8 @@ class MusicDirector:
             return self.famsul_path
         if track == "splash":
             return self.splash_path
+        if track == "sahur":
+            return self.sahur_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     def effective_music_volume(self, track: str | None = None) -> float:
@@ -139,6 +142,12 @@ class MusicDirector:
     def start_tutorial_music(self) -> None:
         """Учебный Sketchbook; если файл отсутствует, используем музыку меню."""
         self._do_load_and_play("tutorial", start_offset=0.0, loops=-1)
+
+    def start_sahur_music(self, start_offset: float = 0.0, restart: bool = True) -> None:
+        """Сюжетный трек «Flow x Last Sahur» (погоня за Святым Тун Тун Тун Сахуром)."""
+        if not restart and self.current_track == "sahur" and self.playing:
+            return
+        self._do_load_and_play("sahur", start_offset=float(start_offset), loops=-1)
 
     def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
         """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""
