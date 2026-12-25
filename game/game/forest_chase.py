@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
@@ -56,8 +57,10 @@ LAND_T = 37.730
 TRACK_LEN = 46.472           # длина «Flow x Last Sahur.mp3» (без повтора!)
 LOSS_GRACE = 5.0             # секунд тишины после конца трека, чтобы подойти и поговорить
 
-SAINT_ENCOUNTER_DIST = 300.0   # подошёл близко — начинается погоня (+ музыка)
+SAINT_ENCOUNTER_DIST = 300.0   # подошёл близко — Святой пробуждается и взлетает (+ музыка)
 SAINT_TALK_DIST = 200.0        # дистанция начала разговора
+TAKEOFF_T = 2.4                # долгая «вздыбливание из деревьев» перед погоней
+ENTRANCE_CAP_Y = 150.0         # не пускаем игрока за вход (стена деревьев)
 
 
 def _build_trail() -> tuple[list[pygame.Vector2], list[float], float]:
@@ -120,7 +123,11 @@ def clamp_to_trail(pos: pygame.Vector2) -> pygame.Vector2:
 
 
 def _build_trees() -> list[tuple[pygame.Vector2, int]]:
-    """Деревья по обеим сторонам тропы (детерминированно)."""
+    """Деревья по обеим сторонам тропы (детерминированно) + стена деревьев у входа.
+
+    Стена за спавном и по бокам устья тропы закрывает «дырку» входа: из леса
+    назад дороги нет — как и должно быть у леса.
+    """
     trees: list[tuple[pygame.Vector2, int]] = []
     for side in (-1.0, 1.0):
         s = 0.0
@@ -132,10 +139,85 @@ def _build_trees() -> list[tuple[pygame.Vector2, int]]:
             off = TRAIL_HALF_WIDTH + TREE_RADIUS + 6.0 + jitter * 26.0
             trees.append((p + n * off, int(s) % 3))
             s += 74.0
+    # Стена деревьев у входа (южная граница): сплошной ряд + два «устьевых» дерева по краям.
+    entrance = [(-620.0, 235.0, 0), (-480.0, 250.0, 1), (-350.0, 210.0, 0), (-230.0, 240.0, 2),
+                (-110.0, 215.0, 1), (10.0, 235.0, 0), (140.0, 205.0, 2), (260.0, 240.0, 0),
+                (390.0, 215.0, 1), (520.0, 245.0, 0), (640.0, 225.0, 2),
+                (-285.0, 60.0, 1), (285.0, 60.0, 0),   # края устья тропы
+                (-360.0, 135.0, 0), (360.0, 135.0, 1)]  # добивают щели по бокам устья
+    for ex, ey, variant in entrance:
+        trees.append((pygame.Vector2(ex, ey), variant))
     return trees
 
 
 _TREES = _build_trees()
+
+
+def _subdivided_path(step: float) -> list[pygame.Vector2]:
+    """Тропа, нарезанная мелкими точками (~step мировых единиц) — гладкий стык без щелей и мерцания."""
+    pts = [pygame.Vector2(x, y) for x, y in TRAIL]
+    out: list[pygame.Vector2] = []
+    for a, b in zip(pts, pts[1:]):
+        n = max(1, int((b - a).length() // step))
+        for i in range(n):
+            out.append(a + (b - a) * (i / float(n)))
+    out.append(pts[-1])
+    return out
+
+
+_PATH_FINE = _subdivided_path(48.0)
+
+
+def _trail_pebbles() -> list[tuple[pygame.Vector2, float, int]]:
+    """Детерминированные камешки/пятнышки на тропе (seeded, считаются один раз)."""
+    import random as _r
+    rng = _r.Random(20240607)
+    out: list[tuple[pygame.Vector2, float, int]] = []
+    s = 24.0
+    while s < _TOTAL - 24.0:
+        base = trail_pos(s)
+        d = trail_dir(s)
+        n = pygame.Vector2(-d.y, d.x)
+        off = rng.uniform(-TRAIL_HALF_WIDTH * 0.62, TRAIL_HALF_WIDTH * 0.62)
+        pos = base + n * off + pygame.Vector2(rng.uniform(-14.0, 14.0), rng.uniform(-14.0, 14.0))
+        out.append((pos, rng.uniform(2.2, 6.4), rng.choice((0, 1, 2))))
+        s += rng.uniform(34.0, 62.0)
+    return out
+
+
+_TRAIL_PEBBLES = _trail_pebbles()
+
+
+# ---------------------------------------------------------------------------
+# Трава леса — та же запечённая трава, что и у арены (`bake_grass_base`, seed 7777),
+# только на прямоугольник, покрывающий всю тропу (+запас под камеру). Печётся один
+# раз, дальше грузится из дискового PNG-кэша (та же схема, что у участка дачи).
+# ---------------------------------------------------------------------------
+_FOREST_GRASS_CACHE_V = 1
+_FOREST_MARGIN = 620.0
+_GX0 = int(math.floor(min(x for x, _ in TRAIL) - _FOREST_MARGIN))
+_GX1 = int(math.ceil(max(x for x, _ in TRAIL) + _FOREST_MARGIN))
+_GY0 = int(math.floor(min(y for _, y in TRAIL) - _FOREST_MARGIN))
+_GY1 = int(math.ceil(max(y for _, y in TRAIL) + _FOREST_MARGIN))
+_GW, _GH = _GX1 - _GX0, _GY1 - _GY0
+
+
+def _forest_grass_cache_path():
+    try:
+        from game.core.config import get_data_dir
+        return get_data_dir() / f"forest_grass_v{_FOREST_GRASS_CACHE_V}.png"
+    except Exception:
+        return None
+
+
+def _load_forest_grass():
+    from game.game.arena import _load_png_cache
+    return _load_png_cache(_forest_grass_cache_path(), (_GW, _GH))
+
+
+def _save_forest_grass(surf):
+    from game.game.arena import _save_png_cache
+    _save_png_cache(_forest_grass_cache_path(), surf)
 
 
 class ForestChaseScene(BaseScene):
@@ -170,6 +252,21 @@ class ForestChaseScene(BaseScene):
         self.anya_surf = getattr(app.assets, "anya_battle", None)
         self._scale_cache: dict[tuple[int, int, int], "pygame.Surface"] = {}
         self._famsul_t = 0.0
+        self.takeoff_t = 0.0
+        self._song_prev = 0.0
+        self._flash = 0.0            # белая вспышка (удары/взлёт/надевание силы)
+        self._liftoff_kick = False
+        self._particles: list[dict] = []
+        self._shockwaves: list[dict] = []
+        # Трава леса — та же, что в бою и на участке (bake_grass_base, seed 7777):
+        self._grass = _load_forest_grass()
+        if self._grass is None:
+            from game.game.arena import bake_grass_base
+            try:
+                self._grass = bake_grass_base(app.assets, _GW, _GH, seed=7777)
+                _save_forest_grass(self._grass)
+            except Exception:
+                self._grass = None
 
     def _load_saint(self) -> pygame.Surface | None:
         from game.core.config import asset
@@ -203,17 +300,31 @@ class ForestChaseScene(BaseScene):
         from game.core.input_state import make_default_bindings
         return make_default_bindings()
 
-    def _start_chase(self) -> None:
-        """Святой взлетает — начинается погоня: музыка играет ОДИН раз."""
-        self.phase = "chase"
+    def _start_takeoff(self) -> None:
+        """Святой пробуждается МЕДЛЕННО: поднимается из-за деревьев, снизу, с гулом и блумом."""
+        self.phase = "takeoff"
+        self.takeoff_t = 0.0
         self.song_t = 0.0
-        self.app.music.start_sahur_music(restart=True)
+        self._song_prev = 0.0
+        self._liftoff_kick = False
+        self._flash = 0.0
+        self.app.sounds.play_synth("ui_toggle", volume=0.9)
+        try:
+            self.app.music.start_sahur_music(restart=True)
+        except Exception:
+            pass
+
+    def _start_chase(self) -> None:
+        """Святой взлетел и пустился прочь — начинается погоня."""
+        self.phase = "chase"
+        self.app.sounds.play_synth("ui_click", volume=0.8)
 
     def update(self, dt: float, inp) -> None:
         self.time += dt
         self._famsul_t += dt
-        if self.song_t is not None and self.phase in ("chase", "landed", "dialogue", "power"):
+        if self.song_t is not None and self.phase in ("takeoff", "chase", "landed", "dialogue", "power"):
             self.song_t += dt
+        self._update_fx(dt)
         if self.dialogue.active:
             self.dialogue.update(dt, inp)
             if self.phase == "dialogue" and not self.dialogue.active:
@@ -222,6 +333,8 @@ class ForestChaseScene(BaseScene):
 
         if self.phase == "approach":
             self._update_approach(dt, inp)
+        elif self.phase == "takeoff":
+            self._update_takeoff(dt, inp)
         elif self.phase == "chase":
             self._update_chase(dt, inp)
         elif self.phase == "landed":
@@ -248,6 +361,7 @@ class ForestChaseScene(BaseScene):
             else:
                 self.dir = "down" if mv.y > 0 else "up"
         self.pos = clamp_to_trail(self.pos)
+        self.pos.y = min(self.pos.y, ENTRANCE_CAP_Y)
 
         # Компаньоны идут следом (по тропе, чуть позади):
         s_self, _ = closest_s(self.pos)
@@ -262,11 +376,11 @@ class ForestChaseScene(BaseScene):
         # Камера:
         self.camera.center += (self.pos - self.camera.center) * min(1.0, 7.0 * dt)
 
-        # Подошёл близко — погоня началась:
+        # Подошёл близко — Святой МЕДЛЕННО взлетает из-за деревьев (плавная сцена):
         if self.pos.distance_to(self.saint_pos) < SAINT_ENCOUNTER_DIST:
-            self._start_chase()
+            self._start_takeoff()
 
-    def _update_chase(self, dt: float, inp) -> None:
+    def _move_player(self, dt: float, inp) -> None:
         b = self._bindings()
         mv = inp.movement_vector(b)
         self.moving = mv.length_squared() > 0.01
@@ -277,45 +391,91 @@ class ForestChaseScene(BaseScene):
             else:
                 self.dir = "down" if mv.y > 0 else "up"
         self.pos = clamp_to_trail(self.pos)
+        self.pos.y = min(self.pos.y, ENTRANCE_CAP_Y)
 
-        # Компаньоны идут следом (по тропе, чуть позади):
+    def _follow_companions(self, dt: float) -> None:
         s_self, _ = closest_s(self.pos)
         for i, cp in enumerate(self.companion_pos):
             target_s = max(0.0, s_self - 150.0 - i * 70.0)
             tp = trail_pos(target_s) + pygame.Vector2((-1 if i == 0 else 1) * 70.0, 60.0)
             cp += (tp - cp) * min(1.0, 6.0 * dt)
 
+    def _update_takeoff(self, dt: float, inp) -> None:
+        """Взлёт: Святой медленно поднимается из-за деревьев (игрок ещё может бегать).
+
+        Камера во время взлёта смотрит МЕЖДУ Сергеем и Святым — игрок точно видит,
+        как тот поднимается, а не стоит у него за спиной."""
+        self.takeoff_t += dt
+        self._move_player(dt, inp)
+        self._follow_companions(dt)
+        self.saint_pos = trail_pos(self.saint_s)
+        cam_target = self.pos.lerp(self.saint_pos, 0.5)
+        self.camera.center += (cam_target - self.camera.center) * min(1.0, 5.5 * dt)
+        # Отрыв от земли — гул + тряска + вспышка + веер частиц:
+        if not self._liftoff_kick and self.takeoff_t > 0.85:
+            self._liftoff_kick = True
+            self.camera.add_shake(7.0, 0.6)
+            self._flash = max(self._flash, 0.35)
+            self._burst(self.saint_pos, 26, speed=150.0, size=5.0, color="gold")
+            self._shockwaves.append({"pos": pygame.Vector2(self.saint_pos), "r": 10.0,
+                                     "vr": 640.0, "max_r": 250.0, "width": 22})
+        if self.takeoff_t >= TAKEOFF_T:
+            self._start_chase()
+
+    def _update_chase(self, dt: float, inp) -> None:
+        self._move_player(dt, inp)
+        self._follow_companions(dt)
+
         # Святой летит по тропе, но на 37.730 с от начала песни садится:
         if self.song_t is not None and self.song_t < LAND_T:
+            s_self, _ = closest_s(self.pos)
             self.saint_s = min(_TOTAL, self.saint_s + SAINT_SPEED * dt)
+            self.saint_s = min(self.saint_s, s_self + 215.0)   # не дальше зоны видимости — всегда в кадре
             self.saint_pos = trail_pos(self.saint_s)
         else:
             self.saint_pos = trail_pos(self.saint_s)
             self.phase = "landed"
             self.saint_land_t = 0.0
+            self._flash = max(self._flash, 0.4)
+            self.camera.add_shake(9.0, 0.5)
+            self._burst(self.saint_pos, 34, speed=190.0, size=5.5, color="dust")
+            self._shockwaves.append({"pos": pygame.Vector2(self.saint_pos), "r": 12.0,
+                                     "vr": 430.0, "max_r": 300.0, "width": 22})
             self.app.sounds.play_synth("ui_click", volume=0.8)
+
+        # Удары дропов (по фронту через DROP1_T / DROP2_T):
+        if self.song_t is not None:
+            if self._song_prev < DROP1_T <= self.song_t:
+                self._on_drop(1)
+            elif self._song_prev < DROP2_T <= self.song_t:
+                self._on_drop(2)
+            self._song_prev = self.song_t
 
         # Камера:
         self.camera.center += (self.pos - self.camera.center) * min(1.0, 7.0 * dt)
 
-    def _update_landed(self, dt: float, inp) -> None:
-        b = self._bindings()
-        mv = inp.movement_vector(b)
-        self.moving = mv.length_squared() > 0.01
-        if self.moving:
-            self.pos += mv.normalize() * PLAYER_SPEED * dt
-            if abs(mv.x) > abs(mv.y) * 1.15:
-                self.dir = "right" if mv.x > 0 else "left"
-            else:
-                self.dir = "down" if mv.y > 0 else "up"
-        self.pos = clamp_to_trail(self.pos)
+    def _on_drop(self, n: int) -> None:
+        """Кульминация дропа: тряска, вспышка, волна и фонтан искр."""
+        if n == 1:
+            self.camera.add_shake(8.0, 0.45)
+            self._flash = max(self._flash, 0.5)
+            self._burst(self.saint_pos, 26, speed=210.0, size=5.0, color="gold")
+            self._shockwaves.append({"pos": pygame.Vector2(self.saint_pos), "r": 10.0,
+                                     "vr": 620.0, "max_r": 420.0, "width": 30})
+        else:
+            self.camera.add_shake(12.0, 0.6)
+            self._flash = max(self._flash, 0.7)
+            self._burst(self.saint_pos, 44, speed=280.0, size=6.0, color="white")
+            self._shockwaves.append({"pos": pygame.Vector2(self.saint_pos), "r": 12.0,
+                                     "vr": 780.0, "max_r": 560.0, "width": 36})
+        try:
+            self.app.sounds.play_synth("ui_toggle", volume=1.0)
+        except Exception:
+            pass
 
-        # Компаньоны догоняют:
-        s_self, _ = closest_s(self.pos)
-        for i, cp in enumerate(self.companion_pos):
-            target_s = max(0.0, s_self - 150.0 - i * 70.0)
-            tp = trail_pos(target_s) + pygame.Vector2((-1 if i == 0 else 1) * 70.0, 60.0)
-            cp += (tp - cp) * min(1.0, 6.0 * dt)
+    def _update_landed(self, dt: float, inp) -> None:
+        self._move_player(dt, inp)
+        self._follow_companions(dt)
 
         self.saint_pos = trail_pos(self.saint_s)
         self.camera.center += (self.pos - self.camera.center) * min(1.0, 7.0 * dt)
@@ -352,6 +512,11 @@ class ForestChaseScene(BaseScene):
     def _start_power(self) -> None:
         self.phase = "power"
         self.power_t = 0.0
+        self._flash = max(self._flash, 0.6)
+        self.camera.add_shake(9.0, 0.55)
+        self._burst(pygame.Vector2(self.pos), 46, speed=300.0, size=6.0, color="gold")
+        self._shockwaves.append({"pos": pygame.Vector2(self.pos), "r": 14.0,
+                                 "vr": 760.0, "max_r": 520.0, "width": 34})
         self.app.sounds.play_synth("ui_toggle", volume=1.0)
 
     def _finish(self) -> None:
@@ -364,19 +529,110 @@ class ForestChaseScene(BaseScene):
 
     # ------------------------------------------------------------------ эффекты
     def bloom(self) -> float:
-        """Интенсивность блума по времени трека (0 вне погони)."""
+        """Интенсивность блума: нарастает к взлёту, пульсирует в погоне, гаснет после посадки."""
+        if self.phase == "takeoff":
+            t = min(1.0, self.takeoff_t / TAKEOFF_T)
+            return 0.55 + 1.35 * (t * t)          # набухает перед отрывом
         if self.song_t is None:
             return 0.0
         t = self.song_t
+        pulse = 0.22 + 0.20 * math.sin(t * 6.1)   # дыхание по битам
         if t < DROP1_T:
-            return 0.0
+            return 0.55 + pulse
         if t < DROP2_T:
-            return min(1.0, (t - DROP1_T) / 1.2)
+            return min(1.6, 0.65 + pulse + (t - DROP1_T) / 1.6 * 0.9)
         if t < LAND_T:
-            return 1.0 + min(0.7, (t - DROP2_T) / 2.0)
+            return min(2.35, 1.5 + pulse + (t - DROP2_T) / 3.4 * 0.85)
         if t < LAND_T + 2.4:
-            return max(0.0, 1.7 * (1.0 - (t - LAND_T) / 2.4))
+            return max(0.0, 1.6 * (1.0 - (t - LAND_T) / 2.4))
         return 0.0
+
+    def _burst(self, origin: pygame.Vector2, n: int, *, speed: float, size: float, color: str) -> None:
+        """Фонтан искр/пыли из точки (один залп)."""
+        for _ in range(n):
+            ang = random.uniform(0.0, math.tau)
+            sp = speed * random.uniform(0.4, 1.0)
+            life = random.uniform(0.6, 1.4)
+            self._particles.append({
+                "x": float(origin.x), "y": float(origin.y) - 40.0,
+                "vx": math.cos(ang) * sp, "vy": math.sin(ang) * sp * 0.85 - 70.0,
+                "life": life, "max_life": life, "size": size * random.uniform(0.6, 1.4),
+                "color": color,
+            })
+
+    def _spawn_ambient_particles(self, dt: float) -> None:
+        """Постоянные искры вокруг Святого в погоне и золотые вокруг Сергея при его усилении."""
+        bloom = self.bloom()
+        if bloom > 0.55 and self.saint_sprite is not None and self.phase in ("takeoff", "chase", "landed"):
+            rate = int(2 + bloom * 3)
+            for _ in range(rate):
+                self._particles.append({
+                    "x": float(self.saint_pos.x + random.uniform(-46.0, 46.0)),
+                    "y": float(self.saint_pos.y - 70.0 + random.uniform(-52.0, 52.0)),
+                    "vx": random.uniform(-26.0, 26.0), "vy": -random.uniform(50.0, 92.0),
+                    "life": 1.15, "max_life": 1.15, "size": random.uniform(3.2, 6.0),
+                    "color": "gold",
+                })
+        if self.phase == "power":
+            for _ in range(3):
+                self._particles.append({
+                    "x": float(self.pos.x + random.uniform(-52.0, 52.0)),
+                    "y": float(self.pos.y - 20.0 + random.uniform(-40.0, 10.0)),
+                    "vx": random.uniform(-30.0, 30.0), "vy": -random.uniform(80.0, 130.0),
+                    "life": 1.3, "max_life": 1.3, "size": random.uniform(2.8, 5.8),
+                    "color": "gold",
+                })
+
+    def _update_fx(self, dt: float) -> None:
+        self._flash = max(0.0, self._flash - dt * 1.9)
+        self._spawn_ambient_particles(dt)
+        for pt in self._particles:
+            pt["x"] += pt["vx"] * dt
+            pt["y"] += pt["vy"] * dt
+            pt["vy"] += 26.0 * dt
+            pt["life"] -= dt
+        self._particles = [pt for pt in self._particles if pt["life"] > 0.0][-160:]
+        for sw in self._shockwaves:
+            sw["r"] += sw["vr"] * dt
+            sw["vr"] *= max(0.0, 1.0 - 1.6 * dt)
+        self._shockwaves = [sw for sw in self._shockwaves if sw["r"] < sw["max_r"]]
+
+    def _draw_particles(self, surf: pygame.Surface) -> None:
+        z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
+        cols = {"gold": (255, 226, 140), "white": (255, 252, 238), "dust": (214, 190, 150)}
+        for pt in self._particles:
+            frac = max(0.0, pt["life"] / pt["max_life"])
+            sx, sy = self.camera.world_to_screen_xy(pt["x"], pt["y"])
+            r = max(1, int(pt["size"] * z * (0.5 + 0.5 * frac)))
+            col = cols.get(pt["color"], (255, 226, 140))
+            s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            pygame.draw.circle(s, (*col, int(235 * frac)), (r + 1, r + 1), r)
+            pygame.draw.circle(s, (255, 255, 255, int(200 * frac * frac)), (r + 1, r + 1), max(1, r // 2))
+            surf.blit(s, (sx - r - 1, sy - r - 1))
+
+    def _draw_shockwaves(self, surf: pygame.Surface) -> None:
+        z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
+        sw_, sh_ = surf.get_size()
+        remaining = [a for a in self._shockwaves]
+        if not remaining:
+            return
+        layer = pygame.Surface((sw_, sh_), pygame.SRCALPHA)
+        for sw in remaining:
+            frac = 1.0 - sw["r"] / sw["max_r"]
+            sx, sy = self.camera.world_to_screen_xy(sw["pos"].x, sw["pos"].y)
+            r = max(2, int(sw["r"] * z))
+            alpha = int(165 * frac)
+            width = max(2, int(sw["width"] * frac))
+            pygame.draw.circle(layer, (255, 240, 190, alpha), (sx, sy), r, width)
+        surf.blit(layer, (0, 0))
+
+    def _draw_flash(self, surf: pygame.Surface) -> None:
+        if self._flash <= 0.01:
+            return
+        sw_, sh_ = surf.get_size()
+        veil = pygame.Surface((sw_, sh_), pygame.SRCALPHA)
+        veil.fill((255, 248, 228, int(118 * self._flash)))
+        surf.blit(veil, (0, 0))
 
     def _glow(self, size: int, alpha: int) -> pygame.Surface:
         key = (size, alpha)
@@ -384,8 +640,8 @@ class ForestChaseScene(BaseScene):
         if g is None:
             g = pygame.Surface((size * 2, size * 2), pygame.SRCALPHA)
             for i in range(size, 0, -2):
-                a = int(alpha * (i / float(size)) ** 2)
-                pygame.draw.circle(g, (255, 246, 190, a), (size, size), i)
+                a = int(alpha * (i / float(size)) ** 2.6)
+                pygame.draw.circle(g, (255, 244, 186, a), (size, size), i)
             self._glow_cache[key] = g
         return g
 
@@ -395,9 +651,8 @@ class ForestChaseScene(BaseScene):
         fm = self.app.fonts
         cam = self.camera
         cam.setup_surface(surf)
-        surf.fill((30, 52, 34))
+        self._draw_grass(surf)
         self._draw_ground(surf)
-        self._draw_trees(surf)
         self._draw_actors(surf)
         if self.phase == "lost":
             self._draw_lost(surf, th, fm)
@@ -406,47 +661,121 @@ class ForestChaseScene(BaseScene):
         if self.dialogue.active:
             self.dialogue.draw(surf)
 
-    def _draw_ground(self, surf: pygame.Surface) -> None:
-        """Тропа: светлая земляная полоса, вокруг — тёмный лес."""
+    def _draw_grass(self, surf: pygame.Surface) -> None:
+        """Трава леса — запечённая «как на арене»; под ней — базовый цвет на всякий случай."""
         cam = self.camera
         sw, sh = surf.get_size()
+        surf.fill((64, 108, 52))
+        g = self._grass
+        if g is None:
+            return
         z = float(getattr(cam, "zoom", 1.0)) or 1.0
-        w = max(6, int(TRAIL_HALF_WIDTH * 2 * z))
-        margin = w  # отрезок с толщиной линии может задевать экран дальше своих концов
-        for i, (a, b) in enumerate(zip(_PTS, _PTS[1:])):
-            ax, ay = cam.world_to_screen_xy(a.x, a.y)
-            bx, by = cam.world_to_screen_xy(b.x, b.y)
+        wx0, wy0 = cam.screen_to_world_xy(0, 0)
+        wx1, wy1 = cam.screen_to_world_xy(sw, sh)
+        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+        wya, wyb = min(wy0, wy1), max(wy0, wy1)
+        gx0 = max(0, int(math.floor(wxa - _GX0)))
+        gy0 = max(0, int(math.floor(wya - _GY0)))
+        gx1 = min(g.get_width(), int(math.ceil(wxb - _GX0)))
+        gy1 = min(g.get_height(), int(math.ceil(wyb - _GY0)))
+        if gx1 <= gx0 or gy1 <= gy0:
+            return
+        piece = g.subsurface(pygame.Rect(gx0, gy0, gx1 - gx0, gy1 - gy0))
+        ex, ey = cam.world_to_screen_xy(gx0 + _GX0, gy0 + _GY0)
+        dw, dh = max(1, int(math.ceil(piece.get_width() * z))), max(1, int(math.ceil(piece.get_height() * z)))
+        if (dw, dh) != piece.get_size():
+            piece = pygame.transform.scale(piece, (dw, dh))
+        surf.blit(piece, (ex, ey))
+
+    def _stroke_path(self, surf: pygame.Surface, pts: list[tuple[int, int]],
+                     ww: int, color, margin: float, sw: int, sh: int) -> None:
+        """Один слой тропы: линии + круглые стыки — непрерывная полоса без щелей и мерцания."""
+        if len(pts) < 2:
+            return
+        r = max(1, ww // 2)
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
             if max(ax, bx) < -margin or min(ax, bx) > sw + margin:
                 continue
             if max(ay, by) < -margin or min(ay, by) > sh + margin:
                 continue
-            pygame.draw.line(surf, (104, 84, 58), (ax, ay), (bx, by), w)
-            pygame.draw.line(surf, (126, 104, 72), (ax, ay), (bx, by), max(3, int(w * 0.72)))
+            pygame.draw.line(surf, color, (ax, ay), (bx, by), ww)
+        for (sx, sy) in pts:
+            if -margin < sx < sw + margin and -margin < sy < sh + margin:
+                pygame.draw.circle(surf, color, (sx, sy), r)
 
-    def _draw_trees(self, surf: pygame.Surface) -> None:
+    def _draw_ground(self, surf: pygame.Surface) -> None:
+        """Тропа: мягкий тёмный кант, земля, светлая сердцевина, камешки (всё seeded — кадр в кадр стабильно)."""
         cam = self.camera
         sw, sh = surf.get_size()
         z = float(getattr(cam, "zoom", 1.0)) or 1.0
-        # Размер дерева в пикселях — одинаковый при фиксированном zoom камеры: кэшируем масштаб!
-        for pos, variant in _TREES:
-            surf_ = self.pine_surf if (variant == 1 and self.pine_surf is not None) else self.tree_surf
-            if surf_ is None:
-                continue
-            w = max(1, int(surf_.get_width() * z))
-            h = max(1, int(surf_.get_height() * z))
+        w = max(6, int(TRAIL_HALF_WIDTH * 2 * z))
+        margin = float(w) + 40.0
+        pts = [cam.world_to_screen_xy(p.x, p.y) for p in _PATH_FINE]
+        self._stroke_path(surf, pts, w + int(30 * z), (77, 61, 40), margin, sw, sh)   # мягкий кант
+        self._stroke_path(surf, pts, w, (104, 84, 58), margin, sw, sh)                # земля
+        self._stroke_path(surf, pts, max(3, int(w * 0.72)), (126, 104, 72), margin, sw, sh)
+        self._stroke_path(surf, pts, max(2, int(w * 0.17)), (141, 120, 84), margin, sw, sh)  # светлая сердцевина
+        # Камешки и пятнышки (детерминированные):
+        for pos, r, shade in _TRAIL_PEBBLES:
             sx, sy = cam.world_to_screen_xy(pos.x, pos.y)
-            # sy — «ноги» дерева; низ картинки на sy, верх на sy - h:
-            if sx + w // 2 < -20 or sx - w // 2 > sw + 20:
+            rr = max(1, int(r * z))
+            if sx < -20 or sx > sw + 20 or sy < -20 or sy > sh + 20:
                 continue
-            if sy < -20 or sy - h > sh + 20:
-                continue
-            key = (variant, w, h)
-            img = self._tree_scaled.get(key)
-            if img is None:
-                img = pygame.transform.smoothscale(surf_, (w, h))
-                if len(self._tree_scaled) < 32:
-                    self._tree_scaled[key] = img
-            surf.blit(img, (sx - w // 2, sy - h))
+            col = ((88, 72, 50), (140, 120, 88), (97, 81, 56))[shade]
+            pygame.draw.circle(surf, col, (sx, sy), rr)
+
+    _SHADOW_CACHE: dict = {}
+
+    @classmethod
+    def _shadow(cls, surf: pygame.Surface, sx: int, sy: int, w: int, h: int) -> None:
+        """Мягкая эллиптическая тень на земле (кэшируем спрайт)."""
+        key = (w, h)
+        sh_ = cls._SHADOW_CACHE.get(key)
+        if sh_ is None:
+            sh_ = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.ellipse(sh_, (18, 32, 16, 92), (0, 0, w, h))
+            cls._SHADOW_CACHE[key] = sh_
+        surf.blit(sh_, (sx - w // 2, sy - h // 2 - 2))
+
+    def _blit_tree(self, surf: pygame.Surface, pos: pygame.Vector2, variant: int,
+                   z: float, sw: int, sh: int) -> None:
+        cam = self.camera
+        surf_ = self.pine_surf if (variant == 1 and self.pine_surf is not None) else self.tree_surf
+        if surf_ is None:
+            return
+        w = max(1, int(surf_.get_width() * z))
+        h = max(1, int(surf_.get_height() * z))
+        sx, sy = cam.world_to_screen_xy(pos.x, pos.y)
+        # sy — «ноги» дерева; низ картинки на sy, верх на sy - h:
+        if sx + w // 2 < -20 or sx - w // 2 > sw + 20:
+            return
+        if sy < -20 or sy - h > sh + 20:
+            return
+        self._shadow(surf, sx, sy, int(90 * z), int(22 * z))
+        key = (variant, w, h)
+        img = self._tree_scaled.get(key)
+        if img is None:
+            img = pygame.transform.smoothscale(surf_, (w, h))
+            if len(self._tree_scaled) < 32:
+                self._tree_scaled[key] = img
+        surf.blit(img, (sx - w // 2, sy - h))
+
+    def _draw_godrays(self, surf: pygame.Surface, cx: int, cy: int, z: float,
+                      alpha_frac: float = 1.0, rays: int = 12) -> None:
+        """Лучи света из точки (аддитивно на отдельном слое — мягкие, без непрозрачных линий)."""
+        alpha = int(64 * alpha_frac)
+        if alpha <= 2:
+            return
+        sw_, sh_ = surf.get_size()
+        layer = pygame.Surface((sw_, sh_), pygame.SRCALPHA)
+        for k in range(rays):
+            ang = (k / rays) * math.tau + self.time * 0.6
+            ln = int((120 + 45 * math.sin(self.time * 2.3 + k * 1.7)) * z)
+            ex = cx + int(math.cos(ang) * ln)
+            ey = cy + int(math.sin(ang) * ln)
+            pygame.draw.line(layer, (255, 244, 190, alpha), (cx, cy), (ex, ey), max(2, int(3 * z)))
+            pygame.draw.circle(layer, (255, 246, 205, alpha), (ex, ey), max(2, int(4 * z)))
+        surf.blit(layer, (0, 0))
 
     def _scaled(self, src: "pygame.Surface", w: int, h: int) -> "pygame.Surface":
         key = (id(src), w, h)
@@ -474,61 +803,151 @@ class ForestChaseScene(BaseScene):
         cam = self.camera
         bloom = self.bloom()
         z = float(getattr(cam, "zoom", 1.0)) or 1.0
+        sw, sh = surf.get_size()
 
-        # Компаньоны:
+        # Все объекты мира — ОДНИМ y-sorted проходом (деревья «дальше» рисуются раньше):
+        drawables: list[tuple[float, str, object]] = []
+        for pos, variant in _TREES:
+            drawables.append((pos.y, "tree", (pos, variant)))
         for i, cp in enumerate(self.companion_pos):
-            self._draw_companion(surf, cp, i, z)
-
-        # Игрок (слабый Сергей):
-        px, py = cam.world_to_screen_xy(self.pos.x, self.pos.y)
-        sprite = self.sergey_sprites.sprite(self.dir, self.moving, self.time)
-        surf.blit(sprite, (px - sprite.get_width() // 2, py - sprite.get_height()))
-
-        # Святой:
+            drawables.append((cp.y, "comp", i))
+        drawables.append((self.pos.y, "player", None))
         if self.saint_sprite is not None:
-            sx, sy = cam.world_to_screen_xy(self.saint_pos.x, self.saint_pos.y)
-            bob = math.sin(self.time * 1.6) * 14.0
-            if self.phase in ("landed", "dialogue", "power", "gone", "lost"):
-                bob = 0.0
-            gone_frac = 0.0
-            if self.phase in ("gone", "lost"):
-                gone_frac = min(1.0, self.gone_t / 1.8)
-                sy = int(sy - gone_frac * 620.0)          # улетает вверх
-                bloom = max(0.0, bloom * (1.0 - gone_frac))
-            w = max(1, int(self.saint_sprite.get_width() * z * (1.0 - 0.55 * gone_frac)))
-            h = max(1, int(self.saint_sprite.get_height() * z * (1.0 - 0.55 * gone_frac)))
-            img = pygame.transform.smoothscale(self.saint_sprite, (w, h))
-            if gone_frac > 0.0:
-                img.set_alpha(int(255 * (1.0 - gone_frac)))
-            if bloom > 0.01:
-                glow = self._glow(int(120 * z), int(min(200, 90 * bloom)))
-                surf.blit(glow, (sx - glow.get_width() // 2, sy - h // 2 + int(bob) - glow.get_height() // 2),
-                          special_flags=pygame.BLEND_RGBA_ADD)
-                # Яркость: раздутая копия поверх
-                big = pygame.transform.smoothscale(img, (int(w * 1.12), int(h * 1.12)))
-                big.set_alpha(int(min(160, 90 * bloom)))
-                surf.blit(big, (sx - big.get_width() // 2, sy - h + int(bob)), special_flags=pygame.BLEND_RGBA_ADD)
-            surf.blit(img, (sx - w // 2, sy - h + int(bob)))
+            drawables.append((self.saint_pos.y, "saint", None))
+        drawables.sort(key=lambda item: item[0])
 
-        # Эффект наделения силой:
+        for _y, kind, payload in drawables:
+            if kind == "tree":
+                pos, variant = payload
+                self._blit_tree(surf, pos, variant, z, sw, sh)
+            elif kind == "comp":
+                i = payload
+                cp = self.companion_pos[i]
+                cx, cy = cam.world_to_screen_xy(cp.x, cp.y)
+                if -80 < cx < sw + 80 and -80 < cy < sh + 80:
+                    self._shadow(surf, cx, cy, int(64 * z), int(17 * z))
+                    self._draw_companion(surf, cp, i, z)
+            elif kind == "player":
+                px, py = cam.world_to_screen_xy(self.pos.x, self.pos.y)
+                self._shadow(surf, px, py, int(50 * z), int(14 * z))
+                sprite = self.sergey_sprites.sprite(self.dir, self.moving, self.time)
+                surf.blit(sprite, (px - sprite.get_width() // 2, py - sprite.get_height()))
+            elif kind == "saint":
+                self._draw_saint(surf, z, bloom)
+
+        # Колонна силы на Сергее — поверх мира, под частицами:
         if self.phase == "power":
+            px, py = cam.world_to_screen_xy(self.pos.x, self.pos.y)
             self._draw_power(surf, px, py)
 
+        # Частицы и ударные волны — поверх мира (аддитивно):
+        self._draw_shockwaves(surf)
+        self._draw_particles(surf)
+        self._draw_flash(surf)
+
+    def _draw_saint(self, surf: pygame.Surface, z: float, bloom: float) -> None:
+        cam = self.camera
+        sx, sy0 = cam.world_to_screen_xy(self.saint_pos.x, self.saint_pos.y)
+        bob = math.sin(self.time * 1.6) * 14.0
+
+        # --- Взлёт: медленно поднимается из-за деревьев, снизу, с гулом ---
+        if self.phase == "takeoff":
+            t = self.takeoff_t
+            rise_k = min(1.0, t / 2.05)
+            ease = 1.0 - (1.0 - rise_k) ** 3                    # ease-out: быстрый отрыв, плавный подъём
+            side_off = (1.0 - min(1.0, t / 1.15)) ** 2 * 118.0  # выплывает из-за правой стены деревьев
+            sx = sx + int(side_off)
+            lift = int(ease * 118.0 * z)   # подъём остаётся в кадре (камера смотрит между героями)
+            scale = 0.55 + 0.6 * ease
+            alpha = int(255 * min(1.0, t / 0.6))
+            h = max(1, int(self.saint_sprite.get_height() * z * scale))
+            w = max(1, int(self.saint_sprite.get_width() * z * scale))
+            sy = sy0 - lift
+            img = pygame.transform.smoothscale(self.saint_sprite, (w, h))
+            img.set_alpha(alpha)
+            # Порыв ветра на старте — тёмный след пыли у земли:
+            dust = self._glow(int(74 * z * (1.0 - ease * 0.5)), 46)
+            surf.blit(dust, (sx - dust.get_width() // 2, sy0 - dust.get_height() // 2 - 14),
+                      )
+            # Мощный нимб и лучи, нарастающие к отрыву:
+            glow_r = int((58 + 66 * ease) * z)
+            glow = self._glow(glow_r, int(88 + 46 * ease))
+            surf.blit(glow, (sx - glow.get_width() // 2, sy - h // 2 - glow.get_height() // 2),
+                      )
+            self._draw_godrays(surf, sx, sy - h // 2, z, alpha_frac=ease)
+            # Раздутая аддитивная копия — жаркое «перегретое» тело:
+            big = pygame.transform.smoothscale(img, (int(w * 1.12), int(h * 1.12)))
+            big.set_alpha(int(58 * ease))
+            surf.blit(big, (sx - big.get_width() // 2, sy - h + int(0)))
+            surf.blit(img, (sx - w // 2, sy - h))
+            return
+
+        if self.phase in ("landed", "dialogue", "power", "gone", "lost"):
+            bob = 0.0
+        gone_frac = 0.0
+        sy = sy0
+        if self.phase in ("gone", "lost"):
+            gone_frac = min(1.0, self.gone_t / 1.8)
+            sy = int(sy0 - gone_frac * 620.0)
+            bloom = max(0.0, bloom * (1.0 - gone_frac))
+        w = max(1, int(self.saint_sprite.get_width() * z * (1.0 - 0.55 * gone_frac)))
+        h = max(1, int(self.saint_sprite.get_height() * z * (1.0 - 0.55 * gone_frac)))
+        img = pygame.transform.smoothscale(self.saint_sprite, (w, h))
+        if gone_frac > 0.0:
+            img.set_alpha(int(255 * (1.0 - gone_frac)))
+        if self.phase not in ("gone", "lost"):
+            self._shadow(surf, sx, sy0, int(110 * z), int(26 * z))
+        if bloom > 0.01:
+            pul = 1.0 + 0.16 * math.sin(self.time * 5.3)
+            glow_r = int((104 + 52 * pul) * z * (0.72 + 0.38 * min(1.6, bloom)))
+            glow = self._glow(glow_r, int(min(150, 52 + 52 * bloom)))
+            surf.blit(glow, (sx - glow.get_width() // 2, sy - h // 2 + int(bob) - glow.get_height() // 2),
+                      )
+            self._draw_godrays(surf, sx, sy - h // 2 + int(bob), z, alpha_frac=min(1.0, bloom / 2.1))
+            big = pygame.transform.smoothscale(img, (int(w * 1.12), int(h * 1.12)))
+            big.set_alpha(int(min(120, 44 + 42 * bloom)))
+            surf.blit(big, (sx - big.get_width() // 2, sy - h + int(bob)))
+        surf.blit(img, (sx - w // 2, sy - h + int(bob)))
+
     def _draw_power(self, surf: pygame.Surface, px: int, py: int) -> None:
+        """Пробуждение Сахура: колонна света на Сергее, вращающийся веер лучей, ореолы над компаньонами."""
         t = min(1.0, self.power_t / 2.6)
-        alpha = int(200 * (1.0 - abs(t - 0.5) * 1.4))
-        alpha = max(0, min(220, alpha))
+        z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
+        sw, sh = surf.get_size()
+        pulse = 0.72 + 0.28 * math.sin(self.time * 7.3)
+        ease = 1.0 - (1.0 - t) ** 2
+        # Колонна света на Сергее (градиент альфы к краям, аддитивно):
+        beam_w = int((120 + 90 * ease) * z * pulse)
+        beam = pygame.Surface((max(2, beam_w), sh), pygame.SRCALPHA)
+        half = max(1, beam_w // 2)
+        for i in range(half):
+            frac = 1.0 - i / float(half)
+            a = int(165 * frac * frac * pulse)
+            pygame.draw.line(beam, (255, 241, 178, a), (i, 0), (i, sh))
+            pygame.draw.line(beam, (255, 241, 178, a), (beam_w - 1 - i, 0), (beam_w - 1 - i, sh))
+        surf.blit(beam, (px - half, 0))
+        # Ореол над головой + жаркое тело:
+        halo = self._glow(int((95 + 60 * pulse) * z), 190)
+        surf.blit(halo, (px - halo.get_width() // 2, py - int(140 * z) - halo.get_height() // 2),
+                  )
+        ground = self._glow(int((70 + 55 * pulse) * z), 150)
+        surf.blit(ground, (px - ground.get_width() // 2, py - ground.get_height() // 2),
+                  )
+        # Вращающийся веер лучей (аддитивно):
+        rays_layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        for k in range(14):
+            ang = (k / 14.0) * math.tau + self.time * 1.15
+            ln = (150 + 60 * math.sin(self.time * 3.1 + k * 2.0)) * z * ease
+            ex = px + int(math.cos(ang) * ln)
+            ey = py - int(60 * z) + int(math.sin(ang) * ln * 0.72)
+            pygame.draw.line(rays_layer, (255, 250, 205, 96), (px, py - int(60 * z)), (ex, ey), max(2, int(4 * z)))
+        surf.blit(rays_layer, (0, 0))
+        # Компаньоны — тёплые ореолы:
         for i, cp in enumerate(self.companion_pos):
             sx, sy = self.camera.world_to_screen_xy(cp.x, cp.y)
-            r = int((40 + 90 * t) * (float(getattr(self.camera, "zoom", 1.0)) or 1.0))
-            glow = self._glow(max(4, r), alpha)
-            surf.blit(glow, (sx - glow.get_width() // 2, sy - r), special_flags=pygame.BLEND_RGBA_ADD)
-        # Лучи вверх:
-        for k in range(10):
-            ang = (k / 10.0) * math.tau + self.time * 0.8
-            ex = px + int(math.cos(ang) * 150 * t)
-            ey = py - 40 + int(math.sin(ang) * 90 * t)
-            pygame.draw.line(surf, (255, 250, 200, min(200, alpha)), (px, py - 40), (ex, ey), 3)
+            r = int((52 + 68 * pulse) * z)
+            glow = self._glow(max(4, r), 150)
+            surf.blit(glow, (sx - glow.get_width() // 2, sy - r - int(6 * z)))
 
     def _song_left(self) -> float:
         if self.song_t is None:
@@ -537,12 +956,9 @@ class ForestChaseScene(BaseScene):
 
     def _draw_hud(self, surf: pygame.Surface, th: dict, fm) -> None:
         sw = surf.get_width()
-        # Подсказка по фазе:
-        if self.phase == "approach":
-            panel = pygame.Rect(24, 20, 460, 54)
-            draw_round_panel(surf, panel, fill=th["panel"], border=(255, 232, 96), radius=12, width=2, shadow=True)
-            draw_text(surf, fm.current(15, bold=True), "Святой впереди — иди к нему!", (40, 30), (255, 232, 96))
-            draw_text(surf, fm.current(12), "WASD — движение.", (40, 50), th["muted"])
+        # Подсказка по фазе (цель про Сахура НЕ показываем до реальной погони):
+        if self.phase in ("approach", "takeoff"):
+            draw_text(surf, fm.current(12), "WASD — движение.", (26, 10), th["muted"])
         elif self.phase == "chase":
             panel = pygame.Rect(24, 20, 460, 54)
             draw_round_panel(surf, panel, fill=th["panel"], border=(255, 232, 96), radius=12, width=2, shadow=True)
