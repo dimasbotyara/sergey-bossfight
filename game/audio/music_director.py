@@ -165,7 +165,8 @@ class MusicDirector:
         """Сюжетный трек «Flow x Last Sahur» (погоня за Святым Тун Тун Тун Сахуром)."""
         if not restart and self.current_track == "sahur" and self.playing:
             return
-        self._do_load_and_play("sahur", start_offset=float(start_offset), loops=-1)
+        # Трек погони играет ОДИН раз (не зациклен): если песня закончилась — Святой вас «перегнал».
+        self._do_load_and_play("sahur", start_offset=float(start_offset), loops=0)
 
     def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
         """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""

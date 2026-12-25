@@ -14,7 +14,7 @@ import math
 
 import pygame
 
-from game.core.config import ARENA_RADIUS
+from game.core.config import ARENA_RADIUS, asset
 
 # Дом и сарай подобраны под рост игрока «димас ботяра» (~56 мировых пикселей,
 # спрайт 16×32 в ×3.5): дверь чуть выше и шире него, чтобы было видно, что в неё
@@ -50,32 +50,34 @@ def build_house_surface() -> pygame.Surface:
     """Статичная картинка дома (крыша + стены + дверь + труба) под рост игрока."""
     s = pygame.Surface((HOUSE_W, HOUSE_H), pygame.SRCALPHA)
     ridge_y = ROOF_H // 2
-    eave = 30  # скос фронтона по бокам
 
-    # --- Крыша: два ската, разные оттенки, чтобы читался изморозенный top-down ---
-    pygame.draw.polygon(s, (158, 66, 60), [(0, 0), (HOUSE_W, 0), (HOUSE_W - eave, ridge_y), (eave, ridge_y)])
-    pygame.draw.polygon(s, (120, 46, 44), [(eave, ridge_y), (HOUSE_W - eave, ridge_y), (HOUSE_W, ROOF_H), (0, ROOF_H)])
+    # --- Крыша (top-down): два ровных прямоугольных ската, читаются как крыша ---
+    # Верхний скат светлее (смотрит на юг), нижний темнее — читается объём.
+    pygame.draw.rect(s, (196, 92, 84), (0, 0, HOUSE_W, ridge_y))
+    pygame.draw.rect(s, (150, 58, 54), (0, ridge_y, HOUSE_W, ROOF_H - ridge_y))
 
-    # Ровная черепица: горизонтальные полосы на обоих скатах.
-    for y in range(10, ROOF_H, 12):
+    # Черепица: горизонтальные ряды, но в шахматном порядке для читаемости.
+    row_h = 14
+    for r_i, y in enumerate(range(8, ROOF_H - 4, row_h)):
         if y < ridge_y:
-            t = y / float(ridge_y)
-            x0 = int(eave * t)
-            x1 = HOUSE_W - x0
-            pygame.draw.line(s, (176, 84, 76, 120), (x0, y), (x1, y), 1)
+            line_col, dash_col = (214, 112, 100, 130), (172, 74, 66, 130)
         else:
-            t = (y - ridge_y) / float(ROOF_H - ridge_y)
-            x0 = int(eave * (1.0 - t))
-            x1 = HOUSE_W - x0
-            pygame.draw.line(s, (96, 34, 34, 130), (x0, y), (x1, y), 1)
+            line_col, dash_col = (120, 40, 38, 140), (86, 26, 24, 140)
+        pygame.draw.line(s, line_col, (4, y), (HOUSE_W - 4, y), 2)
+        offset = (r_i % 2) * 18
+        for x in range(8 + offset, HOUSE_W - 8, 36):
+            pygame.draw.line(s, dash_col, (x, y + 1), (x, min(y + row_h - 2, ROOF_H - 2)), 2)
 
-    # Конёк.
-    pygame.draw.line(s, (206, 120, 96), (eave, ridge_y), (HOUSE_W - eave, ridge_y), 3)
-    pygame.draw.line(s, (86, 30, 30), (eave, ridge_y + 3), (HOUSE_W - eave, ridge_y + 3), 1)
+    # Конёк — широкая светлая полоса с тёмным кантом.
+    pygame.draw.rect(s, (222, 132, 106), (0, ridge_y - 3, HOUSE_W, 7))
+    pygame.draw.line(s, (110, 34, 32), (0, ridge_y + 5), (HOUSE_W, ridge_y + 5), 2)
 
-    # Контур крыши.
-    pygame.draw.polygon(s, (74, 26, 26), [(0, 0), (HOUSE_W, 0), (HOUSE_W - eave, ridge_y),
-                                          (HOUSE_W, ROOF_H), (0, ROOF_H), (eave, ridge_y)], 3)
+    # Карниз (низ крыши) — тёмная полоса + светлая кромка.
+    pygame.draw.line(s, (88, 30, 30), (0, ROOF_H - 5), (HOUSE_W, ROOF_H - 5), 5)
+    pygame.draw.line(s, (214, 112, 100, 160), (0, ROOF_H - 8), (HOUSE_W, ROOF_H - 8), 1)
+
+    # Контур крыши — простой прямоугольник:
+    pygame.draw.rect(s, (74, 26, 26), (0, 0, HOUSE_W, ROOF_H), 3, border_radius=2)
 
     # Труба с лёгкой шляпкой.
     ch = pygame.Rect(CHIMNEY_DX, ridge_y - 26, CHIMNEY_W, 46)
@@ -207,11 +209,11 @@ BASEMENT_Y = int(HOUSE_TOP + ROOF_H + 26)
 SHED_W = 150
 SHED_H = 128
 SHED_ROOF_H = 56
-SHED_X = int(HOUSE_CX - HOUSE_W // 2 - SHED_W - 70)   # слева от дома
+SHED_X = int(HOUSE_CX - HOUSE_W // 2 - SHED_W - 260)   # слева от дома — заметное расстояние
 SHED_Y = int(HOUSE_TOP + 34)
 
-# Тазик с водой — слева от сарая.
-BASIN_W = 78
+# Тазик с водой — слева от сарая (Kenney Tiny Farm: 0110+0111, деревянный, с водой).
+BASIN_W = 96
 BASIN_H = 48
 BASIN_X = int(SHED_X - BASIN_W - 14)
 BASIN_Y = int(SHED_Y + SHED_H - BASIN_H)
@@ -353,19 +355,28 @@ def draw_shed(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
     r = pygame.Rect(x, y, w, h)
     if not r.colliderect(surf.get_rect()):
         return
-    # Крыша (двускатная, вид сверху)
-    pygame.draw.polygon(surf, (122, 84, 62), [(r.x, r.y), (r.right, r.y), (r.centerx, r.y + roof_h)])
-    pygame.draw.polygon(surf, (96, 62, 44), [(r.x, r.y), (r.centerx, r.y + roof_h), (r.x, r.y + roof_h + int(h * 0.28))])
-    pygame.draw.polygon(surf, (140, 98, 72), [(r.right, r.y), (r.centerx, r.y + roof_h), (r.right, r.y + roof_h + int(h * 0.28))])
-    # Доски крыши
-    for i in range(1, 7):
-        t = i / 7.0
-        yy = r.y + int(roof_h * t)
-        half = int((w / 2.0) * t)
-        pygame.draw.line(surf, (78, 48, 34), (r.centerx - half, yy), (r.centerx + half, yy), max(1, int(2 * z)))
-    pygame.draw.polygon(surf, (64, 38, 26), [(r.x, r.y), (r.right, r.y), (r.centerx, r.y + roof_h),
-                                             (r.right, r.y + roof_h + int(h * 0.28)), (r.x, r.y + roof_h + int(h * 0.28))],
-                        max(2, int(4 * z)))
+    # Крыша (top-down, как у дома): два ровных ската, конёк, черепица.
+    roof = pygame.Rect(r.x, r.y, w, roof_h + int(h * 0.28))
+    ridge_y = roof.y + roof.h // 2
+    pygame.draw.rect(surf, (158, 116, 78), (roof.x, roof.y, roof.w, ridge_y - roof.y))
+    pygame.draw.rect(surf, (112, 76, 48), (roof.x, ridge_y, roof.w, roof.bottom - ridge_y))
+    # Черепица: горизонтальные ряды со сдвигом
+    row_h = max(6, int(12 * z))
+    for r_i, yy in enumerate(range(roof.y + 5, roof.bottom - 2, row_h)):
+        if yy < ridge_y:
+            line_col, dash_col = (180, 140, 96), (140, 100, 64)
+        else:
+            line_col, dash_col = (128, 88, 54), (84, 54, 32)
+        pygame.draw.line(surf, line_col, (roof.x + 3, yy), (roof.right - 3, yy), max(1, int(2 * z)))
+        offset = (r_i % 2) * int(14 * z)
+        for x in range(roof.x + 6 + offset, roof.right - 6, int(26 * z)):
+            pygame.draw.line(surf, dash_col, (x, yy + 1), (x, min(yy + row_h - 2, roof.bottom - 2)), max(1, int(2 * z)))
+    # Конёк — широкая светлая полоса с тёмным кантом
+    pygame.draw.rect(surf, (206, 160, 112), (roof.x, ridge_y - max(1, int(3 * z)), roof.w, max(2, int(7 * z))))
+    pygame.draw.line(surf, (56, 34, 24), (roof.x, ridge_y + max(2, int(3 * z))), (roof.right, ridge_y + max(2, int(3 * z))), max(1, int(2 * z)))
+    # Карниз + контур
+    pygame.draw.line(surf, (64, 38, 26), (roof.x, roof.bottom - 3), (roof.right, roof.bottom - 3), max(2, int(3 * z)))
+    pygame.draw.rect(surf, (64, 38, 26), roof, max(2, int(3 * z)), border_radius=max(2, int(3 * z)))
     # Стены
     wall = pygame.Rect(r.x, r.y + roof_h, w, h - roof_h)
     pygame.draw.rect(surf, (176, 150, 112), wall)
@@ -385,35 +396,65 @@ def draw_shed(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
     pygame.draw.circle(surf, (214, 190, 120), (door.right - int(8 * z), door.centery), max(1, int(3 * z)))
 
 
+_BASIN_TILE_CACHE: dict[int, pygame.Surface] = {}
+
+
+def _basin_tiles() -> tuple[pygame.Surface | None, pygame.Surface | None]:
+    """Тайлы деревянного тазика с водой (Kenney Tiny Farm, `Tiles`, без полей):
+
+    0110 — левая часть, 0111 — правая часть (по docs/story-mode-plan.ru.md).
+    """
+    for num in (110, 111):
+        if num not in _BASIN_TILE_CACHE:
+            p = asset("kenney_tiny-farm", "Tiles", f"tile_{num:04d}.png")
+            if not p.exists():
+                _BASIN_TILE_CACHE[num] = None
+            else:
+                try:
+                    _BASIN_TILE_CACHE[num] = pygame.image.load(str(p)).convert_alpha()
+                except Exception:
+                    _BASIN_TILE_CACHE[num] = None
+    return _BASIN_TILE_CACHE[110], _BASIN_TILE_CACHE[111]
+
+
 def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:
-    """Деревянный тазик с водой рядом с сараем."""
+    """Деревянный тазик с водой рядом с сараем (тайлы Kenney 0110+0111, ~96×48)."""
     x, y = camera.world_to_screen_xy(BASIN_X, BASIN_Y)
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
-    w, h = int(BASIN_W * z), int(BASIN_H * z)
-    r = pygame.Rect(x, y, w, h)
+    start, end = _basin_tiles()
+    if start is not None and end is not None:
+        tw = int(start.get_width() * 3 * z)
+        th = int(start.get_height() * 3 * z)
+        if tw > 0 and th > 0:
+            sw_tile, sh_tile = tw, th
+            total_w = tw + sw_tile
+            if x + total_w > 0 and x < surf.get_width() and y + sh_tile > 0 and y < surf.get_height():
+                left = pygame.transform.smoothscale(start, (tw, th))
+                right = pygame.transform.smoothscale(end, (tw, th))
+                surf.blit(left, (x, y))
+                surf.blit(right, (x + tw, y))
+                # Лёгкие блики на воде (поверх тайлов):
+                if t:
+                    for i in range(2):
+                        ph = (t * 0.7 + i * 0.5) % 1.0
+                        bx = x + int(total_w * (0.2 + 0.6 * ph))
+                        pygame.draw.ellipse(surf, (206, 240, 255), (bx, y + int(th * 0.30), max(2, int(14 * z)), max(1, int(3 * z))))
+            return
+    # Фоллбэк: деревянный овал, если тайлы не нашлись.
+    r = pygame.Rect(x, y, int(BASIN_W * z), int(BASIN_H * z))
     if not r.colliderect(surf.get_rect()):
         return
-    # Деревянные бока
     pygame.draw.rect(surf, (150, 110, 70), r, border_radius=max(4, int(10 * z)))
-    pygame.draw.rect(surf, (104, 74, 46), r, max(2, int(3 * z)), border_radius=max(4, int(10 * z)))
-    # Вода
-    water = r.inflate(-int(14 * z), -int(18 * z))
-    water.y += int(8 * z)
-    pygame.draw.ellipse(surf, (86, 168, 214), water)
-    pygame.draw.ellipse(surf, (140, 214, 246), water, max(1, int(2 * z)))
-    # Блики на воде
-    for i in range(3):
-        ph = (t * 0.7 + i * 0.33) % 1.0
-        bx = water.x + int(water.w * (0.2 + 0.6 * ph))
-        by = water.centery + int(math.sin(ph * 6.28 + i) * water.h * 0.18)
-        pygame.draw.ellipse(surf, (206, 240, 255), (bx, by, max(2, int(16 * z)), max(1, int(4 * z))))
+    pygame.draw.ellipse(surf, (86, 168, 214), r.inflate(-int(14 * z), -int(16 * z)))
 
 
 def draw_beds(surf: pygame.Surface, camera, *, t: float = 0.0, dug: set[int] | None = None,
-              highlight: set[int] | None = None) -> None:
-    """Грядки справа от арены. dug — какие уже вскопаны, highlight — какие надо сделать."""
+              highlight: set[int] | None = None, watered: set[int] | None = None) -> None:
+    """Грядки справа от арены. dug — какие уже вскопаны, highlight — какие надо сделать,
+    watered — какие уже политы (тёмная мокрая земля)."""
     dug = dug or set()
     highlight = highlight or set()
+    watered = watered or set()
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
     for i, bed in enumerate(bed_rects()):
         x, y = camera.world_to_screen_xy(bed.x, bed.y)
@@ -423,6 +464,8 @@ def draw_beds(surf: pygame.Surface, camera, *, t: float = 0.0, dug: set[int] | N
             continue
         # Земля
         base = (96, 66, 44) if i in dug else (128, 92, 62)
+        if i in watered:
+            base = (56, 46, 38) if i in dug else (86, 64, 46)
         pygame.draw.rect(surf, base, r, border_radius=max(3, int(8 * z)))
         pygame.draw.rect(surf, (72, 48, 32), r, max(2, int(3 * z)), border_radius=max(3, int(8 * z)))
         # Бордюр
@@ -433,6 +476,14 @@ def draw_beds(surf: pygame.Surface, camera, *, t: float = 0.0, dug: set[int] | N
             for k in range(4):
                 by = r.y + int(r.h * (k + 0.5) / 4)
                 pygame.draw.line(surf, (74, 50, 34), (r.x + int(10 * z), by), (r.right - int(10 * z), by), max(1, int(3 * z)))
+        if i in watered:
+            # Мокрая земля: тёмные борозды + синеватый отблеск влаги
+            for k in range(4):
+                by = r.y + int(r.h * (k + 0.5) / 4)
+                pygame.draw.line(surf, (34, 34, 46), (r.x + int(10 * z), by + int(2 * z)), (r.right - int(10 * z), by + int(2 * z)), max(1, int(2 * z)))
+            she = pygame.Surface((r.w, r.h), pygame.SRCALPHA)
+            pygame.draw.rect(she, (96, 140, 190, 46), she.get_rect(), border_radius=max(3, int(8 * z)))
+            surf.blit(she, r.topleft)
         if i in highlight:
             pulse = 0.55 + 0.45 * math.sin(t * 5.0)
             col = (255, 232, 96)

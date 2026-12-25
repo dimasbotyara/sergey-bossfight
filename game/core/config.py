@@ -120,6 +120,7 @@ SPEAKER_PLAYER = "димас ботяра"
 SPEAKER_SERGEY = "Сергей"
 SPEAKER_ANYA = "Аня"
 SPEAKER_FAMSUL = "Фам Суль"
+SPEAKER_SAINT = "Святой Тун Тун Тун Сахур"
 
 # Режимы боя и сложность
 MODE_ANYA = "anya"

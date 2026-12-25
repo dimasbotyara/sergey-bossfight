@@ -579,6 +579,64 @@ class App:
         self.set_scene(s)
         return s
 
+    # ------------------------------------------------------------------ сюжетный бой
+    @staticmethod
+    def _silent_profile(real):
+        """Профиль-«губка» на время сюжетного боя: чтение сквозь, записи проглатываются."""
+
+        class _SilentProfile:
+            def __init__(self, r): self._r = r
+            def __getattr__(self, name): return getattr(self._r, name)
+            @property
+            def data(self): return self._r.data
+            def add_stat(self, *a, **k): pass
+            def record_win(self, *a, **k): pass
+            def max_stat(self, *a, **k): pass
+            def discover_attack(self, *a, **k): return False
+            def add_ending(self, *a, **k): pass
+        return _SilentProfile(real)
+
+    @staticmethod
+    def _silent_achievements(real):
+        class _SilentAchievements:
+            def __init__(self, r): self._r = r
+            def __getattr__(self, name): return getattr(self._r, name)
+            def grant(self, *a, **k): return False
+            def refresh(self, *a, **k): return None
+            def give_progress(self, *a, **k): pass
+            def set_metric(self, *a, **k): pass
+            def unlock_battle_lock(self, *a, **k): pass
+        return _SilentAchievements(real)
+
+    def start_story_fight(self, day1):
+        """Настоящий бой для сюжета дня 1: тот же BattleScene (механики/урон/HUD как в
+        основной игре), но без записей в профиль/достижения и со «слабым» Сергеем."""
+        from game.core.config import MODE_ANYA, MODE_FAMSUL
+        from game.game.battle import BattleScene
+        mode = self.settings.get("companion_choice", MODE_ANYA)
+        mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
+        # Тихие фасады поверх профиля/достижений: бой не пишет ничего в сохранения:
+        if not hasattr(self, "_story_real_stats"):
+            self._story_real_stats = (self.profile, self.achievements)
+            self.profile = self._silent_profile(self.profile)
+            self.achievements = self._silent_achievements(self.achievements)
+        # Музыка боя — та же, что и в основной игре (по режиму выбранного компаньона):
+        scene = BattleScene(self, mode=mode, start_song_offset=0.0, intro_info={}, auto_music=True)
+        scene.story_mode = True
+        scene.story_day1 = day1
+        scene.boss_max_hp = 500.0
+        scene.boss_hp = 500.0
+        self.set_scene(scene)
+        return scene
+
+    def _story_fight_exit(self, day1, result: str) -> None:
+        """Выход из сюжетного боя обратно на участок («win» / «abort»)."""
+        if hasattr(self, "_story_real_stats"):
+            self.profile, self.achievements = self._story_real_stats
+            del self._story_real_stats
+        day1.on_story_fight_return(result)
+        self.set_scene(day1)
+
     def start_story_day(self, day: int):
         """Запуск конкретного дня сюжета. Сложность на сюжет не влияет."""
         day = max(1, min(3, int(day)))
@@ -717,7 +775,17 @@ class App:
         from game.game.battle import BattleScene
         from game.scenes.settings_menu import SettingsScene
 
+        from game.game.day1 import StoryDay1Scene
         b = origin if isinstance(origin, BattleScene) else (self.scene if isinstance(self.scene, BattleScene) else None)
+        story = origin if isinstance(origin, StoryDay1Scene) else (self.scene if isinstance(self.scene, StoryDay1Scene) else None)
+        if story is not None:
+            story.paused = True
+            self._begin_scene_transition(0.32, mode="slide_in_left")
+            s = SettingsScene(self, on_back=self._close_settings_overlay_story, from_battle=True)
+            s.enter()
+            self.scene_stack.append(s)
+            self.refresh_window_context()
+            return s
         if b is not None:
             b.paused = True
             b._apply_world_music_freeze(True)
@@ -730,6 +798,23 @@ class App:
         s = SettingsScene(self, on_back=None, from_battle=False)
         self.set_scene(s)
         return s
+
+    def _close_settings_overlay_story(self) -> None:
+        """Закрывает настройки, открытые из паузы сюжета (StoryDay1Scene)."""
+        from game.game.day1 import StoryDay1Scene
+        from game.scenes.settings_menu import SettingsScene
+        if self.scene_stack:
+            top = self.scene_stack[-1]
+            if isinstance(top, SettingsScene):
+                self._begin_scene_transition(0.26, mode="slide_out_left")
+            top = self.scene_stack.pop()
+            try:
+                top.leave()
+            except Exception:
+                pass
+        if not self.scene_stack and isinstance(self.scene, StoryDay1Scene):
+            self.scene.paused = True
+        self.refresh_window_context()
 
     def _close_overlay_scene(self) -> None:
         """Закрывает верхнюю сцену стека паузы, возвращая игрока в то же самое меню паузы боя (на паузе!)."""
