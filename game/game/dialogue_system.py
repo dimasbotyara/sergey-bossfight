@@ -8,7 +8,7 @@ from typing import Callable
 
 import pygame
 
-from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SERGEY
+from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SAINT, SPEAKER_SERGEY
 from game.core.utils import draw_round_panel, draw_text, get_smooth_scaled
 
 # Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
@@ -166,6 +166,8 @@ class DialogueController:
             #   2 — «Подождите, я сначала дочитаю сообщение про «окакъ».» (вежливый ответ!)
             is_rude = idx == 1 or "плюнуть" in text.lower()
             is_polite = idx == 2 or "про «окакъ»" in text.lower() or ("пожалуйста" in text.lower())
+            if getattr(self, "suppress_achievements", False):
+                is_rude = is_polite = False
             if is_rude:
                 self.app.achievements.grant("rude_choice")
             elif is_polite:
@@ -215,11 +217,13 @@ class DialogueController:
         # Управление
         if input_state.esc_pressed() and self.can_skip_all:
             # Esc в интро диалоге пропускает его целиком (в меню-паузе сам босс остаётся)
-            self.app.achievements.grant("skip_dialogue")
+            if not getattr(self, "suppress_achievements", False):
+                self.app.achievements.grant("skip_dialogue")
             self.skip_all()
             return
         if input_state.scancode_pressed(pygame.KSCAN_TAB) and self.can_skip_all:
-            self.app.achievements.grant("skip_dialogue")
+            if not getattr(self, "suppress_achievements", False):
+                self.app.achievements.grant("skip_dialogue")
             self.skip_all()
             return
         # Выбор варианта ответа клавишами 1, 2, 3 по скан-кодам (работает и в русской раскладке!)
@@ -257,7 +261,7 @@ class DialogueController:
         """Целый узнаваемый портрет говорящего — голова/лицо НИКОГДА не обрезаются пополам."""
         assets = self.app.assets
         if who == SPEAKER_PLAYER:
-            im = getattr(assets, "bob_phone_portrait", None) or assets.bob_idle.get("down")
+            im = getattr(assets, "bob_big_portrait", None) or assets.bob_idle.get("down")
             return im, (75, 215, 255)
         if who == SPEAKER_ANYA:
             return (assets.anya_portrait or assets.anya_cut), (255, 160, 210)
@@ -267,7 +271,19 @@ class DialogueController:
                 fr = anim.frame_at(self.time)
                 return fr, (244, 110, 186)
             return assets.famsul_sprite_frame(self.time), (244, 110, 186)
-        # Сергей — целый стикер из sergey_big, либо карточка sergey_card (без подрезания лица!)
+        if who == SPEAKER_SAINT:
+            im = getattr(assets, "saint_portrait", None)
+            if im is None:
+                try:
+                    from game.core.config import asset
+                    p = asset("SAINT-TRIPPLE-T", "SAINT-TRIPPLE-T.png")
+                    if p.exists():
+                        im = pygame.image.load(str(p)).convert_alpha()
+                        assets.saint_portrait = im
+                except Exception:
+                    im = None
+            if im is not None:
+                return im, (255, 246, 170)
         mood_keys = {
             "smug": "chill2", "serious": "areyouserious", "angry": "areyouserious",
             "crazy": "tryingnottolaugh", "nervous": "sybau-shutyourbitchassup",
@@ -283,25 +299,40 @@ class DialogueController:
 
     _EMOTE_RE = re.compile(r"\[emote:([A-Za-z0-9_\-]+)\]")
 
+    @staticmethod
+    def _split_words(chunk: str, tokens: list) -> list:
+        """Разбивает обычный кусок текста на слова и пробелы (маркеры уже вырезаны)."""
+        out: list[tuple[str, str]] = []
+        for part in re.split(r"(\s+)", chunk):
+            if not part:
+                continue
+            if part.isspace():
+                out.append(("space", part))
+            else:
+                out.append(("word", part))
+        return out
+
     def _draw_rich_text(self, surf, font, text, pos, max_width, color=(238, 242, 255),
                         line_height=None, max_lines=None):
         """Текст с инлайн-картинками эмоций: `[emote:SOshocked]` → иконка прямо в строке."""
         lh = line_height or (font.get_height() + 6)
         x, y = float(pos[0]), float(pos[1])
+        # Пока строка печатается, в конце может висеть незакрытая скобка — не показываем её:
+        tail = text.rfind("[")
+        if tail != -1 and "]" not in text[tail:]:
+            text = text[:tail]
         emote_size = max(16, int(font.get_height() * 0.95))
         lines_used = 0
-        # Разбиваем на слова, сохраняя маркеры эмоций как отдельные «слова»
+        # Токенизируем по маркерам эмоций (они рисуются иконками), остальное — слова:
         tokens: list[tuple[str, str]] = []
-        for part in re.split(r"(\s+)", text):
-            if not part:
-                continue
-            m = self._EMOTE_RE.fullmatch(part)
-            if m:
-                tokens.append(("emote", m.group(1)))
-            elif part.isspace():
-                tokens.append(("space", part))
-            else:
-                tokens.append(("word", part))
+        pos_i = 0
+        for m in self._EMOTE_RE.finditer(text):
+            if m.start() > pos_i:
+                tokens.extend(self._split_words(text[pos_i:m.start()], tokens))
+            tokens.append(("emote", m.group(1)))
+            pos_i = m.end()
+        if pos_i < len(text):
+            tokens.extend(self._split_words(text[pos_i:], tokens))
         i = 0
         while i < len(tokens):
             kind, val = tokens[i]

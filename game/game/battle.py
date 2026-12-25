@@ -651,9 +651,10 @@ class BattleScene:
         if self.auto_music and not self._music_started_once:
             self.app.music.start_battle_music(self.mode, start_offset=self.start_song_offset)
             self._music_started_once = True
-        self.app.profile.add_stat("battles_started", 1, save=True)
-        self.app.session.battles_started_this_session += 1
-        self.app.achievements.refresh(silent=False)
+        if not getattr(self, "story_mode", False):
+            self.app.profile.add_stat("battles_started", 1, save=True)
+            self.app.session.battles_started_this_session += 1
+            self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
         self.app.sounds.echo_enabled = False
@@ -1002,6 +1003,12 @@ class BattleScene:
             self.app.sounds.play_synth("ui_back", volume=0.9)
         except Exception:
             pass
+        if getattr(self, "story_mode", False) and getattr(self, "story_day1", None) is not None:
+            try:
+                self.app._story_fight_exit(self.story_day1, "abort")
+            except Exception:
+                pass
+            return
         try:
             self.app.return_to_main_menu()
         except Exception:
@@ -1949,7 +1956,11 @@ class BattleScene:
         return float(self._preset()["projectile_speed"]) * float(getattr(self, "cheat_proj_speed_mult", 1.0))
 
     def _preset(self) -> dict:
-        return difficulty_preset(self.app.settings.get("difficulty", "normal"))
+        d = difficulty_preset(self.app.settings.get("difficulty", "normal"))
+        if getattr(self, "story_mode", False):
+            d = dict(d)
+            d["boss_hp"] = 500.0
+        return d
 
     def _sync_difficulty(self) -> None:
         """Сложность меняют и посреди боя (пауза → настройки): доля HP Сергея сохраняется."""
@@ -2518,6 +2529,8 @@ class BattleScene:
 
     def _pick_next_attack(self, exclude=()) -> str:
         """Случайная атака из ротации, совместимая со всеми из `exclude`."""
+        if getattr(self, "story_mode", False):
+            return "melee_smack"   # в сюжетном бою Сергей использует только ближний удар
         # Общие атаки + специфичные для режима:
         pool = [i for i in COMMON_CODEX_IDS if i != "chess_game"]   # шахматы — отдельный редкий бросок
         if self.mode == MODE_FAMSUL:
@@ -4619,8 +4632,8 @@ class BattleScene:
             ),
             Button(
                 (726, 586, 260, 62),
-                "В главное меню",
-                lambda: self.app.return_to_main_menu(),
+                "На участок" if getattr(self, "story_mode", False) else "В главное меню",
+                (lambda: self.app._story_fight_exit(self.story_day1, "abort")) if getattr(self, "story_mode", False) else (lambda: self.app.return_to_main_menu()),
                 font_size=20,
                 button_id="death_menu",
                 icon="arrow_left",
@@ -4735,6 +4748,9 @@ class BattleScene:
             if inp.space_pressed() or inp.enter_pressed() or inp.scancode_pressed(pygame.KSCAN_R):
                 self.press_retry()
         if self.state == "dead" and inp.esc_pressed():
+            if getattr(self, "story_mode", False) and getattr(self, "story_day1", None) is not None:
+                self.app._story_fight_exit(self.story_day1, "abort")
+                return
             self.app.return_to_main_menu()
 
     def press_retry(self) -> None:
@@ -4937,6 +4953,15 @@ class BattleScene:
         self.hazards.clear()
 
         self.app.music.stop()
+        if getattr(self, "story_mode", False):
+            # Сюжетный бой ничего не записывает в сохранения: никаких рекордов и достижений:
+            self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
+            self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 60, "frag", scale=1.8)
+            self.emote_sys.clear()
+            self._win_buttons = []
+            self.state = "victory"
+            self.victory_t = 0.0
+            return
         cheated = bool(getattr(self, "cheats_used", False))
         if not cheated:
             self.app.profile.record_win(self.mode, self.battle_time, self.damage_taken)
@@ -4986,6 +5011,12 @@ class BattleScene:
         self._victory_dialogue_done = True
 
     def _update_victory(self, dt: float, inp) -> None:
+        if getattr(self, "story_mode", False):
+            self.victory_t += dt
+            self.app.music.update(dt)
+            if self.victory_t > 1.6 and getattr(self, "story_day1", None) is not None:
+                self.app._story_fight_exit(self.story_day1, "win")
+            return
         self.victory_t += dt
         self.app.music.update(dt)
         if getattr(self, "dialogue", None) is not None and self.dialogue.active:
@@ -4994,6 +5025,11 @@ class BattleScene:
         handle_buttons(self._win_buttons, self.app)
 
     def _draw_victory_overlay(self, surf: pygame.Surface) -> None:
+        if getattr(self, "story_mode", False):
+            fm = self.app.fonts
+            draw_round_panel(surf, (220, 18, 840, 86), fill=(42, 34, 14), border=(255, 218, 96), radius=16, width=3, shadow=True)
+            draw_text(surf, fm.current(30, bold=True), "СЕРГЕЙ ПОВЕРЖЕН!", (640, 28), (255, 228, 110), anchor="midtop")
+            return
         fm = self.app.fonts
         a = self.app.assets
         dlg_active = bool(getattr(self, "dialogue", None) is not None and self.dialogue.active)
@@ -5049,6 +5085,14 @@ class BattleScene:
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
+        if getattr(self, "story_mode", False):
+            self._pause_buttons = [
+                Button((440, 186, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
+                Button((440, 252, 400, 48), "Начать бой заново", self._restart_story_fight, font_size=18, button_id="pause_restart_story"),
+                Button((440, 318, 400, 48), "Настройки", self._open_settings_from_pause, font_size=17, button_id="pause_settings"),
+                Button((440, 384, 400, 48), "Прервать и на участок", lambda: self.app._story_fight_exit(self.story_day1, "abort"), style="danger", font_size=17, button_id="pause_story_exit"),
+            ]
+            return
         self._pause_buttons = [
             Button((440, 186, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
             Button((440, 252, 400, 48), "Начать бой заново", self._restart_fight_from_pause, font_size=18, button_id="pause_restart"),
@@ -5064,6 +5108,10 @@ class BattleScene:
 
     def _restart_fight_from_pause(self) -> None:
         self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
+
+    def _restart_story_fight(self) -> None:
+        if getattr(self, "story_day1", None) is not None:
+            self.app.start_story_fight(self.story_day1)
 
     def _open_settings_from_pause(self) -> None:
         self.paused = True

@@ -25,14 +25,149 @@ from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 # v5: композит круговой маски переписан с BLEND_RGBA_MIN на numpy — на SDL 2.32+
 # старый blend обнулял траву внутри круга (видна была только заливка (64,108,52)),
 # и плоские v3/v4 кэши сохранялись на диск. Кэш снова инвалидируем.
-GROUND_CACHE_VERSION = 5
+# v6: ободок и пунктир разомкнуты у южных ворот (road проходит насквозь).
+GROUND_CACHE_VERSION = 6
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
+
+
+def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame.Surface:
+    """Тот же самый код запекания травы, что и у арены, но на прямоугольник W×H.
+
+    Плитка `grass_base` + мягкие лужайки/пятна/травинки/пучки/крапинки/цветочные
+    полянки — статистически один-в-один с ареной (тот же генератор, тот же порядок
+    слоёв). Используется оговоркой: `ArenaWorld._bake_ground` печёт круг и уже
+    применяет маску/ободок поверх этого результата; участок дачи печёт просто
+    прямоугольник — получится одна и та же трава везде.
+    """
+    ground = pygame.Surface((width, height)).convert()
+    ground.fill((64, 108, 52))
+    rr = random.Random(seed)
+
+    # Слой травы внутри прямоугольника: бесшовная чистая плитка `grass_base` (64×64).
+    grass_layer = pygame.Surface((width, height), pygame.SRCALPHA)
+    tile = getattr(assets, "grass_base", None)
+    if tile is None:
+        tile = getattr(assets, "grass_chunks", [None])[0]
+    if tile is not None:
+        tw, th = tile.get_width(), tile.get_height()
+        for ty in range(0, height, th):
+            for tx in range(0, width, tw):
+                grass_layer.blit(tile, (tx, ty))
+
+    def _inside(x: float, y: float) -> bool:
+        return 8 <= x < width - 8 and 8 <= y < height - 4
+
+    # Очень мягкие светлые лужайки (почти незаметные, без жёстких контуров).
+    light_layer = pygame.Surface((width, height), pygame.SRCALPHA)
+    for _ in range(int(52 * (width * height) / (2560.0 * 2560.0) * 3.1) + 40):
+        ang = rr.uniform(0, math.tau)
+        rad = rr.uniform(0, max(width, height) * 0.55)
+        lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
+        rx, ry = rr.randint(110, 260), rr.randint(90, 200)
+        pygame.draw.ellipse(light_layer, (186, 236, 128, 22), (lx - rx, ly - ry, rx * 2, ry * 2))
+    grass_layer.blit(light_layer, (0, 0))
+
+    # Неброские пучки травы разного оттенка и размера.
+    blades = pygame.Surface((width, height), pygame.SRCALPHA)
+    for _ in range(6800):
+        x, y = rr.randrange(width), rr.randrange(height)
+        color = rr.choice(((38, 92, 40, 105), (188, 232, 116, 120), (66, 128, 50, 125)))
+        h = rr.randint(4, 12)
+        pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
+    grass_layer.blit(blades, (0, 0))
+
+    # Разнообразие тона травы: заметные мягкие лужайки/тени.
+    patches = pygame.Surface((width, height), pygame.SRCALPHA)
+    for _ in range(110):
+        ang = rr.uniform(0, math.tau)
+        rad = rr.uniform(0, max(width, height) * 0.55)
+        lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
+        rx, ry = rr.randint(70, 260), rr.randint(55, 190)
+        col = rr.choice(((46, 88, 38, 72), (162, 210, 112, 58), (80, 132, 60, 52), (56, 108, 46, 64)))
+        pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
+    # Редкие земляные прогалины.
+    for _ in range(10):
+        ang = rr.uniform(0, math.tau)
+        rad = rr.uniform(0, max(width, height) * 0.55)
+        lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
+        rx, ry = rr.randint(36, 90), rr.randint(24, 60)
+        pygame.draw.ellipse(patches, (150, 124, 78, 48), (lx - rx, ly - ry, rx * 2, ry * 2))
+    grass_layer.blit(patches, (0, 0))
+
+    # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков.
+    tufts = pygame.Surface((width, height), pygame.SRCALPHA)
+    for _ in range(int(950 * (width * height) / (2560.0 * 2560.0) * 3.1) + 550):
+        tx_, ty_ = rr.randrange(width), rr.randrange(height)
+        if not _inside(tx_, ty_):
+            continue
+        for _b in range(rr.randint(3, 5)):
+            col = rr.choice(((50, 114, 44, 215), (154, 210, 98, 205), (70, 140, 58, 230)))
+            h = rr.randint(10, 18)
+            pygame.draw.line(tufts, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
+    grass_layer.blit(tufts, (0, 0))
+
+    # Мелкие крапинки разного оттенка.
+    dots = pygame.Surface((width, height), pygame.SRCALPHA)
+    for _ in range(3400):
+        dx_, dy_ = rr.randrange(width), rr.randrange(height)
+        if not _inside(dx_, dy_):
+            continue
+        col = rr.choice(((38, 90, 38, 135), (180, 226, 120, 120), (86, 140, 62, 135), (222, 240, 152, 95)))
+        pygame.draw.rect(dots, col, (dx_, dy_, rr.randint(2, 4), rr.randint(2, 3)))
+    grass_layer.blit(dots, (0, 0))
+
+    # Одиночные луговые цветочки по всей траве.
+    singles = pygame.Surface((width, height), pygame.SRCALPHA)
+    _flower_cols = ((252, 228, 112, 240), (252, 162, 202, 240), (192, 172, 252, 240), (255, 255, 255, 240))
+    for _ in range(int(1100 * (width * height) / (2560.0 * 2560.0) * 3.1) + 600):
+        sx_, sy_ = rr.randrange(width), rr.randrange(height)
+        if not _inside(sx_, sy_):
+            continue
+        col = rr.choice(_flower_cols)
+        pygame.draw.rect(singles, col, (sx_ - 2, sy_, 5, 2))
+        pygame.draw.rect(singles, col, (sx_, sy_ - 2, 2, 5))
+    grass_layer.blit(singles, (0, 0))
+
+    # Цветочные полянки.
+    fg = pygame.Surface((width, height), pygame.SRCALPHA)
+    flower_surfs = [_make_flower_sprite(k) for k in range(4)]
+    for _ in range(int(92 * (width * height) / (2560.0 * 2560.0) * 3.1) + 45):
+        ca = rr.uniform(0, math.tau)
+        cr = rr.uniform(120, max(width, height) * 0.55)
+        cx, cy = width / 2 + math.cos(ca) * cr, height / 2 + math.sin(ca) * cr
+        for _j in range(rr.randint(5, 9)):
+            fx = cx + rr.gauss(0, 26)
+            fy = cy + rr.gauss(0, 20)
+            if _inside(fx, fy):
+                fl = rr.choice(flower_surfs)
+                fg.blit(fl, (int(fx - 6), int(fy - 6)))
+    grass_layer.blit(fg, (0, 0))
+
+    ground.blit(grass_layer, (0, 0))
+    try:
+        ground = ground.convert()
+    except Exception:
+        pass
+    return ground
+
+
+def _make_flower_sprite(kind: int) -> pygame.Surface:
+    """Маленький чистый цветочек без чёрного контура и без квадратного фона (12×12 SRCALPHA)."""
+    sf = pygame.Surface((12, 12), pygame.SRCALPHA)
+    cols = ((255, 238, 130), (255, 168, 212), (250, 252, 255), (198, 178, 255))
+    col = cols[kind % len(cols)]
+    pygame.draw.line(sf, (78, 140, 62), (6, 7), (6, 11), 1)
+    for dx, dy in ((0, -2), (0, 2), (-2, 0), (2, 0)):
+        pygame.draw.circle(sf, col, (6 + dx, 5 + dy), 2)
+    pygame.draw.circle(sf, (255, 196, 70), (6, 5), 1)
+    return sf
 
 
 class Prop:
     def __init__(self, kind: str, x: float, y: float, surf: pygame.Surface,
                  hp: float = 30.0, solid: bool = True, radius: float = 20.0) -> None:
-        self.kind = kind            # 'tree' | 'bush' | 'crate' | 'barrel'
+        self.kind = kind            # 'tree' | 'bush' | 'crate' | 'barrel' | 'rim' | ...
+        self.no_draw = False        # невидимый коллайдер (камни ободка)
         self.x = float(x)
         self.y = float(y)
         self.surf = surf
@@ -60,15 +195,19 @@ SURRENDER_ZONE = pygame.Rect(-330, ARENA_RADIUS - 300, 660, 620)
 
 
 class ArenaWorld:
-    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True) -> None:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True,
+                 rim_colliders: bool = False) -> None:
         self.assets = assets
         self.rng = random.Random(20261220)
         self.path_open = bool(path_open)
+        self.rim_colliders = bool(rim_colliders)
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
         self._circle_cache: pygame.Surface | None = None
         self._build_props()
+        if self.rim_colliders:
+            self._build_rim_colliders()
         if ground_cache is not None:
             self.ground_cache = ground_cache
         else:
@@ -217,139 +356,48 @@ class ArenaWorld:
                 self.barrels_list.append(pr)
                 placed_b += 1
 
-    def _make_flower_sprite(self, kind: int) -> pygame.Surface:
-        """Маленький чистый цветочек без чёрного контура и без квадратного фона (12×12 SRCALPHA)."""
-        sf = pygame.Surface((12, 12), pygame.SRCALPHA)
-        cols = ((255, 238, 130), (255, 168, 212), (250, 252, 255), (198, 178, 255))
-        col = cols[kind % len(cols)]
-        pygame.draw.line(sf, (78, 140, 62), (6, 7), (6, 11), 1)
-        for dx, dy in ((0, -2), (0, 2), (-2, 0), (2, 0)):
-            pygame.draw.circle(sf, col, (6 + dx, 5 + dy), 2)
-        pygame.draw.circle(sf, (255, 196, 70), (6, 5), 1)
-        return sf
+    def _build_rim_colliders(self) -> None:
+        """Невидимые твёрдые коллайдеры для камней ободка (те же координаты,
+        что и у запечённых кругов). Проём южных ворот остаётся открытым."""
+        stub = pygame.Surface((2, 2), pygame.SRCALPHA)
+        for i in range(280):
+            a0 = math.tau * i / 280.0
+            r = ARENA_RADIUS - 5.0
+            wx, wy = math.cos(a0) * r, math.sin(a0) * r
+            if self.path_open and wy > 0 and abs(wx) < 370.0 and wy > 1000.0:
+                continue
+            pr = Prop("rim", wx, wy, stub, hp=9999, solid=True, radius=13.0)
+            pr.no_draw = True
+            self.props.append(pr)
 
     # ------------------------------------------------------------------
     def _bake_ground(self) -> pygame.Surface:
-        """Запекает круг Ø2560 травы на контрастной лесной подложке вне круга (один раз на сессию)."""
+        """Запекает круг Ø2560 травы (общая запеканка) + каменный ободок + пунктир.
+
+        Трава внутри круга — ровно та же `bake_grass_base`, что и на участке дачи,
+        поэтому «арена» и «участок» выглядят как одна земля. Снаружи круга — густая
+        тёмная поляна. В южной кромке (ворота к дому, PATH_TREE_INDEXES) ободок
+        и пунктир РАЗОМКНУТЫ — дорога проходит насквозь.
+        """
         S = ARENA_RADIUS * 2
         C = ARENA_RADIUS
-        # Непрозрачный холст земли (внешняя часть за кругом — густая тёмная поляна):
-        ground = pygame.Surface((S, S)).convert()
-        ground.fill((64, 108, 52))
+        # Базовая трава на весь квадрат (один и тот же код, что и на участке):
+        ground = bake_grass_base(self.assets, S, S, seed=7777)
+
+        # Внешняя тёмная поляна вокруг круга: отрезаем травой по кругу и рисуем снаружи.
+        # Сначала — сами мазки на подложке (потом трава закроет середину):
+        outer = pygame.Surface((S, S)).convert()
+        outer.fill((64, 108, 52))
         rr = random.Random(7777)
-        # Внешние листья/травинки за пределами круга — без тёмных квадратов, просто мягкие мазки:
         for _ in range(1800):
             ang = rr.uniform(0, math.tau)
             rad = rr.uniform(ARENA_RADIUS - 20, ARENA_RADIUS * 1.45)
             gx, gy = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
             if 0 <= gx < S - 8 and 0 <= gy < S - 8:
                 col = rr.choice(((56, 96, 46), (74, 122, 60), (88, 138, 68)))
-                pygame.draw.circle(ground, col, (gx, gy), rr.randint(4, 11))
+                pygame.draw.circle(outer, col, (gx, gy), rr.randint(4, 11))
 
-        # Слой травы внутри круга: бесшовная чистая плитка `grass_base` (64×64, без швов и тёмных точек!).
-        grass_layer = pygame.Surface((S, S), pygame.SRCALPHA)
-        tile = self.assets.grass_base if getattr(self.assets, "grass_base", None) is not None else self.assets.grass_chunks[0]
-        tw, th = tile.get_width(), tile.get_height()
-        for ty in range(0, S, th):
-            for tx in range(0, S, tw):
-                grass_layer.blit(tile, (tx, ty))
-
-        # Очень мягкие светлые лужайки (почти незаметные, без жёстких контуров):
-        light_layer = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(52):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 140)
-            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(110, 260), rr.randint(90, 200)
-            pygame.draw.ellipse(light_layer, (186, 236, 128, 22), (lx - rx, ly - ry, rx * 2, ry * 2))
-        grass_layer.blit(light_layer, (0, 0))
-
-        # Неброские пучки травы разного оттенка и размера, запечённые без швов.
-        blades = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(6800):
-            x, y = rr.randrange(S), rr.randrange(S)
-            color = rr.choice(((38, 92, 40, 105), (188, 232, 116, 120), (66, 128, 50, 125)))
-            h = rr.randint(4, 12)
-            pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
-        grass_layer.blit(blades, (0, 0))
-
-        # Разнообразие тона травы: заметные мягкие лужайки/тени (режутся круговой маской ниже):
-        patches = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(110):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 120)
-            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(70, 260), rr.randint(55, 190)
-            col = rr.choice(((46, 88, 38, 72), (162, 210, 112, 58), (80, 132, 60, 52), (56, 108, 46, 64)))
-            pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
-        # Редкие земляные прогалины — тоже часть живой травы:
-        for _ in range(14):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 160)
-            lx, ly = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            rx, ry = rr.randint(36, 90), rr.randint(24, 60)
-            pygame.draw.ellipse(patches, (150, 124, 78, 48), (lx - rx, ly - ry, rx * 2, ry * 2))
-        grass_layer.blit(patches, (0, 0))
-
-        # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков:
-        tufts = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(950):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 40)
-            tx_, ty_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            if not (8 <= tx_ < S - 8 and 14 <= ty_ < S - 4):
-                continue
-            for _b in range(rr.randint(3, 5)):
-                col = rr.choice(((50, 114, 44, 215), (154, 210, 98, 205), (70, 140, 58, 230)))
-                h = rr.randint(10, 18)
-                pygame.draw.line(tufts, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
-        grass_layer.blit(tufts, (0, 0))
-
-        # Мелкие крапинки разного оттенка — трава перестаёт быть «solid»:
-        dots = pygame.Surface((S, S), pygame.SRCALPHA)
-        for _ in range(3400):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(0, ARENA_RADIUS - 20)
-            dx_, dy_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            if 0 <= dx_ < S - 3 and 0 <= dy_ < S - 3:
-                col = rr.choice(((38, 90, 38, 135), (180, 226, 120, 120), (86, 140, 62, 135), (222, 240, 152, 95)))
-                pygame.draw.rect(dots, col, (dx_, dy_, rr.randint(2, 4), rr.randint(2, 3)))
-        grass_layer.blit(dots, (0, 0))
-
-        # Цветочные полянки (~92 пятна на всю огромную арену Ø2560).
-        fg = pygame.Surface((S, S), pygame.SRCALPHA)
-        flower_surfs = [self._make_flower_sprite(k) for k in range(4)]
-        for _ in range(92):
-            ca = rr.uniform(0, math.tau)
-            cr = rr.uniform(120, ARENA_RADIUS - 95)
-            cx, cy = math.cos(ca) * cr, math.sin(ca) * cr
-            for _j in range(rr.randint(5, 9)):
-                fx = cx + rr.gauss(0, 26)
-                fy = cy + rr.gauss(0, 20)
-                if math.hypot(fx, fy) < ARENA_RADIUS - 62:
-                    fl = rr.choice(flower_surfs)
-                    fg.blit(fl, (int(C + fx - 6), int(C + fy - 6)))
-        grass_layer.blit(fg, (0, 0))
-
-        # Одиночные луговые цветочки по всей траве — мелкие яркие акценты,
-        # которые издалека читаются как живая «пестрота» луга (а не голый цвет):
-        singles = pygame.Surface((S, S), pygame.SRCALPHA)
-        _flower_cols = ((252, 228, 112, 240), (252, 162, 202, 240), (192, 172, 252, 240), (255, 255, 255, 240))
-        for _ in range(1100):
-            ang = rr.uniform(0, math.tau)
-            rad = rr.uniform(30, ARENA_RADIUS - 40)
-            sx_, sy_ = int(C + math.cos(ang) * rad), int(C + math.sin(ang) * rad)
-            if 3 <= sx_ < S - 3 and 3 <= sy_ < S - 3:
-                col = rr.choice(_flower_cols)
-                pygame.draw.rect(singles, col, (sx_ - 2, sy_, 5, 2))
-                pygame.draw.rect(singles, col, (sx_, sy_ - 2, 2, 5))
-        grass_layer.blit(singles, (0, 0))
-
-        # Круговая обрезка травы — numpy-композитом, НЕ через BLEND_RGBA_MIN:
-        # на SDL 2.32+ BLEND_RGBA_MIN обнулял альфу травы внутри круга, и игрок
-        # видел только заливку подложки (64,108,52) одним цветом (при этом плоская
-        # картинка ещё и сохранялась в дисковый кэш). numpy не зависит от
-        # blend-семантики конкретной SDL — результат одинаков везде.
+        # Круговая обрезка травы — numpy-композитом (см. примечание к GROUND_CACHE_VERSION=5):
         try:
             import numpy as _np
         except ImportError:
@@ -358,55 +406,51 @@ class ArenaWorld:
         if _np is not None:
             _xs = _np.arange(S)[:, None]
             _ys = _np.arange(S)[None, :]
-            _inside = (_xs - C) ** 2 + (_ys - C) ** 2 <= C * C  # индексы [x, y] как у surfarray
-            _grass_rgb = pygame.surfarray.array3d(grass_layer)
-            _ground_rgb = pygame.surfarray.array3d(ground)
-            _ground_rgb[_inside] = _grass_rgb[_inside]
-            ground = pygame.surfarray.make_surface(_ground_rgb)
+            _inside = (_xs - C) ** 2 + (_ys - C) ** 2 <= C * C
+            _grass_rgb = pygame.surfarray.array3d(ground)
+            _outer_rgb = pygame.surfarray.array3d(outer)
+            _outer_rgb[_inside] = _grass_rgb[_inside]
+            ground = pygame.surfarray.make_surface(_outer_rgb)
             try:
                 ground = ground.convert()
             except Exception:
                 pass
-            # Страховка: центр арены обязан быть травой, а не заливкой подложки.
-            # Если вдруг композит дал пусто — кладём плотную плитку без альфы и
-            # возвращаем заливку только снаружи круга (тоже numpy-мaской).
             if ground.get_at((C, C))[:3] == (64, 108, 52):
-                for _ty in range(0, S, th):
-                    for _tx in range(0, S, tw):
-                        ground.blit(tile, (_tx, _ty))
-                _arr = pygame.surfarray.array3d(ground)
-                _arr[~_inside] = (64, 108, 52)
-                ground = pygame.surfarray.make_surface(_arr)
-                try:
-                    ground = ground.convert()
-                except Exception:
-                    pass
+                ground = bake_grass_base(self.assets, S, S, seed=7777).convert()
         else:
-            # Без NumPy: круг травы через pygame.mask (без пиксельных циклов).
             mask_src = pygame.Surface((S, S), pygame.SRCALPHA)
-            mask_src.fill((0, 0, 0, 0))
             pygame.draw.circle(mask_src, (255, 255, 255, 255), (C, C), C)
             mask = pygame.mask.from_surface(mask_src)
-            grass_circle = mask.to_surface(setsurface=grass_layer, unsetcolor=(0, 0, 0, 0))
+            grass_circle = mask.to_surface(setsurface=ground, unsetcolor=(0, 0, 0, 0))
             if grass_circle is not None:
-                ground.blit(grass_circle, (0, 0))
+                outer.blit(grass_circle, (0, 0))
+                ground = outer
             else:
-                pygame.draw.circle(ground, (64, 108, 52), (C, C), C)
+                ground = bake_grass_base(self.assets, S, S, seed=7777).convert()
 
-        # Каменистый ободок по периметру арены Ø2560:
+        # Проём в южной кромке (ворота к дому): ободок и пунктир там не рисуем.
+        # px/py — пиксельные координаты запечённой картинки (центр круга в C,C).
+        def _in_south_gap(px: float, py: float) -> bool:
+            return py > C and abs(px - C) < 370.0 and (py - C) > 1000.0
+
+        # Каменистый ободок по периметру арены Ø2560 (разомкнут у ворот):
         for i in range(280):
             a0 = math.tau * i / 280.0
             cx = C + math.cos(a0) * (C - 5)
             cy = C + math.sin(a0) * (C - 5)
+            if self.path_open and _in_south_gap(cx, cy):
+                continue
             pygame.draw.circle(ground, (110, 146, 86), (int(cx), int(cy)), 12)
             pygame.draw.circle(ground, (154, 192, 122), (int(cx - 2), int(cy - 2)), 7)
 
-        # Пунктирная светлая линия безопасного круга (`ARENA_SAFE_RADIUS`):
+        # Пунктирная светлая линия безопасного круга (тоже разомкнута у ворот):
         for i in range(160):
             a0 = math.tau * i / 160.0
             a1 = a0 + (math.tau / 160.0) * 0.52
             x0, y0 = C + math.cos(a0) * ARENA_SAFE_RADIUS, C + math.sin(a0) * ARENA_SAFE_RADIUS
             x1, y1 = C + math.cos(a1) * ARENA_SAFE_RADIUS, C + math.sin(a1) * ARENA_SAFE_RADIUS
+            if self.path_open and _in_south_gap(x0, y0):
+                continue
             pygame.draw.line(ground, (238, 248, 182), (int(x0), int(y0)), (int(x1), int(y1)), 4)
 
         return ground
@@ -497,92 +541,21 @@ class ArenaWorld:
             piece = pygame.transform.scale(piece, (dw, dh))
         surf.blit(piece, (ex, ey))
 class PlotGround:
-    """Трава всего участка дачи — тем же стилем, что и земля арены.
+    """Трава всего участка дачи — ровно та же запеканка, что и у арены.
 
-    Аренная запеканка (`ArenaWorld.ground_cache`) покрывает только круг Ø2560,
-    а вокруг был однотонный `(64, 108, 52)` — выглядело плоской «клеёнкой».
-    Здесь тот же `grass_base` тайлится по всему прямоугольнику участка и
-    покрывается теми же мягкими пятнами/травинками/крапинками, поэтому граница
-    круга арены читается как бордюр (каменный ободок рисует сама арена), а не
-    как «разрыв» в траве.
+    Использует общий `bake_grass_base` (ту же плитку, те же мягкие пятна,
+    травинки, пучки, крапинки и цветочные полянки), поэтому «арена» и «участок»
+    выглядят как одна земля. За пределами запечённого прямоугольника — тёмный
+    лес (за забором).
     """
 
     def __init__(self, assets, rect: pygame.Rect) -> None:
         self.rect = pygame.Rect(rect)
-        self.surf = self._bake(assets)
-
-    def _bake(self, assets) -> pygame.Surface:
-        W, H = self.rect.w, self.rect.h
-        ground = pygame.Surface((W, H)).convert()
-        ground.fill((64, 108, 52))
-        tile = getattr(assets, "grass_base", None)
-        if tile is None:
-            tile = getattr(assets, "grass_chunks", [None])[0]
-        if tile is not None:
-            tw, th = tile.get_size()
-            for ty in range(0, H, th):
-                for tx in range(0, W, tw):
-                    ground.blit(tile, (tx, ty))
-
-        rr = random.Random(918273)
-
-        def _soft_ellipse(cx: int, cy: int, rx: int, ry: int, col) -> None:
-            ell = pygame.Surface((rx * 2, ry * 2), pygame.SRCALPHA)
-            pygame.draw.ellipse(ell, col, ell.get_rect())
-            ground.blit(ell, (cx - rx, cy - ry))
-
-        # Светлые мягкие лужайки.
-        for _ in range(130):
-            _soft_ellipse(rr.randrange(W), rr.randrange(H), rr.randint(90, 240), rr.randint(70, 180),
-                          rr.choice(((186, 236, 128, 26), (162, 210, 112, 44), (150, 124, 78, 28))))
-        # Заметные мягкие пятна тона + редкие земляные прогалины.
-        for _ in range(150):
-            _soft_ellipse(rr.randrange(W), rr.randrange(H), rr.randint(70, 230), rr.randint(55, 170),
-                          rr.choice(((46, 88, 38, 42), (80, 132, 60, 40), (56, 108, 46, 40), (162, 210, 112, 46))))
-
-        # Тонкие травинки (плотность как у арены на единицу площади).
-        for _ in range(15000):
-            x, y = rr.randrange(W), rr.randrange(H)
-            color = rr.choice(((38, 92, 40), (188, 232, 116), (66, 128, 50)))
-            h = rr.randint(4, 12)
-            pygame.draw.line(ground, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
-
-        # Пушистые вееры травинок.
-        for _ in range(2100):
-            tx_, ty_ = rr.randrange(W), rr.randrange(H)
-            for _b in range(rr.randint(3, 5)):
-                col = rr.choice(((50, 114, 44), (154, 210, 98), (70, 140, 58)))
-                h = rr.randint(10, 17)
-                pygame.draw.line(ground, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
-
-        # Мелкие крапинки — трава перестаёт быть однотонной.
-        for _ in range(6000):
-            x, y = rr.randrange(W), rr.randrange(H)
-            col = rr.choice(((38, 90, 38), (180, 226, 120), (86, 140, 62), (222, 240, 152)))
-            pygame.draw.rect(ground, col, (x, y, rr.randint(2, 4), rr.randint(2, 3)))
-
-        # Одиночные луговые цветочки.
-        for _ in range(1700):
-            x, y = rr.randrange(W), rr.randrange(H)
-            col = rr.choice(((252, 228, 112), (252, 162, 202), (192, 172, 252), (255, 255, 255)))
-            pygame.draw.rect(ground, col, (x - 2, y, 5, 2))
-            pygame.draw.rect(ground, col, (x, y - 2, 2, 5))
-
-        # Цветочные полянки (как на арене, только реже — участок рабочий).
-        for _ in range(85):
-            cx, cy = rr.randrange(W), rr.randrange(H)
-            for _j in range(rr.randint(4, 7)):
-                fx, fy = int(cx + rr.gauss(0, 26)), int(cy + rr.gauss(0, 20))
-                if 0 <= fx < W - 12 and 0 <= fy < H - 12:
-                    col = rr.choice(((252, 228, 112), (252, 162, 202), (192, 172, 252), (255, 255, 255)))
-                    pygame.draw.circle(ground, col, (fx + 6, fy + 4), 2)
-                    pygame.draw.circle(ground, (255, 196, 70), (fx + 6, fy + 4), 1)
-        return ground
+        self.surf = bake_grass_base(assets, self.rect.w, self.rect.h, seed=918273)
 
     def draw(self, surf: pygame.Surface, camera) -> None:
-        """Заливает экран базой и кладёт видимую часть запечённой травы участка."""
+        """Заливает экран тёмным лесом за забором, затем кладёт видимую часть травы участка."""
         sw, sh = surf.get_size()
-        # За забором участка — тёмный лес, а не однотонная «клеёнка» в цвет травы:
         surf.fill((46, 74, 44))
         z = float(getattr(camera, "zoom", 1.0)) or 1.0
         wx0, wy0 = camera.screen_to_world_xy(0, 0)
