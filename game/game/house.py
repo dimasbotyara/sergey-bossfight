@@ -264,13 +264,16 @@ def _fence_tile() -> pygame.Surface:
     return s
 
 
-def draw_fence(surf: pygame.Surface, camera) -> None:
-    """Железный забор по периметру участка (виден в бою снизу/по бокам)."""
+def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None) -> None:
+    """Железный забор по периметру участка.
+
+    По умолчанию — нижняя часть участка под ареной; можно передать свой
+    прямоугольник (арена и дом при этом остаются ВНУТРИ участка)."""
     tile = _fence_tile()
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
     sw, sh = surf.get_size()
 
-    def _row(y_world: float, x0: int, x1: int, step: int = 64) -> None:
+    def _row(y_world: float, x0: float, x1: float, step: int = 64) -> None:
         x = x0
         while x < x1:
             sx, sy = camera.world_to_screen_xy(x, y_world)
@@ -279,8 +282,25 @@ def draw_fence(surf: pygame.Surface, camera) -> None:
                 surf.blit(pygame.transform.smoothscale(tile, (tw, th)), (sx, sy))
             x += step
 
-    _row(FENCE_Y_TOP, -FENCE_X, FENCE_X)
-    _row(FENCE_Y_BOTTOM - FENCE_H, -FENCE_X, FENCE_X)
+    if rect is None:
+        _row(FENCE_Y_TOP, -FENCE_X, FENCE_X)
+        _row(FENCE_Y_BOTTOM - FENCE_H, -FENCE_X, FENCE_X)
+        return
+    x0, x1 = float(rect.left), float(rect.right)
+    y0, y1 = float(rect.top), float(rect.bottom)
+    _row(y0, x0, x1)
+    _row(y1 - FENCE_H, x0, x1)
+    # Боковые стороны — тот же тайл, повёрнутый на 90°
+    side = pygame.transform.rotate(tile, 90)
+    step = 64
+    y = y0
+    while y < y1:
+        for xx in (x0, x1 - FENCE_H):
+            sx, sy = camera.world_to_screen_xy(xx, y)
+            tw, th = int(round(side.get_width() * z)), int(round(side.get_height() * z))
+            if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
+                surf.blit(pygame.transform.smoothscale(side, (tw, th)), (sx, sy))
+        y += step
 
 
 def draw_basement(surf: pygame.Surface, camera, *, locked: bool = True) -> None:

@@ -38,6 +38,8 @@ class MusicDirector:
         self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
         self.splash_path = asset("generated", "audio", "memes", "sasha-tania-smeshnoi-zvuk.ogg")
         self.sahur_path = asset("music", "Flow-x-Last-Sahur.mp3")
+        self.story_calm_path = asset("music", "accelerada-x-earthbounce.mp3")
+        self.story_fight_path = asset("music", "интерны-главная-тема.mp3")
 
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
@@ -64,6 +66,10 @@ class MusicDirector:
             return self.splash_path
         if track == "sahur":
             return self.sahur_path
+        if track == "story_calm":
+            return self.story_calm_path
+        if track == "story_fight":
+            return self.story_fight_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     def effective_music_volume(self, track: str | None = None) -> float:
@@ -142,6 +148,18 @@ class MusicDirector:
     def start_tutorial_music(self) -> None:
         """Учебный Sketchbook; если файл отсутствует, используем музыку меню."""
         self._do_load_and_play("tutorial", start_offset=0.0, loops=-1)
+
+    def start_story_calm_music(self, restart: bool = False) -> None:
+        """Спокойная музыка сюжетки (работы на участке)."""
+        if not restart and self.current_track == "story_calm" and self.playing:
+            return
+        self._do_load_and_play("story_calm", start_offset=0.0, loops=-1)
+
+    def start_story_fight_music(self, restart: bool = True) -> None:
+        """Боевая музыка сюжетки."""
+        if not restart and self.current_track == "story_fight" and self.playing:
+            return
+        self._do_load_and_play("story_fight", start_offset=0.0, loops=-1)
 
     def start_sahur_music(self, start_offset: float = 0.0, restart: bool = True) -> None:
         """Сюжетный трек «Flow x Last Sahur» (погоня за Святым Тун Тун Тун Сахуром)."""
