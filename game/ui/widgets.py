@@ -126,6 +126,12 @@ class Button:
             "tutorial_exit": "arrow_left", "tutorial_resume": "arrow_play",
             "pause_resume": "arrow_play", "pause_restart": "arrow_refresh",
             "pause_settings": "settings_gear", "pause_menu": "arrow_left",
+            # Сюжетные паузы — те же иконки, что и в основной игре:
+            "pause_restart_story": "arrow_refresh", "pause_story_exit": "arrow_left",
+            "day1_pause_resume": "arrow_play", "day1_pause_restart": "arrow_refresh",
+            "day1_pause_settings": "settings_gear", "day1_pause_menu": "arrow_left",
+            "forest_pause_resume": "arrow_play", "forest_pause_restart": "arrow_refresh",
+            "forest_pause_settings": "settings_gear", "forest_pause_menu": "arrow_left",
             "death_retry": "arrow_rotate_clockwise", "death_menu": "arrow_left",
             "win_endings": "flag_blue", "win_replay": "arrow_refresh", "win_menu": "arrow_left",
         }

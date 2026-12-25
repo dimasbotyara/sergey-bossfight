@@ -117,8 +117,17 @@ class StoryDaySelectScene(BaseScene):
         cam = Camera(view_radius=1500.0)
         cam.center.update(0.0, 700.0)
         cam.setup_surface(surf)
-        self.arena.draw_ground(surf, cam)
-        draw_house(surf, cam, smoke_t=self.time)
+        from game.game.arena import draw_grass_everywhere
+        a_grass = getattr(self.app.assets, "grass_base", None)
+        if a_grass is None:
+            a_grass = (getattr(self.app.assets, "grass_chunks", [None]) or [None])[0]
+        if not hasattr(self, "_grass_tile_cache"):
+            self._grass_tile_cache = {}
+        draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
+        self.arena.draw_ground(surf, cam, clear=False)
+        from game.game.house import draw_path
+        draw_path(surf, cam)
+        draw_house(surf, cam, smoke_t=self.time, with_path=False)
         veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
         veil.fill((8, 12, 24, 150))
         surf.blit(veil, (0, 0))

@@ -26,7 +26,7 @@ from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 # старый blend обнулял траву внутри круга (видна была только заливка (64,108,52)),
 # и плоские v3/v4 кэши сохранялись на диск. Кэш снова инвалидируем.
 # v6: ободок и пунктир разомкнуты у южных ворот (road проходит насквозь).
-GROUND_CACHE_VERSION = 6
+GROUND_CACHE_VERSION = 7
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
@@ -78,12 +78,14 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
     grass_layer.blit(blades, (0, 0))
 
     # Разнообразие тона травы: заметные мягкие лужайки/тени.
+    # Радиусы ограничены: раньше одиночное пятно 260×190 px перекрывало пол-участка
+    # и читалось как «огромный тёмный круг на траве».
     patches = pygame.Surface((width, height), pygame.SRCALPHA)
     for _ in range(int(110 * ratio)):
         ang = rr.uniform(0, math.tau)
         rad = rr.uniform(0, max(width, height) * 0.55)
         lx, ly = int(width / 2 + math.cos(ang) * rad), int(height / 2 + math.sin(ang) * rad)
-        rx, ry = rr.randint(70, 260), rr.randint(55, 190)
+        rx, ry = rr.randint(56, 132), rr.randint(42, 96)
         col = rr.choice(((46, 88, 38, 72), (162, 210, 112, 58), (80, 132, 60, 52), (56, 108, 46, 64)))
         pygame.draw.ellipse(patches, col, (lx - rx, ly - ry, rx * 2, ry * 2))
     # Редкие земляные прогалины.
@@ -201,14 +203,15 @@ class ArenaWorld:
         self.assets = assets
         self.rng = random.Random(20261220)
         self.path_open = bool(path_open)
-        self.rim_colliders = bool(rim_colliders)
+        # Заметка: `rim_colliders=True` больше ничего не включает — невидимые
+        # коллайдеры ободка удалены: они не давали проходить или проталкивали
+        # игрока на границе арены (тот самый «клиппинг в кусты/камни»).
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
         self._circle_cache: pygame.Surface | None = None
+        self._ring_cache: pygame.Surface | None = None
         self._build_props()
-        if self.rim_colliders:
-            self._build_rim_colliders()
         if ground_cache is not None:
             self.ground_cache = ground_cache
         else:
@@ -357,21 +360,63 @@ class ArenaWorld:
                 self.barrels_list.append(pr)
                 placed_b += 1
 
-    def _build_rim_colliders(self) -> None:
-        """Невидимые твёрдые коллайдеры для камней ободка (те же координаты,
-        что и у запечённых кругов). Проём южных ворот остаётся открытым."""
-        stub = pygame.Surface((2, 2), pygame.SRCALPHA)
-        for i in range(280):
-            a0 = math.tau * i / 280.0
-            r = ARENA_RADIUS - 5.0
-            wx, wy = math.cos(a0) * r, math.sin(a0) * r
-            if self.path_open and wy > 0 and abs(wx) < 370.0 and wy > 1000.0:
-                continue
-            pr = Prop("rim", wx, wy, stub, hp=9999, solid=True, radius=13.0)
-            pr.no_draw = True
-            self.props.append(pr)
 
     # ------------------------------------------------------------------
+    def draw_ring(self, surf: pygame.Surface, camera) -> None:
+        """Только каменный ободок и пунктирная линия безопасного круга (прозрачная подложка).
+
+        Для сюжетных сцен, где арена лежит ПОВЕРХ той же запечённой травы участка:
+        полная 2560×2560-запеканка там не нужна и только раздваивала картинку земли."""
+        cache = getattr(self, "_ring_cache", None)
+        if cache is None:
+            S = ARENA_RADIUS * 2
+            C = ARENA_RADIUS
+            cache = pygame.Surface((S, S), pygame.SRCALPHA)
+
+            def _in_south_gap(px: float, py: float) -> bool:
+                return py > C and abs(px - C) < 370.0 and (py - C) > 1000.0
+
+            # Каменистый ободок (те же камни, что и в полной запеканке):
+            for i in range(280):
+                a0 = math.tau * i / 280.0
+                cx = C + math.cos(a0) * (C - 5)
+                cy = C + math.sin(a0) * (C - 5)
+                if self.path_open and _in_south_gap(cx, cy):
+                    continue
+                pygame.draw.circle(cache, (110, 146, 86), (int(cx), int(cy)), 12)
+                pygame.draw.circle(cache, (154, 192, 122), (int(cx - 2), int(cy - 2)), 7)
+            # Пунктирная линия безопасного круга:
+            for i in range(160):
+                a0 = math.tau * i / 160.0
+                a1 = a0 + (math.tau / 160.0) * 0.52
+                x0, y0 = C + math.cos(a0) * ARENA_SAFE_RADIUS, C + math.sin(a0) * ARENA_SAFE_RADIUS
+                x1, y1 = C + math.cos(a1) * ARENA_SAFE_RADIUS, C + math.sin(a1) * ARENA_SAFE_RADIUS
+                if self.path_open and _in_south_gap(x0, y0):
+                    continue
+                pygame.draw.line(cache, (238, 248, 182), (int(x0), int(y0)), (int(x1), int(y1)), 4)
+            self._ring_cache = cache
+        # Блит только видимой части (та же схема координат, что и у draw_ground):
+        sw, sh = surf.get_size()
+        z = float(getattr(camera, "zoom", 1.0)) or 1.0
+        wx0, wy0 = camera.screen_to_world_xy(0, 0)
+        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+        wya, wyb = min(wy0, wy1), max(wy0, wy1)
+        S = ARENA_RADIUS * 2
+        gx0 = int(math.floor(wxa + ARENA_RADIUS))
+        gy0 = int(math.floor(wya + ARENA_RADIUS))
+        gx1 = int(math.ceil(wxb + ARENA_RADIUS))
+        gy1 = int(math.ceil(wyb + ARENA_RADIUS))
+        src_r = pygame.Rect(gx0, gy0, max(1, gx1 - gx0), max(1, gy1 - gy0)).clip(pygame.Rect(0, 0, S, S))
+        if src_r.w <= 0 or src_r.h <= 0:
+            return
+        piece = cache.subsurface(src_r)
+        ex, ey = camera.world_to_screen_xy(src_r.left - ARENA_RADIUS, src_r.top - ARENA_RADIUS)
+        dw, dh = max(1, int(math.ceil(src_r.w * z))), max(1, int(math.ceil(src_r.h * z)))
+        if (dw, dh) != piece.get_size():
+            piece = pygame.transform.scale(piece, (dw, dh))
+        surf.blit(piece, (ex, ey))
+
     def _bake_ground(self) -> pygame.Surface:
         """Запекает круг Ø2560 травы (общая запеканка) + каменный ободок + пунктир.
 
@@ -545,7 +590,66 @@ class ArenaWorld:
         surf.blit(piece, (ex, ey))
 
 
-PLOT_GROUND_CACHE_VERSION = 7
+def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
+                     avoid: tuple[pygame.Rect, ...] = ()) -> list[Prop]:
+    """Детерминированный декор участка ВНЕ круга арены: кусты и несколько деревьев
+    в углах и вдоль заборов (замечание: внутри круга всё уже украшает ArenaWorld).
+
+    Только визуал (solid=False), без коллизий — «красиво за пределами арены».
+    """
+    rng = random.Random(seed)
+    decor: list[Prop] = []
+    bush_surfs = getattr(assets, "bush_surfs", None) or [getattr(assets, "bush_surf", None)]
+    bush_surfs = [b for b in bush_surfs if b is not None]
+    tree_surfs = []
+    ts = getattr(assets, "tree_surf", None)
+    if ts is not None:
+        tree_surfs.append(ts)
+    pine = getattr(assets, "tree_pine_surf", None)
+    if pine is not None:
+        tree_surfs.append(pine)
+    if not bush_surfs and not tree_surfs:
+        return decor
+    inset = rect.inflate(-80, -80)
+
+    def _ok(x: float, y: float) -> bool:
+        if math.hypot(x, y) < ARENA_RADIUS + 45.0:   # не лезем под круг арены
+            return False
+        p = pygame.Rect(int(x - 30), int(y - 30), 60, 60)
+        for avoid_rect in avoid:
+            if avoid_rect.colliderect(p):
+                return False
+        return True
+
+    def _sample() -> tuple[float, float] | None:
+        for _ in range(220):
+            x = rng.uniform(inset.left, inset.right)
+            y = rng.uniform(inset.top, inset.bottom)
+            if _ok(x, y):
+                return x, y
+        return None
+
+    # Деревья (редко, заметные) затем кусты (часто, фоновые):
+    for _ in range(7):
+        if not tree_surfs:
+            break
+        pt = _sample()
+        if pt is None:
+            break
+        x, y = pt
+        decor.append(Prop("decor_tree", x, y, rng.choice(tree_surfs), hp=9999, solid=False, radius=22.0))
+    for _ in range(30):
+        if not bush_surfs:
+            break
+        pt = _sample()
+        if pt is None:
+            break
+        x, y = pt
+        decor.append(Prop("decor_bush", x, y, rng.choice(bush_surfs), hp=9999, solid=False, radius=14.0))
+    return decor
+
+
+PLOT_GROUND_CACHE_VERSION = 8
 
 
 def _plot_ground_cache_path():
@@ -599,6 +703,39 @@ def _save_plot_ground(surf: pygame.Surface) -> None:
     _save_png_cache(_plot_ground_cache_path(), surf)
 
 
+def draw_grass_everywhere(surf: pygame.Surface, camera, tile, tile_cache: dict) -> None:
+    """Бесшовная трава по всему экрану (мировое выравнивание) — «та же земля» везде,
+    в том числе за пределами запечённой земли (лазейка вне круга арены / за участком).
+
+    `tile` — запечённая 64×64-плитка `grass_base`; `tile_cache` — {"scaled": {zoom_px: Surface}}.
+    """
+    if tile is None:
+        return
+    sw, sh = surf.get_size()
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    tw, th = tile.get_width(), tile.get_height()
+    use = tile
+    ts = max(8, int(round(tw * z)))
+    if ts != tw:
+        scaled = tile_cache.get("scaled", {}).get(ts)
+        if scaled is None:
+            scaled = pygame.transform.scale(tile, (ts, max(1, int(round(th * z)))))
+            tile_cache.setdefault("scaled", {})[ts] = scaled
+        use = scaled
+    wx0, wy0 = camera.screen_to_world_xy(0, 0)
+    wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+    wxa, wxb = min(wx0, wx1), max(wx0, wx1)
+    wya, wyb = min(wy0, wy1), max(wy0, wy1)
+    wy = math.floor(wya / th) * th
+    while wy < wyb:
+        wx = math.floor(wxa / tw) * tw
+        while wx < wxb:
+            ex, ey = camera.world_to_screen_xy(wx, wy)
+            surf.blit(use, (ex, ey))
+            wx += tw
+        wy += th
+
+
 class PlotGround:
     """Трава всего участка дачи — ровно та же запеканка, что и у арены.
 
@@ -623,34 +760,8 @@ class PlotGround:
             _save_plot_ground(self.surf)
 
     def _draw_tiled_grass(self, surf: pygame.Surface, camera, z: float) -> None:
-        """Бесшовная плитка травы по всему экрану (мировое выравнивание) — «та же земля» и за забором."""
-        tile = self._tile
-        if tile is None:
-            return
-        sw, sh = surf.get_size()
-        tw, th = tile.get_width(), tile.get_height()
-        ts = max(8, int(round(tw * z)))
-        if ts != tw:
-            use = self._tile_scaled.get(ts)
-            if use is None:
-                use = pygame.transform.scale(tile, (ts, max(1, int(round(th * z)))))
-                self._tile_scaled[ts] = use
-            tw, th = use.get_width(), use.get_height()
-        else:
-            use = tile
-        wx0, wy0 = camera.screen_to_world_xy(0, 0)
-        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
-        wxa, wxb = min(wx0, wx1), max(wx0, wx1)
-        wya, wyb = min(wy0, wy1), max(wy0, wy1)
-        step_w, step_h = tile.get_width(), tile.get_height()
-        wy = math.floor(wya / step_h) * step_h
-        while wy < wyb:
-            wx = math.floor(wxa / step_w) * step_w
-            while wx < wxb:
-                ex, ey = camera.world_to_screen_xy(wx, wy)
-                surf.blit(use, (ex, ey))
-                wx += step_w
-            wy += step_h
+        """Бесшовная плитка травы по всему экрану — общая реализация `draw_grass_everywhere`."""
+        draw_grass_everywhere(surf, camera, self._tile, {"scaled": self._tile_scaled})
 
     def draw(self, surf: pygame.Surface, camera) -> None:
         """Заливает экран той же травой (плитка вне участка), затем кладёт видимую часть запечённой травы."""

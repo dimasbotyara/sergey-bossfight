@@ -122,9 +122,9 @@ from game.fx.spell_visuals import (
     get_puddle_sprite,
     get_tnt_sprite,
 )
-from game.game.arena import ArenaWorld
+from game.game.arena import ArenaWorld, draw_grass_everywhere
 from game.game.house import (draw_basement, draw_basin, draw_beds, draw_fence, draw_house,
-                             draw_shed)
+                             draw_path, draw_shed)
 from game.game.death_timing import (
     DISAPPOINTED_CLIP_KEYS,
     control_returned,
@@ -497,6 +497,7 @@ class BattleScene:
         # Мир и системы эффектов
         shared_gc = getattr(app, "_shared_ground_cache", None)
         self.arena = ArenaWorld(app.assets, ground_cache=shared_gc)
+        self._grass_tile_cache: dict = {}   # бесшовная трава за пределами круга арены (#2)
         app._shared_ground_cache = self.arena.ground_cache
         self.camera = Camera(view_radius=CAMERA_VIEW_RADIUS)
         self.camera.center.update(self.player_pos.x + 24.0, self.player_pos.y - 100.0)
@@ -5085,20 +5086,28 @@ class BattleScene:
         draw_buttons(surf, self._win_buttons, self.app)
 
     def _build_pause_buttons(self) -> None:
+        from game.ui.pause_menu import make_pause_buttons
         if getattr(self, "story_mode", False):
-            self._pause_buttons = [
-                Button((440, 186, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
-                Button((440, 252, 400, 48), "Начать бой заново", self._restart_story_fight, font_size=18, button_id="pause_restart_story"),
-                Button((440, 318, 400, 48), "Настройки", self._open_settings_from_pause, font_size=17, button_id="pause_settings"),
-                Button((440, 384, 400, 48), "Прервать и на участок", lambda: self.app._story_fight_exit(self.story_day1, "abort"), style="danger", font_size=17, button_id="pause_story_exit"),
-            ]
+            self._pause_buttons = make_pause_buttons(
+                [self._resume_from_pause, self._restart_story_fight, self._open_settings_from_pause,
+                 lambda: self.app._story_fight_exit(self.story_day1, "abort")],
+                ["Продолжить бой  [Esc]", "Начать бой заново", "Настройки", "Прервать и на участок"],
+                ["pause_resume", "pause_restart_story", "pause_settings", "pause_story_exit"])
             return
-        self._pause_buttons = [
-            Button((440, 186, 400, 48), "Продолжить бой  [Esc]", self._resume_from_pause, style="primary", font_size=20, button_id="pause_resume"),
-            Button((440, 252, 400, 48), "Начать бой заново", self._restart_fight_from_pause, font_size=18, button_id="pause_restart"),
-            Button((440, 318, 400, 48), "Настройки и управление (ЦФЫВ!)", self._open_settings_from_pause, font_size=17, button_id="pause_settings"),
-            Button((440, 384, 400, 48), "В главное меню (выйти из боя)", lambda: self.app.return_to_main_menu(), style="danger", font_size=17, button_id="pause_menu"),
-        ]
+        self._pause_buttons = make_pause_buttons(
+            [self._resume_from_pause, self._restart_fight_from_pause, self._open_settings_from_pause,
+             lambda: self.app.return_to_main_menu()],
+            ["Продолжить бой  [Esc]", "Начать бой заново",
+             "Настройки и управление (ЦФЫВ!)", "В главное меню (выйти из боя)"],
+            ["pause_resume", "pause_restart", "pause_settings", "pause_menu"])
+
+    def _pause_volume(self):
+        from game.ui.pause_menu import PauseVolume
+        vol = getattr(self, "_pause_volume_row", None)
+        if vol is None:
+            vol = PauseVolume(self.app)
+            self._pause_volume_row = vol
+        return vol
 
     def _resume_from_pause(self) -> None:
         self.paused = False
@@ -5121,10 +5130,7 @@ class BattleScene:
         if not self._pause_buttons:
             self._build_pause_buttons()
         handle_buttons(self._pause_buttons, self.app)
-        if not hasattr(self, "_vol_minus_btn"):
-            self._vol_minus_btn = Button((446, 546, 56, 42), "−", self._vol_down_pause, font_size=24)
-            self._vol_plus_btn = Button((778, 546, 56, 42), "+", self._vol_up_pause, font_size=24)
-        handle_buttons([self._vol_minus_btn, self._vol_plus_btn], self.app)
+        self._pause_volume().handle()
 
     # ==================================================================
     # РИСОВАНИЕ БОЯ
@@ -5183,11 +5189,18 @@ class BattleScene:
         cam = self.camera
         cam.setup_surface(surf)
 
-        # 1. Трава круглой арены Ø2560 + участок дачи димаса ботяры под ней:
-        #    дом с крышей, железный забор, подвал (закрыт), сарай, тазик с водой.
-        self.arena.draw_ground(surf, cam)
-        draw_fence(surf, cam)
-        draw_house(surf, cam, smoke_t=self.time)
+        # 1. Та же трава ПО ВСЕМУ МИРУ (вне круга арены — бесшовная плитка, #2),
+        #    затем круг арены (без плоской заливки за пределами круга):
+        a_grass = getattr(self.app.assets, "grass_base", None)
+        if a_grass is None:
+            a_grass = (getattr(self.app.assets, "grass_chunks", [None]) or [None])[0]
+        draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
+        self.arena.draw_ground(surf, cam, clear=False)
+        # Забор: дальняя (верхняя) сторона — ПОД актёрами, как на участке (#11):
+        draw_fence(surf, cam, edges="back")
+        # Дорожка арена→дом = зона сдачи (юг) — как на участке; ПОД актёрами:
+        draw_path(surf, cam)
+        draw_house(surf, cam, smoke_t=self.time, with_path=False)
         draw_basement(surf, cam, locked=True)
         draw_shed(surf, cam, smoke_t=self.time)
         draw_basin(surf, cam, t=self.time)
@@ -5214,6 +5227,8 @@ class BattleScene:
         self._last_vlad_label_rect = None
         self._last_player_tag_rect = None
         self._draw_depth_sorted_actors(surf)
+        # Ближняя сторона забора — ПОВЕРХ актёров (как на участке, #11):
+        draw_fence(surf, cam, edges="front")
 
         # 5. Лазеры из стикера поверх силуэтов (из его точных глаз), телеграфы лучей и атак:
         self._draw_beams_and_telegraphs(surf)
@@ -6304,14 +6319,40 @@ class BattleScene:
             self._draw_vlad_wave_stream(surf, rect_r, rb_t, rb_dur, mirror_mouth=True, color=(255, 196, 68))
 
     # ------------------------------------------------------------------
+    def _story_boss_sprite(self):
+        """Слабая форма Сергея для сюжетного боя (idle/run, смотрит на игрока)."""
+        from game.game.story_sprites import WeakSergeySprites
+        weak = getattr(self, "_weak_boss_sprites", None)
+        if weak is None:
+            weak = WeakSergeySprites()
+            self._weak_boss_sprites = weak
+        to_p = pygame.Vector2(self.player_pos) - pygame.Vector2(self.boss_pos)
+        dist = to_p.length()
+        if dist > 240.0:
+            d = "down" if abs(to_p.y) >= abs(to_p.x) else ("right" if to_p.x >= 0 else "left")
+            return weak.sprite(d, True, self.time)
+        if dist > 1.0:
+            if abs(to_p.x) > abs(to_p.y) * 1.15:
+                d = "right" if to_p.x >= 0 else "left"
+            else:
+                d = "down" if to_p.y >= 0 else "up"
+        else:
+            d = "down"
+        return weak.sprite(d, False, self.time)
+
     def _draw_boss(self, surf: pygame.Surface) -> None:
         if self.state == "dead" and phase_at(self.death_t) == "disappointed":
             # На обновлённом экране смерти Сергей отрисовывается в оформленной левой карточке.
             return
         a = self.app.assets
         cam = self.camera
-        stem = self.boss_stem if self.boss_stem in a.sergey else "areyouserious"
-        im = a.sergey[stem]
+        if getattr(self, "story_mode", False):
+            # Сюжетный бой: Сергей выглядит СЛАБЫМ (как на первом дне), а не стикером.
+            stem = "weak"
+            im = self._story_boss_sprite()
+        else:
+            stem = self.boss_stem if self.boss_stem in a.sergey else "areyouserious"
+            im = a.sergey[stem]
         if self.state == "dead":
             im = self._get_smooth_scaled(im, int(im.get_width() * 1.85), int(im.get_height() * 1.85))
         sx, sy = cam.world_to_screen_xy(self.boss_pos.x, self.boss_pos.y)
@@ -7317,26 +7358,14 @@ class BattleScene:
 
     # ------------------------------------------------------------------
     def _draw_pause_overlay(self, surf: pygame.Surface) -> None:
-        panel = pygame.Rect(400, 96, 480, 560)
+        from game.ui.pause_menu import draw_pause_overlay
         p_t = float(getattr(self, "_pause_anim_t", 1.0))
         p_dur = float(getattr(self, "_pause_anim_dur", 0.24))
-
-        def _draw_pause_body(dst: pygame.Surface) -> None:
-            draw_round_panel(dst, panel, fill=(26, 28, 50), border=(130, 216, 255), radius=18, width=3, shadow=True)
-            draw_text(dst, self.app.fonts.current(28, bold=True), "ПАУЗА В БОЮ", (640, 118), (160, 230, 255), anchor="center")
-            draw_buttons(dst, self._pause_buttons, self.app)
-            # Маленькие кнопки настройки сложности/громкости прямо в паузе:
-            draw_text(dst, self.app.fonts.current(15, bold=True), "Громкость: {:.0f}%".format(self.app.settings.get("master_volume", 0.85) * 100),
-                      (640, 546), (232, 238, 255), anchor="midtop")
-            draw_bar(dst, (544, 572, 192, 12), self.app.settings.get("master_volume", 0.85), (120, 226, 255), (42, 48, 76), border=(120, 226, 255), radius=5, border_w=1)
-            if hasattr(self, "_vol_minus_btn"):
-                draw_buttons(dst, [self._vol_minus_btn, self._vol_plus_btn], self.app)
-            draw_text(dst, self.app.fonts.current(14), "Во время паузы часы музыки и босса стоят.", (640, 618), (195, 210, 245), anchor="center")
-
-        draw_animated_panel(
-            surf, panel, p_t, p_dur, _draw_pause_body,
-            veil_alpha=176, veil_color=(12, 14, 28), start_scale=0.88, slide_y=20.0, overshoot=1.4,
-        )
+        # Тот же самый экран паузы, что в сюжете и в погоне — единая реализация:
+        draw_pause_overlay(surf, self.app, self._pause_buttons, self._pause_volume(),
+                           title="ПАУЗА В БОЮ",
+                           footnote="Во время паузы часы музыки и босса стоят.",
+                           anim_t=p_t, anim_dur=p_dur)
         if getattr(self, "cheats_used", False):
             e_ch = ease_out_cubic(p_t / max(0.01, p_dur))
             ch_y = int(round(12 - 18 * (1.0 - e_ch)))
@@ -7345,13 +7374,6 @@ class BattleScene:
             draw_text(surf, self.app.fonts.current(14, bold=True), "Читы использованы", (ch_rect.x + 14, ch_rect.y + 10), (255, 148, 148))
             draw_text(surf, self.app.fonts.current(11), "Ачивки отключены до нового боя", (ch_rect.x + 14, ch_rect.y + 34), (255, 214, 214))
 
-    def _vol_down_pause(self) -> None:
-        self.app.settings.adjust("master_volume", -0.1, 0.0, 1.0)
-        self.app.music._apply_volume()
-
-    def _vol_up_pause(self) -> None:
-        self.app.settings.adjust("master_volume", 0.1, 0.0, 1.0)
-        self.app.music._apply_volume()
 
     def _get_vhs_buffers(self, sw: int, sh: int) -> dict:
         """Кэшированные рабочие поверхности для VHS-срыва (пересоздаются только при смене размера)."""
