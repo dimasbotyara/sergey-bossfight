@@ -112,9 +112,11 @@ class MusicDirector:
 
     def _do_load_and_play(self, track: str, start_offset: float = 0.0, loops: int = -1) -> bool:
         path = self._track_path(track)
+        start_s = max(0.0, float(start_offset))
         if not path.exists() or not pygame.mixer.get_init():
             self.current_track = track
-            self.song_time = float(start_offset)
+            self.song_time = start_s
+            self._audio_start_offset = start_s
             self.playing = True
             self.paused = False
             return False
@@ -123,24 +125,27 @@ class MusicDirector:
             pygame.mixer.music.load(str(path))
             pygame.mixer.music.set_volume(self.effective_music_volume(track))
             self._last_volume_applied = self.effective_music_volume(track)
-            start_s = max(0.0, float(start_offset))
-            # В режиме Фам Суль песня может идти дальше длительности при loops=-1, и старт должен быть строго < DEMONS_DURATION
-            if start_s >= 1.0:
+            # `start` поддерживается pygame с любой дробной секунды, не только с >= 1с.
+            # Если старый pygame не понимает аргумент, честно начинаем с нуля и
+            # не оставляем logical clock впереди фактически играющего трека.
+            if start_s > 0.0:
                 try:
                     pygame.mixer.music.play(loops=int(loops), start=start_s)
                 except TypeError:
                     pygame.mixer.music.play(loops=int(loops))
+                    start_s = 0.0
             else:
                 pygame.mixer.music.play(loops=int(loops))
         except pygame.error:
             self.playing = True  # для логики игры (в dummy окружениях music иногда недоступен)
             self.paused = False
             self.current_track = track
-            self.song_time = float(start_offset)
+            self.song_time = start_s
+            self._audio_start_offset = start_s
             return False
         self.current_track = track
-        self.song_time = float(start_offset)
-        self._audio_start_offset = float(start_offset) if start_offset >= 1.0 else 0.0
+        self.song_time = start_s
+        self._audio_start_offset = start_s
         self.elapsed_playing = 0.0
         self.loops_done = 0
         self.playing = True
