@@ -312,23 +312,24 @@ def test_cursors_220_grid_38_empty_cannot_be_equipped_and_settings_drive_cursor(
     assert int(app.settings.get("cursor_menu_id")) == 26 and int(app.settings.get("cursor_crosshair_id")) == 122
 
 
-def test_sounds_museum_80_items_museum_20_and_stop_all_keeps_music_unpaused(app):
+def test_sounds_museum_82_items_museum_20_and_stop_all_keeps_music_unpaused(app):
+    # 82 мема: 80 исходных + «хомяк» (меню) и «ia-ochen-ustal-boss» (смерть).
     sm = app.open_section("sounds")
-    assert len(sm.sounds_keys) == 80
+    assert len(sm.sounds_keys) == 82
     assert app.music.current_track == "menu"
     app.step(1 / 60.0)
     sm.draw(app.canvas)
 
     heard = set()
-    for p in range(5):
+    for p in range(sm.max_page() + 1):
         sm.page = p
         app.step(1 / 60.0)
         sm.draw(app.canvas)
         for r, key in sm._card_rects:
             click_pos(app, r.center)
             heard.add(key)
-    assert len(heard) == 80, f"должны быть доступны все 80 мем-звуков, кликом сработали {len(heard)}"
-    assert int(app.profile.data["stats"]["museum_distinct_sounds"]) == 80
+    assert len(heard) == 82, f"должны быть доступны все 82 мем-звука, кликом сработали {len(heard)}"
+    assert int(app.profile.data["stats"]["museum_distinct_sounds"]) == 82
     from game.data.achievements import ACHIEVEMENT_MAP
     assert "museum_20" not in ACHIEVEMENT_MAP
 

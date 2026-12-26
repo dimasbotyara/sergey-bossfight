@@ -226,6 +226,12 @@ def format_clock_battle(sec):
     return f"{s // 60}:{s % 60:02d}"
 
 
+# Мем «я очень устал, босс» (assets/memes/ia-ochen-ustal-boss_dTX7QDU.mp3 -> готовый .ogg).
+# Выпадает ПОСЛЕ VHS (в фазе разочарованного Сергея) со 2-й попытки текущего захода
+# из меню и максимум один раз за заход — счётчики живут в `app.session`.
+USTAL_MEME_STEM = "ia-ochen-ustal-boss_dTX7QDU"
+USTAL_MEME_CHANCE = 0.30
+
 REFLECT_MIN_AGE = 0.5
 MAX_REFLECTIONS_PER_ACTION = 8
 
@@ -585,6 +591,8 @@ class BattleScene:
         self._vhs_started = False
         self._disapp_started = False
         self._death_hush = False
+        self._ustal_meme_ch = None          # канал мема «я очень устал, босс» (если выпал)
+        self._meme_rng = random.Random()    # броски «шансовых» мемов — отдельно от `self.rng`
         self.retry_tl: Optional[dict] = None
         self.retry_t = 0.0
         self.retry_rezero_started = False
@@ -4857,6 +4865,7 @@ class BattleScene:
         self.death_variant = self.rng.randrange(3)
         self._vhs_started = False
         self._disapp_started = False
+        self._ustal_meme_ch = None
         self._death_hush = True
         self._vlad_active_t = self._vlad_blast_t = self._vlad_dmg_left = 0.0
         self._vlad_right_active_t = self._vlad_right_blast_t = 0.0
@@ -4942,7 +4951,11 @@ class BattleScene:
                 self._disapp_started = True
                 # Три офлайн-клипа: disapp_pepsi до конца, disapp_mimimi, disapp_domoi (уже офлайн с 9-й секунды до конца!):
                 self.disapp_key = self.rng.choice(["disapp_pepsi", "disapp_mimimi", "disapp_domoi"])
-                self.app.sounds.play_disappointed(self.disapp_key)
+                # «я очень устал, босс» — ровно после VHS. Если выпал, он заменяет голос
+                # разочарованного Сергея: две озвучки одновременно — каша.
+                self._ustal_meme_ch = self._maybe_play_ustal_meme()
+                if self._ustal_meme_ch is None:
+                    self.app.sounds.play_disappointed(self.disapp_key)
                 self.boss_stem = "areyouserious"
                 self.boss_pos.update(self.player_pos.x + 145.0, self.player_pos.y)
                 self.say("Сергей", self.rng_disappointed_quote(), life=9.0)
@@ -4960,6 +4973,32 @@ class BattleScene:
                 return
             self.app.return_to_main_menu()
 
+    def _roll_meme_chance(self, chance: float) -> bool:
+        """Бросок вероятности (0..1) для «шансовых» мемов — на отдельном генераторе."""
+        return self._meme_rng.random() < float(chance)
+
+    def _maybe_play_ustal_meme(self):
+        """Шанс 30% на мем «я очень устал, босс» после VHS.
+
+        Правила: только со ВТОРОЙ попытки текущего захода (первая смерть — без мема),
+        только один раз за заход; новый шанс — после выхода в меню и новой «Играть».
+        Возвращает канал, если мем реально зазвучал, иначе None.
+        """
+        if getattr(self, "story_mode", False):
+            return None                        # в сюжетном бою мемы не вклиниваем
+        if getattr(self, "_death_surrendered", False):
+            return None                        # сдача — не смерть: мем «устал» только за смерти
+        sess = getattr(self.app, "session", None)
+        if sess is None or not sess.can_play_ustal_meme():
+            return None
+        if not self._roll_meme_chance(USTAL_MEME_CHANCE):
+            return None
+        ch = self.app.sounds.play_meme(USTAL_MEME_STEM, volume=0.95, cooldown=0.0)
+        if ch is None:
+            return None                        # звука нет — единственный шанс не сжигаем
+        sess.claim_ustal_meme()
+        return ch
+
     def press_retry(self) -> None:
         """Нажатие «Попробовать ещё раз»: белый экран + Re:Zero с 0-й секунды файла."""
         self._start_retry()
@@ -4975,6 +5014,14 @@ class BattleScene:
             # Для удобства вызывать Retry можно только после смерти; но `first_retry` не фармим из живого боя:
             return
         self.app.achievements.grant("first_retry")
+        # Это ещё одна попытка ТОГО ЖЕ захода: с неё мем «я очень устал, босс» уже может выпасть.
+        self.app.session.next_attempt()
+        if self._ustal_meme_ch is not None:
+            try:
+                self._ustal_meme_ch.stop()
+            except Exception:
+                pass
+            self._ustal_meme_ch = None
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_synth_on(4)  # стоп разочарованного Сергея (CH_DISAPP = 4)
         self.app.sounds.stop_synth_on(3)  # стоп стартового клипа смерти
@@ -5324,7 +5371,7 @@ class BattleScene:
         self._music_paused_by_world = False
 
     def _restart_fight_from_pause(self) -> None:
-        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
+        self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset, retry=True)
 
     def _restart_story_fight(self) -> None:
         if getattr(self, "story_day1", None) is not None:

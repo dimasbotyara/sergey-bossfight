@@ -1,5 +1,5 @@
 {
- "meme_count": 80,
+ "meme_count": 82,
  "memes": [
   {
    "stem": "123444",
@@ -184,6 +184,14 @@
    "rms_db": -17.41,
    "duration": 16.953,
    "bytes": 232847
+  },
+  {
+   "stem": "ia-ochen-ustal-boss_dTX7QDU",
+   "source_name": "ia-ochen-ustal-boss_dTX7QDU.mp3",
+   "file": "memes/ia-ochen-ustal-boss_dTX7QDU.ogg",
+   "rms_db": -18.02,
+   "duration": 2.445,
+   "bytes": 32702
   },
   {
    "stem": "izvini-no-net",
@@ -640,6 +648,14 @@
    "rms_db": -18.2,
    "duration": 20.029,
    "bytes": 250210
+  },
+  {
+   "stem": "хомяк",
+   "source_name": "хомяк.m4a",
+   "file": "memes/хомяк.ogg",
+   "rms_db": -18.09,
+   "duration": 6.037,
+   "bytes": 64943
   }
  ],
  "clips": {

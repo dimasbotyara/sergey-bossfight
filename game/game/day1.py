@@ -85,6 +85,8 @@ def _load_kenney_tile(num: int) -> pygame.Surface | None:
 
 
 class StoryDay1Scene(BaseScene):
+    # Описание цели «Встать на арену»: и в панели заданий, и в нижней строке-подсказке.
+    ARENA_GOAL_HINT = "Подойти на арену на жёлтый маркер и наслаждаться спокойным днём"
     name = "story_day1"
     opaque_bg = True
 
@@ -634,7 +636,7 @@ class StoryDay1Scene(BaseScene):
                             hint="Руки должны быть пусты: положи предмет (G)",
                             pos=pygame.Vector2(self.arena_marker), label="Арена", reach=200.0)
             return dict(key="arena", step=1, steps=1, title="Встань на арену",
-                        hint="Подойди на арену — жёлтый маркер",
+                        hint=self.ARENA_GOAL_HINT,
                         pos=pygame.Vector2(self.arena_marker), label="Арена", reach=200.0)
         return None
 
@@ -1194,7 +1196,7 @@ class StoryDay1Scene(BaseScene):
             task = self._current_task()
             return str(task["hint"]) if task is not None else None
         if self.phase == "arena":
-            return "Руки должны быть пусты: положи предмет (G)" if self.held_tool else "Подойди на арену — жёлтый маркер"
+            return "Руки должны быть пусты: положи предмет (G)" if self.held_tool else self.ARENA_GOAL_HINT
         if self.phase == "arena2":
             return "Встань на жёлтый маркер в центре арены"
         return None

@@ -185,6 +185,31 @@ def test_bottom_hint_bar_repeats_the_step_hint(app):
     assert "арену" in (d._hint_bar_text() or "")
 
 
+def test_arena_goal_says_follow_the_marker_and_enjoy_the_day(app):
+    """Цель арены: «Подойти на арену на жёлтый маркер и наслаждаться спокойным днём»."""
+    from game.game.day1 import StoryDay1Scene
+
+    expected = "Подойти на арену на жёлтый маркер и наслаждаться спокойным днём"
+    assert StoryDay1Scene.ARENA_GOAL_HINT == expected
+    d = _scene(app)
+    d.done_goals.update({"tools", "beds", "water"})
+    d.goal_index = 3
+    d._set_phase("arena")
+    assert _task(d)["hint"] == expected, "подсказка шага арены — про маркер и спокойный день"
+    assert d._hint_bar_text() == expected, "нижняя строка повторяет ту же подсказку"
+    d.held_tool = "shovel"
+    assert "G" in _task(d)["hint"], "с предметом в руках по-прежнему просим положить его (G)"
+    # В панели заданий длинный текст виден ЦЕЛИКОМ, без многоточия:
+    d.held_tool = None
+    surf = pygame.Surface((1280, 720))
+    th = current_theme(app.settings)
+    with capture_rendered_texts() as seen:
+        d._draw_goals(surf, th, app.fonts)
+    joined = " ".join(seen)
+    assert "наслаждаться" in joined and "днём" in joined, f"в панели нет цели целиком: {joined}"
+    assert "…" not in joined, f"панель обрезала текст: {joined}"
+
+
 def test_arrows_above_tools_only_for_the_current_step(app):
     """▼ над предметами: на шаге «возьми инструмент» — над всеми, на шаге «возьми ведро» — только над ведром."""
     d = _scene(app)

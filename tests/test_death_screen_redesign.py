@@ -13,6 +13,7 @@ from game.app import App
 from game.game.battle import BattleScene
 from game.game.death_timing import DISAPPOINTED_AT
 from game.ui.death_screen import humanize_death_cause
+from tests.helpers import capture_rendered_texts
 
 
 def test_humanize_death_cause_maps_special_and_codex():
@@ -95,3 +96,64 @@ def test_death_snapshot_tracks_stats_best_progress_and_resets_on_retry():
         assert b.parry_count == 0
         assert b.reflect_count == 0
         assert b.battle_time == 0.0
+
+
+def test_best_progress_counts_only_the_selected_difficulty():
+    """«Лучший прогресс» — рекорд ТОЛЬКО выбранной сложности, а не за всё время игры.
+
+    Раньше ключ рекорда был один на режим (`best_boss_dmg_pct_famsul`), поэтому
+    лёгкая попытка на «Прогулке» затирала рекорд «Кошмара», и на экране смерти
+    показывался чужой рекорд. Формулировку бейджа («Лучший прогресс: …») не меняем.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        app = App(
+            data_dir=Path(td),
+            auto_music=False,
+            log_boot=False,
+            initial_scene="menu",
+            screen_size=(1280, 720),
+        )
+
+        def die(difficulty: str, pct: float) -> dict:
+            app.settings.set("difficulty", difficulty)
+            b = BattleScene(app, mode="famsul")
+            app.set_scene(b)
+            b.boss_max_hp = 9600.0
+            b.boss_hp = 9600.0 * (1.0 - pct / 100.0)
+            assert b._hurt_player(999.0, source="dozer", pierce_dodge=True) is True
+            return dict(b._death_snapshot)
+
+        normal_first = die("normal", 50.0)
+        assert normal_first["best_pct"] == 50.0 and normal_first["is_new_best"] is True
+
+        # Своя сложность — свой рекорд: слабая попытка на «Прогулке» не видит рекорд 50%.
+        story = die("story", 30.0)
+        assert story["best_pct"] == 30.0, "на «Прогулке» показан рекорд другой сложности"
+        assert story["is_new_best"] is True
+
+        # Повторная слабая попытка на «Честном» — рекорд этой сложности на месте.
+        normal_again = die("normal", 20.0)
+        assert normal_again["best_pct"] == 50.0
+        assert normal_again["is_new_best"] is False
+
+        # Кошмар не наследует чужие рекорды и стартует с нуля.
+        nightmare = die("nightmare", 12.5)
+        assert nightmare["best_pct"] == 12.5
+
+        stats = app.profile.data["stats"]
+        assert stats["best_boss_dmg_pct_famsul_normal"] == 50.0
+        assert stats["best_boss_dmg_pct_famsul_story"] == 30.0
+        assert stats["best_boss_dmg_pct_famsul_nightmare"] == 12.5
+        assert "best_boss_dmg_pct_famsul" not in stats, "общий на все сложности ключ больше не пишем"
+
+        # Бейдж на экране смерти сохраняет прежнюю формулировку.
+        b2 = BattleScene(app, mode="famsul")
+        app.set_scene(b2)
+        app.settings.set("difficulty", "normal")
+        b2.boss_max_hp = 9600.0
+        b2.boss_hp = 9600.0 * 0.5
+        b2._hurt_player(999.0, source="dozer", pierce_dodge=True)
+        b2.death_t = DISAPPOINTED_AT + 0.8
+        with capture_rendered_texts() as seen:
+            app.draw(app.canvas)
+        assert "Лучший прогресс: 50.0%" in seen, f"бейдж рекорда пропал: {seen}"

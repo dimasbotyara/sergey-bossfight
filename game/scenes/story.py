@@ -8,11 +8,23 @@ from __future__ import annotations
 
 import pygame
 
+from game.core.camera import Camera
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
-from game.game.arena import ArenaWorld
-from game.game.house import draw_house
+from game.game.arena import (ArenaWorld, MeadowLayer, build_plot_decor, build_plot_meadow,
+                             draw_grass_everywhere)
+from game.game.day1 import PLOT_BOTTOM, PLOT_LEFT, PLOT_RIGHT, PLOT_TOP
+from game.game.house import (basin_rect, basement_rect, bed_rects, draw_beds, draw_house,
+                             house_world_rect, shed_rect)
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+
+# Фон экрана выбора дня — «открытка» с дачей: та же бесшовная трава и тот же луг,
+# что в бою и в первый день сюжета, плюс дом, грядки и кусты.
+# Раньше здесь рисовалась запечённая земля АРЕНЫ (сетка тайлов + обрезанный кусок
+# дорожки внизу) — на таком зуме это читалось как чужая старая картинка.
+STORY_BG_CENTER = (0.0, 1805.0)       # дом по центру верхней полосы, между шапкой и карточками
+STORY_BG_VIEW_RADIUS = 640.0
+STORY_BG_VEIL_ALPHA = 120             # затемнение, чтобы панели читались поверх
 
 STORY_DAYS: tuple[dict, ...] = (
     {
@@ -47,10 +59,17 @@ class StoryDaySelectScene(BaseScene):
         self.esc_to_back = True
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None), path_open=True)
         app._shared_ground_cache = self.arena.ground_cache
+        # Фон рисуется один раз и кэшируется (потом только blit):
+        self._bg_surf: pygame.Surface | None = None
+        self._bg_plot_rect = pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
+                                        int(PLOT_RIGHT - PLOT_LEFT), int(PLOT_BOTTOM - PLOT_TOP))
+        self._bg_meadow: MeadowLayer | None = None
+        self._bg_decor: list = []
+        self._bg_tile_cache: dict = {}
         self.day_buttons: list[Button] = []
         for i, d in enumerate(STORY_DAYS):
             x = 130 + i * 350
-            btn = Button((x, 300, 320, 250), "", lambda day=d["day"]: self._choose(day),
+            btn = Button((x, 318, 320, 244), "", lambda day=d["day"]: self._choose(day),
                          style="dark", font_size=20, button_id=f"story_day_{d['day']}")
             self.day_buttons.append(btn)
 
@@ -106,41 +125,78 @@ class StoryDaySelectScene(BaseScene):
         if inp.esc_pressed() and self.time > 0.12:
             self.go_back()
 
+    # ------------------------------------------------------------------ фон
+    def _bg_avoid_rects(self) -> tuple[pygame.Rect, ...]:
+        """Где лугу нельзя расти: дом, подвал, сарай, тазик и грядки."""
+        return tuple(
+            [house_world_rect().inflate(160, 160), basement_rect().inflate(120, 120),
+             shed_rect().inflate(140, 140), basin_rect().inflate(120, 120)]
+            + [b.inflate(90, 90) for b in bed_rects()]
+        )
+
+    def _build_background(self, size: tuple[int, int]) -> pygame.Surface:
+        """Собирает статичную «открытку» с дачей (один раз — потом только blit)."""
+        surf = pygame.Surface(size)
+        cam = Camera(view_radius=STORY_BG_VIEW_RADIUS)
+        cam.setup_surface(surf)
+        cam.center.update(*STORY_BG_CENTER)
+        grass = getattr(self.app.assets, "grass_base", None)
+        if grass is None:
+            grass = (getattr(self.app.assets, "grass_chunks", [None]) or [None])[0]
+        draw_grass_everywhere(surf, cam, grass, self._bg_tile_cache)
+        if self._bg_meadow is None:
+            avoid = self._bg_avoid_rects()
+            self._bg_meadow = MeadowLayer(build_plot_meadow(self._bg_plot_rect, avoid=avoid))
+            self._bg_decor = build_plot_decor(self._bg_plot_rect, self.app.assets, avoid=avoid)
+        self._bg_meadow.draw(surf, cam, 0.0)
+        self.arena.meadow_layer.draw(surf, cam, 0.0)
+        self.arena.draw_ring(surf, cam)
+        draw_beds(surf, cam, t=0.0, dug=set(), highlight=set(), watered=set())
+        draw_house(surf, cam, smoke_t=0.0, with_path=False)
+        # Деревья и кусты участка — по y: что ниже на экране, то ближе к камере.
+        props = []
+        for pr in list(self.arena.props) + list(self._bg_decor):
+            if not pr.alive or getattr(pr, "no_draw", False):
+                continue
+            sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+            props.append((pr.y, pr, sx, sy))
+        props.sort(key=lambda it: it[0])
+        for _y, pr, sx, sy in props:
+            surf.blit(pr.surf, (sx - pr.surf.get_width() // 2,
+                                sy - pr.surf.get_height() + 12))
+        veil = pygame.Surface(size, pygame.SRCALPHA)
+        veil.fill((8, 12, 24, STORY_BG_VEIL_ALPHA))
+        surf.blit(veil, (0, 0))
+        return surf
+
+    def _background(self, surf: pygame.Surface) -> pygame.Surface:
+        """Готовый фон: собирается один раз и живёт в кэше приложения (переживает переоткрытие)."""
+        size = surf.get_size()
+        if self._bg_surf is not None and self._bg_surf.get_size() == size:
+            return self._bg_surf
+        cached = getattr(self.app, "_story_select_bg", None)
+        if cached is None or cached.get_size() != size:
+            cached = self._build_background(size)
+            self.app._story_select_bg = cached
+        self._bg_surf = cached
+        return cached
+
     # ------------------------------------------------------------------ отрисовка
     def draw(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         fm = self.app.fonts
+        # Градиент — страховка, если фон почему-то не совпал по размеру поверхности.
         draw_bg(surf, self.app, variant="meadow")
-
-        # Фон: участок сверху (арена + дом), приглушённый.
-        from game.core.camera import Camera
-        cam = Camera(view_radius=1500.0)
-        cam.center.update(0.0, 700.0)
-        cam.setup_surface(surf)
-        from game.game.arena import draw_grass_everywhere
-        a_grass = getattr(self.app.assets, "grass_base", None)
-        if a_grass is None:
-            a_grass = (getattr(self.app.assets, "grass_chunks", [None]) or [None])[0]
-        if not hasattr(self, "_grass_tile_cache"):
-            self._grass_tile_cache = {}
-        draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
-        self.arena.draw_ground(surf, cam, clear=False)
-        # Цветы и трава по всей арене — как в бою и сюжетке (фон выбора дня):
-        self.arena.meadow_layer.draw(surf, cam, self.time)
-        from game.game.house import draw_path
-        draw_path(surf, cam)
-        draw_house(surf, cam, smoke_t=self.time, with_path=False)
-        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
-        veil.fill((8, 12, 24, 150))
-        surf.blit(veil, (0, 0))
+        surf.blit(self._background(surf), (0, 0))
 
         # Шапка
         draw_round_panel(surf, (14, 10, 1252, 56), fill=th["panel"], border=th["border"], radius=12, width=2, shadow=True)
         draw_text(surf, fm.current(24, bold=True), "СЮЖЕТ · ДАЧА ДИМАСА БОТЯРЫ", (168, 24), th["text"])
         draw_buttons(surf, [self.back_btn], self.app)
 
-        draw_text(surf, fm.current(15), "Дни проходятся строго по очереди. Сложность на сюжет не влияет.",
-                  (130, 92), th["muted"])
+        # Подсказка про очередь — внизу: сверху она ложилась прямо на крышу дома.
+        draw_text(surf, fm.current(14), "Дни проходятся строго по очереди. Сложность на сюжет не влияет.",
+                  (640, 700), th["muted"], anchor="midbottom")
 
         unlocked = self._unlocked()
         done = set(self._story().get("completed", []))

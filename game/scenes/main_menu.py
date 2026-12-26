@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 
 import pygame
 
@@ -30,6 +31,13 @@ SERGEY_POKE_STEMS = (
     "areyouserious", "shocked", "chill2", "nerd", "tryingnottolaugh",
     "sybau-shutyourbitchassup", "burgers", "ohhiunderstanditnow", "lasers",
 )
+
+# Мем-хомяк: assets/memes/хомяк.m4a -> готовый assets/generated/audio/memes/хомяк.ogg.
+# На каждый клик по Сергею — 10% шанс; сыграл — 30 секунд иммунитета (даже если уйти
+# из меню и вернуться: срок хранится в `app.session` абсолютным временем).
+HAMSTER_MEME = "хомяк"
+HAMSTER_CHANCE = 0.10
+HAMSTER_IMMUNITY = 30.0
 
 POKE_PHRASES = (
     "А ты лох пузатый!",
@@ -55,6 +63,9 @@ class MainMenuScene(BaseScene):
         super().__init__(app, title="", on_back=None)
         self.esc_to_back = False
         self.rng = random.Random()
+        # Отдельный генератор под «шансовые» мемы: тесты подменяют `self.rng` (фразы Сергея),
+        # и он умеет только `choice` — бросок 10% не должен от него зависеть.
+        self.chance_rng = random.Random()
         self.difficulty_overlay: DifficultyOverlay | None = None
         self.museums_overlay: MuseumsOverlay | None = None
         want_tutorial = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
@@ -280,6 +291,30 @@ class MainMenuScene(BaseScene):
             self.poke_rect.centerx, self.poke_rect.y + 40,
             count=12, spread_x=50, speed=220, up_bias=-160, life=1.9, scale=1.0, world_space=False,
         )
+        self._maybe_play_hamster_meme()
+
+    def _roll_chance(self, chance: float) -> bool:
+        """Бросок вероятности (0..1) на отдельном генераторе — не трогает `self.rng` фраз."""
+        return self.chance_rng.random() < float(chance)
+
+    def _maybe_play_hamster_meme(self) -> bool:
+        """10% на клик по Сергею: включается мем-хомяк, после этого 30 секунд он молчит.
+
+        Иммунитет живёт в `app.session` абсолютным временем (`time.monotonic()`), поэтому
+        переживает уход из меню в музей/настройки и обратно.
+        """
+        sess = getattr(self.app, "session", None)
+        now = time.monotonic()
+        if sess is not None and now < float(getattr(sess, "hamster_meme_muted_until", 0.0)):
+            return False
+        if not self._roll_chance(HAMSTER_CHANCE):
+            return False
+        ch = self.app.sounds.play_meme(HAMSTER_MEME, volume=0.9, cooldown=0.0)
+        if ch is None:
+            return False                      # нет миксера или файла — иммунитет зря не тратим
+        if sess is not None:
+            sess.hamster_meme_muted_until = now + HAMSTER_IMMUNITY
+        return True
 
     def _check_okak_typing(self, inp) -> None:
         for key, sc, uni in list(getattr(inp, "key_presses", [])):

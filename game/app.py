@@ -679,15 +679,24 @@ class App:
         skip_intro: bool = True,
         start_song_offset: float = 0.0,
         intro_info: dict | None = None,
+        retry: bool = False,
     ):
         """Стартует `BattleScene` (или интро, если явно попросили `skip_intro=False`).
 
         `BattleScene` принимает в себя `start_song_offset` и при `enter()` запускает боевую песню
         (`fireflies.ogg` для режима Ани или `demons_shot.ogg` для режима Фам Суль) С НУЛЯ (или с `start_song_offset`),
         а не меню-трек!
+
+        `retry=True` — это НЕ новый заход, а ещё одна попытка внутри текущего (рестарт из паузы):
+        счётчик попыток растёт, а мемы, уже выпавшие за заход, повторно не выпадают.
         """
         from game.game.battle import BattleScene
         mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
+        # Заход из меню («Играть») начинает счёт попыток сначала; рестарт — продолжает его.
+        if retry:
+            self.session.next_attempt()
+        else:
+            self.session.begin_run()
         if not skip_intro:
             self.start_story(mode)
             return self.scene

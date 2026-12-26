@@ -308,21 +308,16 @@ def build_death_snapshot(battle) -> dict:
         except Exception:
             return 0
 
-    best_key = f"best_boss_dmg_pct_{battle.mode}"
+    # «Лучший прогресс» — рекорд ТОЛЬКО за выбранную сложность (и режим), а не за всё время:
+    # на «Прогулке» лёгкая попытка не должна затирать рекорд «Кошмара».
+    diff_key = str(battle.app.settings.get("difficulty", "normal"))
     try:
-        prev_best = float(prof.data.get("stats", {}).get(best_key, 0.0) or 0.0)
+        prev_best = prof.best_progress(battle.mode, diff_key)
+        is_new_best = bool(prof.record_best_progress(battle.mode, diff_key, pct_dealt)) and dmg_dealt > 0.0
     except Exception:
-        prev_best = 0.0
-    is_new_best = pct_dealt > prev_best + 0.05 and dmg_dealt > 0.0
+        prev_best, is_new_best = 0.0, False
     best_pct = max(prev_best, pct_dealt)
-    if is_new_best:
-        try:
-            prof.data.setdefault("stats", {})[best_key] = round(best_pct, 1)
-            prof.save()
-        except Exception:
-            pass
 
-    diff_key = battle.app.settings.get("difficulty", "normal")
     diff_name = str(DIFFICULTY_LABELS.get(diff_key, DIFFICULTY_LABELS["normal"]))
     mode_name = MODE_LABELS.get(battle.mode, str(battle.mode))
     cause_raw = str(getattr(battle, "_death_cause", "") or "")
