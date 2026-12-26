@@ -26,7 +26,9 @@ from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 # старый blend обнулял траву внутри круга (видна была только заливка (64,108,52)),
 # и плоские v3/v4 кэши сохранялись на диск. Кэш снова инвалидируем.
 # v6: ободок и пунктир разомкнуты у южных ворот (road проходит насквозь).
-GROUND_CACHE_VERSION = 7
+# v7: плитка/полянки/цветочки как на участке дачи.
+# v8: дисковый кэш больше не подсовывает старую «залуженную» траву без цветов.
+GROUND_CACHE_VERSION = 8
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
@@ -198,14 +200,12 @@ SURRENDER_ZONE = pygame.Rect(-330, ARENA_RADIUS - 300, 660, 620)
 
 
 class ArenaWorld:
-    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True,
-                 rim_colliders: bool = False) -> None:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True) -> None:
         self.assets = assets
         self.rng = random.Random(20261220)
         self.path_open = bool(path_open)
-        # Заметка: `rim_colliders=True` больше ничего не включает — невидимые
-        # коллайдеры ободка удалены: они не давали проходить или проталкивали
-        # игрока на границе арены (тот самый «клиппинг в кусты/камни»).
+        # «Забор» арены — невидимые твёрдые коллайдеры кустов ободка
+        # (см. пункт 6 в _build_props). Юг всегда открыт: ворота к дому.
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
@@ -360,13 +360,28 @@ class ArenaWorld:
                 self.barrels_list.append(pr)
                 placed_b += 1
 
+        # 6) «Зелёные круглые кусты» ободка арены — настоящий забор: твёрдые коллайдеры
+        #    (сами круги запечены в землю — здесь только физика, без отрисовки).
+        #    Южные ворота (к дому) остаются свободным проходом.
+        for i in range(220):
+            ang = math.tau * i / 220.0
+            px, py = math.cos(ang) * (ARENA_RADIUS - 6.0), math.sin(ang) * (ARENA_RADIUS - 6.0)
+            if self.path_open and py > 0.0 and abs(px) < 370.0 and py > 1000.0:
+                continue
+            rim = Prop("rim_bush", px, py, bush_surfs[0], hp=9999, solid=True, radius=13.0)
+            rim.no_draw = True
+            self.props.append(rim)
+
 
     # ------------------------------------------------------------------
     def draw_ring(self, surf: pygame.Surface, camera) -> None:
-        """Только каменный ободок и пунктирная линия безопасного круга (прозрачная подложка).
+        """Только каменный ободок (прозрачная подложка), БЕЗ пунктирной линии.
 
         Для сюжетных сцен, где арена лежит ПОВЕРХ той же запечённой травы участка:
-        полная 2560×2560-запеканка там не нужна и только раздваивала картинку земли."""
+        полная 2560×2560-запеканка там не нужна и только раздваивала картинку земли.
+        Пунктир безопасного круга («магическая отметка» самой арены) остаётся
+        в запечённой земле (`_bake_ground`). Рисуется он только в бою: по участку
+        пунктир читался белыми штрихами среди травы — здесь его нет."""
         cache = getattr(self, "_ring_cache", None)
         if cache is None:
             S = ARENA_RADIUS * 2
@@ -385,15 +400,6 @@ class ArenaWorld:
                     continue
                 pygame.draw.circle(cache, (110, 146, 86), (int(cx), int(cy)), 12)
                 pygame.draw.circle(cache, (154, 192, 122), (int(cx - 2), int(cy - 2)), 7)
-            # Пунктирная линия безопасного круга:
-            for i in range(160):
-                a0 = math.tau * i / 160.0
-                a1 = a0 + (math.tau / 160.0) * 0.52
-                x0, y0 = C + math.cos(a0) * ARENA_SAFE_RADIUS, C + math.sin(a0) * ARENA_SAFE_RADIUS
-                x1, y1 = C + math.cos(a1) * ARENA_SAFE_RADIUS, C + math.sin(a1) * ARENA_SAFE_RADIUS
-                if self.path_open and _in_south_gap(x0, y0):
-                    continue
-                pygame.draw.line(cache, (238, 248, 182), (int(x0), int(y0)), (int(x1), int(y1)), 4)
             self._ring_cache = cache
         # Блит только видимой части (та же схема координат, что и у draw_ground):
         sw, sh = surf.get_size()
@@ -630,7 +636,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
         return None
 
     # Деревья (редко, заметные) затем кусты (часто, фоновые):
-    for _ in range(7):
+    for _ in range(16):
         if not tree_surfs:
             break
         pt = _sample()
@@ -638,7 +644,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
             break
         x, y = pt
         decor.append(Prop("decor_tree", x, y, rng.choice(tree_surfs), hp=9999, solid=False, radius=22.0))
-    for _ in range(30):
+    for _ in range(80):
         if not bush_surfs:
             break
         pt = _sample()
@@ -649,7 +655,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
     return decor
 
 
-PLOT_GROUND_CACHE_VERSION = 8
+PLOT_GROUND_CACHE_VERSION = 9
 
 
 def _plot_ground_cache_path():

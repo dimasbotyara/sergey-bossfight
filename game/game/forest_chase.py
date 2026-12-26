@@ -57,6 +57,8 @@ LAND_T = 37.730
 TRACK_LEN = 46.472           # длина «Flow x Last Sahur.mp3» (без повтора!)
 LOSS_GRACE = 5.0             # секунд тишины после конца трека, чтобы подойти и поговорить
 
+POWER_DUR = 5.0                # усиление Сергея (Святой Сахур наделяет силой) — долго и эпично
+FADEOUT_DUR = 1.15               # затемнение в конце дня
 SAINT_ENCOUNTER_DIST = 300.0   # подошёл близко — Святой пробуждается и взлетает (+ музыка)
 SAINT_TALK_DIST = 200.0        # дистанция начала разговора
 TAKEOFF_T = 2.4                # долгая «вздыбливание из деревьев» перед погоней
@@ -213,7 +215,7 @@ _TRAIL_PEBBLES = _trail_pebbles()
 # только на прямоугольник, покрывающий всю тропу (+запас под камеру). Печётся один
 # раз, дальше грузится из дискового PNG-кэша (та же схема, что у участка дачи).
 # ---------------------------------------------------------------------------
-_FOREST_GRASS_CACHE_V = 2
+_FOREST_GRASS_CACHE_V = 3
 _FOREST_MARGIN = 620.0
 _GX0 = int(math.floor(min(x for x, _ in TRAIL) - _FOREST_MARGIN))
 _GX1 = int(math.ceil(max(x for x, _ in TRAIL) + _FOREST_MARGIN))
@@ -263,6 +265,8 @@ class ForestChaseScene(BaseScene):
         self.dialogue.suppress_achievements = True
         self.power_t = 0.0
         self.gone_t = 0.0
+        self.fade_t = 0.0
+        self._power_beat_idx = 0
         self.loss_btn_rects = []
         self.saint_sprite = self._load_saint()
         self.tree_surf = app.assets.tree_surf
@@ -303,7 +307,7 @@ class ForestChaseScene(BaseScene):
             s = pygame.image.load(str(p)).convert_alpha()
         except Exception:
             return None
-        h = 190
+        h = 150
         w = max(1, int(s.get_width() * h / s.get_height()))
         return pygame.transform.smoothscale(s, (w, h))
 
@@ -360,7 +364,7 @@ class ForestChaseScene(BaseScene):
             if self.phase == "dialogue" and not self.dialogue.active:
                 self._start_power()
             return
-        if inp.esc_pressed() and self.phase != "lost":
+        if inp.esc_pressed() and self.phase not in ("lost", "fadeout"):
             self._open_pause()
             return
 
@@ -380,7 +384,13 @@ class ForestChaseScene(BaseScene):
             self._update_lost(dt, inp)
         elif self.phase == "power":
             self.power_t += dt
-            if self.power_t > 2.6:
+            self._power_beats(self.power_t)
+            if self.power_t >= POWER_DUR:
+                self.phase = "fadeout"
+                self.fade_t = 0.0
+        elif self.phase == "fadeout":
+            self.fade_t += dt
+            if self.fade_t >= FADEOUT_DUR:
                 self._finish()
 
     def _face_cursor(self, inp) -> None:
@@ -447,7 +457,9 @@ class ForestChaseScene(BaseScene):
         self._move_player(dt, inp)
         self._follow_companions(dt)
         self.saint_pos = trail_pos(self.saint_s)
-        cam_target = self.pos.lerp(self.saint_pos, 0.5)
+        # Кадр на САМОМ Святом чуть снизу: он «высится» в центр кадра, игрок сбегается снизу.
+        # Смещение маленькое — иначе макушка Святого уходит за верх кадра (z≈1.23):
+        cam_target = self.saint_pos + pygame.Vector2(0.0, 34.0)
         self.camera.center += (cam_target - self.camera.center) * min(1.0, 5.5 * dt)
         # Отрыв от земли — гул + тряска + вспышка + веер частиц:
         if not self._liftoff_kick and self.takeoff_t > 0.85:
@@ -604,14 +616,44 @@ class ForestChaseScene(BaseScene):
     def _start_power(self) -> None:
         self.phase = "power"
         self.power_t = 0.0
-        self._flash = max(self._flash, 0.6)
-        self.camera.add_shake(9.0, 0.55)
-        self._burst(pygame.Vector2(self.pos), 46, speed=300.0, size=6.0, color="gold")
+        self._power_beat_idx = 0
+        self._flash = max(self._flash, 0.75)
+        self.camera.add_shake(11.0, 0.7)
+        self._burst(pygame.Vector2(self.pos), 64, speed=340.0, size=6.5, color="gold")
+        self._burst(pygame.Vector2(self.pos), 30, speed=220.0, size=5.0, color="white")
         self._shockwaves.append({"pos": pygame.Vector2(self.pos), "r": 14.0,
-                                 "vr": 760.0, "max_r": 520.0, "width": 34})
+                                 "vr": 820.0, "max_r": 640.0, "width": 38})
         self.app.sounds.play_synth("ui_toggle", volume=1.0)
 
+    _POWER_BEATS = (0.55, 1.35, 2.15, 2.95, 3.75, 4.5)   # моменты ударных «волн» усиления
+
+    def _power_beats(self, t: float) -> None:
+        idx = getattr(self, "_power_beat_idx", 0)
+        while idx < len(self._POWER_BEATS) and t >= self._POWER_BEATS[idx]:
+            strong = idx % 2 == 1
+            self.camera.add_shake(8.5 if strong else 6.0, 0.4)
+            self._flash = max(self._flash, 0.42 if strong else 0.28)
+            self._burst(pygame.Vector2(self.pos), 34 if strong else 22,
+                        speed=380.0 if strong else 280.0, size=6.0 if strong else 5.0,
+                        color="white" if strong else "gold")
+            self._shockwaves.append({"pos": pygame.Vector2(self.pos),
+                                     "r": 16.0, "vr": 900.0 if strong else 720.0,
+                                     "max_r": 700.0 if strong else 520.0, "width": 36 if strong else 26})
+            try:
+                self.app.sounds.play_synth("ui_toggle", volume=0.85)
+            except Exception:
+                pass
+            idx += 1
+        self._power_beat_idx = idx
+
     def _finish(self) -> None:
+        # День окончен: затемнение уже сыграло (фаза fadeout) — снимок почти чёрный;
+        # новый экран (меню сюжета) плавно проявляется из черноты.
+        self.phase = "done"      # терминальная фаза: _finish вызывается строго один раз
+        try:
+            self.app._begin_scene_transition(1.25, mode="fade")
+        except Exception:
+            pass
         cb = self.on_done
         self.on_done = None
         if cb is not None:
@@ -666,7 +708,7 @@ class ForestChaseScene(BaseScene):
                     "color": "gold",
                 })
         if self.phase == "power":
-            for _ in range(3):
+            for _ in range(6):
                 self._particles.append({
                     "x": float(self.pos.x + random.uniform(-52.0, 52.0)),
                     "y": float(self.pos.y - 20.0 + random.uniform(-40.0, 10.0)),
@@ -730,9 +772,11 @@ class ForestChaseScene(BaseScene):
         key = (size, alpha)
         g = self._glow_cache.get(key)
         if g is None:
+            # Яркое ядро → мягкое угасание к краю (радиальный градиент, а не «дырка в центре»):
             g = pygame.Surface((size * 2, size * 2), pygame.SRCALPHA)
             for i in range(size, 0, -2):
-                a = int(alpha * (i / float(size)) ** 2.6)
+                frac = i / float(size)
+                a = int(alpha * (1.0 - frac) ** 2.15)
                 pygame.draw.circle(g, (255, 244, 186, a), (size, size), i)
             self._glow_cache[key] = g
         return g
@@ -755,6 +799,13 @@ class ForestChaseScene(BaseScene):
             self.dialogue.draw(surf)
         if self.paused:
             self._draw_pause(surf)
+        elif self.phase == "fadeout":
+            # День кончается — экран уходит в черноту (за ней проявится меню сюжета):
+            a = int(255 * min(1.0, self.fade_t / FADEOUT_DUR))
+            if a > 0:
+                veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+                veil.fill((0, 0, 0, a))
+                surf.blit(veil, (0, 0))
 
     def _draw_grass(self, surf: pygame.Surface) -> None:
         """Трава леса — запечённая «как на арене»; под ней — базовый цвет на всякий случай."""
@@ -981,8 +1032,8 @@ class ForestChaseScene(BaseScene):
             ease = 1.0 - (1.0 - rise_k) ** 3                    # ease-out: быстрый отрыв, плавный подъём
             side_off = (1.0 - min(1.0, t / 1.15)) ** 2 * 118.0  # выплывает из-за правой стены деревьев
             sx = sx + int(side_off)
-            lift = int(ease * 118.0 * z)   # подъём остаётся в кадре (камера смотрит между героями)
-            scale = 0.55 + 0.6 * ease
+            lift = int(ease * 66.0 * z)    # подъём в кадре: камера смотрит на Святого снизу-вполоборота
+            scale = 0.55 + 0.5 * ease
             alpha = int(255 * min(1.0, t / 0.6))
             h = max(1, int(self.saint_sprite.get_height() * z * scale))
             w = max(1, int(self.saint_sprite.get_width() * z * scale))
@@ -999,10 +1050,6 @@ class ForestChaseScene(BaseScene):
             surf.blit(glow, (sx - glow.get_width() // 2, sy - h // 2 - glow.get_height() // 2),
                       )
             self._draw_godrays(surf, sx, sy - h // 2, z, alpha_frac=min(1.0, ease * 1.25))
-            # Раздутая аддитивная копия — жаркое «перегретое» тело:
-            big = pygame.transform.smoothscale(img, (int(w * 1.32), int(h * 1.32)))
-            big.set_alpha(int(110 * ease))
-            surf.blit(big, (sx - big.get_width() // 2, sy - h + int(0)))
             surf.blit(img, (sx - w // 2, sy - h))
             return
 
@@ -1029,49 +1076,95 @@ class ForestChaseScene(BaseScene):
             surf.blit(glow, (sx - glow.get_width() // 2, sy - h // 2 + int(bob) - glow.get_height() // 2),
                       )
             self._draw_godrays(surf, sx, sy - h // 2 + int(bob), z, alpha_frac=min(1.0, bloom / 1.45))
-            big = pygame.transform.smoothscale(img, (int(w * 1.30), int(h * 1.30)))
-            big.set_alpha(int(min(200, 70 + 62 * bloom)))
-            surf.blit(big, (sx - big.get_width() // 2, sy - h + int(bob)))
         surf.blit(img, (sx - w // 2, sy - h + int(bob)))
 
     def _draw_power(self, surf: pygame.Surface, px: int, py: int) -> None:
-        """Пробуждение Сахура: колонна света на Сергее, вращающийся веер лучей, ореолы над компаньонами."""
-        t = min(1.0, self.power_t / 2.6)
+        """Пробуждение Сахура: колонна света на Сергее, вращающийся веер лучей, ореолы над компаньонами.
+
+        5 секунд чистого эпика: двойная колонна (тёплая внешняя + белое ядро), большой ореол,
+        вращающийся веер из 18 лучей, два пульсирующих кольца под/над Сергеем и жаркие искры.
+        """
+        t = min(1.0, self.power_t / POWER_DUR)
         z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
         sw, sh = surf.get_size()
         pulse = 0.72 + 0.28 * math.sin(self.time * 7.3)
+        surge = 0.75 + 0.25 * math.sin(self.time * 2.1)          # «дыхание» колонны
         ease = 1.0 - (1.0 - t) ** 2
-        # Колонна света на Сергее (градиент альфы к краям, аддитивно):
-        beam_w = int((120 + 90 * ease) * z * pulse)
+        grow = min(1.0, t / 0.18)                                # резкий разгон в начале
+        fade = 1.0 if t < 0.82 else max(0.0, 1.0 - (t - 0.82) / 0.18)   # мягкий хвост в конце
+        strength = ease * fade * grow
+
+        # Внешняя тёплая колонна (градиент альфы к краям, аддитивно):
+        beam_w = int((210 + 150 * surge) * z * (0.55 + 0.7 * strength) * pulse)
         beam = pygame.Surface((max(2, beam_w), sh), pygame.SRCALPHA)
         half = max(1, beam_w // 2)
         for i in range(half):
             frac = 1.0 - i / float(half)
-            a = int(165 * frac * frac * pulse)
-            pygame.draw.line(beam, (255, 241, 178, a), (i, 0), (i, sh))
-            pygame.draw.line(beam, (255, 241, 178, a), (beam_w - 1 - i, 0), (beam_w - 1 - i, sh))
+            a = int(150 * frac * frac * pulse * strength)
+            pygame.draw.line(beam, (255, 226, 150, a), (i, 0), (i, sh))
+            pygame.draw.line(beam, (255, 226, 150, a), (beam_w - 1 - i, 0), (beam_w - 1 - i, sh))
         surf.blit(beam, (px - half, 0))
-        # Ореол над головой + жаркое тело:
-        halo = self._glow(int((95 + 60 * pulse) * z), 190)
-        surf.blit(halo, (px - halo.get_width() // 2, py - int(140 * z) - halo.get_height() // 2),
-                  )
-        ground = self._glow(int((70 + 55 * pulse) * z), 150)
-        surf.blit(ground, (px - ground.get_width() // 2, py - ground.get_height() // 2),
-                  )
-        # Вращающийся веер лучей (аддитивно):
+        # Белое ядро колонны:
+        core_w = max(2, int(beam_w * 0.38))
+        core = pygame.Surface((core_w, sh), pygame.SRCALPHA)
+        chalf = max(1, core_w // 2)
+        for i in range(chalf):
+            frac = 1.0 - i / float(chalf)
+            a = int(210 * frac * frac * pulse * strength)
+            pygame.draw.line(core, (255, 252, 238, a), (i, 0), (i, sh))
+            pygame.draw.line(core, (255, 252, 238, a), (core_w - 1 - i, 0), (core_w - 1 - i, sh))
+        surf.blit(core, (px - core_w // 2, 0))
+
+        # Подземное свечение + ореол над головой (умеренные размеры: без «блинчиков» на пол-экрана):
+        ground = self._glow(int((66 + 44 * pulse) * z * (0.5 + 0.6 * strength)), 150)
+        surf.blit(ground, (px - ground.get_width() // 2, py - ground.get_height() // 2))
+        halo = self._glow(int((88 + 50 * pulse) * z * (0.5 + 0.65 * strength)), 185)
+        surf.blit(halo, (px - halo.get_width() // 2, py - int(158 * z) - halo.get_height() // 2))
+        # Внутреннее «божественное» ядро ореола:
+        core_halo = self._glow(int((36 + 18 * pulse) * z), 225)
+        surf.blit(core_halo, (px - core_halo.get_width() // 2, py - int(158 * z) - core_halo.get_height() // 2))
+
+        # Вращающийся веер из 18 лучей (аддитивно), два радиуса:
         rays_layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        for k in range(14):
-            ang = (k / 14.0) * math.tau + self.time * 1.15
-            ln = (150 + 60 * math.sin(self.time * 3.1 + k * 2.0)) * z * ease
+        for k in range(18):
+            ang = (k / 18.0) * math.tau + self.time * 1.35
+            ln = (190 + 85 * math.sin(self.time * 3.1 + k * 1.7)) * z * (0.35 + 0.75 * strength)
             ex = px + int(math.cos(ang) * ln)
-            ey = py - int(60 * z) + int(math.sin(ang) * ln * 0.72)
-            pygame.draw.line(rays_layer, (255, 250, 205, 96), (px, py - int(60 * z)), (ex, ey), max(2, int(4 * z)))
+            ey = py - int(72 * z) + int(math.sin(ang) * ln * 0.70)
+            w_ray = max(2, int(5 * z * (1.0 + 0.4 * math.sin(self.time * 5.0 + k))))
+            pygame.draw.line(rays_layer, (255, 250, 205, 110), (px, py - int(72 * z)), (ex, ey), w_ray)
+        # Быстрый тонкий веер вдвое быстрее — «перегрев»:
+        for k in range(10):
+            ang = (k / 10.0) * math.tau - self.time * 2.6 + 0.31
+            ln = (120 + 60 * math.sin(self.time * 4.4 + k * 2.3)) * z * strength
+            ex = px + int(math.cos(ang) * ln)
+            ey = py - int(72 * z) + int(math.sin(ang) * ln * 0.70)
+            pygame.draw.line(rays_layer, (255, 255, 244, 84), (px, py - int(72 * z)), (ex, ey), max(1, int(2 * z)))
         surf.blit(rays_layer, (0, 0))
+
+        # Два пульсирующих световых кольца у ног (внешнее и внутреннее):
+        for ring_i, (base_r, amp, w_mult) in enumerate(((112.0, 34.0, 1.0), (64.0, 22.0, 0.7))):
+            rr = int((base_r + amp * math.sin(self.time * 4.2 + ring_i * 1.5)) * z * (0.4 + 0.8 * strength))
+            ring = pygame.Surface((rr * 2 + 8, max(6, int(rr * 0.52))), pygame.SRCALPHA)
+            pygame.draw.ellipse(ring, (255, 238, 170, int(105 * strength * (1.0 - 0.35 * ring_i))),
+                                ring.get_rect(), max(2, int(4 * w_mult * z)))
+            surf.blit(ring, (px - ring.get_width() // 2, py - ring.get_height() // 2))
+
+        # Луч сверхъестественного света сверху (вертикальный столб до небес):
+        if strength > 0.12:
+            sky = pygame.Surface((max(2, int(90 * z * strength)), int(py * 0.72)), pygame.SRCALPHA)
+            for i in range(sky.get_width() // 2):
+                frac = 1.0 - i / float(sky.get_width() // 2)
+                a = int(120 * frac * frac * pulse * strength)
+                pygame.draw.line(sky, (255, 248, 220, a), (i, 0), (i, sky.get_height()))
+                pygame.draw.line(sky, (255, 248, 220, a), (sky.get_width() - 1 - i, 0), (sky.get_width() - 1 - i, sky.get_height()))
+            surf.blit(sky, (px - sky.get_width() // 2, 0))
+
         # Компаньоны — тёплые ореолы:
         for i, cp in enumerate(self.companion_pos):
             sx, sy = self.camera.world_to_screen_xy(cp.x, cp.y)
-            r = int((52 + 68 * pulse) * z)
-            glow = self._glow(max(4, r), 150)
+            r = int((60 + 76 * pulse) * z * (0.5 + 0.6 * strength))
+            glow = self._glow(max(4, r), 165)
             surf.blit(glow, (sx - glow.get_width() // 2, sy - r - int(6 * z)))
 
     def _song_left(self) -> float:
@@ -1080,8 +1173,9 @@ class ForestChaseScene(BaseScene):
         return max(0.0, TRACK_LEN - self.song_t)
 
     def _draw_saint_arrow(self, surf: pygame.Surface) -> None:
-        """Edge-стрелка к Святому, когда он за экраном (например, в самом начале)."""
-        if self.phase not in ("approach", "takeoff", "chase", "landed"):
+        """Edge-стрелка к Святому. ТОЛЬКО во время реальной погони (и пока он ждёт на земле),
+        не в approach/takeoff — иначе стрелка «Сахур» висит ещё до старта погони."""
+        if self.phase not in ("chase", "landed"):
             return
         cam = self.camera
         sw, sh = surf.get_size()
@@ -1100,14 +1194,14 @@ class ForestChaseScene(BaseScene):
         arrow = pygame.transform.rotate(arrow, ang)
         surf.blit(arrow, (int(edge.x - arrow.get_width() / 2), int(edge.y - arrow.get_height() / 2)))
         fm = self.app.fonts
-        draw_text(surf, fm.current(12, bold=True), "Святой", (int(edge.x), int(edge.y) + 22),
+        draw_text(surf, fm.current(12, bold=True), "Святой Сахур", (int(edge.x), int(edge.y) + 22),
                   (255, 232, 96), anchor="midtop", outline=3)
 
     def _draw_hud(self, surf: pygame.Surface, th: dict, fm) -> None:
         sw = surf.get_width()
         # Подсказка по фазе (цель про Сахура НЕ показываем до реальной погони):
         if self.phase in ("approach", "takeoff"):
-            draw_text(surf, fm.current(12), "WASD — движение.", (26, 10), th["muted"])
+            draw_text(surf, fm.current(12), "WASD — движение.", (26, 10), (222, 230, 246), outline=2)
         elif self.phase == "chase":
             panel = pygame.Rect(24, 16, 480, 96)
             draw_round_panel(surf, panel, fill=th["panel"], border=(255, 232, 96), radius=12, width=2, shadow=True)
@@ -1121,7 +1215,7 @@ class ForestChaseScene(BaseScene):
             if TRACK_LEN > 0:
                 pygame.draw.rect(surf, (120, 224, 255), (bx, by, int(bw * rem / TRACK_LEN), bh), border_radius=3)
         elif self.phase == "landed":
-            draw_text(surf, fm.current(24, bold=True), "Святой сел на землю!", (sw // 2, 34),
+            draw_text(surf, fm.current(24, bold=True), "Святой Сахур сел на землю!", (sw // 2, 34),
                       (255, 240, 160), anchor="midtop", shadow=True)
             d = self.pos.distance_to(self.saint_pos)
             if d < SAINT_TALK_DIST:
@@ -1135,7 +1229,7 @@ class ForestChaseScene(BaseScene):
                 left = max(0.0, TRACK_LEN + LOSS_GRACE - self.song_t)
                 blink = int(self.time * 3) % 2 == 0
                 col = (255, 120, 120) if blink else (255, 190, 190)
-                draw_text(surf, fm.current(26, bold=True), f"Святой улетит через {left:.0f}…", (sw // 2, 100),
+                draw_text(surf, fm.current(26, bold=True), f"Святой Сахур улетит через {left:.0f}…", (sw // 2, 100),
                           col, anchor="midtop", shadow=True)
         elif self.phase == "power":
             draw_text(surf, fm.current(28, bold=True), "СИЛА!", (sw // 2, 60),
@@ -1147,7 +1241,7 @@ class ForestChaseScene(BaseScene):
         veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
         veil.fill((24, 10, 12, 165))
         surf.blit(veil, (0, 0))
-        draw_text(surf, fm.current(34, bold=True), "Святой улетел…", (sw // 2, 292), (255, 210, 210), anchor="center", shadow=True)
+        draw_text(surf, fm.current(34, bold=True), "Святой Сахур улетел…", (sw // 2, 292), (255, 210, 210), anchor="center", shadow=True)
         draw_text(surf, fm.current(16), "Ты не успел поговорить с ним вовремя.", (sw // 2, 330), (236, 220, 226), anchor="center", shadow=True)
         from game.ui.widgets import draw_buttons
         draw_buttons(surf, getattr(self, "_lost_buttons", []) or [], self.app)
