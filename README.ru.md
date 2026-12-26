@@ -5,7 +5,7 @@
 ![Версия](https://img.shields.io/badge/версия-0.1.3-ff4f9a?style=for-the-badge)
 ![Движок](https://img.shields.io/badge/движок-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28тесты%20на%203.11%29-3776ab?style=for-the-badge)
-![Тесты](https://img.shields.io/badge/pytest-451%20passed-brightgreen?style=for-the-badge)
+![Тесты](https://img.shields.io/badge/pytest-722%20passed-brightgreen?style=for-the-badge)
 ![Холст](https://img.shields.io/badge/холст-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.3** — это мемный босс-раш на **Pygame**. Вы играете за **`димас ботяра`** (140 HP, 100 маны) и бьётесь с боссом **Сергеем** (от 2400 до 21600 HP по сложности, **3 фазы**) на круглом огороде (диаметр арены **2560 px**, обзор камеры **1280 px**), попадаете в бар «Пандемониум», смотрите мемы прямо посреди боя и собираете целые музеи из пака.
@@ -112,7 +112,7 @@ python main.py
 ```
 
 - **Все флаги `main.py`** (`--windowed`, `--fullscreen`, `--difficulty`, `--log-file`, …) и релизные сборки через PyInstaller (тег `v*` → зипы Windows/Linux в GitHub Releases): → [Установка, запуск и флаги](docs/development.ru.md#sec-install)
-- **Тесты** (теперь быстро): `pip install -r requirements-dev.txt`, затем `python -m pytest -q -n auto` — 451 тест меньше чем за минуту; без `-n auto` всё равно заметно быстрее, чем раньше, благодаря общему сетапу. Самые медленные тесты печатаются в каждом прогоне (`--durations=15`). → [Тесты и генератор скриншотов](docs/development.ru.md#sec-tests)
+- **Тесты** (теперь быстро): `pip install -r requirements-dev.txt`, затем `python -m pytest -q -n auto` — 722 теста меньше чем за минуту; без `-n auto` всё равно заметно быстрее, чем раньше, благодаря общему сетапу. Самые медленные тесты печатаются в каждом прогоне (`--durations=15`). → [Тесты и генератор скриншотов](docs/development.ru.md#sec-tests)
 - **Переснять галерею:** `python tools/capture_screenshots.py --out docs/images` (без окна, ваши сейвы не трогаются).
 - **Где живут сохранения** — зависит от ОС, папка данных и папка конфига — *разные* папки; детали и полное дерево репозитория: → [Сохранения и структура](docs/development.ru.md#sec-layout)
 

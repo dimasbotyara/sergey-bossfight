@@ -20,6 +20,9 @@ OUT_SERGEY = OUT / "sergey"
 OUT_FEM = OUT / "famsul"
 OUT_ANYA = OUT / "anya"
 
+# Источники Фам Суль (анимированные карточки/idle/голова в assets/drunk-woman/).
+FEM_DIR = ROOT / "assets" / "drunk-woman"
+
 
 def load_rgb(path: Path) -> np.ndarray:
     return np.array(Image.open(path).convert("RGB"))
@@ -436,7 +439,6 @@ def process_terrain() -> None:
 
 
 def process_anya() -> None:
-    anya_p
     anya_p = ROOT / "assets" / "anya-sergeysgf" / "anya.jpg"
     rgb = load_rgb(anya_p)
     m = grab_mask(rgb, rect_rel=(0.01, 0.06, 0.98, 0.93), init_mask_rel=(0.28, 0.14, 0.48, 0.55), iters=4)
@@ -476,9 +478,8 @@ def process_anya() -> None:
 def process_famsul() -> None:
     OUT_FEM.mkdir(parents=True, exist_ok=True)
     sheets_info = {}
-    sheets_info = {}
 
-    im2 = Image.open(fem_dir / "2.webp")
+    im2 = Image.open(FEM_DIR / "2.webp")
     raw_fem = []
     for i in range(im2.n_frames):
         im2.seek(i)
@@ -544,7 +545,7 @@ def process_famsul() -> None:
     lined[0].save(OUT_FEM / "famsul_idle_preview.png")
     print(f"Фам Суль idle (2.webp): {info2['count']} кадров {info2['frame_w']}x{info2['frame_h']} (выровнено по стопам)")
 
-    im3 = Image.open(fem_dir / "3.webp")
+    im3 = Image.open(FEM_DIR / "3.webp")
     raw3 = []
     for i in range(im3.n_frames):
         im3.seek(i)
@@ -575,7 +576,7 @@ def process_famsul() -> None:
 
     # 1, 4, 5 — анимированные карточки
     for num in (1, 4, 5):
-        im = Image.open(fem_dir / f"{num}.webp")
+        im = Image.open(FEM_DIR / f"{num}.webp")
         cards, durs = [], []
         for i in range(im.n_frames):
             im.seek(i)
