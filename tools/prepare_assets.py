@@ -6,7 +6,7 @@
 imageio-ffmpeg разрешены ТОЛЬКО на этапе подготовки — игра сама их не импортирует и не запускает!).
 
 Что делает:
-1. Все `.mp3` из `assets/memes/` (80 шт.) -> `assets/generated/audio/memes/<stem>.ogg`
+1. Все `.mp3` и `.m4a` из `assets/memes/` -> `assets/generated/audio/memes/<stem>.ogg`
    с нормализацией до RMS ~ -18 dBFS и soft limiter (без картинок cover-art `-vn -map 0:a:0`, libvorbis).
 2. Специальные срезы звуков по ТЗ смерти/победы/Re:Zero/VHS/гимна авианалёта/ракеты ->
    `assets/generated/audio/clips/*.ogg` (см. таблицу `CLIPS_SPEC` ниже). Файл `vhs_loop.ogg`
@@ -174,7 +174,11 @@ def encode_ogg(
 # ---------------------------------------------------------------------------
 def process_memes() -> list[dict]:
     OUT_MEMES.mkdir(parents=True, exist_ok=True)
-    files = sorted((ROOT / "assets" / "memes").glob("*.mp3"), key=lambda p: p.name.lower())
+    # `.m4a` (AAC) — тоже мемы: игра грузит только готовые `.ogg`, поэтому конвертируем и их.
+    files = sorted(
+        [p for ext in ("*.mp3", "*.m4a") for p in (ROOT / "assets" / "memes").glob(ext)],
+        key=lambda p: p.name.lower(),
+    )
     print(f"[audio/memes] Нормализуем {len(files)} мемов в .ogg (~ -18 dBFS)...")
 
     def work(p: Path) -> dict:

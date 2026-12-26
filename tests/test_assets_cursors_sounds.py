@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ассеты Сергея (17 чистых стикеров), 48 эмоций, 220 слотов курсоров (38 пустых!) и 80 мем-звуков (.ogg)."""
+"""Ассеты Сергея (17 чистых стикеров), 48 эмоций, 220 слотов курсоров (38 пустых!) и 82 мем-звука (.ogg: +хомяк и ia-ochen-ustal-boss)."""
 from __future__ import annotations
 
 import pygame
@@ -73,9 +73,10 @@ def test_cursors_exactly_220_slots_and_38_truly_empty():
     assert len(non) == 182
 
 
-def test_sound_bank_has_exactly_80_memes_all_ogg(app):
+def test_sound_bank_has_exactly_82_memes_all_ogg(app):
+    # 80 исходных mp3 + «хомяк» (m4a -> ogg, мем главного меню) и «ia-ochen-ustal-boss» (мем смерти):
     keys = app.sounds.meme_keys()
-    assert len(keys) == 80, f"ожидалось 80 мем-звуков, найдено {len(keys)}"
+    assert len(keys) == 82, f"ожидалось 82 мем-звука, найдено {len(keys)}"
     # Все пути мем-звуков — только .ogg (игра грузит готовые .ogg, ничего не конвертирует на ходу!):
     paths = list(app.sounds._meme_paths.values())
     assert paths, "банк мем-звуков не проиндексирован"
