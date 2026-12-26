@@ -547,6 +547,8 @@ class TutorialScene(BattleScene):
             self._grass_tile_cache = {}
         draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
         self.arena.draw_ground(surf, cam, clear=False)
+        # Цветы и трава — тем же слоем, что в бою и сюжетке (обучение на той же лужайке):
+        self.arena.meadow_layer.draw(surf, cam, self.time)
         self._draw_ground_hazards(surf)
         self.fx.draw_ground_fx(surf, cam)
         self._draw_blink_range(surf)

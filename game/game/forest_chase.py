@@ -3,7 +3,8 @@
 
 Игрок — слабый Сергей, за ним две девушки. Лес — фиксированная карта
 (без рандома: один и тот же путь всегда), тропа с поворотами, выйти из леса
-нельзя. Впереди стоит Святой Тун Тун Тун Сахур — подойди к нему, и начнётся погоня.
+нельзя. Святой Тун Тун Тун Сахур стоит ДАЛЕКО впереди, в глубине леса: до него
+~30 секунд хода по петляющей тропе (`SAINT_START_S`). Подойди к нему — и начнётся погоня.
 
 Музыки до погони НЕТ: только когда Святой взлетает и пускается прочь, включается
 `assets/music/Flow-x-Last-Sahur.mp3` (один раз, без повтора).
@@ -43,6 +44,10 @@ TRAIL: tuple[tuple[float, float], ...] = (
     (-1400.0, -3700.0), (-1300.0, -4160.0), (-960.0, -4400.0), (-520.0, -4380.0),
     (-220.0, -4620.0), (-260.0, -5060.0), (60.0, -5320.0), (460.0, -5300.0),
     (760.0, -5540.0), (740.0, -5980.0), (420.0, -6240.0), (0.0, -6260.0),
+    # Глухой север леса: ещё ~2 570 px тропы широкой дугой на запад и обратно,
+    # чтобы до Святого Сахура нужно было реально дойти — около 30 секунд хода по лесу.
+    (-250.0, -6480.0), (-500.0, -6700.0), (-760.0, -7260.0), (-700.0, -7900.0),
+    (-380.0, -8460.0),
 )
 
 TRAIL_HALF_WIDTH = 210.0
@@ -78,6 +83,14 @@ def _build_trail() -> tuple[list[pygame.Vector2], list[float], float]:
 
 
 _PTS, _SEGS, _TOTAL = _build_trail()
+
+# Святой Сахур ждёт ГЛУБОКО в лесу: от входа до него ~9 000 px дуги тропы —
+# это ~28 секунд непрерывного бега и ~30 секунд обычного хода по петляющей тропе.
+# Значение выведено из полёта, чтобы Святой садился у самого КОНЦА тропы, а не
+# «в воздухе посреди леса»: музыка стартует на взлёте, поэтому к началу погони
+# уже сыграно TAKEOFF_T секунд и лететь ему остаётся LAND_T − TAKEOFF_T.
+SAINT_FLIGHT = SAINT_SPEED * (LAND_T - TAKEOFF_T)     # ≈ 9 468 px за погоню
+SAINT_START_S = _TOTAL - SAINT_FLIGHT - 120.0          # садится за 120 px до конца тропы
 
 
 def trail_pos(s: float) -> pygame.Vector2:
@@ -175,6 +188,59 @@ def _build_bushes() -> list[tuple[pygame.Vector2, int]]:
 _BUSHES = _build_bushes()
 
 
+def _build_meadow() -> list[dict]:
+    """Цветы и трава ВДОЛЬ ТРОПЫ (детерминированно) — лес не «лысый», как в жизни:
+    на кромке тропы цветут ромашки/лютики, между деревьями стоят пучки высокой травы.
+    На саму утоптанную середину тропы не лезем — там земля и камешки.
+    """
+    rng = random.Random(20261226)
+    items: list[dict] = []
+    s = 26.0
+    while s < _TOTAL - 26.0:
+        p = trail_pos(s)
+        d = trail_dir(s)
+        n = pygame.Vector2(-d.y, d.x)
+        for _ in range(rng.randint(1, 3)):
+            side = rng.choice((-1.0, 1.0))
+            # Утоптанную середину тропы не засеваем: цветы и трава — у самой кромки и дальше в лес.
+            off = rng.uniform(TRAIL_HALF_WIDTH * 0.88, TRAIL_HALF_WIDTH + 250.0)
+            pos = p + n * (side * off) + pygame.Vector2(rng.uniform(-28.0, 28.0), rng.uniform(-28.0, 28.0))
+            flower = rng.random() < 0.46
+            items.append({
+                "pos": pos,
+                "kind": "flower" if flower else "grass",
+                "variant": rng.randrange(10 if flower else 6),   # 5 цветов + отражения / 3 травы + отражения
+                "phase": rng.uniform(0.0, math.tau),
+            })
+        s += rng.uniform(34.0, 58.0)
+    return items
+
+
+_MEADOW = _build_meadow()
+
+_MEADOW_PROPS_CACHE: list | None = None
+
+
+def _meadow_props() -> list:
+    """Пропсы луга леса: цветы/трава из общего пула спрайтов (как на арене и участке).
+
+    Создаются лениво — спрайты должны появиться уже после инициализации pygame.
+    """
+    global _MEADOW_PROPS_CACHE
+    if _MEADOW_PROPS_CACHE is not None:
+        return _MEADOW_PROPS_CACHE
+    from game.game.arena import Prop, meadow_decor_sprites
+    flowers, grass = meadow_decor_sprites()
+    props: list = []
+    for item in _MEADOW:
+        srcs = flowers if item["kind"] == "flower" else grass
+        props.append(Prop(item["kind"], item["pos"].x, item["pos"].y,
+                          srcs[item["variant"] % len(srcs)],
+                          hp=9999, solid=False, radius=8.0, sway_phase=item["phase"]))
+    _MEADOW_PROPS_CACHE = props
+    return props
+
+
 def _subdivided_path(step: float) -> list[pygame.Vector2]:
     """Тропа, нарезанная мелкими точками (~step мировых единиц) — гладкий стык без щелей и мерцания."""
     pts = [pygame.Vector2(x, y) for x, y in TRAIL]
@@ -256,7 +322,7 @@ class ForestChaseScene(BaseScene):
         self.dir = "up"
         self.moving = False
         self.companion_pos = [self.pos + pygame.Vector2(-80, 90), self.pos + pygame.Vector2(80, 90)]
-        self.saint_s = 620.0                 # стоящий впереди Святой
+        self.saint_s = SAINT_START_S          # стоящий впереди Святой (далеко в глубине леса)
         self.saint_pos = trail_pos(self.saint_s)
         self.saint_land_t = 0.0
         self.song_t = None                   # None — музыка ещё НЕ играет (погоня не началась)
@@ -288,6 +354,9 @@ class ForestChaseScene(BaseScene):
         self._pause_anim_t = 1.0
         self._pause_anim_dur = 0.24
         self._pause_volume_row = None
+        # Цветы и трава вдоль тропы — своим слоем на земле (под деревьями и героями):
+        from game.game.arena import MeadowLayer
+        self._meadow = MeadowLayer(_meadow_props())
         # Трава леса — та же, что в бою и на участке (bake_grass_base, seed 7777):
         self._grass = _load_forest_grass()
         if self._grass is None:
@@ -789,6 +858,7 @@ class ForestChaseScene(BaseScene):
         cam.setup_surface(surf)
         self._draw_grass(surf)
         self._draw_ground(surf)
+        self._meadow.draw(surf, cam, self.time)
         self._draw_actors(surf)
         if self.phase == "lost":
             self._draw_lost(surf, th, fm)
@@ -1201,7 +1271,8 @@ class ForestChaseScene(BaseScene):
         sw = surf.get_width()
         # Подсказка по фазе (цель про Сахура НЕ показываем до реальной погони):
         if self.phase in ("approach", "takeoff"):
-            draw_text(surf, fm.current(12), "WASD — движение.", (26, 10), (222, 230, 246), outline=2)
+            draw_text(surf, fm.current(12), "WASD — движение. Святой Сахур ждёт в глубине леса.",
+                      (26, 10), (222, 230, 246), outline=2)
         elif self.phase == "chase":
             panel = pygame.Rect(24, 16, 480, 96)
             draw_round_panel(surf, panel, fill=th["panel"], border=(255, 232, 96), radius=12, width=2, shadow=True)

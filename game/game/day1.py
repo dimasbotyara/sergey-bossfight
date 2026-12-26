@@ -26,7 +26,8 @@ from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.story_day1 import DAY1_GOALS, SERGEY_ARRIVAL, SERGEY_DEFEAT
-from game.game.arena import ArenaWorld, PlotGround, build_plot_decor
+from game.game.arena import (ArenaWorld, MeadowLayer, PlotGround, build_plot_decor,
+                             build_plot_meadow)
 from game.game.dialogue_system import DialogueController
 from game.game.house import (basin_rect, bed_rects, draw_basement, draw_basin, draw_beds,
                              draw_fence, draw_house, draw_path, draw_shed, shed_rect)
@@ -138,10 +139,11 @@ class StoryDay1Scene(BaseScene):
                        _basin_r().inflate(120, 120),
                        pygame.Rect(int(-110), int(PATH_TOP - 40), 220, int(PATH_BOTTOM - PATH_TOP) + 80)]
                       + [b.inflate(90, 90) for b in beds])
-        self._plot_decor = build_plot_decor(pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
-                                                        int(PLOT_RIGHT - PLOT_LEFT),
-                                                        int(PLOT_BOTTOM - PLOT_TOP)),
-                                            app.assets, avoid=avoid)
+        plot_rect = pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
+                                int(PLOT_RIGHT - PLOT_LEFT), int(PLOT_BOTTOM - PLOT_TOP))
+        self._plot_decor = build_plot_decor(plot_rect, app.assets, avoid=avoid)
+        # Цветы и трава по всей лужайке участка — своим слоем (как на арене и в лесу):
+        self._plot_meadow = MeadowLayer(build_plot_meadow(plot_rect, avoid=avoid))
 
         # --- Сергей и компаньоны (стартуют вместе, на дорожке у ворот арены) ---
         self.sergey_pos = pygame.Vector2(0.0, ARENA_RADIUS + 120.0)
@@ -621,6 +623,9 @@ class StoryDay1Scene(BaseScene):
         # и ободок арены (без полной запеканки):
         self.plot_ground.draw(surf, cam)
         draw_path(surf, cam)
+        # Цветы и трава: сначала луг участка, затем луг арены — оба под актёрами и постройками:
+        self._plot_meadow.draw(surf, cam, self.time)
+        self.arena.meadow_layer.draw(surf, cam, self.time)
         self._draw_plot_fence(surf, edges="back")
         self.arena.draw_ring(surf, cam)
 
@@ -751,7 +756,9 @@ class StoryDay1Scene(BaseScene):
                 continue
             if sy + 12 - im.get_height() > sh_scr:
                 continue
-            items.append((pr.y, "prop", pr))
+            # Экранные координаты считаем ОДИН раз и тащим в сортировку: иначе каждый
+            # пропс (а тут их тысячи — деревья, кусты, цветы, трава) пересчитывался дважды.
+            items.append((pr.y, "prop", (pr, sx, sy)))
         # Игрок (внутри сарая его не видно):
         if not self.player_hidden:
             items.append((self.player_pos.y, "player", None))
@@ -775,8 +782,7 @@ class StoryDay1Scene(BaseScene):
                 draw_basin(surf, cam, t=self.time)
                 continue
             if tag == "prop":
-                pr = obj  # type: ignore[assignment]
-                sx, sy = cam.world_to_screen_xy(pr.x, pr.y)
+                pr, sx, sy = obj  # type: ignore[misc]
                 rx = pr.radius + 10
                 ry = max(4, int(rx * 0.4))
                 pygame.draw.ellipse(surf, (34, 72, 34),

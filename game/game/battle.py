@@ -5200,6 +5200,8 @@ class BattleScene:
         draw_fence(surf, cam, edges="back")
         # Дорожка арена→дом = зона сдачи (юг) — как на участке; ПОД актёрами:
         draw_path(surf, cam)
+        # Цветы и трава, разбросанные по всей арене, — слоем на земле (под актёрами):
+        self.arena.meadow_layer.draw(surf, cam, self.time)
         draw_house(surf, cam, smoke_t=self.time, with_path=False)
         draw_basement(surf, cam, locked=True)
         draw_shed(surf, cam, smoke_t=self.time)
