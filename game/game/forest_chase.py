@@ -6,8 +6,10 @@
 нельзя. Святой Тун Тун Тун Сахур стоит ДАЛЕКО впереди, в глубине леса: до него
 ~30 секунд хода по петляющей тропе (`SAINT_START_S`). Подойди к нему — и начнётся погоня.
 
-Музыки до погони НЕТ: только когда Святой взлетает и пускается прочь, включается
-`assets/music/Flow-x-Last-Sahur.mp3` (один раз, без повтора).
+Музыка: на подходе играет фон леса — `assets/music/clutterfunk-verity-cryforme.mp3`
+(лупа). Когда Святой взлетает и пускается прочь, её заменяет
+`assets/music/Flow-x-Last-Sahur.mp3` (один раз, без повтора). После посадки Святого
+фон САМ не возвращается: он включается только когда игрок заговорит со Святым.
 
 Дроп 1 — 7.5 с; дроп 2 (сильнее, изнутри первого) — 22.675 с;
 на 37.730 с блум утихает и Святой садится на землю.
@@ -520,9 +522,10 @@ class ForestChaseScene(BaseScene):
 
     # ------------------------------------------------------------------ цикл
     def enter(self) -> None:
-        # Музыки в лесу СНАЧАЛА нет — она появляется только с погоней.
+        # Пока погони нет — в лесу играет свой фоновый трек (clutterfunk).
+        # Трек погони (`Flow x Last Sahur`) заменит его на взлёте Святого.
         try:
-            self.app.music.stop()
+            self.app.music.start_forest_music()
         except Exception:
             pass
         self.app.cursor_ctrl.mode = "menu"
@@ -842,6 +845,12 @@ class ForestChaseScene(BaseScene):
         d = self.pos.distance_to(self.saint_pos)
         if d < SAINT_TALK_DIST and inp.scancode_pressed(pygame.KSCAN_E):
             self.phase = "dialogue"
+            # Заговорили — только ТЕПЕРЬ возвращаем фон леса: после посадки Святого
+            # музыка не включается сама (это и есть «пауза» после погони).
+            try:
+                self.app.music.start_forest_music(restart=True)
+            except Exception:
+                pass
             self.dialogue.start(SAINT_DIALOGUE, on_complete=lambda info: self._start_power())
             return
 

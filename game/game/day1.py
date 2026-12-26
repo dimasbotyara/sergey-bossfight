@@ -380,15 +380,31 @@ class StoryDay1Scene(BaseScene):
                     self.player_pos.y = rr.bottom
 
     # ------------------------------------------------------------------ действия
-    def _nearest_ground_tool(self) -> dict | None:
-        best, bd = None, self.PICK_RADIUS
+    def _nearest_free_tool(self, ids: tuple[str, ...] | None = None,
+                           max_dist: float = float("inf")) -> dict | None:
+        """Ближайший инструмент, ЛЕЖАЩИЙ на земле (можно ограничить видом и дистанцией)."""
+        best, bd = None, max_dist
         for t in self.ground_tools:
             if t["taken"]:
+                continue
+            if ids is not None and t["id"] not in ids:
                 continue
             d = self.player_pos.distance_to(t["pos"])
             if d < bd:
                 best, bd = t, d
         return best
+
+    def _nearest_ground_tool(self) -> dict | None:
+        """Инструмент, который можно подобрать прямо сейчас (в радиусе подбора)."""
+        return self._nearest_free_tool(max_dist=self.PICK_RADIUS)
+
+    def _tools_in_shed(self) -> bool:
+        """Инструменты ещё в сарае (димас их ещё не выносил)?"""
+        return all(t["taken"] for t in self.ground_tools)
+
+    def _tool_name(self, tid: str) -> str:
+        spec = next((x for x in TOOLS if x["id"] == tid), None)
+        return spec["name"] if spec is not None else "предмет"
 
     def _near_shed_door(self) -> bool:
         shed = shed_rect()
@@ -448,14 +464,15 @@ class StoryDay1Scene(BaseScene):
             if self._shed_t > 0.6:
                 for t in self.ground_tools:
                     t["taken"] = False
-                self._complete_goal("tools")
+                # Цель «инструменты» закроется, когда игрок реально подберёт предмет
+                # (промежуточный шаг «Возьми инструмент» со стрелкой на него).
                 self._set_phase("farm")
                 self.app.sounds.play_synth("ui_toggle", volume=0.8)
 
     def _interact(self) -> None:
         """Enter — подобрать инструмент с земли / действие у объекта."""
-        # 0) Сарай: если это текущая цель — автопилот
-        if self._current_goal() == "tools" and self._near_shed_door():
+        # 0) Сарай: если это текущая цель и инструменты ещё внутри — автопилот
+        if self._current_goal() == "tools" and self._tools_in_shed() and self._near_shed_door():
             self._start_shed_autopilot()
             return
         # 1) Инструмент на земле (строго ОДИН предмет в руках за раз)
@@ -474,6 +491,10 @@ class StoryDay1Scene(BaseScene):
             if self.held_tool != "bucket":
                 self.water_charges = 0
             self.app.sounds.play_synth("ui_click", volume=0.8)
+            # Цель «взять инструменты» закрывается именно ПОДБОРОМ предмета:
+            # до этого игрок видел шаг «Возьми инструмент» со стрелкой на предмет.
+            if self._current_goal() == "tools":
+                self._complete_goal("tools")
             return
         # 2) Тазик с водой — только когда это текущая цель (ведро льётся на 2 грядки)
         basin = basin_rect()
@@ -539,6 +560,89 @@ class StoryDay1Scene(BaseScene):
         if self.goal_index < len(self.goal_order):
             return self.goal_order[self.goal_index]
         return None
+
+    # Какая подзадача сейчас: куда указывать стрелкой и что писать в подсказке.
+    def _current_task(self) -> dict | None:
+        """Текущий ШАГ сюжета — «куда идти» и «что делать» одним словарём.
+
+        Цели (`goal_order`) крупные, а между ними есть промежуточные шаги: подобрать
+        инструмент, взять ведро, набрать воды в тазике. Раньше стрелка сразу вела к
+        грядке/тазику, хотя без инструмента в руках E там только пищит — теперь каждый
+        шаг показывается отдельно, стрелкой на конкретный предмет.
+
+        Ключи: `pos` — куда указывать, `label` — подпись у стрелки, `reach` — радиус
+        «достаёшь», `step`/`steps` — номер шага внутри цели, `title`/`hint` — текст.
+        """
+        goal = self._current_goal()
+        if goal is None:
+            return None
+        beds = len(bed_rects())
+
+        if goal == "tools":
+            if self._tools_in_shed():
+                shed = shed_rect()
+                return dict(key="shed", step=1, steps=2, title="Сходи в сарай",
+                            hint="Подойди к двери сарая и нажми E — димас сам всё соберёт",
+                            pos=pygame.Vector2(shed.centerx, shed.bottom), label="Сарай", reach=260.0)
+            gt = self._nearest_free_tool()
+            if gt is not None:
+                return dict(key="pick", step=2, steps=2, title="Возьми инструмент",
+                            hint="Подбери ЛЮБОЙ инструмент с земли (E) — лопату, мотыгу или ведро",
+                            pos=pygame.Vector2(gt["pos"]), label=self._tool_name(gt["id"]),
+                            reach=float(self.PICK_RADIUS))
+            return None
+
+        if goal == "beds":
+            if self.held_tool not in ("shovel", "hoe"):
+                gt = self._nearest_free_tool(("shovel", "hoe"))
+                if gt is not None:
+                    return dict(key="pick_tool", step=1, steps=2, title="Возьми лопату или мотыгу",
+                                hint="Грядку не вскопать голыми руками: подбери инструмент с земли (E)",
+                                pos=pygame.Vector2(gt["pos"]), label=self._tool_name(gt["id"]),
+                                reach=float(self.PICK_RADIUS))
+            pos = self._nearest_bed_pos([i for i in range(beds) if i not in self.dug])
+            return dict(key="dig", step=2, steps=2, title="Вскопай грядки",
+                        hint=f"Вскопай все грядки: {len(self.dug)}/{beds} — подойди и нажми E",
+                        pos=pos, label="Грядка", reach=150.0)
+
+        if goal == "water":
+            if self.held_tool != "bucket":
+                bucket = next((t for t in self.ground_tools
+                               if t["id"] == "bucket" and not t["taken"]), None)
+                return dict(key="pick_bucket", step=1, steps=3, title="Возьми ведро",
+                            hint="Подбери ведро с земли (E) — инструмент из руки вернётся на землю",
+                            pos=pygame.Vector2(bucket["pos"]) if bucket is not None else None,
+                            label="Ведро", reach=float(self.PICK_RADIUS))
+            if self.water_charges <= 0:
+                basin = basin_rect()
+                return dict(key="fill", step=2, steps=3, title="Набери воды в тазике",
+                            hint="Подойди к тазику и нажми E — одного ведра хватает на 2 грядки",
+                            pos=pygame.Vector2(basin.centerx, basin.centery),
+                            label="Тазик", reach=150.0)
+            pos = self._nearest_bed_pos([i for i in range(beds)
+                                         if i in self.dug and i not in self.watered])
+            return dict(key="water", step=3, steps=3, title="Полей грядки",
+                        hint=f"Полей грядки: {len(self.watered)}/{beds} — в ведре вода ещё на две",
+                        pos=pos, label="Грядка", reach=150.0)
+
+        if goal == "arena":
+            if self.held_tool is not None:
+                return dict(key="arena", step=1, steps=1, title="Встань на арену",
+                            hint="Руки должны быть пусты: положи предмет (G)",
+                            pos=pygame.Vector2(self.arena_marker), label="Арена", reach=200.0)
+            return dict(key="arena", step=1, steps=1, title="Встань на арену",
+                        hint="Подойди на арену — жёлтый маркер",
+                        pos=pygame.Vector2(self.arena_marker), label="Арена", reach=200.0)
+        return None
+
+    def _nearest_bed_pos(self, idxs: list[int]) -> pygame.Vector2 | None:
+        """Центр ближайшей грядки из списка (стрелка ведёт к самой удобной)."""
+        if not idxs:
+            return None
+        beds = bed_rects()
+        i = min(idxs, key=lambda k: self.player_pos.distance_to(
+            pygame.Vector2(beds[k].centerx, beds[k].centery)))
+        return pygame.Vector2(beds[i].centerx, beds[i].centery)
 
     def _complete_goal(self, key: str) -> None:
         """Закрыть цель — только если она сейчас активна."""
@@ -707,9 +811,17 @@ class StoryDay1Scene(BaseScene):
         """Инструменты, лежащие на траве у сарая (появляются после похода в сарай)."""
         z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
         fm = self.app.fonts
-        show = self._current_goal() == "tools"
-        # Жёлтым светится только БЛИЖАЙШИЙ предмет (никогда не два сразу):
-        nearest_tool = self._nearest_ground_tool() if show else None
+        # Стрелочки ▼ появляются над теми предметами, которые просит ТЕКУЩИЙ ШАГ:
+        # «Возьми инструмент» — над всеми, «Возьми ведро» — только над ведром и т.д.
+        task = self._current_task()
+        pick_ids = {"pick": ("shovel", "hoe", "bucket"),
+                    "pick_tool": ("shovel", "hoe"),
+                    "pick_bucket": ("bucket",)}.get(task.get("key") if task is not None else "")
+        show = pick_ids is not None
+        task_pos = task.get("pos") if (show and task is not None) else None
+        # Жёлтым светится только САМА цель шага (никогда не два сразу):
+        nearest_tool = next((t for t in self.ground_tools
+                             if show and task_pos is not None and t["pos"] == task_pos), None)
         for t in self.ground_tools:
             if t["taken"]:
                 continue
@@ -727,17 +839,18 @@ class StoryDay1Scene(BaseScene):
                 continue
             bob = math.sin(self.time * 3.0 + t["pos"].x * 0.05) * 2.0 * z
             surf.blit(pygame.transform.smoothscale(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
-            near = (show and nearest_tool is not None and t is nearest_tool
+            near = (show and t["id"] in pick_ids
                     and self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS)
             if near:
                 # Подсветка предмета, когда рядом:
                 pygame.draw.rect(surf, (255, 232, 96), (int(x - w / 2) - 5, int(y - h) - 5, w + 10, h + 10),
                                  max(1, int(2 * z)), border_radius=4)
-            if show:
-                # Прыгающая стрелка-подсказка над каждым лежащим предметом (только у цели «инструменты»):
+            if show and t["id"] in pick_ids:
+                # Прыгающая стрелка-подсказка: яркая над предметом текущего шага, бледная — над остальными:
                 arrow_y = int(y - h - 14 + math.sin(self.time * 4.0 + t["pos"].y * 0.03) * 3 * z)
+                bright = task_pos is not None and t["pos"] == task_pos
                 draw_text(surf, fm.current(15, bold=True), "▼", (x, arrow_y),
-                          (255, 232, 96) if near else (255, 244, 180), anchor="midbottom", outline=2)
+                          (255, 232, 96) if bright else (255, 244, 180), anchor="midbottom", outline=2)
 
     # ------------------------------------------------------------------ актёры
     def _draw_actors(self, surf: pygame.Surface) -> None:
@@ -885,49 +998,28 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ маркеры
     def _draw_markers(self, surf: pygame.Surface) -> None:
-        """Маркер ТЕКУЩЕЙ цели: в радиусе взаимодействия — жёлтая рамка, дальше — маленькая
-        стрелочка ▼ над целью, если цель за экраном — edge-стрелка. Никаких «всегда на инструменты»:
-        цель всегда берётся из _current_goal()."""
+        """Маркер ТЕКУЩЕГО ШАГА цели (`_current_task`): в радиусе взаимодействия — жёлтая
+        рамка, дальше — маленькая стрелочка ▼ над предметом, если предмет за экраном —
+        edge-стрелка. Никаких «всегда на инструменты»: у шага свой предмет."""
         cam = self.camera
         sw, sh = surf.get_size()
-        targets: list[tuple[pygame.Vector2, str | None, float]] = []  # (pos, label|None, радиус)
+        # (pos, подпись|None, радиус, тихий) — «тихий» = над предметом уже есть своя
+        # стрелочка ▼ (`_draw_ground_tools`), поэтому большая стрелка/подпись не нужна.
+        targets: list[tuple[pygame.Vector2, str | None, float, bool]] = []
         if self.phase == "farm":
-            goal = self._current_goal()
-            if goal == "tools":
-                if any(not t["taken"] for t in self.ground_tools):
-                    remaining = [t for t in self.ground_tools if not t["taken"]]
-                    best = min(remaining, key=lambda t: self.player_pos.distance_to(t["pos"]))
-                    targets.append((pygame.Vector2(best["pos"]), None, float(self.PICK_RADIUS)))
-                else:
-                    shed = shed_rect()
-                    targets.append((pygame.Vector2(shed.centerx, shed.bottom), "Сарай", 260.0))
-            elif goal == "beds":
-                remaining = [i for i in range(len(bed_rects())) if i not in self.dug]
-                if remaining:
-                    best = min(remaining, key=lambda i: self.player_pos.distance_to(
-                        pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
-                    bed = bed_rects()[best]
-                    targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка", 150.0))
-            elif goal == "water":
-                if self.water_charges > 0:
-                    remaining = [i for i in range(len(bed_rects())) if i in self.dug and i not in self.watered]
-                    if remaining:
-                        nearest = min(remaining, key=lambda i: self.player_pos.distance_to(
-                            pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
-                        bed = bed_rects()[nearest]
-                        targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка", 150.0))
-                else:
-                    basin = basin_rect()
-                    targets.append((pygame.Vector2(basin.centerx, basin.centery), "Тазик", 150.0))
-            elif goal == "arena":
-                targets.append((self.arena_marker, "Арена", 200.0))
+            # Стрелка ведёт на ПРЕДМЕТ текущего шага (сарай → инструмент → грядка → ведро → тазик):
+            task = self._current_task()
+            if task is not None and task.get("pos") is not None:
+                quiet = task.get("key") in ("pick", "pick_tool", "pick_bucket")
+                targets.append((pygame.Vector2(task["pos"]), task.get("label"),
+                                float(task.get("reach", 150.0)), quiet))
         elif self.phase == "arena":
-            targets.append((self.arena_marker, "Арена", 200.0))
+            targets.append((self.arena_marker, "Арена", 200.0, False))
         elif self.phase == "arena2":
-            targets.append((self.fight_marker, "Встань сюда", 150.0))
+            targets.append((self.fight_marker, "Встань сюда", 150.0, False))
 
         pulse = 0.6 + 0.4 * math.sin(self.time * 5.0)
-        for pos, label, reach in targets:
+        for pos, label, reach, quiet in targets:
             sx, sy = cam.world_to_screen_xy(pos.x, pos.y)
             dist = self.player_pos.distance_to(pos)
             in_reach = dist <= reach
@@ -939,10 +1031,10 @@ class StoryDay1Scene(BaseScene):
                     pygame.draw.rect(glow, (255, 232, 96, int(85 * pulse)), glow.get_rect(), border_radius=10)
                     surf.blit(glow, (r.x - 7, r.y - 7))
                     pygame.draw.rect(surf, (255, 232, 96), r, 3, border_radius=8)
-                    if label:
+                    if label and not quiet:
                         draw_text(surf, self.app.fonts.current(12, bold=True), label, (sx, sy - 30),
                                   (255, 232, 96), anchor="midbottom")
-                else:
+                elif not quiet:
                     # Далеко — маленькая стрелочка ▼ над целью, без «подсветки»:
                     bob = math.sin(self.time * 4.0) * 4.0
                     draw_text(surf, self.app.fonts.current(17, bold=True), "▼", (sx, sy - 46 + bob),
@@ -955,8 +1047,14 @@ class StoryDay1Scene(BaseScene):
                 d = d.normalize()
                 edge = pygame.Vector2(cx + d.x * (sw / 2.0 - 110), cy + d.y * (sh / 2.0 - 110))
                 # Не даём стрелке залезть ВНУТРЬ панели заданий (иначе она там застревает):
+                # сначала пробуем опустить стрелку ПОД панель — так она продолжает
+                # показывать в сторону цели, а не съезжает вбок на полэкрана.
                 if QUEST_PANEL.inflate(16, 16).collidepoint(edge.x, edge.y):
-                    edge.x = QUEST_PANEL.left - 24
+                    below = QUEST_PANEL.bottom + 30
+                    if below <= sh - 24:
+                        edge.y = below
+                    else:
+                        edge.x = QUEST_PANEL.left - 24
                 ang = math.degrees(math.atan2(-d.y, d.x))
                 arrow = pygame.Surface((32, 32), pygame.SRCALPHA)
                 pygame.draw.polygon(arrow, (255, 232, 96), [(28, 16), (6, 4), (6, 28)])
@@ -986,8 +1084,20 @@ class StoryDay1Scene(BaseScene):
             title, desc = DAY1_GOALS[idx]
             draw_text(surf, fm.current(21, bold=True), f"▶ {title}", (panel.x + pad, panel.y + 64),
                       (255, 232, 96))
-            draw_text_lines(surf, fm.current(15), desc, (panel.x + pad, panel.y + 102),
-                            panel.w - pad * 2, color=th["muted"], line_height=21, max_lines=4)
+            task = self._current_task()
+            if task is None:
+                draw_text_lines(surf, fm.current(15), desc, (panel.x + pad, panel.y + 102),
+                                panel.w - pad * 2, color=th["muted"], line_height=21, max_lines=4)
+            else:
+                y = panel.y + 102
+                if task["steps"] > 1:
+                    # Промежуточный шаг цели: «шаг 2/3 · Возьми ведро», под ним — живая подсказка.
+                    draw_text(surf, fm.current(17, bold=True),
+                              f"шаг {task['step']}/{task['steps']} · {task['title']}",
+                              (panel.x + pad, y), (255, 232, 96))
+                    y += 28
+                draw_text_lines(surf, fm.current(14), str(task["hint"]), (panel.x + pad, y),
+                                panel.w - pad * 2, color=th["muted"], line_height=19, max_lines=4)
         else:
             draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
                       (120, 220, 140))
@@ -1024,7 +1134,7 @@ class StoryDay1Scene(BaseScene):
                     return (gt["pos"].x, gt["pos"].y, f"E — обменять: отдать «{old_name}», взять «{spec['name']}»")
                 return (gt["pos"].x, gt["pos"].y, f"E — взять «{spec['name']}»")
         goal = self._current_goal()
-        if goal == "tools" and self._near_shed_door():
+        if goal == "tools" and self._tools_in_shed() and self._near_shed_door():
             shed = shed_rect()
             return (shed.centerx, shed.y, "E — войти в сарай")
         if goal == "water":
@@ -1066,23 +1176,21 @@ class StoryDay1Scene(BaseScene):
         # Плашка парит ВЫШЕ предмета и его подсветки — не закрывает сам предмет:
         self._prompt_panel(surf, sx, sy - 128, text)
 
+    def _hint_bar_text(self) -> str | None:
+        """Текст нижней строки-подсказки (вынесен отдельно — его проверяют тесты)."""
+        if self.phase == "farm":
+            # Подсказка нижней строки = подсказка ТЕКУЩЕГО ШАГА (та же, что в панели заданий):
+            task = self._current_task()
+            return str(task["hint"]) if task is not None else None
+        if self.phase == "arena":
+            return "Руки должны быть пусты: положи предмет (G)" if self.held_tool else "Подойди на арену — жёлтый маркер"
+        if self.phase == "arena2":
+            return "Встань на жёлтый маркер в центре арены"
+        return None
+
     def _draw_hint_bar(self, surf: pygame.Surface, th: dict, fm) -> None:
         """Нижняя строка-подсказка: что делать сейчас по сюжету."""
-        text = None
-        if self.phase == "farm":
-            goal = self._current_goal()
-            if goal == "tools":
-                text = "Подойди к двери сарая и нажми E — димас сам всё соберёт"
-            elif goal == "beds":
-                text = "Вскопай грядки справа от арены: лопата/мотыга + E у грядки"
-            elif goal == "water":
-                text = "Одно ведро воды хватает на 2 грядки — сходи к тазику дважды (E у тазика)"
-            elif goal == "arena":
-                text = "Руки должны быть пусты: положи предмет (G) и подойди на арену" if self.held_tool else "Подойди на арену — жёлтый маркер"
-        elif self.phase == "arena":
-            text = "Руки должны быть пусты: положи предмет (G)" if self.held_tool else "Подойди на арену — жёлтый маркер"
-        elif self.phase == "arena2":
-            text = "Встань на жёлтый маркер в центре арены"
+        text = self._hint_bar_text()
         if not text:
             return
         img = fm.current(14).render(text, True, (232, 238, 252))

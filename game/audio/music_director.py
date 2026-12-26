@@ -13,6 +13,9 @@
   `assets/generated/audio/music/demons_shot.ogg` (126 BPM, длина 255.28 с, без cover-art).
   Поддерживает старт СРАЗУ С НУЖНОЙ СЕКУНДЫ (`start_offset` через `music.play(start=...)` — проверено,
   что SDL2_mixer делает точный Vorbis seek на эту позицию), поэтому дропы запускаются чётко по битам!
+- Лес (погоня за Святым Сахуром): пока погони нет — фоном лупа `clutterfunk-verity-cryforme.mp3`
+  (`forest`); погоня заменяет её треком `Flow x Last Sahur`, а после посадки Святого лесной
+  фон возвращается лишь когда игрок заговорит со Святым.
 - Часы песни `song_time` замораживаются во время паузы игры, ТикТок-вторжений и шот-рулетки
   (`pause()` ставит аудио на паузу и `update(dt)` перестаёт двигать `song_time`), чтобы после
   возвращения бит, субтитры и атаки дропов оставались синхронными с музыкой.
@@ -38,6 +41,9 @@ class MusicDirector:
         self.famsul_path = asset("generated", "audio", "music", "demons_shot.ogg")
         self.splash_path = asset("generated", "audio", "memes", "sasha-tania-smeshnoi-zvuk.ogg")
         self.sahur_path = asset("music", "Flow-x-Last-Sahur.mp3")
+        # Фоновая музыка леса (пока нет погони): играет на подходе к Святому и
+        # возвращается ПОСЛЕ погони только когда игрок заговорит со Святым.
+        self.forest_path = asset("music", "clutterfunk-verity-cryforme.mp3")
         self.story_calm_path = asset("music", "accelerada-x-earthbounce.mp3")
         self.story_fight_path = asset("music", "интерны-главная-тема.mp3")
 
@@ -66,6 +72,8 @@ class MusicDirector:
             return self.splash_path
         if track == "sahur":
             return self.sahur_path
+        if track == "forest":
+            return self.forest_path
         if track == "story_calm":
             return self.story_calm_path
         if track == "story_fight":
@@ -170,6 +178,19 @@ class MusicDirector:
         if not restart and self.current_track == "story_fight" and self.playing:
             return
         self._do_load_and_play("story_fight", start_offset=0.0, loops=-1)
+
+    def start_forest_music(self, restart: bool = False) -> None:
+        """Фон леса (`clutterfunk`) — лупа, пока не началась погоня за Святым.
+
+        Трек погони (`start_sahur_music`) грузится в тот же канал `pygame.mixer.music`,
+        поэтому просто заменяет лесной; после посадки Святого лесной трек НЕ возвращаем
+        сами — сцена включает его только когда игрок заговорит со Святым.
+        """
+        if not restart and self.current_track == "forest" and self.playing:
+            if self.paused:
+                self.resume()
+            return
+        self._do_load_and_play("forest", start_offset=0.0, loops=-1)
 
     def start_sahur_music(self, start_offset: float = 0.0, restart: bool = True) -> None:
         """Сюжетный трек «Flow x Last Sahur» (погоня за Святым Тун Тун Тун Сахуром)."""
