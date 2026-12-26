@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pygame
 
+from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, MODE_LABELS
 from game.core.native_text import active_overlay_for
 from game.core.utils import (
     apply_alpha_cached,
@@ -439,8 +440,8 @@ class StatsScene(BaseScene):
             wheel_step=100.0,
             key_step=90.0,
         )
-        # 8 строк * 80 + нижняя сводная карточка рекордов прогресса = ~820 px (комфортный скролл!)
-        self.scrollbar.set_content_height(828)
+        # 8 строк * 80 + нижняя карточка рекордов (по каждой сложности) = ~980 px (комфортный скролл!)
+        self.scrollbar.set_content_height(980)
 
     def update(self, dt: float, inp) -> None:
         self.time += dt
@@ -504,22 +505,40 @@ class StatsScene(BaseScene):
                     draw_text(surf, fit_font(fm, k, 13, p.w - 28), k, (p.x + 14, ry), (196, 210, 240))
                     draw_text(surf, fit_font(fm, v, 21, p.w - 30, bold=True), v, (p.x + 14, ry + 26), col)
 
-            # Нижняя карточка лучших попыток по режимам:
-            summary_r = pygame.Rect(22, base_y + col_h + 16, 1218, 114)
+            # Нижняя карточка лучших попыток: снос HP ОТДЕЛЬНО по каждой сложности
+            # (как бейдж «Лучший прогресс» на экране смерти — без рекордов «за всё время»).
+            summary_r = pygame.Rect(22, base_y + col_h + 16, 1218, 286)
             if summary_r.bottom >= vr.top and summary_r.top <= vr.bottom:
                 draw_round_panel(surf, summary_r, fill=th["panel"], border=(255, 222, 122), radius=14, width=2, shadow=True)
                 draw_text(surf, fm.current(15, bold=True), "РЕКОРДЫ ПРОГРЕССА В ПОПЫТКАХ", (summary_r.x + 18, summary_r.y + 14), (255, 226, 130))
-                b_anya = float(prof.data.get("best_pct_anya", 0.0))
-                b_fam = float(prof.data.get("best_pct_famsul", 0.0))
+                draw_text(surf, fm.current(12), "лучший снос HP — отдельно для каждой сложности",
+                          (summary_r.right - 18, summary_r.y + 17), (186, 200, 232), anchor="topright")
+                diffs = list(DIFFICULTY_LABELS.items())
+                chip_w = (summary_r.w - 36 - (len(diffs) - 1) * 10) // len(diffs)
+                modes = [
+                    (MODE_ANYA, str(MODE_LABELS.get(MODE_ANYA, MODE_ANYA)), (255, 170, 196)),
+                    (MODE_FAMSUL, str(MODE_LABELS.get(MODE_FAMSUL, MODE_FAMSUL)), (236, 158, 255)),
+                ]
+                for mi, (mode_key, mode_name, col) in enumerate(modes):
+                    row_y = summary_r.y + 44 + mi * 86
+                    draw_text(surf, fit_font(fm, mode_name, 14, summary_r.w - 36, bold=True),
+                              mode_name, (summary_r.x + 18, row_y), col)
+                    for di, (diff_key, diff_label) in enumerate(diffs):
+                        cr = pygame.Rect(summary_r.x + 18 + di * (chip_w + 10), row_y + 24, chip_w, 52)
+                        draw_round_panel(surf, cr, fill=(22, 24, 38), border=col, radius=10, width=1, shadow=False)
+                        draw_text(surf, fit_font(fm, diff_label, 12, cr.w - 16), diff_label,
+                                  (cr.x + 10, cr.y + 6), (196, 210, 240))
+                        best = prof.best_progress(mode_key, diff_key)
+                        value = f"{best:.1f}%" if best > 0.0 else "—"
+                        draw_text(surf, fit_font(fm, value, 19, cr.w - 16, bold=True), value,
+                                  (cr.x + 10, cr.y + 24), col)
                 tiles = [
-                    ("Лучший снос HP (Аня)", f"{b_anya:.1f}%", (255, 170, 196)),
-                    ("Лучший снос HP (Фам Суль)", f"{b_fam:.1f}%", (236, 158, 255)),
                     ("Кодекс открыт", f"{len(prof.data.get('discovered_attacks', []))} / {len(CODEX_LIST)}", (150, 226, 255)),
                     ("Достижения и концовки", f"{prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)} · {len(prof.data.get('endings', {}))}/6", (190, 245, 168)),
                 ]
-                tw_tile = (summary_r.w - 36 - 3 * 12) // 4
+                tw_tile = (summary_r.w - 36 - 12) // 2
                 for ti, (tk, tv, tc) in enumerate(tiles):
-                    tr = pygame.Rect(summary_r.x + 18 + ti * (tw_tile + 12), summary_r.y + 44, tw_tile, 56)
+                    tr = pygame.Rect(summary_r.x + 18 + ti * (tw_tile + 12), summary_r.y + 216, tw_tile, 56)
                     draw_round_panel(surf, tr, fill=(22, 24, 38), border=tc, radius=10, width=1, shadow=False)
                     draw_text(surf, fit_font(fm, tk, 12, tr.w - 16), tk, (tr.x + 10, tr.y + 8), (196, 210, 240))
                     draw_text(surf, fit_font(fm, tv, 18, tr.w - 16, bold=True), tv, (tr.x + 10, tr.y + 27), tc)

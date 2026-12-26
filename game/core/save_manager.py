@@ -172,6 +172,37 @@ class ProfileData:
         if save and self.autosave:
             self.save()
 
+    # --- Рекорды прогресса в попытках (отдельные для КАЖДОЙ сложности) ---
+    @staticmethod
+    def best_progress_key(mode: str, difficulty: str) -> str:
+        """Ключ рекорда «снос HP босса, %» — свой у каждой пары режим + сложность.
+
+        Раньше ключ был только по режиму (`best_boss_dmg_pct_anya`), поэтому
+        «Лучший прогресс» на экране смерти показывал рекорд за всё время игры:
+        лёгкая попытка на «Прогулке» перебивала рекорд на «Кошмаре».
+        """
+        return f"best_boss_dmg_pct_{mode}_{difficulty}"
+
+    def best_progress(self, mode: str, difficulty: str) -> float:
+        """Лучший снос HP босса (в %) на этой сложности в этом режиме; 0.0 — рекорда нет."""
+        try:
+            value = self.data.get("stats", {}).get(self.best_progress_key(mode, difficulty), 0.0)
+            return max(0.0, min(100.0, float(value)))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def record_best_progress(self, mode: str, difficulty: str, pct: float) -> bool:
+        """Записать рекорд сноса HP для пары режим + сложность. True — если это новый рекорд."""
+        try:
+            pct = max(0.0, min(100.0, float(pct)))
+        except (TypeError, ValueError):
+            return False
+        if pct <= 0.0 or pct <= self.best_progress(mode, difficulty) + 0.05:
+            return False
+        self.data.setdefault("stats", {})[self.best_progress_key(mode, difficulty)] = round(pct, 1)
+        self.save()
+        return True
+
     # --- Достижения ---
     def is_unlocked(self, ach_id: str) -> bool:
         entry = self.data["achievements"].get(ach_id)
