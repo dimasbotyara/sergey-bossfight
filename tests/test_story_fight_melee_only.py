@@ -116,14 +116,21 @@ def test_companion_still_attacks_in_the_normal_fight(app):
     b.comp_attack_cd = 0.0
     b.player_pos.update(b.boss_pos.x, b.boss_pos.y + 520)   # компаньонка выходит из-за спины
     kinds: set[str] = set()
+    # Рывок Ани (`anya_rush`) НЕ оставляет записи в `perfs`/`hazards` — он идёт через
+    # собственный стейт-машину `b.anya_rush` (см. `_anya_rush`/`_update_anya_rush`). Поэтому
+    # ловим его отдельно, иначе тест падает, когда обе атаки компаньонки за 12 с выпадают рывком.
+    saw_rush = False
     for i in range(60 * 12):
         app.step(1.0 / 60.0)
         if i % 20 == 0:
             app.draw(app.canvas)
         kinds.update(pf["id"] for pf in b.perfs)
         kinds.update(h["kind"] for h in b.hazards)
-    # Аня бьёт помидорами (`tomato_drop`), рывком и контролем зоны:
-    assert kinds & {"tomato_drop", "anya_rush", "anya_zone_control"}, f"в обычном бою компаньонка замолчала: {sorted(kinds)}"
+        if b.anya_rush is not None:
+            saw_rush = True
+    # Аня бьёт помидорами (`tomato_drop`), рывком и контролем зоны (`anya_zone_control`):
+    assert (kinds & {"tomato_drop", "anya_rush", "anya_zone_control"}) or saw_rush, \
+        f"в обычном бою компаньонка замолчала: {sorted(kinds)}"
 
 
 def test_melee_actually_hurts_the_player(app):
