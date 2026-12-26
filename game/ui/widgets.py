@@ -388,11 +388,7 @@ class ToastQueue:
     def draw(self, surf: pygame.Surface) -> None:
         w = surf.get_width()
         th = current_theme(self.app.settings)
-        # Якорь тостов можно переопределить (в бою верхний правый угол занят панелью
-        # босса — тосты уходят влево под табличку «Сергей • …»):
-        anchor = getattr(self.app, "toast_anchor", None)
-        anchored = isinstance(anchor, tuple) and len(anchor) == 2
-        y = float(anchor[1]) if anchored else 14.0
+        y = 14.0
         for it in self.items[-3:]:
             age = it["t"]
             # Плавно въезжает справа за 0.28 с и плавно уходит последние 0.45 с
@@ -400,15 +396,9 @@ class ToastQueue:
             out_k = min(1.0, (it["life"] - age) / 0.45) if age > it["life"] - 0.45 else 1.0
             ease = 1.0 - (1.0 - in_k) ** 3
             pw, ph = 336, 92
-            if anchored:
-                # Въезд слева, уход тоже влево:
-                x = float(anchor[0]) - (1.0 - ease) * (pw + 40)
-                if out_k < 1.0:
-                    x = float(anchor[0]) - (1.0 - out_k) * (pw + 40)
-            else:
-                x = w + 20 - (pw + 22) * ease
-                if out_k < 1.0:
-                    x = (w - pw - 16) + (1.0 - out_k) * (pw + 40)
+            x = w + 20 - (pw + 22) * ease
+            if out_k < 1.0:
+                x = (w - pw - 16) + (1.0 - out_k) * (pw + 40)
             box = pygame.Rect(int(x), int(y), pw, ph)
             a = it["ach"]
             draw_round_panel(surf, box, fill=th["panel"], border=th["accent"], radius=14, width=3, shadow=True)

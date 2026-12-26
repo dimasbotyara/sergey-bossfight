@@ -645,9 +645,6 @@ class BattleScene:
     # Жизненный цикл сцены
     # ------------------------------------------------------------------
     def enter(self) -> None:
-        # Верхний правый угол в бою занят панелью босса, верхний левый — табличкой
-        # «Сергей • …» (она ~4 строки) — тосты кладём влево НИЖЕ неё:
-        self.app.toast_anchor = (12, 116)
         # Уходим от любых звуков прошлой попытки и начинаем настоящий бой — здесь меню-трек ОБРЫВАЕТСЯ!
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_rezero()
@@ -661,7 +658,6 @@ class BattleScene:
             self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
-        self.app.toast_anchor = None
         self.app.sounds.echo_enabled = False
         if self.tiktok is not None:
             try:
