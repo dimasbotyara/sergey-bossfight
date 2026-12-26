@@ -457,8 +457,9 @@ class ForestChaseScene(BaseScene):
         self._move_player(dt, inp)
         self._follow_companions(dt)
         self.saint_pos = trail_pos(self.saint_s)
-        # Кадр на САМОМ Святом чуть снизу: он «высится» в центр кадра, игрок сбегается снизу:
-        cam_target = self.saint_pos + pygame.Vector2(0.0, 46.0)
+        # Кадр на САМОМ Святом чуть снизу: он «высится» в центр кадра, игрок сбегается снизу.
+        # Смещение маленькое — иначе макушка Святого уходит за верх кадра (z≈1.23):
+        cam_target = self.saint_pos + pygame.Vector2(0.0, 34.0)
         self.camera.center += (cam_target - self.camera.center) * min(1.0, 5.5 * dt)
         # Отрыв от земли — гул + тряска + вспышка + веер частиц:
         if not self._liftoff_kick and self.takeoff_t > 0.85:
@@ -1031,8 +1032,8 @@ class ForestChaseScene(BaseScene):
             ease = 1.0 - (1.0 - rise_k) ** 3                    # ease-out: быстрый отрыв, плавный подъём
             side_off = (1.0 - min(1.0, t / 1.15)) ** 2 * 118.0  # выплывает из-за правой стены деревьев
             sx = sx + int(side_off)
-            lift = int(ease * 86.0 * z)    # подъём в кадре: камера смотрит на Святого снизу-вполоборота
-            scale = 0.55 + 0.6 * ease
+            lift = int(ease * 66.0 * z)    # подъём в кадре: камера смотрит на Святого снизу-вполоборота
+            scale = 0.55 + 0.5 * ease
             alpha = int(255 * min(1.0, t / 0.6))
             h = max(1, int(self.saint_sprite.get_height() * z * scale))
             w = max(1, int(self.saint_sprite.get_width() * z * scale))

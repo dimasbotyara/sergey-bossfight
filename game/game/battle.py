@@ -645,6 +645,9 @@ class BattleScene:
     # Жизненный цикл сцены
     # ------------------------------------------------------------------
     def enter(self) -> None:
+        # Верхний правый угол в бою занят панелью босса, верхний левый — табличкой
+        # «Сергей • …» (она ~4 строки) — тосты кладём влево НИЖЕ неё:
+        self.app.toast_anchor = (12, 116)
         # Уходим от любых звуков прошлой попытки и начинаем настоящий бой — здесь меню-трек ОБРЫВАЕТСЯ!
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_rezero()
@@ -658,6 +661,7 @@ class BattleScene:
             self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
+        self.app.toast_anchor = None
         self.app.sounds.echo_enabled = False
         if self.tiktok is not None:
             try:
@@ -7225,8 +7229,10 @@ class BattleScene:
                 if ni:
                     dt_n, w_info = ni
                     draw_text(surf, fm.current(12), f"Дроп через {max(0, dt_n):.1f} с:", (1006, 66), (205, 190, 240))
-                    draw_text(surf, fm.current(12), w_info["title"][:30], (1006, 85), (255, 196, 238))
-            draw_text(surf, fm.current(12), f"Хмель: {self.player_drunk:.0f}/100 · Фам Суль {self.famsul_drunk:.1f}/40", (1006, 103), (255, 198, 236))
+                    _drop_title = w_info["title"][:30]
+                    draw_text(surf, fit_font_v(fm, _drop_title, 12, 252), _drop_title, (1006, 85), (255, 196, 238))
+            _xmel = f"Хмель: {self.player_drunk:.0f}/100 · Фам Суль {self.famsul_drunk:.1f}/40"
+            draw_text(surf, fit_font_v(fm, _xmel, 12, 252), _xmel, (1006, 103), (255, 198, 236))
         else:
             draw_round_panel(surf, (992, 12, 274, 76), fill=(20, 32, 48), border=(110, 195, 255), radius=12, width=2, shadow=True)
             draw_text(surf, fm.current(14, bold=True), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
@@ -7249,7 +7255,11 @@ class BattleScene:
                      (230, 180, 78) if value > 35 else (240, 82, 95), (45, 30, 40), border=(255, 220, 160), radius=5)
             draw_text(surf, fm.current(13, bold=True), f"Трезвость {math.ceil(value)}%", (bar_panel.centerx, bar_panel.y + 101), (255, 255, 255), anchor="center", outline=1)
         else:
-            draw_text(surf, fm.current(12), f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)" if not self.femboy_timer else "Веер сердечек без остановки!", (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
+            _mana_note = (f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)"
+                          if not self.femboy_timer else "Веер сердечек без остановки!")
+            # Строка должна влезать в плашку (304px), иначе висит за её краем:
+            _f = fit_font_v(fm, _mana_note, 12, bar_panel.w - 24)
+            draw_text(surf, _f, _mana_note, (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
 
         # Анимированные иконки активных эффектов редких зелий (над плашкой Влада):
         chips: list[tuple[str, tuple[int, int, int], pygame.Surface | None, float]] = []
@@ -7348,10 +7358,14 @@ class BattleScene:
             self.roulette_btn_rect = pygame.Rect(1012, 132, 254, 42)
             rdy = self.roulette_key_cd <= 0
             draw_round_panel(surf, self.roulette_btn_rect, fill=(74, 32, 86) if rdy else (44, 30, 56), border=(255, 170, 236) if rdy else (110, 92, 128), radius=10, width=2, shadow=True)
-            draw_text(surf, fm.current(14, bold=True), f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}",
+            _btn = f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}"
+            draw_text(surf, fit_font_v(fm, _btn, 14, self.roulette_btn_rect.w - 16, bold=True), _btn,
                       (self.roulette_btn_rect.centerx, self.roulette_btn_rect.y + 12), (255, 228, 250), anchor="center")
-            # Подпись под панелью рулетки — Фам Суль и перегар:
-            draw_text(surf, fm.current(12), "Переполнение 40/40 оглушит Сергея!", (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17), (255, 214, 244), anchor="center", outline=3)
+            # Подпись под панелью рулетки — Фам Суль и перегар (строго в ширину панели):
+            _note = "Переполнение 40/40 оглушит Сергея!"
+            _f = fit_font_v(fm, _note, 12, self.roulette_btn_rect.w)
+            draw_text(surf, _f, _note, (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17),
+                      (255, 214, 244), anchor="center", outline=3)
 
         # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
         # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):

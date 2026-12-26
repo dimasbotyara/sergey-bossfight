@@ -375,10 +375,13 @@ class ArenaWorld:
 
     # ------------------------------------------------------------------
     def draw_ring(self, surf: pygame.Surface, camera) -> None:
-        """Только каменный ободок и пунктирная линия безопасного круга (прозрачная подложка).
+        """Только каменный ободок (прозрачная подложка), БЕЗ пунктирной линии.
 
         Для сюжетных сцен, где арена лежит ПОВЕРХ той же запечённой травы участка:
-        полная 2560×2560-запеканка там не нужна и только раздваивала картинку земли."""
+        полная 2560×2560-запеканка там не нужна и только раздваивала картинку земли.
+        Пунктир безопасного круга («магическая отметка» самой арены) остаётся
+        в запечённой земле (`_bake_ground`). Рисуется он только в бою: по участку
+        пунктир читался белыми штрихами среди травы — здесь его нет."""
         cache = getattr(self, "_ring_cache", None)
         if cache is None:
             S = ARENA_RADIUS * 2
@@ -397,15 +400,6 @@ class ArenaWorld:
                     continue
                 pygame.draw.circle(cache, (110, 146, 86), (int(cx), int(cy)), 12)
                 pygame.draw.circle(cache, (154, 192, 122), (int(cx - 2), int(cy - 2)), 7)
-            # Пунктирная линия безопасного круга:
-            for i in range(160):
-                a0 = math.tau * i / 160.0
-                a1 = a0 + (math.tau / 160.0) * 0.52
-                x0, y0 = C + math.cos(a0) * ARENA_SAFE_RADIUS, C + math.sin(a0) * ARENA_SAFE_RADIUS
-                x1, y1 = C + math.cos(a1) * ARENA_SAFE_RADIUS, C + math.sin(a1) * ARENA_SAFE_RADIUS
-                if self.path_open and _in_south_gap(x0, y0):
-                    continue
-                pygame.draw.line(cache, (238, 248, 182), (int(x0), int(y0)), (int(x1), int(y1)), 4)
             self._ring_cache = cache
         # Блит только видимой части (та же схема координат, что и у draw_ground):
         sw, sh = surf.get_size()
