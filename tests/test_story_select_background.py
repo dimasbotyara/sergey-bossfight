@@ -76,3 +76,74 @@ def test_story_hint_moved_below_the_cards(app):
     assert hint, "подсказка про очередь дней пропала"
     cards_bottom = max(btn.rect.bottom for btn in s.day_buttons)
     assert hint[-1][1] > cards_bottom, f"подсказка снова поверх карточек/дома: y={hint[-1][1]}"
+
+
+# ---------------------------------------------------------------------------
+# Детали «открытки»: тропинка от арены к дому и лёгкая виньетка
+# ---------------------------------------------------------------------------
+def _patch(bg: pygame.Surface, cx: int, cy: int, r: int = 4) -> tuple[float, float, float]:
+    """Средний цвет квадратика — чтобы тест не зависел от одного пикселя травы."""
+    tot = [0, 0, 0]
+    n = 0
+    for y in range(cy - r, cy + r + 1):
+        for x in range(cx - r, cx + r + 1):
+            c = bg.get_at((x, y))[:3]
+            for i in range(3):
+                tot[i] += c[i]
+            n += 1
+    return (tot[0] / n, tot[1] / n, tot[2] / n)
+
+
+def test_story_trail_from_the_arena_to_the_house_is_visible(app):
+    """Тропинка подходит к крыше с запада-востока по центру: она земляная, а не травяная."""
+    s = app.start_story_scene()
+    bg = s._background(_surf())
+    trail = _patch(bg, 640, 88)
+    grass = _patch(bg, 430, 88)
+    assert trail[0] > trail[1], f"на месте тропинки трава, а не земля: {trail}"
+    assert grass[1] > grass[0] + 10, f"рядом с тропинкой должна быть трава: {grass}"
+
+
+def test_story_trail_melts_into_the_grass_at_the_top_edge(app):
+    """Срез тропинки сверху растворяется в траве (раньше читался обрезанной доской)."""
+    s = app.start_story_scene()
+    bg = s._background(_surf())
+    top = _patch(bg, 640, 4)
+    body = _patch(bg, 640, 88)
+    grass = _patch(bg, 430, 4)
+
+    def dist(a, b):
+        return sum(abs(a[i] - b[i]) for i in range(3))
+
+    assert dist(top, grass) < dist(body, grass), "верх тропинки не растворяется в траве"
+    assert dist(top, grass) < 30, f"верхний край тропинки всё ещё резкий: {top} vs {grass}"
+
+
+def test_story_trail_narrows_towards_the_arena():
+    """Перспектива: у арены (верх кадра) тропинка уже, чем у дома; выше кадра — прозрачная.
+
+    Проверяем маску дорожки напрямую: в готовом фоне фейд-край смешивается с травой,
+    и ширину полосы там уже не измерить честно.
+    """
+    from game.game.house import _path_mask
+
+    mask = _path_mask(110, 441, fade_top=1.0, taper=0.45, start=235)
+
+    def span(y: int) -> tuple[int, int]:
+        xs = [x for x in range(110) if mask.get_at((x, y)).a > 0]
+        return (min(xs), max(xs)) if xs else (0, 0)
+
+    top, bottom = span(236), span(440)
+    assert bottom[1] - bottom[0] > top[1] - top[0] + 20, f"верх дорожки не сужен: {top} vs {bottom}"
+    assert all(mask.get_at((55, y)).a == 0 for y in range(0, 200)), "выше кадра дорожка должна быть прозрачной"
+
+
+def test_story_background_has_a_light_vignette(app):
+    """По краям «открытки» легче воздуха: углы темнее центра, но не в хлам."""
+    s = app.start_story_scene()
+    bg = s._background(_surf())
+    corner = _patch(bg, 14, 700, 6)
+    center = _patch(bg, 640, 640, 6)
+    lum = lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]  # noqa: E731
+    assert lum(corner) < lum(center) - 12, f"виньетки нет: угол {corner}, центр {center}"
+    assert lum(corner) > lum(center) * 0.55, f"виньетка слишком тёмная: угол {corner}, центр {center}"
