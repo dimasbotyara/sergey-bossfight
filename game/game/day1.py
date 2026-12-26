@@ -649,9 +649,10 @@ class StoryDay1Scene(BaseScene):
         # Ближняя сторона забора и бока — ПОВЕРХ актёров (слоем ниже игрока только верхняя!, #11):
         self._draw_plot_fence(surf, edges="front")
         self._draw_markers(surf)
-        # Плашка-подсказка «E — …» рисуется ПОСЛЕ подсветки предмета — всегда поверх неё:
-        self._draw_prompts(surf, th, fm)
         self._draw_goals(surf, th, fm)
+        # Плашка-подсказка «E — …» — ПОСЛЕ целей: вместе с плашкой поверх панели,
+        # иначе длинная строка (обмен) уходила под ЗАДАНИЯ и обрезалась:
+        self._draw_prompts(surf, th, fm)
         self._draw_hint_bar(surf, th, fm)
         self._draw_held_chip(surf, th, fm)
         if self.phase == "black":
@@ -999,10 +1000,12 @@ class StoryDay1Scene(BaseScene):
         if gt is not None:
             spec = next((x for x in TOOLS if x["id"] == gt["id"]), None)
             if spec is not None:
-                # Название предмета в плашке не дублируем — игрок уже видит его над предметом:
+                # Название предмета ОСТАВЛЯЕМ в плашке «E — …» — убрана только надпись над предметом:
                 if self.held_tool:
-                    return (gt["pos"].x, gt["pos"].y, "E — обменять")
-                return (gt["pos"].x, gt["pos"].y, "E — взять")
+                    old = next((x for x in TOOLS if x["id"] == self.held_tool), None)
+                    old_name = old["name"] if old else "?"
+                    return (gt["pos"].x, gt["pos"].y, f"E — обменять: отдать «{old_name}», взять «{spec['name']}»")
+                return (gt["pos"].x, gt["pos"].y, f"E — взять «{spec['name']}»")
         goal = self._current_goal()
         if goal == "tools" and self._near_shed_door():
             shed = shed_rect()

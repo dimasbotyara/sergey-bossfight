@@ -200,14 +200,12 @@ SURRENDER_ZONE = pygame.Rect(-330, ARENA_RADIUS - 300, 660, 620)
 
 
 class ArenaWorld:
-    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True,
-                 rim_colliders: bool = False) -> None:
+    def __init__(self, assets, ground_cache: pygame.Surface | None = None, *, path_open: bool = True) -> None:
         self.assets = assets
         self.rng = random.Random(20261220)
         self.path_open = bool(path_open)
-        # Заметка: `rim_colliders=True` больше ничего не включает — невидимые
-        # коллайдеры ободка удалены: они не давали проходить или проталкивали
-        # игрока на границе арены (тот самый «клиппинг в кусты/камни»).
+        # «Забор» арены — невидимые твёрдые коллайдеры кустов ободка
+        # (см. пункт 6 в _build_props). Юг всегда открыт: ворота к дому.
         self.props: list[Prop] = []
         self.crates_list: list[Prop] = []
         self.barrels_list: list[Prop] = []
