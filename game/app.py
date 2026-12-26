@@ -184,6 +184,19 @@ class App:
             _ChessAttack(anchor=pygame.Vector2(0, 0), rng=_rnd.Random(0), duration=1.0)._static_layer(self.fonts, -1)
         except Exception:
             pass
+        # Прогрев звуков шахмат: MP3 декодируются и усиливаются синхронно при первом проигрывании —
+        # без прогрева это давало проседание FPS ровно в момент появления доски и на первых ходах.
+        try:
+            from game.game import chess_attack as _ca
+            for _fn, _md, _gain in (
+                (_ca.SOUND_INTRO, _ca.INTRO_SOUND_MAX_DUR, _ca.CHESS_INTRO_GAIN),
+                (_ca.SOUND_MOVE, None, _ca.CHESS_MOVE_GAIN),
+                *((_f, None, _ca.CHESS_VOICE_GAIN) for _f in _ca.BRILLIANT_SOUNDS),
+                *((_f, None, _ca.CHESS_VOICE_GAIN) for _f in _ca.PIECE_SOUNDS.values()),
+            ):
+                self.sounds.load_chess_sound(_fn, max_duration=_md, gain=_gain)
+        except Exception:
+            pass
         self._defer_cursor_to_present = False
         self.input = InputState()
         self._draw_startup_progress(0.98, "Запуск консоли и меню…")
