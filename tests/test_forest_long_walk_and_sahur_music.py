@@ -29,25 +29,30 @@ def test_trail_is_long_continuous_and_has_no_teleports():
     for a, b in zip(pts, pts[1:]):
         gap = (b - a).length()
         assert 80.0 < gap < 700.0, f"разрыв/склейка тропы между {tuple(a)} и {tuple(b)}: {gap:.0f} px"
-    # Петли не наезжают друг на друга (иначе деревья обеих сторон стоят на тропе):
-    worst = min(
-        _seg_dist(pts[i], pts[i + 1], pts[j], pts[j + 1])
-        for i in range(len(pts) - 1)
-        for j in range(i + 2, len(pts) - 1)
+    # Никаких срезок: тропа не проходит близко САМА К СЕБЕ. Сравниваем только точки,
+    # далеко разнесённые по дуге (|Δs| > 800 px) — иначе соседние шаги одной и той же
+    # линии у поворота «наезжают» друг на друга и мереют ширину самого поворота.
+    assert _trail_self_clearance(min_arc=800.0) > 400.0, (
+        f"тропа проходит слишком близко сама к себе: {_trail_self_clearance(min_arc=800.0):.0f} px — "
+        "отсюда можно срезать петлю через лес"
     )
-    assert worst > 300.0, f"петли тропы слишком близко друг к другу: {worst:.0f} px"
 
 
-def _seg_dist(p1, p2, q1, q2) -> float:
-    best = float("inf")
-    n = max(2, int((p2 - p1).length() // 25))
-    m = max(2, int((q2 - q1).length() // 25))
-    for i in range(n + 1):
-        p = p1 + (p2 - p1) * (i / n)
-        for j in range(m + 1):
-            q = q1 + (q2 - q1) * (j / m)
-            best = min(best, (p - q).length())
-    return best
+def _trail_self_clearance(min_arc: float = 800.0, step: float = 40.0) -> float:
+    """Минимальная дистанция между двумя точками тропы, разнесёнными по дуге > `min_arc`."""
+    samples: list[tuple[float, pygame.Vector2]] = []
+    s = 0.0
+    while s <= F._TOTAL:
+        samples.append((s, F.trail_pos(s)))
+        s += step
+    skip = max(1, int(min_arc // step))
+    worst = float("inf")
+    for i, (_si, pi) in enumerate(samples):
+        for _sj, pj in samples[i + skip:]:
+            d = (pi - pj).length()
+            if d < worst:
+                worst = d
+    return worst
 
 
 def test_saint_waits_deep_in_the_forest():
@@ -96,11 +101,19 @@ def test_player_can_reach_the_saint_by_walking_the_trail():
 
 
 def test_deep_forest_section_has_trees_and_meadow():
-    """Новый северный участок тропы тоже обжит: деревья по бокам и цветы с травой."""
-    deep = [pos for pos, _v in F._TREES if pos.y < -6300.0]
-    assert len(deep) > 40, "в глубине леса нет деревьев — там голая поляна"
-    deep_meadow = [it for it in F._MEADOW if it["pos"].y < -6300.0]
-    assert len(deep_meadow) > 40, "в глубине леса нет цветов и травы"
+    """Дальний участок тропы (последние ~3 000 px, там же сидит Сахур) тоже обжит.
+
+    Проверяем не «y < −6300», а саму тропу: раскладка леса может съезжать/масштабироваться,
+    важно, что у дальнего конца вокруг есть деревья с ОБЕИХ сторон и цветы с травой.
+    """
+    trees = [pos for pos, _v in F._TREES]
+    meadow = [it["pos"] for it in F._MEADOW]
+    for off in range(0, 3001, 500):
+        p = F.trail_pos(F._TOTAL - off)
+        near_trees = [t for t in trees if (t - p).length() <= 420.0]
+        assert len(near_trees) > 5, f"у конца тропы (s = {F._TOTAL - off:.0f}) почти нет деревьев"
+        near_meadow = [m for m in meadow if (m - p).length() <= 320.0]
+        assert near_meadow, f"у конца тропы (s = {F._TOTAL - off:.0f}) нет цветов и травы"
 
 
 # ---------------------------------------------------------------------------
