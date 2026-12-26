@@ -125,6 +125,8 @@ class StoryDaySelectScene(BaseScene):
             self._grass_tile_cache = {}
         draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
         self.arena.draw_ground(surf, cam, clear=False)
+        # Цветы и трава по всей арене — как в бою и сюжетке (фон выбора дня):
+        self.arena.meadow_layer.draw(surf, cam, self.time)
         from game.game.house import draw_path
         draw_path(surf, cam)
         draw_house(surf, cam, smoke_t=self.time, with_path=False)

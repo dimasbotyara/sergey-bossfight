@@ -24,6 +24,7 @@ This is a game where:
 
 ## ✨ What's new in v0.1.3 (so far)
 
+- 🌼 **Flowers and grass in EVERY location:** the arena, the dacha plot and the forest are no longer bare — wildflower clusters (daisies, buttercups, pink, violet, blue) and tall grass tufts are scattered across the ground and gently sway in the wind. They live on their own `MeadowLayer` (a spatial grid draws only what is visible — about 5× fewer blits than the whole meadow) and have no collisions: the layout of trees, bushes, crates and barrels is unchanged, and in battle the flowers are covered by heroes and telegraphs just like real grass.
 - ⚙️ **Redesigned Settings menu:** vertical **sidebar tabs**, pixel icons from `rpgiab_icon_pack_v1.3` across every tab, row and button, draggable volume sliders with quick presets, animated-style toggle switches, **scrollable dropdown menus** (font, FPS limit, subtitle size, cursor scale), 2×2 theme swatch cards, and a live HUD & typography preview.
 - 🏠 **Main menu redesign & «Museums» overlay:** fresh card layout plus a unified `Музеи` modal for Codex, Sergey stickers, Endings gallery and Cursors museum.
 - 🔤 **Fira Code font option** added alongside Pixeloid (both with Cyrillic support; bold headings use each font's bold face automatically).

@@ -175,6 +175,59 @@ def _build_bushes() -> list[tuple[pygame.Vector2, int]]:
 _BUSHES = _build_bushes()
 
 
+def _build_meadow() -> list[dict]:
+    """Цветы и трава ВДОЛЬ ТРОПЫ (детерминированно) — лес не «лысый», как в жизни:
+    на кромке тропы цветут ромашки/лютики, между деревьями стоят пучки высокой травы.
+    На саму утоптанную середину тропы не лезем — там земля и камешки.
+    """
+    rng = random.Random(20261226)
+    items: list[dict] = []
+    s = 26.0
+    while s < _TOTAL - 26.0:
+        p = trail_pos(s)
+        d = trail_dir(s)
+        n = pygame.Vector2(-d.y, d.x)
+        for _ in range(rng.randint(1, 3)):
+            side = rng.choice((-1.0, 1.0))
+            # Утоптанную середину тропы не засеваем: цветы и трава — у самой кромки и дальше в лес.
+            off = rng.uniform(TRAIL_HALF_WIDTH * 0.88, TRAIL_HALF_WIDTH + 250.0)
+            pos = p + n * (side * off) + pygame.Vector2(rng.uniform(-28.0, 28.0), rng.uniform(-28.0, 28.0))
+            flower = rng.random() < 0.46
+            items.append({
+                "pos": pos,
+                "kind": "flower" if flower else "grass",
+                "variant": rng.randrange(10 if flower else 6),   # 5 цветов + отражения / 3 травы + отражения
+                "phase": rng.uniform(0.0, math.tau),
+            })
+        s += rng.uniform(34.0, 58.0)
+    return items
+
+
+_MEADOW = _build_meadow()
+
+_MEADOW_PROPS_CACHE: list | None = None
+
+
+def _meadow_props() -> list:
+    """Пропсы луга леса: цветы/трава из общего пула спрайтов (как на арене и участке).
+
+    Создаются лениво — спрайты должны появиться уже после инициализации pygame.
+    """
+    global _MEADOW_PROPS_CACHE
+    if _MEADOW_PROPS_CACHE is not None:
+        return _MEADOW_PROPS_CACHE
+    from game.game.arena import Prop, meadow_decor_sprites
+    flowers, grass = meadow_decor_sprites()
+    props: list = []
+    for item in _MEADOW:
+        srcs = flowers if item["kind"] == "flower" else grass
+        props.append(Prop(item["kind"], item["pos"].x, item["pos"].y,
+                          srcs[item["variant"] % len(srcs)],
+                          hp=9999, solid=False, radius=8.0, sway_phase=item["phase"]))
+    _MEADOW_PROPS_CACHE = props
+    return props
+
+
 def _subdivided_path(step: float) -> list[pygame.Vector2]:
     """Тропа, нарезанная мелкими точками (~step мировых единиц) — гладкий стык без щелей и мерцания."""
     pts = [pygame.Vector2(x, y) for x, y in TRAIL]
@@ -288,6 +341,9 @@ class ForestChaseScene(BaseScene):
         self._pause_anim_t = 1.0
         self._pause_anim_dur = 0.24
         self._pause_volume_row = None
+        # Цветы и трава вдоль тропы — своим слоем на земле (под деревьями и героями):
+        from game.game.arena import MeadowLayer
+        self._meadow = MeadowLayer(_meadow_props())
         # Трава леса — та же, что в бою и на участке (bake_grass_base, seed 7777):
         self._grass = _load_forest_grass()
         if self._grass is None:
@@ -789,6 +845,7 @@ class ForestChaseScene(BaseScene):
         cam.setup_surface(surf)
         self._draw_grass(surf)
         self._draw_ground(surf)
+        self._meadow.draw(surf, cam, self.time)
         self._draw_actors(surf)
         if self.phase == "lost":
             self._draw_lost(surf, th, fm)

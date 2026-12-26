@@ -157,7 +157,11 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
 
 def _make_flower_sprite(kind: int) -> pygame.Surface:
-    """Маленький чистый цветочек без чёрного контура и без квадратного фона (12×12 SRCALPHA)."""
+    """Маленький чистый цветочек без чёрного контура и без квадратного фона (12×12 SRCALPHA).
+
+    Это «крапинка» ВНУТРИ запечённой травы. Крупные цветы/трава, которые игрок видит
+    разбросанными по локации (арена, участок, лес), — ниже: `make_flower_cluster_surface`
+    и `make_grass_tuft_surface` (мировые пропсы, а не пиксели земли)."""
     sf = pygame.Surface((12, 12), pygame.SRCALPHA)
     cols = ((255, 238, 130), (255, 168, 212), (250, 252, 255), (198, 178, 255))
     col = cols[kind % len(cols)]
@@ -170,8 +174,9 @@ def _make_flower_sprite(kind: int) -> pygame.Surface:
 
 class Prop:
     def __init__(self, kind: str, x: float, y: float, surf: pygame.Surface,
-                 hp: float = 30.0, solid: bool = True, radius: float = 20.0) -> None:
-        self.kind = kind            # 'tree' | 'bush' | 'crate' | 'barrel' | 'rim' | ...
+                 hp: float = 30.0, solid: bool = True, radius: float = 20.0,
+                 sway_phase: float = 0.0) -> None:
+        self.kind = kind            # 'tree' | 'bush' | 'crate' | 'barrel' | 'rim' | 'flower' | 'grass' | ...
         self.no_draw = False        # невидимый коллайдер (камни ободка)
         self.x = float(x)
         self.y = float(y)
@@ -183,10 +188,227 @@ class Prop:
         self.alive = True
         self.hit_flash = 0.0
         self.shake_t = 0.0
+        self.sway_phase = float(sway_phase)   # фаза покачивания цветов/травы на ветру
 
     @property
     def pos(self) -> pygame.Vector2:
         return pygame.Vector2(self.x, self.y)
+
+
+# ---------------------------------------------------------------------------
+# Луговой декор: ЦВЕТЫ и ТРАВА, разбросанные по миру как пропсы (не запечённые пиксели).
+#
+# Запечённая трава (`bake_grass_base`) содержит только мелкие крапинки-«цветочки»
+# 12×12, их не видно на фоне текстуры. А деревья и кусты — крупные пропсы, поэтому
+# лужайка читалась как «одни деревья и кусты». Здесь — настоящий мировой декор:
+# кустики цветов и пучки травы с лёгким покачиванием на ветру, БЕЗ коллизий
+# (solid=False), поэтому они не мешают ни бою, ни сюжетке.
+# ---------------------------------------------------------------------------
+MEADOW_KINDS = frozenset({"flower", "grass"})
+
+# (лепесток, тёмный край лепестка, серединка) — цвета, читаемые на любой траве:
+_FLOWER_PALETTES = (
+    ((255, 255, 255), (206, 216, 236), (255, 214, 88)),    # ромашки
+    ((255, 236, 130), (226, 186, 56), (186, 122, 34)),     # лютики
+    ((255, 172, 210), (222, 112, 166), (255, 244, 180)),   # розовые
+    ((196, 176, 255), (146, 122, 224), (255, 248, 208)),   # фиолетовые
+    ((158, 214, 255), (104, 164, 226), (255, 252, 214)),   # голубые
+)
+
+_MEADOW_SPRITE_CACHE: dict[str, object] = {}
+
+
+def make_flower_cluster_surface(variant: int = 0, seed: int = 0) -> pygame.Surface:
+    """Кустик полевых цветов (34×36, SRCALPHA): 2–4 цветка на стеблях + травинки-основа.
+
+    Без чёрного контура и без квадратного фона: лепестки с тёмной окантовкой,
+    поэтому кустик читается и на светлой, и на тёмной траве (как настоящие цветы
+    посреди боя, а не пиксельная «крапинка» в текстуре земли).
+    """
+    rng = random.Random(seed)
+    petal, petal_dark, core = _FLOWER_PALETTES[variant % len(_FLOWER_PALETTES)]
+    w, h = 34, 36
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    # Травинки-основа: цветы растут из пучка, а не висят в воздухе.
+    for _ in range(7):
+        bx = rng.randint(4, w - 5)
+        col = rng.choice(((46, 106, 40), (68, 134, 52), (96, 168, 74)))
+        pygame.draw.line(s, col, (bx, h - 1), (bx + rng.randint(-5, 5), h - rng.randint(9, 19)), 2)
+    # 2–4 цветка на тонких стеблях:
+    for _ in range(rng.randint(2, 4)):
+        hx = rng.randint(6, w - 7)
+        hy = rng.randint(5, 15)
+        pygame.draw.line(s, (58, 124, 50), (hx, h - 5), (hx, hy + 3), 2)
+        # пара листиков на стебле:
+        for ly in (h - 14, h - 22):
+            leaf_dx = rng.choice((-1, 1)) * 5
+            pygame.draw.line(s, (86, 156, 66), (hx, ly), (hx + leaf_dx, ly - 4), 2)
+        petals = ((0, -1), (0, 1), (-1, 0), (1, 0)) if rng.random() < 0.55 else \
+                 ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
+        step = rng.choice((3, 3, 4))
+        r = max(2, step - 1)
+        # лепестки: тёмная окантовка, затем сам лепесток, затем светлый блик
+        for dx, dy in petals:
+            pygame.draw.circle(s, petal_dark, (hx + dx * step, hy + dy * step), r + 1)
+        for dx, dy in petals:
+            pygame.draw.circle(s, petal, (hx + dx * step, hy + dy * step), r)
+        for dx, dy in petals[:2]:
+            pygame.draw.circle(s, (255, 255, 255) if sum(petal) > 600 else petal,
+                               (hx + dx * step - 1, hy + dy * step - 1), max(1, r - 2))
+        pygame.draw.circle(s, core, (hx, hy), max(2, r))
+    return s
+
+
+def make_grass_tuft_surface(variant: int = 0, seed: int = 0) -> pygame.Surface:
+    """Пучок высокой травы (30×30, SRCALPHA): 9–12 травинок с тёмным низом и светлым кончиком."""
+    rng = random.Random(seed)
+    palettes = (
+        ((42, 96, 38), (66, 130, 50), (112, 180, 80)),
+        ((54, 112, 42), (84, 152, 58), (146, 204, 100)),
+        ((34, 84, 34), (54, 110, 42), (96, 162, 68)),
+    )
+    dark, mid, light = palettes[variant % len(palettes)]
+    w, h = 30, 30
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    base_x = w // 2
+    # Тёмная «кочка» у земли — grounding без тени:
+    pygame.draw.ellipse(s, (*dark, 90), (base_x - 11, h - 6, 22, 6))
+    for i in range(rng.randint(9, 12)):
+        col = (dark, mid, light)[i % 3]
+        x0 = base_x + rng.randint(-8, 8)
+        lean = rng.randint(-11, 11)
+        hgt = rng.randint(12, h - 4)
+        tip_x, tip_y = x0 + lean, h - 2 - hgt
+        pygame.draw.line(s, col, (x0, h - 2), (tip_x, tip_y), 2)
+        pygame.draw.line(s, mid if col is not mid else light,
+                         (tip_x, tip_y), (tip_x + (1 if lean >= 0 else -1), min(h - 2, tip_y + 3)), 1)
+    return s
+
+
+def meadow_decor_sprites() -> tuple[list[pygame.Surface], list[pygame.Surface]]:
+    """Пул готовых спрайтов луга: (цветы, трава) с отзеркаленными вариантами. Кэш на процесс."""
+    cached = _MEADOW_SPRITE_CACHE.get("pool")
+    if cached is not None:
+        return cached  # type: ignore[return-value]
+    flowers: list[pygame.Surface] = []
+    for k in range(len(_FLOWER_PALETTES)):
+        base = make_flower_cluster_surface(k, seed=1000 + k * 77)
+        flowers.extend((base, pygame.transform.flip(base, True, False)))
+    grass: list[pygame.Surface] = []
+    for k in range(3):
+        base = make_grass_tuft_surface(k, seed=2000 + k * 91)
+        grass.extend((base, pygame.transform.flip(base, True, False)))
+    _MEADOW_SPRITE_CACHE["pool"] = (flowers, grass)
+    return flowers, grass
+
+
+def scatter_meadow(rect: pygame.Rect, *, seed: int, cell: float = 58.0,
+                   flower_chance: float = 0.26, grass_chance: float = 0.30,
+                   accept=None, avoid: tuple[pygame.Rect, ...] = ()) -> list[Prop]:
+    """Ровно (но «живо») рассыпает цветы и траву по прямоугольнику джиттер-сеткой.
+
+    ``accept(x, y)`` — дополнительный фильтр места (например, круг арены),
+    ``avoid`` — прямоугольники, куда не лезем (дом, сарай, грядки, дорожка).
+
+    Пропсы только визуальные (`solid=False`), поэтому их можно добавлять в мир
+    даже после раскладки деревьев/ящиков — коллизии и генерация не меняются.
+    """
+    rng = random.Random(seed)
+    flowers, grass = meadow_decor_sprites()
+    props: list[Prop] = []
+    y = float(rect.top)
+    while y < rect.bottom:
+        x = float(rect.left)
+        while x < rect.right:
+            px = x + rng.uniform(0.2, 0.8) * cell
+            py = y + rng.uniform(0.2, 0.8) * cell
+            x += cell
+            if accept is not None and not accept(px, py):
+                continue
+            if avoid and any(ar.collidepoint(px, py) for ar in avoid):
+                continue
+            roll = rng.random()
+            if roll < flower_chance:
+                props.append(Prop("flower", px, py, rng.choice(flowers), hp=9999,
+                                  solid=False, radius=8.0, sway_phase=rng.uniform(0.0, math.tau)))
+            elif roll < flower_chance + grass_chance:
+                props.append(Prop("grass", px, py, rng.choice(grass), hp=9999,
+                                  solid=False, radius=7.0, sway_phase=rng.uniform(0.0, math.tau)))
+        y += cell
+    return props
+
+
+def is_meadow_prop(pr: Prop) -> bool:
+    """Цветок/трава — рисуется без тени на земле и с покачиванием."""
+    return pr.kind in MEADOW_KINDS
+
+
+def blit_meadow(surf: pygame.Surface, camera, image: pygame.Surface, x: float, y: float,
+                t: float, phase: float = 0.0,
+                screen: tuple[float, float] | None = None) -> None:
+    """Один цветок/пучок травы: «ножки» стоят в мировой точке (x, y), верх покачивается.
+
+    ``screen`` — уже посчитанные экранные координаты (чтобы не пересчитывать камеру дважды).
+    """
+    w, h = image.get_size()
+    sx, sy = screen if screen is not None else camera.world_to_screen_xy(x, y)
+    sway = math.sin(t * 1.55 + phase) * 1.7
+    surf.blit(image, (int(sx - w / 2 + sway), int(sy - h)))
+
+
+class MeadowLayer:
+    """Все цветы и трава локации одним слоем на земле (поверх травы и тропы, ПОД актёрами).
+
+    Зачем отдельный слой:
+      * их сотни, поэтому для отрисовки берутся только пропсы из ВИДИМЫХ ячеек сетки
+        (spatial grid 512×512), а не весь луг каждый кадр;
+      * цветы — низкий наземный декор: правильно, чтобы герой/деревья/дом их перекрывали,
+        а не наоборот, поэтому слой кладётся до y-сортировки актёров.
+    """
+
+    CELL = 512.0
+
+    def __init__(self, props=()) -> None:
+        self.props: list[Prop] = [pr for pr in props if is_meadow_prop(pr)]
+        self._cells: dict[tuple[int, int], list[Prop]] = {}
+        for pr in self.props:
+            key = (int(math.floor(pr.x / self.CELL)), int(math.floor(pr.y / self.CELL)))
+            self._cells.setdefault(key, []).append(pr)
+
+    def __len__(self) -> int:
+        return len(self.props)
+
+    def __bool__(self) -> bool:
+        return bool(self.props)
+
+    def draw(self, surf: pygame.Surface, camera, t: float) -> None:
+        """Рисует только видимые цветы/траву (с лёгким покачиванием на ветру)."""
+        if not self._cells:
+            return
+        sw, sh = surf.get_size()
+        wx0, wy0 = camera.screen_to_world_xy(0, 0)
+        wx1, wy1 = camera.screen_to_world_xy(sw, sh)
+        # Запас под размер спрайта: он «растёт» вверх от точки (x, y) на ~36 px.
+        wxa, wxb = min(wx0, wx1) - 48.0, max(wx0, wx1) + 48.0
+        wya, wyb = min(wy0, wy1) - 64.0, max(wy0, wy1) + 16.0
+        cell = self.CELL
+        c0x, c1x = int(math.floor(wxa / cell)), int(math.floor(wxb / cell))
+        c0y, c1y = int(math.floor(wya / cell)), int(math.floor(wyb / cell))
+        visible: list[Prop] = []
+        get = self._cells.get
+        for cx in range(c0x, c1x + 1):
+            for cy in range(c0y, c1y + 1):
+                bucket = get((cx, cy))
+                if not bucket:
+                    continue
+                for pr in bucket:
+                    if wxa <= pr.x <= wxb and wya <= pr.y <= wyb:
+                        visible.append(pr)
+        if not visible:
+            return
+        visible.sort(key=lambda pr: pr.y)     # ближние цветы поверх дальних
+        for pr in visible:
+            blit_meadow(surf, camera, pr.surf, pr.x, pr.y, t, pr.sway_phase)
 
 
 # Деревья южной кромки, которые ВЫРВАНЫ всегда — это проём к дому.
@@ -372,6 +594,22 @@ class ArenaWorld:
             rim.no_draw = True
             self.props.append(rim)
 
+        # 7) Цветы и трава ПО ВСЕЙ арене — как на настоящем лугу посреди боя.
+        #    Добавляются СТРОГО ПОСЛЕ раскладки деревьев/кустов/ящиков/бочек: `_is_free`
+        #    их не видит, поэтому существующий мир (и RNG-последовательность) не сдвигается.
+        #    Коллизий нет (solid=False) — ни бою, ни сюжетке они не мешают.
+        #    Луг живёт ОТДЕЛЬНО от `self.props`: ему не нужны ни коллизии, ни выталкивание,
+        #    ни y-сортировка с деревьями — рисуется своим слоем `MeadowLayer`.
+        self.meadow: list[Prop] = scatter_meadow(
+            pygame.Rect(int(-ARENA_RADIUS), int(-ARENA_RADIUS), int(ARENA_RADIUS * 2), int(ARENA_RADIUS * 2)),
+            seed=20261226,
+            cell=52.0,
+            flower_chance=0.25,
+            grass_chance=0.30,
+            # Кромку с деревьями и ободком не засыпаем — там уже плотный лес:
+            accept=lambda x, y: math.hypot(x, y) <= ARENA_RADIUS - 120.0,
+        )
+        self.meadow_layer = MeadowLayer(self.meadow)
 
     # ------------------------------------------------------------------
     def draw_ring(self, surf: pygame.Surface, camera) -> None:
@@ -600,6 +838,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
                      avoid: tuple[pygame.Rect, ...] = ()) -> list[Prop]:
     """Детерминированный декор участка ВНЕ круга арены: кусты и несколько деревьев
     в углах и вдоль заборов (замечание: внутри круга всё уже украшает ArenaWorld).
+    Цветы и трава по лужайке — отдельная функция `build_plot_meadow`.
 
     Только визуал (solid=False), без коллизий — «красиво за пределами арены».
     """
@@ -614,8 +853,6 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
     pine = getattr(assets, "tree_pine_surf", None)
     if pine is not None:
         tree_surfs.append(pine)
-    if not bush_surfs and not tree_surfs:
-        return decor
     inset = rect.inflate(-80, -80)
 
     def _ok(x: float, y: float) -> bool:
@@ -652,7 +889,28 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
             break
         x, y = pt
         decor.append(Prop("decor_bush", x, y, rng.choice(bush_surfs), hp=9999, solid=False, radius=14.0))
+
     return decor
+
+
+def build_plot_meadow(rect: pygame.Rect, *, seed: int = 20261225, cell: float = 62.0,
+                      avoid: tuple[pygame.Rect, ...] = ()) -> list[Prop]:
+    """Цветы и трава по всей лужайке участка дачи (ВНЕ круга арены — внутри свой луг).
+
+    Мимо забора, дома, сарая, подвала, тазика, грядок и дорожки (`avoid`).
+    Собственный RNG: раскладка деревьев/кустов (`build_plot_decor`) не меняется.
+    """
+    inset = rect.inflate(-80, -80)
+
+    def _ok(x: float, y: float) -> bool:
+        if math.hypot(x, y) < ARENA_RADIUS + 26.0:      # не лезем на круг арены
+            return False
+        if not (inset.left <= x <= inset.right and inset.top <= y <= inset.bottom):
+            return False
+        return not any(ar.collidepoint(x, y) for ar in avoid)
+
+    return scatter_meadow(rect, seed=seed ^ 0x5EED, cell=cell,
+                          flower_chance=0.24, grass_chance=0.28, accept=_ok)
 
 
 PLOT_GROUND_CACHE_VERSION = 9
