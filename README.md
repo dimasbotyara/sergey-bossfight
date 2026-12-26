@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.3-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-451%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-722%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.3** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
@@ -112,7 +112,7 @@ python main.py
 ```
 
 - **All `main.py` flags** (`--windowed`, `--fullscreen`, `--difficulty`, `--log-file`, …) and release builds via PyInstaller (tag `v*` → Windows/Linux zips on GitHub Releases): → [Install, launch & flags](docs/development.md#sec-install)
-- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 451 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
+- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 722 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
 - **Re-shoot the gallery:** `python tools/capture_screenshots.py --out docs/images` (headless, no window needed; your saves are never touched).
 - **Where saves live** depends on the OS — data dir vs config dir are *different* folders; details and the full repo tree: → [Saves & structure](docs/development.md#sec-layout)
 

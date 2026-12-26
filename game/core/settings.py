@@ -71,6 +71,21 @@ DEFAULT_SETTINGS: dict = {
 }
 
 
+def _safe_float(value, default: float) -> float:
+    """Безопасно приводит значение настроек к float; при любой ошибке возвращает `default`.
+
+    Настройки лежат в JSON, который может быть испорчен или отредактирован вручную.
+    Любой нечисловой/неподходящий элемент НЕ должен ронять загрузку игры.
+    """
+    import math
+
+    try:
+        f = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return f if math.isfinite(f) else float(default)
+
+
 class SettingsManager:
     """Хранит словарь `data`, грузит и сохраняет его в JSON."""
 
@@ -107,14 +122,18 @@ class SettingsManager:
                                     for b in binds:
                                         if not isinstance(b, dict):
                                             continue
-                                        if b.get("kind") == "mouse":
-                                            clean.append({"kind": "mouse", "button": int(b.get("button", 1))})
-                                        elif "scancode" in b:
-                                            clean.append({
-                                                "kind": "key",
-                                                "key": int(b.get("key", 0)),
-                                                "scancode": int(b.get("scancode", 0)),
-                                            })
+                                        try:
+                                            if b.get("kind") == "mouse":
+                                                clean.append({"kind": "mouse", "button": int(b.get("button", 1))})
+                                            elif "scancode" in b:
+                                                clean.append({
+                                                    "kind": "key",
+                                                    "key": int(b.get("key", 0)),
+                                                    "scancode": int(b.get("scancode", 0)),
+                                                })
+                                        except (TypeError, ValueError, OverflowError):
+                                            # Одна битая биндинг-запись не должна отменять остальные настройки
+                                            continue
                                     if clean:
                                         merged["bindings"][act] = clean
                         elif k in merged and k != "version":
@@ -126,13 +145,13 @@ class SettingsManager:
             "master_volume", "music_volume", "sfx_volume", "meme_volume",
             "ui_volume", "video_volume", "emote_density",
         ):
-            merged[key] = max(0.0, min(1.0, float(merged.get(key, DEFAULT_SETTINGS[key]))))
-        merged["tiktok_intensity"] = max(0.5, min(2.5, float(merged.get("tiktok_intensity", 1.0))))
+            merged[key] = max(0.0, min(1.0, _safe_float(merged.get(key, DEFAULT_SETTINGS[key]), DEFAULT_SETTINGS[key])))
+        merged["tiktok_intensity"] = max(0.5, min(2.5, _safe_float(merged.get("tiktok_intensity", 1.0), 1.0)))
         for key in ("screen_shake", "drop_fx_intensity"):
-            merged[key] = max(0.0, min(1.5, float(merged.get(key, 1.0))))
-        merged["cursor_scale"] = max(0.75, min(2.0, float(merged.get("cursor_scale", 1.0))))
-        merged["subtitle_size"] = max(0.75, min(1.4, float(merged.get("subtitle_size", 1.0))))
-        merged["ui_scale"] = max(0.85, min(1.25, float(merged.get("ui_scale", 1.0))))
+            merged[key] = max(0.0, min(1.5, _safe_float(merged.get(key, 1.0), 1.0)))
+        merged["cursor_scale"] = max(0.75, min(2.0, _safe_float(merged.get("cursor_scale", 1.0), 1.0)))
+        merged["subtitle_size"] = max(0.75, min(1.4, _safe_float(merged.get("subtitle_size", 1.0), 1.0)))
+        merged["ui_scale"] = max(0.85, min(1.25, _safe_float(merged.get("ui_scale", 1.0), 1.0)))
         # Миграция старого переключателя fullscreen и проверка новых графических значений:
         if not display_mode_was_saved:
             merged["display_mode"] = "fullscreen" if bool(merged.get("fullscreen", False)) else "windowed"

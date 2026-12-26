@@ -54,7 +54,6 @@ def _default_profile() -> dict:
             "museum_sound_names": [],
             "lemon_seconds": 0,
             "emotion_skull_clicks": 0,
-            "tiktoks_watched": 0,
         },
         "endings": {},               # id -> количество раз
         "best_time_anya": 0.0,       # лучшее (минимальное) время победы
