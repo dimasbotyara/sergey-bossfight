@@ -1112,7 +1112,8 @@ class AssetLibrary:
         self.tree_surf = make_tree_surface()
         self.tree_pine_surf = make_pine_surface()
         # Кусты процедурные, три варианта (вместо квадратного тайла 46×40) + флаг Израиля одним спрайтом:
-        self.bush_surfs = [make_bush_surface(76, 54, seed=11, variant=v) for v in range(3)]
+        # Полотно 92px (как у процедурной функции): внешние комки листвы не обрезаются краем:
+        self.bush_surfs = [make_bush_surface(92, 54, seed=11, variant=v) for v in range(3)]
         self.bush_surf = self.bush_surfs[0]
         self.flag_surf = make_israel_flag_surface()
         self.cork_surf = make_cork_surface(26, 18)

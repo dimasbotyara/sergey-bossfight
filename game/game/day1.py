@@ -637,7 +637,9 @@ class StoryDay1Scene(BaseScene):
         if remaining:
             nearest = min(remaining, key=lambda i: self.player_pos.distance_to(
                 pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
-            hilite.add(nearest)
+            _bp = pygame.Vector2(bed_rects()[nearest].centerx, bed_rects()[nearest].centery)
+            if self.player_pos.distance_to(_bp) <= 150.0:   # подсветка только если реально достаёшь
+                hilite.add(nearest)
         draw_beds(surf, cam, t=self.time, dug=self.dug, highlight=hilite, watered=self.watered)
         self._draw_grow_overlay(surf)
         self._draw_ground_tools(surf)
@@ -646,10 +648,10 @@ class StoryDay1Scene(BaseScene):
         self._draw_actors(surf)
         # Ближняя сторона забора и бока — ПОВЕРХ актёров (слоем ниже игрока только верхняя!, #11):
         self._draw_plot_fence(surf, edges="front")
+        self._draw_markers(surf)
+        # Плашка-подсказка «E — …» рисуется ПОСЛЕ подсветки предмета — всегда поверх неё:
         self._draw_prompts(surf, th, fm)
         self._draw_goals(surf, th, fm)
-        # Edge-стрелки — самыми последними: видны всегда (не прячутся под панель заданий):
-        self._draw_markers(surf)
         self._draw_hint_bar(surf, th, fm)
         self._draw_held_chip(surf, th, fm)
         if self.phase == "black":
@@ -688,8 +690,9 @@ class StoryDay1Scene(BaseScene):
         """Инструменты, лежащие на траве у сарая (появляются после похода в сарай)."""
         z = float(getattr(self.camera, "zoom", 1.0)) or 1.0
         fm = self.app.fonts
+        show = self._current_goal() == "tools"
         # Жёлтым светится только БЛИЖАЙШИЙ предмет (никогда не два сразу):
-        nearest_tool = self._nearest_ground_tool()
+        nearest_tool = self._nearest_ground_tool() if show else None
         for t in self.ground_tools:
             if t["taken"]:
                 continue
@@ -707,16 +710,17 @@ class StoryDay1Scene(BaseScene):
                 continue
             bob = math.sin(self.time * 3.0 + t["pos"].x * 0.05) * 2.0 * z
             surf.blit(pygame.transform.smoothscale(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
-            near = (nearest_tool is not None and t is nearest_tool
+            near = (show and nearest_tool is not None and t is nearest_tool
                     and self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS)
             if near:
                 # Подсветка предмета, когда рядом:
                 pygame.draw.rect(surf, (255, 232, 96), (int(x - w / 2) - 5, int(y - h) - 5, w + 10, h + 10),
                                  max(1, int(2 * z)), border_radius=4)
-            # Прыгающая стрелка-подсказка над каждым лежащим предметом:
-            arrow_y = int(y - h - 14 + math.sin(self.time * 4.0 + t["pos"].y * 0.03) * 3 * z)
-            draw_text(surf, fm.current(15, bold=True), "▼", (x, arrow_y),
-                      (255, 232, 96) if near else (255, 244, 180), anchor="midbottom", outline=2)
+            if show:
+                # Прыгающая стрелка-подсказка над каждым лежащим предметом (только у цели «инструменты»):
+                arrow_y = int(y - h - 14 + math.sin(self.time * 4.0 + t["pos"].y * 0.03) * 3 * z)
+                draw_text(surf, fm.current(15, bold=True), "▼", (x, arrow_y),
+                          (255, 232, 96) if near else (255, 244, 180), anchor="midbottom", outline=2)
 
     # ------------------------------------------------------------------ актёры
     def _draw_actors(self, surf: pygame.Surface) -> None:
@@ -863,29 +867,29 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ маркеры
     def _draw_markers(self, surf: pygame.Surface) -> None:
+        """Маркер ТЕКУЩЕЙ цели: в радиусе взаимодействия — жёлтая рамка, дальше — маленькая
+        стрелочка ▼ над целью, если цель за экраном — edge-стрелка. Никаких «всегда на инструменты»:
+        цель всегда берётся из _current_goal()."""
         cam = self.camera
         sw, sh = surf.get_size()
-        targets: list[tuple[pygame.Vector2, str]] = []
+        targets: list[tuple[pygame.Vector2, str | None, float]] = []  # (pos, label|None, радиус)
         if self.phase == "farm":
             goal = self._current_goal()
-            if any(not t["taken"] for t in self.ground_tools):
-                # Ближайший невзятый инструмент — с edge-стрелкой, если он за экраном:
-                remaining = [t for t in self.ground_tools if not t["taken"]]
-                best = min(remaining, key=lambda t: self.player_pos.distance_to(t["pos"]))
-                spec = next((x for x in TOOLS if x["id"] == best["id"]), None)
-                label = spec["name"] if spec else "Инструмент"
-                targets.append((pygame.Vector2(best["pos"]), label))
-            elif goal == "tools":
-                shed = shed_rect()
-                targets.append((pygame.Vector2(shed.centerx, shed.bottom), "Сарай"))
+            if goal == "tools":
+                if any(not t["taken"] for t in self.ground_tools):
+                    remaining = [t for t in self.ground_tools if not t["taken"]]
+                    best = min(remaining, key=lambda t: self.player_pos.distance_to(t["pos"]))
+                    targets.append((pygame.Vector2(best["pos"]), None, float(self.PICK_RADIUS)))
+                else:
+                    shed = shed_rect()
+                    targets.append((pygame.Vector2(shed.centerx, shed.bottom), "Сарай", 260.0))
             elif goal == "beds":
-                # Метка на ближайшей невспаханной грядке (иначе их четыре — шумно):
                 remaining = [i for i in range(len(bed_rects())) if i not in self.dug]
                 if remaining:
                     best = min(remaining, key=lambda i: self.player_pos.distance_to(
                         pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
                     bed = bed_rects()[best]
-                    targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка"))
+                    targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка", 150.0))
             elif goal == "water":
                 if self.water_charges > 0:
                     remaining = [i for i in range(len(bed_rects())) if i in self.dug and i not in self.watered]
@@ -893,33 +897,44 @@ class StoryDay1Scene(BaseScene):
                         nearest = min(remaining, key=lambda i: self.player_pos.distance_to(
                             pygame.Vector2(bed_rects()[i].centerx, bed_rects()[i].centery)))
                         bed = bed_rects()[nearest]
-                        targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка"))
+                        targets.append((pygame.Vector2(bed.centerx, bed.centery), "Грядка", 150.0))
                 else:
                     basin = basin_rect()
-                    targets.append((pygame.Vector2(basin.centerx, basin.centery), "Тазик"))
+                    targets.append((pygame.Vector2(basin.centerx, basin.centery), "Тазик", 150.0))
+            elif goal == "arena":
+                targets.append((self.arena_marker, "Арена", 200.0))
         elif self.phase == "arena":
-            targets.append((self.arena_marker, "Арена"))
+            targets.append((self.arena_marker, "Арена", 200.0))
         elif self.phase == "arena2":
-            targets.append((self.fight_marker, "Встань сюда"))
+            targets.append((self.fight_marker, "Встань сюда", 150.0))
 
         pulse = 0.6 + 0.4 * math.sin(self.time * 5.0)
-        for pos, label in targets:
+        for pos, label, reach in targets:
             sx, sy = cam.world_to_screen_xy(pos.x, pos.y)
+            dist = self.player_pos.distance_to(pos)
+            in_reach = dist <= reach
             if 0 <= sx < sw and 0 <= sy < sh:
-                r = pygame.Rect(sx - 24, sy - 24, 48, 48)
-                glow = pygame.Surface((r.w + 14, r.h + 14), pygame.SRCALPHA)
-                pygame.draw.rect(glow, (255, 232, 96, int(85 * pulse)), glow.get_rect(), border_radius=10)
-                surf.blit(glow, (r.x - 7, r.y - 7))
-                pygame.draw.rect(surf, (255, 232, 96), r, 3, border_radius=8)
-                draw_text(surf, self.app.fonts.current(12, bold=True), label, (sx, sy - 30),
-                          (255, 232, 96), anchor="midbottom")
+                if in_reach:
+                    # Подсветка только если реально достаёшь до цели:
+                    r = pygame.Rect(sx - 24, sy - 24, 48, 48)
+                    glow = pygame.Surface((r.w + 14, r.h + 14), pygame.SRCALPHA)
+                    pygame.draw.rect(glow, (255, 232, 96, int(85 * pulse)), glow.get_rect(), border_radius=10)
+                    surf.blit(glow, (r.x - 7, r.y - 7))
+                    pygame.draw.rect(surf, (255, 232, 96), r, 3, border_radius=8)
+                    if label:
+                        draw_text(surf, self.app.fonts.current(12, bold=True), label, (sx, sy - 30),
+                                  (255, 232, 96), anchor="midbottom")
+                else:
+                    # Далеко — маленькая стрелочка ▼ над целью, без «подсветки»:
+                    bob = math.sin(self.time * 4.0) * 4.0
+                    draw_text(surf, self.app.fonts.current(17, bold=True), "▼", (sx, sy - 46 + bob),
+                              (255, 232, 96), anchor="midbottom", outline=2)
             else:
                 cx, cy = sw / 2.0, sh / 2.0
                 d = pygame.Vector2(sx - cx, sy - cy)
                 if d.length_squared() < 1e-6:
                     continue
                 d = d.normalize()
-                # Дальше от краёв (60px прятало стрелку под нижней подсказкой и панелями):
                 edge = pygame.Vector2(cx + d.x * (sw / 2.0 - 110), cy + d.y * (sh / 2.0 - 110))
                 # Не даём стрелке залезть ВНУТРЬ панели заданий (иначе она там застревает):
                 if QUEST_PANEL.inflate(16, 16).collidepoint(edge.x, edge.y):
@@ -929,6 +944,9 @@ class StoryDay1Scene(BaseScene):
                 pygame.draw.polygon(arrow, (255, 232, 96), [(28, 16), (6, 4), (6, 28)])
                 arrow = pygame.transform.rotate(arrow, ang)
                 surf.blit(arrow, (int(edge.x - arrow.get_width() / 2), int(edge.y - arrow.get_height() / 2)))
+                if label:
+                    draw_text(surf, self.app.fonts.current(11, bold=True), label,
+                              (int(edge.x), int(edge.y) + 20), (255, 232, 96), anchor="midtop", outline=2)
 
     # ------------------------------------------------------------------ HUD
     def _draw_goals(self, surf: pygame.Surface, th: dict, fm) -> None:
@@ -981,11 +999,10 @@ class StoryDay1Scene(BaseScene):
         if gt is not None:
             spec = next((x for x in TOOLS if x["id"] == gt["id"]), None)
             if spec is not None:
+                # Название предмета в плашке не дублируем — игрок уже видит его над предметом:
                 if self.held_tool:
-                    old = next((x for x in TOOLS if x["id"] == self.held_tool), None)
-                    old_name = old["name"] if old else "?"
-                    return (gt["pos"].x, gt["pos"].y, f"E — обменять: отдать «{old_name}», взять «{spec['name']}»")
-                return (gt["pos"].x, gt["pos"].y, f"E — взять «{spec['name']}»")
+                    return (gt["pos"].x, gt["pos"].y, "E — обменять")
+                return (gt["pos"].x, gt["pos"].y, "E — взять")
         goal = self._current_goal()
         if goal == "tools" and self._near_shed_door():
             shed = shed_rect()
@@ -1026,7 +1043,8 @@ class StoryDay1Scene(BaseScene):
             return
         wx, wy, text = st
         sx, sy = self.camera.world_to_screen_xy(wx, wy)
-        self._prompt_panel(surf, sx, sy - 26, text)
+        # Плашка парит ВЫШЕ предмета и его подсветки — не закрывает сам предмет:
+        self._prompt_panel(surf, sx, sy - 128, text)
 
     def _draw_hint_bar(self, surf: pygame.Surface, th: dict, fm) -> None:
         """Нижняя строка-подсказка: что делать сейчас по сюжету."""

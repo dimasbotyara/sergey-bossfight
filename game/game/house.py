@@ -60,9 +60,11 @@ def build_house_surface() -> pygame.Surface:
     row_h = 14
     for r_i, y in enumerate(range(8, ROOF_H - 4, row_h)):
         if y < ridge_y:
-            line_col, dash_col = (214, 112, 100, 130), (172, 74, 66, 130)
+            # Альфу НЕ задаём: линии на SRCALPHA-поверхности заменяют пиксели, и полупрозрачные
+            # швы крыши пропускали траву насквозь («полупрозрачный дом») — здесь цвета уже смешаны вручную.
+            line_col, dash_col = (207, 102, 93), (184, 83, 75)
         else:
-            line_col, dash_col = (120, 40, 38, 140), (86, 26, 24, 140)
+            line_col, dash_col = (133, 48, 46), (115, 41, 38)
         pygame.draw.line(s, line_col, (4, y), (HOUSE_W - 4, y), 2)
         offset = (r_i % 2) * 18
         for x in range(8 + offset, HOUSE_W - 8, 36):
@@ -74,7 +76,7 @@ def build_house_surface() -> pygame.Surface:
 
     # Карниз (низ крыши) — тёмная полоса + светлая кромка.
     pygame.draw.line(s, (88, 30, 30), (0, ROOF_H - 5), (HOUSE_W, ROOF_H - 5), 5)
-    pygame.draw.line(s, (214, 112, 100, 160), (0, ROOF_H - 8), (HOUSE_W, ROOF_H - 8), 1)
+    pygame.draw.line(s, (190, 91, 83), (0, ROOF_H - 8), (HOUSE_W, ROOF_H - 8), 1)
 
     # Контур крыши — простой прямоугольник:
     pygame.draw.rect(s, (74, 26, 26), (0, 0, HOUSE_W, ROOF_H), 3, border_radius=2)
@@ -91,7 +93,7 @@ def build_house_surface() -> pygame.Surface:
     pygame.draw.rect(s, (150, 126, 96), wall, 3)
     # Горизонтальные швы досок.
     for y in range(ROOF_H + 12, HOUSE_H, 15):
-        pygame.draw.line(s, (176, 152, 116, 150), (4, y), (HOUSE_W - 4, y), 1)
+        pygame.draw.line(s, (184, 160, 123), (4, y), (HOUSE_W - 4, y), 1)
 
     # Дверь по центру — чуть выше и шире игрока (56px спрайт): в неё реально «пролезешь».
     door_w, door_h = 46, 66

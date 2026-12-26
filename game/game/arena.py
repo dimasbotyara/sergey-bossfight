@@ -26,7 +26,9 @@ from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
 # старый blend обнулял траву внутри круга (видна была только заливка (64,108,52)),
 # и плоские v3/v4 кэши сохранялись на диск. Кэш снова инвалидируем.
 # v6: ободок и пунктир разомкнуты у южных ворот (road проходит насквозь).
-GROUND_CACHE_VERSION = 7
+# v7: плитка/полянки/цветочки как на участке дачи.
+# v8: дисковый кэш больше не подсовывает старую «залуженную» траву без цветов.
+GROUND_CACHE_VERSION = 8
 GROUND_CACHE_NAME = f"ground_cache_v{GROUND_CACHE_VERSION}.png"
 
 
@@ -360,6 +362,18 @@ class ArenaWorld:
                 self.barrels_list.append(pr)
                 placed_b += 1
 
+        # 6) «Зелёные круглые кусты» ободка арены — настоящий забор: твёрдые коллайдеры
+        #    (сами круги запечены в землю — здесь только физика, без отрисовки).
+        #    Южные ворота (к дому) остаются свободным проходом.
+        for i in range(220):
+            ang = math.tau * i / 220.0
+            px, py = math.cos(ang) * (ARENA_RADIUS - 6.0), math.sin(ang) * (ARENA_RADIUS - 6.0)
+            if self.path_open and py > 0.0 and abs(px) < 370.0 and py > 1000.0:
+                continue
+            rim = Prop("rim_bush", px, py, bush_surfs[0], hp=9999, solid=True, radius=13.0)
+            rim.no_draw = True
+            self.props.append(rim)
+
 
     # ------------------------------------------------------------------
     def draw_ring(self, surf: pygame.Surface, camera) -> None:
@@ -630,7 +644,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
         return None
 
     # Деревья (редко, заметные) затем кусты (часто, фоновые):
-    for _ in range(7):
+    for _ in range(16):
         if not tree_surfs:
             break
         pt = _sample()
@@ -638,7 +652,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
             break
         x, y = pt
         decor.append(Prop("decor_tree", x, y, rng.choice(tree_surfs), hp=9999, solid=False, radius=22.0))
-    for _ in range(30):
+    for _ in range(80):
         if not bush_surfs:
             break
         pt = _sample()
@@ -649,7 +663,7 @@ def build_plot_decor(rect: pygame.Rect, assets, *, seed: int = 20261225,
     return decor
 
 
-PLOT_GROUND_CACHE_VERSION = 8
+PLOT_GROUND_CACHE_VERSION = 9
 
 
 def _plot_ground_cache_path():
