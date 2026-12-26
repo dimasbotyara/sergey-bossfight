@@ -576,7 +576,8 @@ class BattleScene:
         self._surrender_buttons: list[Button] = []
         self._surrender_panel: Optional[pygame.Rect] = None
         self._surrender_veil: Optional[pygame.Surface] = None
-        self._surrender_lock_t = 0.0        # пауза после «Нет», чтобы сдача не сработала снова
+        self._zone_hint_t = 0.0             # плавное появление красного хитбокса зоны сдачи (0..1)
+        self._zone_hint_surfs: dict[tuple[int, int, int], pygame.Surface] = {}
         self._death_surrendered = False     # текущий экран смерти — «СДАЛСЯ», а не «ПОРАЖЕНИЕ»
         self._death_quote: Optional[str] = None
         self._death_snapshot: Optional[dict] = None
@@ -802,6 +803,7 @@ class BattleScene:
 
         # --- НАСТОЯЩИЙ ХОД БОЯ (battle_time, boss_clock, песня, босс, снаряды идут ТОЛЬКО здесь!) ---
         self.state = "fight"
+        self._update_zone_hint(dt)
         self.battle_time += dt
         self.boss_clock = self.battle_time
         self.app.music.update(dt)
@@ -823,9 +825,11 @@ class BattleScene:
         self._update_song_script(dt)
 
         # Таймер ТикТок-вторжений (только в активном бою, отсчёт заморожен во время просмотра):
-        self.tiktok_timer -= dt
-        if self.tiktok_timer <= 0.0 and self.tiktok_enabled:
-            self.trigger_tiktok()
+        # В сюжетном бою вторжений нет вовсе — там только ближний удар Сергея.
+        if not getattr(self, "story_mode", False):
+            self.tiktok_timer -= dt
+            if self.tiktok_timer <= 0.0 and self.tiktok_enabled:
+                self.trigger_tiktok()
 
         # Хоткей шот-рулетки B (`KSCAN_B` — работает и на «И» в русской раскладке!):
         self.roulette_key_cd = max(0.0, self.roulette_key_cd - dt)
@@ -1008,8 +1012,6 @@ class BattleScene:
         """
         if self.state != "fight" or self.paused or self.surrender_ask:
             return
-        if self._surrender_lock_t > 0.0:      # только что нажали «Нет» — не спрашиваем снова
-            return
         if abs(self.player_pos.x) > self.SOUTH_GAP_HALF_W + 60.0:
             return
         if self.player_pos.y < self.SURRENDER_Y:
@@ -1019,7 +1021,10 @@ class BattleScene:
     # ---------------------------------------------------- подтверждение сдачи
     # Насколько отодвинуть игрока от зоны сдачи, если он выбрал «Нет»:
     SURRENDER_BACKSTEP = 170.0
-    SURRENDER_LOCK_T = 0.8
+    # Зона сдачи (красный полупрозрачный хитбокс): показываем, когда игрок рядом.
+    ZONE_HINT_MARGIN = 60.0          # запас по x: зона срабатывает на |x| <= SOUTH_GAP_HALF_W + это
+    ZONE_HINT_DEPTH = 240.0          # глубина видимой полосы на юг от SURRENDER_Y
+    ZONE_HINT_SHOW_DIST = 300.0      # ближе этого расстояния до полосы хитбокс проявляется
 
     def _open_surrender_confirm(self) -> None:
         """Показать окошко «Вы уверены, что хотите сдаться?» (мир замирает)."""
@@ -1073,11 +1078,74 @@ class BattleScene:
             max(-(self.SOUTH_GAP_HALF_W - 40.0), min(self.SOUTH_GAP_HALF_W - 40.0, self.player_pos.x)),
             min(self.player_pos.y, self.SURRENDER_Y - self.SURRENDER_BACKSTEP),
         )
-        self._surrender_lock_t = self.SURRENDER_LOCK_T
         # Камеру ставим сразу на новое место — иначе она «доезжает» с юга и димас
         # секунду бежит по кадру к центру.
         self.camera.center.update(self.player_pos.x + 24.0, self.player_pos.y - 100.0)
         self.app.sounds.play_synth("ui_click", volume=0.9)
+
+    def _surrender_zone_rect(self) -> pygame.Rect:
+        """Мировой прямоугольник зоны сдачи — ровно та область, где срабатывает подтверждение.
+
+        Срабатывание: `|x| <= SOUTH_GAP_HALF_W + 60` и `y >= SURRENDER_Y`; вниз зона уходит
+        дальше, но игрок до подтверждения просто не успевает — рисуем честную полосу.
+        """
+        half = int(self.SOUTH_GAP_HALF_W + self.ZONE_HINT_MARGIN)
+        return pygame.Rect(-half, int(self.SURRENDER_Y), half * 2, int(self.ZONE_HINT_DEPTH))
+
+    def _update_zone_hint(self, dt: float) -> None:
+        """Красный полупрозрачный хитбокс зоны сдачи: подошёл — проявился, отошёл — растаял."""
+        if self.state != "fight":
+            target = 0.0
+        else:
+            r = self._surrender_zone_rect()
+            px, py = float(self.player_pos.x), float(self.player_pos.y)
+            dx = max(r.left - px, 0.0, px - r.right)
+            dy = max(r.top - py, 0.0, py - r.bottom)
+            near = (dx * dx + dy * dy) ** 0.5 <= self.ZONE_HINT_SHOW_DIST
+            target = 1.0 if near else 0.0
+        # Линейно, ровно за 0.25 с: появление и исчезновение предсказуемы (и не «липнут» в 0.02).
+        step = max(0.0, float(dt)) * 4.0
+        if self._zone_hint_t < target:
+            self._zone_hint_t = min(target, self._zone_hint_t + step)
+        else:
+            self._zone_hint_t = max(target, self._zone_hint_t - step)
+
+    ZONE_HINT_LEVELS = 5      # ступеней прозрачности: 6 готовых поверхностей вместо set_alpha каждый кадр
+
+    def _zone_hint_surface(self, w: int, h: int, level: int) -> pygame.Surface:
+        """Готовая полупрозрачная плитка хитбокса (кэш по размеру и уровню прозрачности)."""
+        key = (w, h, level)
+        cache = self._zone_hint_surfs
+        tile = cache.get(key)
+        if tile is None:
+            if len(cache) > 4 * (self.ZONE_HINT_LEVELS + 1):
+                cache.clear()
+            k = level / float(self.ZONE_HINT_LEVELS)
+            tile = pygame.Surface((w, h), pygame.SRCALPHA)
+            tile.fill((255, 40, 60, int(72 * k)))
+            # Диагональная штриховка — сразу читается как «хитбокс», а не как тень на траве:
+            for x in range(-h, w, 42):
+                pygame.draw.line(tile, (255, 122, 132, int(96 * k)), (x, h), (x + h, 0), 2)
+            pygame.draw.rect(tile, (255, 96, 112, int(215 * k)), tile.get_rect(), 4, border_radius=10)
+            cache[key] = tile
+        return tile
+
+    def _draw_surrender_zone_hint(self, surf: pygame.Surface) -> None:
+        """Полупрозрачный красный хитбокс зоны сдачи на земле (под актёрами)."""
+        a = self._zone_hint_t
+        if a <= 0.01 or self.state != "fight":
+            return
+        cam = self.camera
+        r = self._surrender_zone_rect()
+        x0, y0 = cam.world_to_screen_xy(r.left, r.top)
+        x1, y1 = cam.world_to_screen_xy(r.right, r.bottom)
+        w, h = max(5, x1 - x0), max(5, y1 - y0)
+        # Мягкая пульсация, чтобы зона читалась как «опасная», а не как декор:
+        pulse = 0.78 + 0.22 * math.sin(self.time * 4.2)
+        level = int(round(min(1.0, a * pulse) * self.ZONE_HINT_LEVELS))
+        if level <= 0:
+            return
+        surf.blit(self._zone_hint_surface(w, h, level), (x0, y0))
 
     def _draw_surrender_confirm(self, surf: pygame.Surface) -> None:
         """Окошко подтверждения сдачи поверх замершего боя."""
@@ -1124,7 +1192,6 @@ class BattleScene:
             mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
             self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
 
-        self._surrender_lock_t = max(0.0, self._surrender_lock_t - dt)
         self.shot_cd = max(0.0, self.shot_cd - dt)
         self.slash_cd = max(0.0, self.slash_cd - dt)
         self.parry_cd = max(0.0, self.parry_cd - dt)
@@ -1789,8 +1856,10 @@ class BattleScene:
             names = [n for n in pool if n in self.app.assets.emotes] or ["wink"]
             self.emote_sys.emit(names, self.companion_pos.x, self.companion_pos.y - 105, count=3, spread_x=18, speed=80, up_bias=-85, world_space=True)
 
-        # Атаки компаньонки (она держится в стороне от игрока и помогает Сергею):
-        if not self.companion_hiding and self.boss_stun <= 0.0:
+        # Атаки компаньонки (она держится в стороне от игрока и помогает Сергею).
+        # В сюжетном бою дня 1 компаньонки НЕ атакуют: там честная дуэль с одним
+        # Сергеем, а помидоры/барьеры/головы — приёмы большого боя.
+        if not self.companion_hiding and self.boss_stun <= 0.0 and not getattr(self, "story_mode", False):
             self.comp_attack_cd -= dt
             if self.comp_attack_cd <= 0.0:
                 if self.mode == MODE_ANYA:
@@ -2090,6 +2159,16 @@ class BattleScene:
             self.boss_stem = beam.get("eyes_stem", "nerd")
 
     def _cast_next_attack(self) -> None:
+        # Сюжетный бой дня 1: Сергей умеет ТОЛЬКО ближний удар. Никаких Дозеров,
+        # шахмат, вируса и прочих редких «спецэффектов» — они не должны лезть в сюжет.
+        if getattr(self, "story_mode", False):
+            # И НЕ перезапускаем замах: на сложности с 2-3 слотами атак новая
+            # `melee_smack` каждые 0.5 с вытесняла текущую (атака конфликтует сама с
+            # собой), замах 0.72 с не успевал доиграть — Сергей махал и НИКОГДА не бил.
+            if self._attack("melee_smack") is None:
+                self.trigger_attack("melee_smack")
+            self.boss_attack_cd = ATTACK_GAP
+            return
         # Вирус-вымогатель: ещё реже Дозера и максимум 1 раз за бой.
         if self._virus_can_occur() and self.rng.random() < VIRUS_CHANCE:
             self.trigger_attack("ransomware")
@@ -2113,6 +2192,7 @@ class BattleScene:
     def _chess_can_occur(self) -> bool:
         """Шахматы не в обычной ротации: не в обучении, не поверх Дозера, не под станом."""
         return (self.state == "fight"
+                and not getattr(self, "story_mode", False)
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_chess_count", 0) < CHESS_MAX_PER_LOOP
                 and self.battle_time >= 20.0
@@ -2125,6 +2205,7 @@ class BattleScene:
         """Дозер не приходит в первые секунды боя, в обучении, чаще лимита (1..2 на круг) и чаще раза в 30 с."""
         limit = int(getattr(self, "_dozer_limit", DOZER_MAX_PER_BATTLE))
         return (self.state == "fight"
+                and not getattr(self, "story_mode", False)
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_dozer_count", 0) < limit
                 and float(getattr(self, "_dozer_cooldown_left", 0.0)) <= 0.0
@@ -2249,6 +2330,7 @@ class BattleScene:
         """Вирус не приходит в первые секунды боя, в обучении, под станом босса,
         поверх Дозера и чаще одного раза за жизнь."""
         return (self.state == "fight"
+                and not getattr(self, "story_mode", False)
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_virus_count", 0) < VIRUS_MAX_PER_BATTLE
                 and self._virus is None
@@ -3226,6 +3308,13 @@ class BattleScene:
                     other is not pf and (other["id"] in MOVING_ATTACKS or other["id"] in ANCHORED_ATTACKS)
                     for other in self.perfs)
                 to_p = pygame.Vector2(p.x - b.x, p.y - b.y)
+                if getattr(self, "story_mode", False) and to_p.length_squared() > 1.0:
+                    # Сюжетный бой: Сергей ДОВОРАЧИВАЕТСЯ на игрока во время замаха.
+                    # Раньше направление удара фиксировалось в момент замаха, и если
+                    # игрок стоял вплотную/обходил Сергея — удар уходил в пустоту и
+                    # урона не было вообще. Сектор-телеграф тоже доворачивается (он
+                    # рисуется из `dir`), поэтому удар остаётся честным.
+                    pf["dir"] = to_p.normalize()
                 if not _conflict and to_p.length() > 85.0:
                     to_p.normalize_ip()
                     self.boss_pos += to_p * (285.0 * dt)
@@ -3238,7 +3327,12 @@ class BattleScene:
                 # Проверяем удар на линии между боссом и игроком:
                 hit_player = False
                 pb = pygame.Vector2(p.x - b.x, p.y - b.y)
-                if pb.length() <= pf["reach"] and abs(self._ang_diff(math.atan2(pb.y, pb.x), math.atan2(pf["dir"].y, pf["dir"].x))) <= pf["half_cone"]:
+                # Сюжетный бой: удар «в упор» считается попаданием даже вне конуса —
+                # в сценке Сергей не должен мазать, стоя вплотную к димасу.
+                _point_blank = getattr(self, "story_mode", False) and pb.length() <= 110.0
+                if pb.length() <= pf["reach"] and (
+                        _point_blank
+                        or abs(self._ang_diff(math.atan2(pb.y, pb.x), math.atan2(pf["dir"].y, pf["dir"].x))) <= pf["half_cone"]):
                     if self.parry_timer > 0:
                         # Парирование отражает самого Сергея — он оглушается и промахивается!
                         pf["done_missed"] = True
@@ -4335,7 +4429,7 @@ class BattleScene:
         Старт боя с середины трека (практика) НЕ догоняет уже пройденные cue:
         предыдущая позиция инициализируется текущим кадром.
         """
-        if self.mode != MODE_FAMSUL or self.state != "fight":
+        if self.mode != MODE_FAMSUL or self.state != "fight" or getattr(self, "story_mode", False):
             return
         raw_time = max(0.0, float(self.app.music.song_time))
         loop_idx = int(raw_time // DEMONS_DURATION)
@@ -4387,7 +4481,7 @@ class BattleScene:
         и дополнительно проверены здесь); ачивка `drop_finale` выдаётся за дожитие до финального
         дропа после 218.59 с (3:38.59).
         """
-        if self.mode != MODE_FAMSUL:
+        if self.mode != MODE_FAMSUL or getattr(self, "story_mode", False):
             return
         t_song = self._song_pos()
         dw = in_drop(t_song)
@@ -4545,6 +4639,10 @@ class BattleScene:
     # ------------------------------------------------------------------
     def trigger_tiktok(self, force: bool = False, tutorial_mode: bool = False) -> Optional[VideoOverlay]:
         if self.state != "fight":
+            return None
+        # Сюжетный бой дня 1 — короткая сценка «димас против слабого Сергея»:
+        # никаких видео-вторжений (force остаётся для туториала/тестов).
+        if getattr(self, "story_mode", False) and not force:
             return None
         if self.tiktok is not None and not self.tiktok.closed:
             return self.tiktok
@@ -4908,7 +5006,6 @@ class BattleScene:
         self._death_snapshot = None
         self._death_surrendered = False
         self.surrender_ask = False
-        self._surrender_lock_t = 0.0
         self._run_stats_base = self._snapshot_run_stats_base()
         self.parry_count = 0
         self.reflect_count = 0
@@ -5311,6 +5408,8 @@ class BattleScene:
         draw_fence(surf, cam, edges="back")
         # Дорожка арена→дом = зона сдачи (юг) — как на участке; ПОД актёрами:
         draw_path(surf, cam)
+        # Красный хитбокс зоны сдачи (проявляется, когда игрок подошёл близко):
+        self._draw_surrender_zone_hint(surf)
         # Цветы и трава, разбросанные по всей арене, — слоем на земле (под актёрами):
         self.arena.meadow_layer.draw(surf, cam, self.time)
         draw_house(surf, cam, smoke_t=self.time, with_path=False)

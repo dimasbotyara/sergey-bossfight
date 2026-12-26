@@ -152,10 +152,70 @@ def test_zone_can_be_entered_again_after_cancel(app):
     _enter_surrender_zone(b)
     step(app, 2)
     b.cancel_surrender()
-    b._surrender_lock_t = 0.0
     _enter_surrender_zone(b)
     step(app, 2)
     assert b.surrender_ask is True
+
+
+def test_there_is_no_lock_after_cancel(app):
+    """Никакого лока нет: защита от повторного срабатывания — только сам телепорт."""
+    b = _battle(app)
+    assert not hasattr(b, "_surrender_lock_t")
+    assert not hasattr(b, "SURRENDER_LOCK_T")
+    _enter_surrender_zone(b)
+    step(app, 2)
+    b.cancel_surrender()
+    # Телепорт увёл из зоны — и сразу же можно идти назад и снова получить вопрос:
+    assert abs(b.player_pos.x) <= b.SOUTH_GAP_HALF_W
+    assert b.player_pos.y < b.SURRENDER_Y
+    step(app, 6)
+    _enter_surrender_zone(b)
+    step(app, 2)
+    assert b.surrender_ask is True
+
+
+# ---------------------------------------------------------------------------
+# Красный полупрозрачный хитбокс зоны сдачи
+# ---------------------------------------------------------------------------
+def test_surrender_zone_rect_matches_the_trigger_area(app):
+    b = _battle(app)
+    r = b._surrender_zone_rect()
+    # По x — ровно та область, где сдача реально срабатывает (|x| <= 190 + 60):
+    assert r.left == -int(b.SOUTH_GAP_HALF_W + b.ZONE_HINT_MARGIN) == -250
+    assert r.right == 250
+    # По y — начинается там же, где срабатывает подтверждение:
+    assert r.top == int(b.SURRENDER_Y)
+
+
+def test_zone_hitbox_appears_near_and_disappears_when_far(app):
+    b = _battle(app)
+    b.player_pos.update(0.0, 175.0)         # далеко в арене
+    step(app, 10)
+    assert b._zone_hint_t == 0.0, "хитбокс не должен висеть, когда игрок далеко"
+
+    b.player_pos.update(0.0, b.SURRENDER_Y - 120.0)   # подошли к зоне
+    step(app, 20)
+    assert b._zone_hint_t > 0.9, f"рядом с зоной хитбокс должен проявиться: {b._zone_hint_t:.2f}"
+
+    b.player_pos.update(0.0, 175.0)         # отошли
+    step(app, 30)
+    assert b._zone_hint_t == 0.0, f"после ухода хитбокс должен исчезнуть: {b._zone_hint_t:.2f}"
+
+
+def test_zone_hitbox_is_red_and_translucent_on_screen(app):
+    b = _battle(app)
+    b.player_pos.update(0.0, b.SURRENDER_Y - 120.0)
+    step(app, 25)
+    assert b._zone_hint_t > 0.9
+    app.draw(app.canvas)
+    r = b._surrender_zone_rect()
+    x0, y0 = b.camera.world_to_screen_xy(r.left, r.top)
+    x1, y1 = b.camera.world_to_screen_xy(r.right, r.bottom)
+    w, h = app.canvas.get_size()
+    sx = max(2, min(w - 3, (x0 + x1) // 2))
+    sy = max(2, min(h - 3, (y0 + y1) // 2))
+    col = app.canvas.get_at((sx, sy))[:3]
+    assert col[0] > col[1] and col[0] > col[2], f"зона должна быть красной, а пиксель {col}"
 
 
 # ---------------------------------------------------------------------------

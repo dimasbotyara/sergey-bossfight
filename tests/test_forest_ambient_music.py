@@ -4,8 +4,11 @@
 Правила (как просили):
   * на подходе к Святому Сахуру фоном идёт `assets/music/clutterfunk-verity-cryforme.mp3` (лупа);
   * Святой взлетает — его трек `Flow x Last Sahur` заменяет фон;
-  * Святой сел — фон САМ не возвращается: тишина, пока игрок не заговорит со Святым;
-  * заговорили — фон включается снова (и играет через получение силы/затемнение).
+  * Святой сел — трек погони доигрывает до конца; когда он закончился, через
+    СЕКУНДУ тишины возвращается фон леса (даже если игрок ещё не заговорил);
+  * если игрок начал разговор, пока трек погони ещё играет, игра ждёт его конца
+    и только через ту же секунду включает фон;
+  * в лесу при входе есть плавное появление из черноты «прошёл час».
 """
 from __future__ import annotations
 
@@ -70,24 +73,66 @@ def test_approach_plays_forest_then_chase_replaces_it(make_app, monkeypatch):
     assert app.music.current_track == "sahur", "на взлёте включается трек погони"
 
 
-def test_after_landing_silence_until_the_player_talks(make_app, monkeypatch):
+def _run(app, frames: int) -> None:
+    for _ in range(frames):
+        app.step(1.0 / 60.0)
+        app.draw(app.canvas)
+
+
+def test_after_landing_flow_plays_out_then_forest_music_returns_in_a_second(make_app, monkeypatch):
     F, app, scene = _forest_scene(make_app, monkeypatch)
     scene._start_takeoff()
 
-    # Святой сел: трек погони ещё доигрывает, но фон НЕ возвращаем.
+    # Святой сел, но трек погони ещё играет — фон НЕ включаем:
+    scene.phase = "landed"
+    scene.pos = pygame.Vector2(scene.saint_pos)
+    scene.song_t = F.LAND_T
+    _run(app, 3)
+    assert scene.phase == "landed"
+    assert app.music.current_track == "sahur", "трек погони должен продолжать играть"
+    _run(app, 60)     # целая секунда — фон всё ещё не должен лезть поверх погони
+    assert app.music.current_track == "sahur"
+
+    # Песня погони закончилась: секунда тишины, и только потом фон леса.
+    scene.song_t = F.TRACK_LEN + 0.01
+    _run(app, 30)     # 0.5 с
+    assert app.music.current_track != "forest", "фон включился раньше, чем через секунду"
+    _run(app, 45)     # ещё 0.75 с — суммарно больше секунды
+    assert app.music.current_track == "forest", "после конца погони фон леса должен вернуться"
+
+
+def test_dialogue_started_during_flow_waits_for_the_track_then_forest_music(make_app, monkeypatch):
+    F, app, scene = _forest_scene(make_app, monkeypatch)
+    scene._start_takeoff()
     scene.phase = "landed"
     scene.song_t = F.LAND_T
-    for _ in range(3):
-        app.step(1.0 / 60.0)
-        app.draw(app.canvas)
-    assert scene.phase == "landed"
-    assert app.music.current_track != "forest", "после посадки Святого фон включился сам — так нельзя"
+    _run(app, 3)
 
-    # Подошли и заговорили (E) — только теперь фон возвращается.
+    # Заговорили, пока трек погони ещё играет: фон ждёт конца трека, а не включается сразу.
     scene.pos = pygame.Vector2(scene.saint_pos)
     press_key(app, pygame.KSCAN_E)
     assert scene.phase == "dialogue", "разговор со Святым не начался"
-    assert app.music.current_track == "forest", "после разговора фон леса должен вернуться"
+    assert app.music.current_track == "sahur", "фон не должен перебивать трек погони"
+
+    # Трек доиграл — через секунду включается фон леса, разговор при этом идёт.
+    scene.song_t = F.TRACK_LEN + 0.01
+    _run(app, 70)
+    assert app.music.current_track == "forest", "после конца погони фон леса должен вернуться"
+
+
+def test_forest_appears_from_black_not_instantly(make_app, monkeypatch):
+    """Переход из дня 1 («прошёл час», экран уже чёрный) — лес проявляется плавно."""
+    F, app, scene = _forest_scene(make_app, monkeypatch)
+    assert scene.intro_fade_t == 0.0
+    app.step(1.0 / 60.0)
+    app.draw(app.canvas)
+    dark = pygame.transform.average_color(app.canvas)[:3]
+    assert sum(dark) / 3 < 18, f"первый кадр леса должен быть почти чёрным, а он {dark}"
+
+    _run(app, int(F.INTRO_FADE_DUR * 60) + 5)
+    bright = pygame.transform.average_color(app.canvas)[:3]
+    assert sum(bright) / 3 > 24, f"лес так и не проявился из черноты: {bright}"
+    assert scene.intro_fade_t >= F.INTRO_FADE_DUR
 
 
 def test_if_the_player_never_talks_the_forest_music_does_not_come_back(make_app, monkeypatch):

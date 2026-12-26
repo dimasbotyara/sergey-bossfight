@@ -99,6 +99,8 @@ LOSS_GRACE = 5.0             # секунд тишины после конца �
 POWER_DUR = 5.0                # усиление Сергея (Святой Сахур наделяет силой) — долго и эпично
 FADEOUT_DUR = 1.15               # затемнение в конце дня
 SAINT_ENCOUNTER_DIST = 300.0   # подошёл близко — Святой пробуждается и взлетает (+ музыка)
+INTRO_FADE_DUR = 0.9             # появление в лесу: из черноты «прошёл час» — плавно
+BG_MUSIC_DELAY = 1.0             # пауза после конца погони, потом снова фон леса
 SAINT_TALK_DIST = 200.0        # дистанция начала разговора
 TAKEOFF_T = 2.4                # долгая «вздыбливание из деревьев» перед погоней
 ENTRANCE_CAP_Y = 150.0         # не пускаем игрока за вход (стена деревьев)
@@ -467,6 +469,8 @@ class ForestChaseScene(BaseScene):
         self.power_t = 0.0
         self.gone_t = 0.0
         self.fade_t = 0.0
+        self.intro_fade_t = 0.0              # 0 → INTRO_FADE_DUR: выход из черноты в лес
+        self._bg_music_wait = 0.0            # сколько ждём после конца погони перед фоновым треком
         self._power_beat_idx = 0
         self.loss_btn_rects = []
         self.saint_sprite = self._load_saint()
@@ -540,6 +544,38 @@ class ForestChaseScene(BaseScene):
         from game.core.input_state import make_default_bindings
         return make_default_bindings()
 
+    def _flow_still_playing(self) -> bool:
+        """Играет ли ещё трек погони (`Flow x Last Sahur`)?"""
+        md = self.app.music
+        if self.song_t is None or md.current_track != "sahur" or not md.playing:
+            return False
+        return self.song_t < TRACK_LEN
+
+    def _update_bg_music(self, dt: float) -> None:
+        """Фон леса (`clutterfunk`) по умолчанию, а после погони — через секунду тишины.
+
+        Правила:
+          * нет погони и её трек не звучит → через `BG_MUSIC_DELAY` включаем фон;
+          * трек погони ещё играет (в том числе если игрок уже заговорил со Святым) →
+            ждём его конца и только потом, спустя ту же секунду, включаем фон.
+        """
+        if self.phase in ("gone", "lost", "fadeout"):
+            return      # «проиграли» — тишина остаётся частью сценки
+        md = self.app.music
+        if self._flow_still_playing():
+            self._bg_music_wait = 0.0
+            return
+        if md.current_track == "forest" and md.playing and not md.paused:
+            self._bg_music_wait = 0.0
+            return
+        self._bg_music_wait += max(0.0, float(dt))
+        if self._bg_music_wait >= BG_MUSIC_DELAY:
+            self._bg_music_wait = 0.0
+            try:
+                md.start_forest_music(restart=True)
+            except Exception:
+                pass
+
     def _start_takeoff(self) -> None:
         """Святой пробуждается МЕДЛЕННО: поднимается из-за деревьев, снизу, с гулом и блумом."""
         self.phase = "takeoff"
@@ -568,8 +604,10 @@ class ForestChaseScene(BaseScene):
             # Мир заморожен целиком (и таймер песни тоже) — как в Дне 1:
             self._update_pause(dt, inp)
             return
+        self.intro_fade_t = min(INTRO_FADE_DUR, self.intro_fade_t + max(0.0, float(dt)))
         if self.song_t is not None and self.phase in ("takeoff", "chase", "landed", "dialogue", "power"):
             self.song_t += dt
+        self._update_bg_music(dt)
         self._update_fx(dt)
         if self.dialogue.active:
             self.dialogue.update(dt, inp)
@@ -845,12 +883,8 @@ class ForestChaseScene(BaseScene):
         d = self.pos.distance_to(self.saint_pos)
         if d < SAINT_TALK_DIST and inp.scancode_pressed(pygame.KSCAN_E):
             self.phase = "dialogue"
-            # Заговорили — только ТЕПЕРЬ возвращаем фон леса: после посадки Святого
-            # музыка не включается сама (это и есть «пауза» после погони).
-            try:
-                self.app.music.start_forest_music(restart=True)
-            except Exception:
-                pass
+            # Фон леса включать здесь НЕ надо: если трек погони ещё играет, игра ждёт
+            # его конца и только через секунду включает `clutterfunk` (см. `_update_bg_music`).
             self.dialogue.start(SAINT_DIALOGUE, on_complete=lambda info: self._start_power())
             return
 
@@ -1116,6 +1150,13 @@ class ForestChaseScene(BaseScene):
         self._draw_saint_arrow(surf)
         if self.dialogue.active:
             self.dialogue.draw(surf)
+        if self.intro_fade_t < INTRO_FADE_DUR:
+            # Вышли из дня 1 через «прошёл час» (там экран уже чёрный) — проявляем лес.
+            a = int(255 * (1.0 - self.intro_fade_t / INTRO_FADE_DUR))
+            if a > 0:
+                veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+                veil.fill((0, 0, 0, a))
+                surf.blit(veil, (0, 0))
         if self.paused:
             self._draw_pause(surf)
         elif self.phase == "fadeout":

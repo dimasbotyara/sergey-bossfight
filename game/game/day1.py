@@ -220,6 +220,9 @@ class StoryDay1Scene(BaseScene):
             self._update_pause(dt, inp)
             return
         if self.dialogue.active:
+            # Пока идёт разговор, димас стоит: иначе флаг `player_moving`, оставшийся с
+            # последнего кадра (например, после сюжетного боя), крутит анимацию ходьбы на месте.
+            self.player_moving = False
             self.dialogue.update(dt, inp)
             return
 
@@ -659,6 +662,10 @@ class StoryDay1Scene(BaseScene):
     def _set_phase(self, phase: str) -> None:
         self.phase = phase
         self.phase_t = 0.0
+        # В фазах без свободного управления (разговор с Сергеем, победа, затемнение)
+        # игрок стоит: анимация ходьбы не должна тянуться из предыдущей фазы.
+        if phase in ("sergey", "win", "black", "shed"):
+            self.player_moving = False
 
     def _walk_sergey_in(self, dt: float) -> None:
         """Сергей идёт снизу ВПЛОТНУЮ к игроку (экран переключён на него)."""
@@ -710,6 +717,10 @@ class StoryDay1Scene(BaseScene):
 
     def on_story_fight_return(self, result: str) -> None:
         """Возврат из настоящего боя (StoryFightScene) обратно на участок."""
+        # Из боя приходит «залипший» флаг ходьбы (последней в бою была ходьба) —
+        # сбрасываем его, чтобы димас вернулся на участок СТОЯ, а не шагающим на месте.
+        self.player_moving = False
+        self.player_dir = "down"
         if result == "win":
             self._set_phase("win")
             self._start_dialogue(SERGEY_DEFEAT)
