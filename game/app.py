@@ -1123,7 +1123,10 @@ class App:
         # Курсор обновляем ДО ранних выходов (консоль/подтверждение удаления):
         # иначе внутри консоли он замирает на последней позиции.
         b_now = self.scene if isinstance(self.scene, BattleScene) else None
-        if b_now is not None and self.video_overlay is None and not self.scene_stack:
+        # Пока в бою открыто окошко подтверждения сдачи — курсор как в меню (стрелка по кнопкам),
+        # а не прицел: иначе по «Да/Нет» нечем целиться.
+        modal_in_battle = b_now is not None and getattr(b_now, "surrender_ask", False)
+        if b_now is not None and self.video_overlay is None and not self.scene_stack and not modal_in_battle:
             self.cursor_ctrl.mode = "battle"
         else:
             self.cursor_ctrl.mode = "menu"

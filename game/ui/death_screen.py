@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Кинематографичный экран поражения («Сергей разочарован...») с подробной статистикой попытки."""
+"""Кинематографичный экран поражения («Сергей разочарован...») с подробной статистикой попытки.
+
+Этот же экран открывается, если игрок СДАЛСЯ (вышел из боя через южный проём):
+тогда бейдж сверху — «СДАЛСЯ» вместо «ПОРАЖЕНИЕ · СМЕРТЬ №N» (см. `snap["surrendered"]`).
+"""
 from __future__ import annotations
 
 import math
@@ -345,8 +349,13 @@ def build_death_snapshot(battle) -> dict:
         "potions": delta("potions_collected"),
         "drinks": drinks_total,
         "burgers_dodged": delta("burgers_dodged"),
-        "deaths_total": max(1, int(prof.stat("deaths"))),
-        "cause_label": humanize_death_cause(cause_raw),
+        # Сдача (выход через южный проём): экран тот же, но бейдж — «СДАЛСЯ»,
+        # счётчик смертей не растёт (это не смерть), причина — «Сдался».
+        "surrendered": bool(getattr(battle, "_death_surrendered", False)),
+        "deaths_total": (int(prof.stat("deaths")) if getattr(battle, "_death_surrendered", False)
+                         else max(1, int(prof.stat("deaths")))),
+        "cause_label": ("Сдался" if getattr(battle, "_death_surrendered", False)
+                        else humanize_death_cause(cause_raw)),
     }
 
 
@@ -394,8 +403,11 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     left_card = pygame.Rect(58, 112 + lift, 424, 444)
     draw_round_panel(surf, left_card, fill=(28, 15, 34), border=(216, 98, 134), radius=18, width=2, shadow=True)
 
-    # Верхний бейдж «ПОРАЖЕНИЕ · СМЕРТЬ №N»:
-    death_badge = f"ПОРАЖЕНИЕ  ·  СМЕРТЬ №{snap['deaths_total']}"
+    # Верхний бейдж: «ПОРАЖЕНИЕ · СМЕРТЬ №N», а если игрок сдался — просто «СДАЛСЯ»:
+    if snap.get("surrendered"):
+        death_badge = "СДАЛСЯ"
+    else:
+        death_badge = f"ПОРАЖЕНИЕ  ·  СМЕРТЬ №{snap['deaths_total']}"
     bf = fit_font(fm, death_badge, 12, left_card.w - 40, bold=True)
     bw = bf.size(death_badge)[0] + 28
     br = pygame.Rect(left_card.centerx - bw // 2, left_card.y + 16, bw, 26)
@@ -566,11 +578,13 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
         max_w=270,
     )
     px = p_best.right + 12
+    cause_pill_text = ("Сдался: вышел с арены" if snap.get("surrendered")
+                       else f"Смерть от: {snap['cause_label']}")
     p_cause = _draw_pill(
         surf,
         px,
         pill_y,
-        f"Смерть от: {snap['cause_label']}",
+        cause_pill_text,
         (255, 118, 142),
         (52, 20, 32),
         (255, 204, 214),

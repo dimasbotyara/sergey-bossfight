@@ -126,6 +126,7 @@ from game.game.arena import ArenaWorld, draw_grass_everywhere
 from game.game.house import (draw_basement, draw_basin, draw_beds, draw_fence, draw_house,
                              draw_path, draw_shed)
 from game.game.death_timing import (
+    DISAPPOINTED_AT,
     DISAPPOINTED_CLIP_KEYS,
     control_returned,
     phase_at,
@@ -569,6 +570,14 @@ class BattleScene:
         self.death_t = 0.0
         self.death_variant = 0
         self.disapp_key = "disapp_mimimi"
+        # Подтверждение сдачи: игрок вышел в зону сдачи (южный проём) — сначала
+        # спрашиваем «Вы уверены, что хотите сдаться?», а не выкидываем из боя сразу.
+        self.surrender_ask = False
+        self._surrender_buttons: list[Button] = []
+        self._surrender_panel: Optional[pygame.Rect] = None
+        self._surrender_veil: Optional[pygame.Surface] = None
+        self._surrender_lock_t = 0.0        # пауза после «Нет», чтобы сдача не сработала снова
+        self._death_surrendered = False     # текущий экран смерти — «СДАЛСЯ», а не «ПОРАЖЕНИЕ»
         self._death_quote: Optional[str] = None
         self._death_snapshot: Optional[dict] = None
         self._run_stats_base: dict[str, float] = self._snapshot_run_stats_base()
@@ -767,6 +776,13 @@ class BattleScene:
                 self.roulette = None
             self.emote_sys.update(dt)
             self._apply_world_music_freeze(self.roulette is not None)
+            return
+
+        # Подтверждение сдачи: мир замирает, работает только само окошко:
+        if self.surrender_ask:
+            self._update_surrender_confirm(inp)
+            self.emote_sys.update(0.0, (self.player_pos.x, self.player_pos.y))
+            self._apply_world_music_freeze(True)
             return
 
         # Пауза по Esc:
@@ -985,36 +1001,112 @@ class BattleScene:
         return abs(self.player_pos.x) < self.SOUTH_GAP_HALF_W and self.player_pos.y > ARENA_SAFE_RADIUS - 220.0
 
     def _check_surrender_zone(self) -> None:
-        """Игрок вышел из арены через южный проём — бой заканчивается (сдача/побег домой)."""
-        if self.state != "fight" or self.paused:
+        """Игрок вошёл в зону сдачи (южный проём) — спрашиваем подтверждение.
+
+        Раньше выход из арены сразу выбрасывал из боя: одно неверное движение — и
+        бой потерян. Теперь сначала появляется окошко «Вы уверены, что хотите сдаться?».
+        """
+        if self.state != "fight" or self.paused or self.surrender_ask:
+            return
+        if self._surrender_lock_t > 0.0:      # только что нажали «Нет» — не спрашиваем снова
             return
         if abs(self.player_pos.x) > self.SOUTH_GAP_HALF_W + 60.0:
             return
         if self.player_pos.y < self.SURRENDER_Y:
             return
-        self._surrender_to_home()
+        self._open_surrender_confirm()
 
-    def _surrender_to_home(self) -> None:
-        """Выход из боя через южный проём: димас уходит домой.
+    # ---------------------------------------------------- подтверждение сдачи
+    # Насколько отодвинуть игрока от зоны сдачи, если он выбрал «Нет»:
+    SURRENDER_BACKSTEP = 170.0
+    SURRENDER_LOCK_T = 0.8
 
-        Бой не считается ни победой, ни смертью — просто возвращаемся в меню
-        (в сюжетке — обратно на участок)."""
-        self._surrendered = True
-        self._clear_hostile_field()
+    def _open_surrender_confirm(self) -> None:
+        """Показать окошко «Вы уверены, что хотите сдаться?» (мир замирает)."""
+        if self.surrender_ask or self.state != "fight":
+            return
+        self.surrender_ask = True
+        sw, sh = self.app.canvas.get_size()
+        panel = pygame.Rect(0, 0, min(720, sw - 80), 276)
+        panel.center = (sw // 2, sh // 2 + 10)
+        self._surrender_panel = panel
+        btn_w, btn_h = (panel.w - 84) // 2, 58
+        self._surrender_buttons = [
+            Button((panel.x + 28, panel.bottom - 84, btn_w, btn_h), "Да, сдаться",
+                   self.confirm_surrender, style="danger", font_size=20,
+                   button_id="surrender_yes", icon="delete"),
+            Button((panel.right - 28 - btn_w, panel.bottom - 84, btn_w, btn_h), "Нет, продолжаю бой",
+                   self.cancel_surrender, style="primary", font_size=20,
+                   button_id="surrender_no", icon="arrow_play"),
+        ]
         try:
             self.app.sounds.play_synth("ui_back", volume=0.9)
         except Exception:
             pass
-        if getattr(self, "story_mode", False) and getattr(self, "story_day1", None) is not None:
-            try:
-                self.app._story_fight_exit(self.story_day1, "abort")
-            except Exception:
-                pass
+
+    def _update_surrender_confirm(self, inp) -> None:
+        """Ввод в окошке подтверждения: Y/Enter — сдаться, N/Esc — продолжить бой."""
+        if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_N):
+            self.cancel_surrender()
             return
-        try:
-            self.app.return_to_main_menu()
-        except Exception:
-            pass
+        if inp.scancode_pressed(pygame.KSCAN_Y) or inp.enter_pressed():
+            self.confirm_surrender()
+            return
+        handle_buttons(self._surrender_buttons, self.app)
+
+    def confirm_surrender(self) -> None:
+        """«Да»: открываем экран смерти, но с бейджем «СДАЛСЯ» вместо «ПОРАЖЕНИЕ»."""
+        if not self.surrender_ask:
+            return
+        self.surrender_ask = False
+        self._surrender_buttons = []
+        self._enter_death(surrendered=True)
+
+    def cancel_surrender(self) -> None:
+        """«Нет»: телепортируем игрока вперёд от зоны сдачи — второй раз она не сработает."""
+        if not self.surrender_ask:
+            return
+        self.surrender_ask = False
+        self._surrender_buttons = []
+        # Отодвигаем от зоны сдачи (она на юге): обратно в арену, на безопасную дистанцию.
+        self.player_pos.update(
+            max(-(self.SOUTH_GAP_HALF_W - 40.0), min(self.SOUTH_GAP_HALF_W - 40.0, self.player_pos.x)),
+            min(self.player_pos.y, self.SURRENDER_Y - self.SURRENDER_BACKSTEP),
+        )
+        self._surrender_lock_t = self.SURRENDER_LOCK_T
+        # Камеру ставим сразу на новое место — иначе она «доезжает» с юга и димас
+        # секунду бежит по кадру к центру.
+        self.camera.center.update(self.player_pos.x + 24.0, self.player_pos.y - 100.0)
+        self.app.sounds.play_synth("ui_click", volume=0.9)
+
+    def _draw_surrender_confirm(self, surf: pygame.Surface) -> None:
+        """Окошко подтверждения сдачи поверх замершего боя."""
+        sw, sh = surf.get_size()
+        veil = self._surrender_veil
+        if veil is None or veil.get_size() != (sw, sh):
+            veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            veil.fill((12, 8, 18, 176))
+            self._surrender_veil = veil
+        surf.blit(veil, (0, 0))
+        fm = self.app.fonts
+        panel = self._surrender_panel
+        if panel is None or panel.right > sw or panel.bottom > sh:
+            panel = pygame.Rect(0, 0, min(720, sw - 80), 276)
+            panel.center = (sw // 2, sh // 2 + 10)
+            self._surrender_panel = panel
+        draw_round_panel(surf, panel, fill=(30, 18, 28), border=(255, 132, 150), radius=18, width=3, shadow=True)
+        draw_text(surf, fm.current(24, bold=True), "Вы уверены, что хотите сдаться?",
+                  (panel.centerx, panel.y + 26), (255, 198, 210), anchor="midtop", shadow=True)
+        draw_text_lines(
+            surf, fm.current(15),
+            "Ты вышел из арены через южный проём — это выход из боя. Если сдашься, "
+            "бой сразу закончится, а Сергей останется доволен.",
+            (panel.x + 36, panel.y + 74), panel.w - 72,
+            color=(238, 226, 232), line_height=22, max_lines=3,
+        )
+        draw_text(surf, fm.current(12), "Y / Enter — сдаться   ·   Esc / N — продолжаю бой",
+                  (panel.centerx, panel.y + 156), (198, 176, 190), anchor="midtop")
+        draw_buttons(surf, self._surrender_buttons, self.app)
 
     def _update_player(self, dt: float, inp) -> None:
         # Отключачка: трезвость 0 — не мгновенная смерть, а последние BLACKOUT_GRACE секунд
@@ -1032,6 +1124,7 @@ class BattleScene:
             mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
             self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
 
+        self._surrender_lock_t = max(0.0, self._surrender_lock_t - dt)
         self.shot_cd = max(0.0, self.shot_cd - dt)
         self.slash_cd = max(0.0, self.slash_cd - dt)
         self.parry_cd = max(0.0, self.parry_cd - dt)
@@ -4642,10 +4735,19 @@ class BattleScene:
             ),
         ]
 
-    def _enter_death(self) -> None:
+    def _enter_death(self, *, surrendered: bool = False) -> None:
+        """Вход на экран смерти (обычная смерть или СДАЧА через южный проём).
+
+        `surrendered=True` — игрок сдался: экран тот же, но бейдж «СДАЛСЯ» вместо
+        «ПОРАЖЕНИЕ · СМЕРТЬ №N», счётчик смертей не растёт, звук удара и VHS-фазы
+        не проигрываются (димас жив, он просто ушёл с арены).
+        """
         if self.state in ("dead", "retry", "victory"):
             return
         self.state = "dead"
+        self.surrender_ask = False
+        self._surrender_buttons = []
+        self._death_surrendered = bool(surrendered)
         self.app.sounds.echo_enabled = False
         self.app.sounds.clear_echoes()
         self._pending_saliut = None
@@ -4679,15 +4781,20 @@ class BattleScene:
         self.app.sounds.stop_synth_on(4)
         self.app.music.pause()
 
-        # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
-        self.app.profile.add_stat("deaths", 1, save=True)
-        self.app.session.mark_death()
+        if not surrendered:
+            # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
+            self.app.profile.add_stat("deaths", 1, save=True)
+            self.app.session.mark_death()
         from game.ui.death_screen import build_death_snapshot
         self._death_snapshot = build_death_snapshot(self)
         self.app.achievements.refresh(silent=False)
         # Уведомление о достижении не должно перекрывать звук смерти.
         self.app.sounds.stop_all_effects()
-        self.app.sounds.play_death_hit(self.death_variant)
+        if surrendered:
+            # Сдача — не смерть: без звука удара и без «полежал на траве» / VHS — сразу экран.
+            self.death_t = float(DISAPPOINTED_AT)
+        else:
+            self.app.sounds.play_death_hit(self.death_variant)
 
         self.fx.shake(18, 0.4)
         self.emote_sys.clear()
@@ -4799,6 +4906,9 @@ class BattleScene:
         self.boss_stun = 0.0
         self._death_cause = ""
         self._death_snapshot = None
+        self._death_surrendered = False
+        self.surrender_ask = False
+        self._surrender_lock_t = 0.0
         self._run_stats_base = self._snapshot_run_stats_base()
         self.parry_count = 0
         self.reflect_count = 0
@@ -5309,9 +5419,12 @@ class BattleScene:
                 self._draw_hud(surf)
             if self.paused:
                 self._draw_pause_overlay(surf)
+            if self.surrender_ask:
+                self._draw_surrender_confirm(surf)
 
         # Уведомления и дропы — в свободном поле сверху, но ТОЛЬКО когда не открыты рулетка, ТикТок и пауза!
-        if self.state == "fight" and self.roulette is None and self.tiktok is None and not self.paused:
+        if (self.state == "fight" and self.roulette is None and self.tiktok is None
+                and not self.paused and not self.surrender_ask):
             self.fx.draw_notices(surf, self.app.fonts, y_base=104)
 
         # Мини-игра рулетки / ТикТок — поверх всего боя, но под белой вспышкой смерти/салюта:
