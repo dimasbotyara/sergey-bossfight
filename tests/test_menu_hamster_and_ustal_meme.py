@@ -202,3 +202,23 @@ def test_ustal_meme_never_plays_on_surrender(app):
     app.step(1.0 / 60.0)
     assert USTAL_MEME_STEM.lower() not in played
     assert app.session.ustal_meme_played is False
+
+
+# ---------------------------------------------------------------------------
+# Громкость самого файла мема-хомяка (просили «сделать хомяк.m4a погромче»)
+# ---------------------------------------------------------------------------
+def test_hamster_meme_audio_is_boosted_over_other_memes():
+    """В манфесте хомяк громче обычных мемов (-18 dBFS) и без пустого хвоста."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    manifest = json.loads((root / "assets/generated/audio/manifest.json").read_text(encoding="utf-8"))
+    by_stem = {m["stem"]: m for m in manifest["memes"]}
+    ham = by_stem[HAMSTER_MEME]
+    assert (root / "assets/generated/audio" / ham["file"]).exists()
+    assert ham["rms_db"] >= -15.0, "хомяк должен быть заметно громче общего -18 dBFS"
+    assert ham["duration"] <= 5.2, "тихий хвост исходника (~1.3 с) срезан"
+    others = sorted(m["rms_db"] for stem, m in by_stem.items() if stem != HAMSTER_MEME)
+    median = others[len(others) // 2]
+    assert ham["rms_db"] > median + 2.0, "и громче медианного мема"
