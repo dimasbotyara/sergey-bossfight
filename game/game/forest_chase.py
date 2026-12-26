@@ -24,30 +24,62 @@ import pygame
 from game.core.camera import Camera
 from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
+from game.data.dialogue_lines import SERGEY_CHASE_CRIES
 from game.data.story_day1 import SAINT_DIALOGUE
 from game.game.dialogue_system import DialogueController
 from game.game.story_sprites import WeakSergeySprites
 from game.scenes.common import BaseScene
+from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
 from game.ui.widgets import current_theme
 
 # ---------------------------------------------------------------------------
 # Тропа (одна и та же всегда — никаких сидов)
 # ---------------------------------------------------------------------------
 TRAIL: tuple[tuple[float, float], ...] = (
-    (0.0, 0.0), (0.0, -520.0), (240.0, -880.0), (620.0, -1020.0), (900.0, -820.0),
-    (1080.0, -1120.0), (980.0, -1560.0), (640.0, -1760.0), (260.0, -1700.0),
-    (-60.0, -1900.0), (-120.0, -2300.0), (160.0, -2560.0), (560.0, -2620.0),
-    (880.0, -2420.0), (1120.0, -2660.0), (1180.0, -3080.0), (900.0, -3360.0),
-    (520.0, -3380.0), (220.0, -3600.0), (-120.0, -3820.0), (-520.0, -3760.0),
-    (-820.0, -3480.0), (-900.0, -3060.0), (-700.0, -2700.0), (-980.0, -2380.0),
-    (-1360.0, -2300.0), (-1620.0, -2600.0), (-1560.0, -3040.0), (-1200.0, -3300.0),
-    (-1400.0, -3700.0), (-1300.0, -4160.0), (-960.0, -4400.0), (-520.0, -4380.0),
-    (-220.0, -4620.0), (-260.0, -5060.0), (60.0, -5320.0), (460.0, -5300.0),
-    (760.0, -5540.0), (740.0, -5980.0), (420.0, -6240.0), (0.0, -6260.0),
-    # Глухой север леса: ещё ~2 570 px тропы широкой дугой на запад и обратно,
-    # чтобы до Святого Сахура нужно было реально дойти — около 30 секунд хода по лесу.
-    (-250.0, -6480.0), (-500.0, -6700.0), (-760.0, -7260.0), (-700.0, -7900.0),
-    (-380.0, -8460.0),
+    # Лес — один длинный СЕРПАНТИН: четыре широких прохода с разворотами.
+    # Раскладка специально «просторная»: соседние проходы разведены на ~1 150 px,
+    # то есть между коридорами (420 px) остаётся полноценная лесополоса —
+    # срезать дорогу через деревья негде, и в стене леса нет дыр.
+    (0.0, 0.0), (25.0, -115.0), (40.0, -235.0), (45.0, -350.0),
+    (35.0, -470.0), (15.0, -585.0), (-10.0, -705.0), (-35.0, -820.0),
+    (-20.0, -955.0), (-70.0, -1080.0), (-150.0, -1190.0), (-260.0, -1270.0),
+    (-385.0, -1320.0), (-520.0, -1340.0), (-640.0, -1375.0), (-755.0, -1355.0),
+    (-875.0, -1330.0), (-995.0, -1310.0), (-1110.0, -1295.0), (-1230.0, -1295.0),
+    (-1345.0, -1310.0), (-1465.0, -1335.0), (-1585.0, -1360.0), (-1700.0, -1380.0),
+    (-1820.0, -1385.0), (-1940.0, -1355.0), (-2055.0, -1390.0), (-2160.0, -1450.0),
+    (-2245.0, -1530.0), (-2320.0, -1625.0), (-2365.0, -1735.0), (-2390.0, -1855.0),
+    (-2390.0, -1975.0), (-2365.0, -2095.0), (-2320.0, -2200.0), (-2245.0, -2300.0),
+    (-2160.0, -2380.0), (-2055.0, -2440.0), (-1940.0, -2475.0), (-1820.0, -2490.0),
+    (-1710.0, -2535.0), (-1600.0, -2530.0), (-1490.0, -2515.0), (-1380.0, -2495.0),
+    (-1270.0, -2470.0), (-1160.0, -2450.0), (-1050.0, -2445.0), (-940.0, -2450.0),
+    (-830.0, -2465.0), (-720.0, -2490.0), (-610.0, -2510.0), (-500.0, -2530.0),
+    (-390.0, -2535.0), (-280.0, -2530.0), (-170.0, -2515.0), (-60.0, -2490.0),
+    (50.0, -2465.0), (160.0, -2450.0), (270.0, -2445.0), (380.0, -2450.0),
+    (490.0, -2470.0), (600.0, -2495.0), (710.0, -2515.0), (820.0, -2530.0),
+    (930.0, -2535.0), (1040.0, -2525.0), (1150.0, -2510.0), (1260.0, -2485.0),
+    (1370.0, -2460.0), (1480.0, -2450.0), (1600.0, -2505.0), (1715.0, -2540.0),
+    (1820.0, -2600.0), (1905.0, -2680.0), (1980.0, -2780.0), (2025.0, -2885.0),
+    (2050.0, -3005.0), (2050.0, -3125.0), (2025.0, -3245.0), (1980.0, -3355.0),
+    (1905.0, -3450.0), (1820.0, -3530.0), (1715.0, -3590.0), (1600.0, -3625.0),
+    (1480.0, -3640.0), (1370.0, -3600.0), (1260.0, -3595.0), (1150.0, -3600.0),
+    (1040.0, -3615.0), (930.0, -3640.0), (820.0, -3665.0), (710.0, -3680.0),
+    (600.0, -3685.0), (490.0, -3680.0), (380.0, -3660.0), (270.0, -3640.0),
+    (160.0, -3615.0), (50.0, -3600.0), (-60.0, -3595.0), (-170.0, -3600.0),
+    (-280.0, -3620.0), (-390.0, -3645.0), (-500.0, -3665.0), (-610.0, -3680.0),
+    (-720.0, -3685.0), (-830.0, -3675.0), (-940.0, -3655.0), (-1050.0, -3635.0),
+    (-1160.0, -3610.0), (-1270.0, -3595.0), (-1380.0, -3595.0), (-1490.0, -3605.0),
+    (-1600.0, -3625.0), (-1710.0, -3650.0), (-1820.0, -3670.0), (-1940.0, -3655.0),
+    (-2055.0, -3690.0), (-2160.0, -3750.0), (-2245.0, -3830.0), (-2320.0, -3930.0),
+    (-2365.0, -4035.0), (-2390.0, -4155.0), (-2390.0, -4275.0), (-2365.0, -4395.0),
+    (-2320.0, -4505.0), (-2245.0, -4600.0), (-2160.0, -4680.0), (-2055.0, -4740.0),
+    (-1940.0, -4775.0), (-1820.0, -4790.0), (-1710.0, -4815.0), (-1600.0, -4830.0),
+    (-1490.0, -4835.0), (-1380.0, -4830.0), (-1270.0, -4810.0), (-1160.0, -4785.0),
+    (-1050.0, -4765.0), (-940.0, -4750.0), (-830.0, -4745.0), (-720.0, -4755.0),
+    (-610.0, -4770.0), (-500.0, -4795.0), (-390.0, -4820.0), (-280.0, -4835.0),
+    (-170.0, -4835.0), (-60.0, -4825.0), (50.0, -4805.0), (160.0, -4780.0),
+    (270.0, -4760.0), (380.0, -4745.0), (490.0, -4745.0), (600.0, -4755.0),
+    (710.0, -4775.0), (820.0, -4800.0), (930.0, -4820.0), (1040.0, -4835.0),
+    (1150.0, -4835.0), (1260.0, -4825.0), (1370.0, -4800.0), (1480.0, -4780.0),
 )
 
 TRAIL_HALF_WIDTH = 210.0
@@ -137,35 +169,134 @@ def clamp_to_trail(pos: pygame.Vector2) -> pygame.Vector2:
     return p + off.normalize() * TRAIL_HALF_WIDTH
 
 
-def _build_trees() -> list[tuple[pygame.Vector2, int]]:
-    """Деревья по обеим сторонам тропы (детерминированно) + стена деревьев у входа.
+# Стена леса: два ряда деревьев вдоль тропы. Шаг считается ПО ДЛИНЕ САМОЙ СТЕНЫ
+# (а не по центральной линии тропы), поэтому на поворотах и разворотах не появляется
+# «дыр»: крона ~88 px, шаг 58 px — ряды всегда перекрываются.
+_TREE_WALL_ROWS: tuple[tuple[float, float], ...] = (
+    (0.0, 68.0),     # внутренний ряд — сразу за кромкой тропы (крона ~88 px: перекрытие ~1.3×)
+    (72.0, 190.0),   # редкий второй ряд вглубь — лес не «плоский», щели в стволах закрыты кустами
+)
 
-    Стена за спавном и по бокам устья тропы закрывает «дырку» входа: из леса
-    назад дороги нет — как и должно быть у леса.
+
+def _wall_polyline(side: float, extra: float = 0.0, step: float = 24.0) -> list[pygame.Vector2]:
+    """Ломаная стены деревьев: центральная линия тропы, отодвинутая на константу в сторону `side`."""
+    base = TRAIL_HALF_WIDTH + TREE_RADIUS + 6.0 + extra
+    out: list[pygame.Vector2] = []
+    s_pos = 0.0
+    while s_pos <= _TOTAL:
+        d = trail_dir(s_pos)
+        out.append(trail_pos(s_pos) + pygame.Vector2(-d.y, d.x) * (side * base))
+        s_pos += step
+    d = trail_dir(_TOTAL)
+    out.append(trail_pos(_TOTAL) + pygame.Vector2(-d.y, d.x) * (side * base))
+    return out
+
+
+def _place_along_wall(line: list[pygame.Vector2], spacing: float, jitter: float,
+                      trees: list[tuple[pygame.Vector2, int]], seed: int,
+                      phase: float = 0.0) -> None:
+    """Раскладывает деревья ВДОЛЬ стены с шагом `spacing` по длине самой стены."""
+    rng = random.Random(seed)
+    if len(line) < 2:
+        return
+    next_at = spacing * (phase % 1.0) + rng.uniform(0.0, spacing * 0.35)
+    walked = 0.0
+    for a, b in zip(line, line[1:]):
+        seg = b - a
+        seg_len = seg.length()
+        if seg_len < 1e-6:
+            continue
+        d = seg / seg_len
+        n = pygame.Vector2(-d.y, d.x)
+        while next_at <= walked + seg_len:
+            t = (next_at - walked) / seg_len
+            base = a + seg * t
+            off = rng.uniform(-jitter, jitter)
+            trees.append((base + n * off, rng.randrange(3)))
+            next_at += spacing * rng.uniform(0.86, 1.14)
+        walked += seg_len
+
+
+def _build_end_wall() -> list[tuple[pygame.Vector2, int]]:
+    """Глухая стена ЗА концом тропы: дальше дороги нет, и выйти из карты некуда.
+
+    Раньше за финишем был чистый луг — визуально казалось, что можно уйти за край карты.
+    Теперь дорога упирается в чащу из трёх рядов деревьев.
     """
+    rng = random.Random(20261227)
     trees: list[tuple[pygame.Vector2, int]] = []
-    for side in (-1.0, 1.0):
-        s = 0.0
-        while s < _TOTAL:
-            p = trail_pos(s)
-            d = trail_dir(s)
-            n = pygame.Vector2(-d.y, d.x) * side
-            jitter = (s * 0.37) % 1.0
-            off = TRAIL_HALF_WIDTH + TREE_RADIUS + 6.0 + jitter * 26.0
-            trees.append((p + n * off, int(s) % 3))
-            s += 74.0
-    # Стена деревьев у входа (южная граница): сплошной ряд + два «устьевых» дерева по краям.
-    entrance = [(-620.0, 235.0, 0), (-480.0, 250.0, 1), (-350.0, 210.0, 0), (-230.0, 240.0, 2),
-                (-110.0, 215.0, 1), (10.0, 235.0, 0), (140.0, 205.0, 2), (260.0, 240.0, 0),
-                (390.0, 215.0, 1), (520.0, 245.0, 0), (640.0, 225.0, 2),
-                (-285.0, 60.0, 1), (285.0, 60.0, 0),   # края устья тропы
-                (-360.0, 135.0, 0), (360.0, 135.0, 1)]  # добивают щели по бокам устья
-    for ex, ey, variant in entrance:
+    end = trail_pos(_TOTAL)
+    d = trail_dir(_TOTAL)
+    n = pygame.Vector2(-d.y, d.x)
+    for row, (depth, spacing) in enumerate(((74.0, 56.0), (168.0, 62.0), (272.0, 70.0))):
+        lat = -760.0 + (row % 2) * spacing * 0.5
+        while lat <= 760.0:
+            p = end + d * (depth + rng.uniform(-8.0, 8.0)) + n * (lat + rng.uniform(-6.0, 6.0))
+            trees.append((p, rng.randrange(3)))
+            lat += spacing
+    return trees
+
+
+def _build_entrance_wall() -> list[tuple[pygame.Vector2, int]]:
+    """Стена деревьев у входа (южная граница): сплошной ряд + два «устьевых» дерева по краям."""
+    rng = random.Random(20261228)
+    trees: list[tuple[pygame.Vector2, int]] = []
+    for row, (y_base, spacing) in enumerate(((232.0, 56.0), (318.0, 64.0))):
+        x = -760.0 + (row % 2) * spacing * 0.5
+        while x <= 760.0:
+            trees.append((pygame.Vector2(x + rng.uniform(-6.0, 6.0), y_base + rng.uniform(-14.0, 16.0)),
+                          rng.randrange(3)))
+            x += spacing
+    for ex, ey, variant in ((-285.0, 60.0, 1), (285.0, 60.0, 0),      # края устья тропы
+                            (-360.0, 135.0, 0), (360.0, 135.0, 1),    # добивают щели по бокам устья
+                            (-460.0, 175.0, 2), (460.0, 175.0, 2)):
         trees.append((pygame.Vector2(ex, ey), variant))
     return trees
 
 
+def _build_trees() -> list[tuple[pygame.Vector2, int]]:
+    """Сплошные стены леса по обеим сторонам тропы + глухие вход и финиш.
+
+    Лес полностью «закрыт»: два ряда деревьев вдоль каждой кромки, стена за входом
+    и стена за концом тропы. Ни щелей между стволами, ни намёка на край карты.
+    """
+    trees: list[tuple[pygame.Vector2, int]] = []
+    for side in (-1.0, 1.0):
+        for row_i, (extra, spacing) in enumerate(_TREE_WALL_ROWS):
+            line = _wall_polyline(side, extra)
+            _place_along_wall(line, spacing, 6.0, trees,
+                              seed=1000 + row_i + (0 if side < 0 else 10), phase=row_i * 0.5)
+    trees.extend(_build_end_wall())
+    trees.extend(_build_entrance_wall())
+    return trees
+
+
 _TREES = _build_trees()
+
+# Стена леса плотная (два ряда деревьев, ~1 300 штук) — каждый кадр перебирать их все
+# и сортировать незачем. Пространственная сетка: в кадр попадают только деревья
+# из видимых ячеек (как у луга с цветами), плюс запас на высокие кроны у кромки экрана.
+_TREE_CELL = 400.0
+_TREE_GRID: dict[tuple[int, int], list[tuple[pygame.Vector2, int]]] = {}
+for _tp, _tv in _TREES:
+    _TREE_GRID.setdefault((int(math.floor(_tp.x / _TREE_CELL)), int(math.floor(_tp.y / _TREE_CELL))), []).append((_tp, _tv))
+
+
+def visible_trees(center: pygame.Vector2, half_w: float, half_h: float) -> list[tuple[pygame.Vector2, int]]:
+    """Деревья рядом с камерой: только из ячеек, попадающих в кадр (+запас на кроны)."""
+    margin = 260.0
+    x0 = int(math.floor((center.x - half_w - margin) / _TREE_CELL))
+    x1 = int(math.floor((center.x + half_w + margin) / _TREE_CELL))
+    y0 = int(math.floor((center.y - half_h - margin) / _TREE_CELL))
+    y1 = int(math.floor((center.y + half_h + margin) / _TREE_CELL))
+    out: list[tuple[pygame.Vector2, int]] = []
+    grid = _TREE_GRID
+    for cx in range(x0, x1 + 1):
+        for cy in range(y0, y1 + 1):
+            cell = grid.get((cx, cy))
+            if cell:
+                out.extend(cell)
+    return out
 
 
 def _build_bushes() -> list[tuple[pygame.Vector2, int]]:
@@ -318,6 +449,8 @@ class ForestChaseScene(BaseScene):
         self.on_done = on_done
         self.sergey_sprites = WeakSergeySprites()
         self.camera = Camera(view_radius=520.0)
+        # Эмоции-частицы (как у босса в бою) рисуются через камеру этой сцены:
+        self.emote_camera = self.camera
         self.pos = pygame.Vector2(0.0, 120.0)
         self.dir = "up"
         self.moving = False
@@ -348,6 +481,11 @@ class ForestChaseScene(BaseScene):
         self._liftoff_kick = False
         self._particles: list[dict] = []
         self._shockwaves: list[dict] = []
+        # Реплики Сергея в погоне — ТА ЖЕ система облачков, что у героев в бою
+        # (`game.ui.speech_bubble` + `say`/`_update_bubbles`/`_draw_bubbles`).
+        self.bubbles: dict[str, dict] = {}      # speaker -> {text, life, max_life, emotes}
+        self._cry_cd = 0.0                      # пауза до следующего крика
+        self._last_cry: str | None = None       # не повторяем одну и ту же фразу подряд
         # Пауза (Esc) — единый экран паузы, как в Дне 1 и в основной игре:
         self.paused = False
         self._pause_buttons = []
@@ -412,6 +550,8 @@ class ForestChaseScene(BaseScene):
             self.app.music.start_sahur_music(restart=True)
         except Exception:
             pass
+        # Он не выдерживает: первая мольба — сразу, как только Святой оторвался от земли.
+        self._cry("Стой, пожалуйста!")
 
     def _start_chase(self) -> None:
         """Святой взлетел и пустился прочь — начинается погоня."""
@@ -437,6 +577,7 @@ class ForestChaseScene(BaseScene):
             self._open_pause()
             return
 
+        self._update_bubbles(dt)
         if self.phase == "approach":
             self._update_approach(dt, inp)
         elif self.phase == "takeoff":
@@ -461,6 +602,104 @@ class ForestChaseScene(BaseScene):
             self.fade_t += dt
             if self.fade_t >= FADEOUT_DUR:
                 self._finish()
+
+    # ------------------------------------------------------------------
+    # Реплики Сергея (облачка) — ТОЧНО та же система, что у героев в бою
+    # ------------------------------------------------------------------
+    def say(self, who: str, text: str, emotes=None, life: float = 3.2) -> None:
+        """Показать облачко реплики над говорящим (как `BattleScene.say`)."""
+        self.bubbles[who] = {"text": text, "life": life, "max_life": life, "emotes": list(emotes or [])}
+
+    def _spawn_cry_emotes(self, emotes, count: int = 7) -> None:
+        """Эмоции-частицы рядом с Сергеем — как `_spawn_boss_emotes` в бою."""
+        names = [e for e in (emotes or []) if e in self.app.assets.emotes]
+        if not names:
+            names = ["veryscared", "SOshocked"]
+        self.app.emote_sys.emit(names, self.pos.x, self.pos.y - 58.0, count=count, spread_x=26,
+                                spread_y=10, speed=150, up_bias=-130, life=2.0, scale=0.9,
+                                grav=120, world_space=True)
+
+    def _cry(self, text: str | None = None) -> None:
+        """Крик Сергея вслед Святому: облачко + эмоции (фраза — из общего пула)."""
+        if text is None:
+            pool = [t for t, _e in SERGEY_CHASE_CRIES if t != self._last_cry] or \
+                   [t for t, _e in SERGEY_CHASE_CRIES]
+            text = random.choice(pool)
+        emotes = next((e for t, e in SERGEY_CHASE_CRIES if t == text), None)
+        self._last_cry = text
+        self.say("Сергей", text, emotes, life=3.0)
+        self._spawn_cry_emotes(emotes)
+
+    def _update_bubbles(self, dt: float) -> None:
+        """Жизнь облачков + редкие крики во время взлёта и погони (как таунты босса)."""
+        for k in list(self.bubbles.keys()):
+            self.bubbles[k]["life"] -= dt
+            if self.bubbles[k]["life"] <= 0:
+                del self.bubbles[k]
+        self._cry_cd = max(0.0, self._cry_cd - dt)
+        if (self.phase in ("takeoff", "chase") and self._cry_cd <= 0.0
+                and "Сергей" not in self.bubbles):
+            self._cry_cd = random.uniform(4.4, 7.2)
+            self._cry()
+
+    def _bubble_obstacles(self) -> list[pygame.Rect]:
+        """Запрещённые зоны: верхняя панель погони и подписи (облачко не лезет на интерфейс)."""
+        obstacles: list[pygame.Rect] = []
+        if self.phase == "chase":
+            obstacles.append(pygame.Rect(16, 8, 496, 104))
+        return obstacles
+
+    def _draw_bubbles(self, surf: pygame.Surface) -> None:
+        """Облачка реплик — тот же `game.ui.speech_bubble`, что рисует реплики в бою."""
+        if not self.bubbles:
+            return
+        cam = self.camera
+        font = self.app.fonts.current(13)
+        sw, sh = surf.get_size()
+        obstacles = self._bubble_obstacles()
+        used_rects: list[pygame.Rect] = []
+        bottom_lim = sh - 24
+        px, py = cam.world_to_screen_xy(self.pos.x, self.pos.y)
+        for who in list(self.bubbles.keys()):
+            b = self.bubbles[who]
+            lines = bubble_lines(font, b["text"])
+            bw, bh = bubble_size(font, lines)
+            left = px + 46
+            if left + bw > sw - 12:
+                left = px - 46 - bw
+            r = pygame.Rect(int(left), int(py - 138 - bh // 2), bw, bh)
+            r.x = max(10, min(sw - bw - 10, r.x))
+            r.y = max(104, min(bottom_lim - bh, r.y))
+            # Не наезжаем на интерфейс и на другие облачка — тем же перебором, что в бою:
+            for _ in range(30):
+                hit = None
+                for obs in obstacles + used_rects:
+                    if r.colliderect(obs):
+                        hit = obs
+                        break
+                if hit is None:
+                    break
+                cands = [
+                    (r.x, hit.top - bh - 6),
+                    (r.x, hit.bottom + 6),
+                    (hit.left - bw - 6, r.y),
+                    (hit.right + 6, r.y),
+                ]
+                best = []
+                for nx, ny in cands:
+                    tx = max(10, min(sw - bw - 10, int(nx)))
+                    ty = max(104, min(bottom_lim - bh, int(ny)))
+                    pen = abs(tx - nx) + abs(ty - ny)
+                    d2 = (tx - r.x) ** 2 + (ty - r.y) ** 2
+                    best.append((d2 + pen * pen * 4, tx, ty))
+                best.sort(key=lambda t: t[0])
+                _, tx, ty = best[0]
+                if (tx, ty) == (r.x, r.y):
+                    r.y = max(104, min(bottom_lim - bh, r.y + 14))
+                else:
+                    r.x, r.y = tx, ty
+            used_rects.append(r.copy())
+            draw_bubble(surf, r, who, lines, font)
 
     def _face_cursor(self, inp) -> None:
         """Сергей поворачивает к КУРСОРУ (как боец, а не по направлению бега)."""
@@ -860,6 +1099,7 @@ class ForestChaseScene(BaseScene):
         self._draw_ground(surf)
         self._meadow.draw(surf, cam, self.time)
         self._draw_actors(surf)
+        self._draw_bubbles(surf)
         if self.phase == "lost":
             self._draw_lost(surf, th, fm)
             return
@@ -1047,7 +1287,9 @@ class ForestChaseScene(BaseScene):
 
         # Все объекты мира — ОДНИМ y-sorted проходом (деревья «дальше» рисуются раньше):
         drawables: list[tuple[float, str, object]] = []
-        for pos, variant in _TREES:
+        half_w = (sw * 0.5) / z + 40.0
+        half_h = (sh * 0.5) / z + 40.0
+        for pos, variant in visible_trees(cam.center, half_w, half_h):
             drawables.append((pos.y, "tree", (pos, variant)))
         for pos, variant in _BUSHES:
             drawables.append((pos.y, "bush", (pos, variant)))
@@ -1269,11 +1511,8 @@ class ForestChaseScene(BaseScene):
 
     def _draw_hud(self, surf: pygame.Surface, th: dict, fm) -> None:
         sw = surf.get_width()
-        # Подсказка по фазе (цель про Сахура НЕ показываем до реальной погони):
-        if self.phase in ("approach", "takeoff"):
-            draw_text(surf, fm.current(12), "WASD — движение. Святой Сахур ждёт в глубине леса.",
-                      (26, 10), (222, 230, 246), outline=2)
-        elif self.phase == "chase":
+        # В approach/takeoff интерфейс ПУСТОЙ: ни подсказок, ни спойлеров — просто лес.
+        if self.phase == "chase":
             panel = pygame.Rect(24, 16, 480, 96)
             draw_round_panel(surf, panel, fill=th["panel"], border=(255, 232, 96), radius=12, width=2, shadow=True)
             draw_text(surf, fm.current(15, bold=True), "Иди за Святым Тун Тун Тун Сахуром!", (40, 26), (255, 232, 96))

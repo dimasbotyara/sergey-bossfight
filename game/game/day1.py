@@ -10,7 +10,8 @@
              одно ведро хватает на 2 грядки — придётся сходить за водой ещё раз)
   sergey   — игрок встал на арену → Сергей подходит вплотную с Аней и Фам Суль,
              идёт диалог
-  arena2   — цель: встать в центр арены
+  arena2   — цель: встать в центр арены (только после поражения — на повторный бой;
+             после диалога бой начинается сразу)
   fight    — НАСТОЯЩИЙ бой из основной игры (те же механики и урон, BattleScene),
              но Сергей слаб: 500 HP и только ближний удар
   win      — реплики после победы
@@ -252,15 +253,20 @@ class StoryDay1Scene(BaseScene):
         self._keep_inside_plot()
         self._collide()
 
-        # Поворот к курсору:
-        wx, wy = self.camera.screen_to_world_xy(*inp.mouse_pos)
-        aim = pygame.Vector2(wx - self.player_pos.x, wy - (self.player_pos.y - 28.0))
-        if aim.length_squared() > 25.0:
-            self.player_aim = aim.normalize()
-        if abs(self.player_aim.x) > abs(self.player_aim.y) * 1.15:
-            self.player_dir = "right" if self.player_aim.x > 0 else "left"
+        # Поворот к курсору... но В КАТСЦЕНЕ (Сергей подходит и говорит) димас смотрит
+        # ТОЛЬКО ВНИЗ, в землю: раньше игрок мог крутить его курсором в это время.
+        if self.phase == "sergey":
+            self.player_aim.update(0.0, 1.0)
+            self.player_dir = "down"
         else:
-            self.player_dir = "down" if self.player_aim.y > 0 else "up"
+            wx, wy = self.camera.screen_to_world_xy(*inp.mouse_pos)
+            aim = pygame.Vector2(wx - self.player_pos.x, wy - (self.player_pos.y - 28.0))
+            if aim.length_squared() > 25.0:
+                self.player_aim = aim.normalize()
+            if abs(self.player_aim.x) > abs(self.player_aim.y) * 1.15:
+                self.player_dir = "right" if self.player_aim.x > 0 else "left"
+            else:
+                self.player_dir = "down" if self.player_aim.y > 0 else "up"
 
         # Камера: во время сближения Сергея — экран переключается НА НЕГО (без тряски):
         if self.phase == "sergey" and self.sergey_moving:
@@ -579,7 +585,12 @@ class StoryDay1Scene(BaseScene):
 
     def _on_dialogue_done(self, info: dict) -> None:
         if self.phase == "sergey":
-            self._set_phase("arena2")
+            # Договорились — и сразу БОЙ: после диалога никуда идти не нужно.
+            # (Маркер в центре арены остаётся только для повторной попытки после поражения.)
+            if self.held_tool is None:
+                self._start_fight()
+            else:
+                self._set_phase("arena2")
         elif self.phase == "win":
             self._set_phase("black")
 

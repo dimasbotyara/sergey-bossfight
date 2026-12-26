@@ -1324,6 +1324,11 @@ class App:
             self.emote_sys.draw(target, None, screen_layer=True)
             b_now.draw_subtitles_layer(target)
         elif b_now is None and self.video_overlay is None and not self.scene_stack:
+            # Мировые эмоции-частицы для сцен с собственной камерой (лес, погоня за Сахуром):
+            # сцена сама объявляет `emote_camera`, иначе эмоции просто некуда проецировать.
+            cam_scene = getattr(self.scene, "emote_camera", None)
+            if cam_scene is not None:
+                self.emote_sys.draw(target, cam_scene, screen_layer=False)
             # Вне боя показываем экранные эмоции, летящие от кликов в музеях, меню и на концовках:
             self.emote_sys.draw(target, None, screen_layer=True)
             self.emote_sys.draw(target, None, screen_layer=False)

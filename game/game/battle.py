@@ -138,6 +138,7 @@ from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
 from game.ui.modal_anim import draw_animated_panel, ease_out_cubic
+from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, choose_tiktok_video, load_video_manifest
 from game.game.dialogue_system import DialogueController
@@ -7051,9 +7052,7 @@ class BattleScene:
 
     def _draw_bubbles(self, surf: pygame.Surface) -> None:
         cam = self.camera
-        from game.core.utils import wrap_text
         font = self.app.fonts.current(13)
-        lh = font.get_height() + 2
         # Сначала реплика компаньонки, потом Сергея (чтобы при двух пузырях они не наезжали друг на друга):
         order = [k for k in (self.companion_name, "Влад", "Сергей") if k in self.bubbles]
         for k in self.bubbles.keys():
@@ -7107,9 +7106,8 @@ class BattleScene:
             else:
                 bx, by = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
                 center_cand = (bx - 175, by - 162)
-            lines = wrap_text(font, b["text"], 248)[:3]
-            bw = min(272, max((font.size(ln)[0] for ln in lines), default=40) + 22)
-            bh = len(lines) * lh + 12
+            lines = bubble_lines(font, b["text"])
+            bw, bh = bubble_size(font, lines)
             cx_b, cy_b = center_cand
             r = pygame.Rect(int(cx_b - bw // 2), int(cy_b - bh // 2), bw, bh)
             r.x = max(10, min(sw - bw - 10, r.x))
@@ -7149,10 +7147,7 @@ class BattleScene:
                     r.x, r.y = tx, ty
 
             used_rects.append(r.copy())
-            col = (255, 110, 130) if who == "Сергей" else ((255, 160, 212) if who in ("Аня", "Фам Суль") else (140, 230, 255))
-            draw_round_panel(surf, r, fill=(22, 24, 40), border=col, radius=10, width=2, shadow=True)
-            for i, ln in enumerate(lines):
-                draw_text(surf, font, ln, (r.centerx, r.y + 6 + i * lh + (lh // 2 - 1)), (245, 247, 255), anchor="center")
+            draw_bubble(surf, r, who, lines, font)
 
     # ------------------------------------------------------------------
     def draw_subtitles_layer(self, surf: pygame.Surface) -> None:
