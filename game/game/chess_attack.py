@@ -636,7 +636,8 @@ class ChessAttack:
         scale = self.scale_factor() * float(cam.zoom)
         cx, cy = cam.world_to_screen_xy(self.anchor.x, self.anchor.y)
 
-        base_alpha = int(round(234 * alpha))  # чуть плотнее, чтобы огромная доска хорошо читалась
+        # Прозрачность квантуем шагом 8: одинаковые значения попадают в кэши, а не пересчитываются каждый кадр.
+        base_alpha = min(255, int(round(234 * alpha / 8.0)) * 8)  # чуть плотнее, чтобы огромная доска хорошо читалась
         ox = BOARD_MARGIN
         oy = BOARD_MARGIN
         # Целочисленный масштаб 4x от 16x16 = 64x64 — идеально чёткий пиксель-арт!
@@ -658,8 +659,12 @@ class ChessAttack:
             full = self._composed_fade(raw, scale, base_alpha)
             scaled_done = True
         elif fast:
-            full = self._static_mult(raw, base_alpha).copy()
-            dyn = self._dyn_rect(ox, oy)
+            # Без движущихся фигур и бейджей кэш уже готов — копировать всю доску на каждом кадре не нужно.
+            overlay = self.active_move is not None or self.brilliant_badge is not None or self.promo_badge is not None
+            full = self._static_mult(raw, base_alpha)
+            if overlay:
+                full = full.copy()
+            dyn = self._dyn_rect(ox, oy) if overlay else None
             if dyn is not None:
                 dyn = dyn.clip(full.get_rect())
                 if dyn.w > 0 and dyn.h > 0:
