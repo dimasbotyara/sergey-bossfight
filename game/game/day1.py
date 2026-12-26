@@ -26,10 +26,10 @@ from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.story_day1 import DAY1_GOALS, SERGEY_ARRIVAL, SERGEY_DEFEAT
-from game.game.arena import ArenaWorld, PlotGround
+from game.game.arena import ArenaWorld, PlotGround, build_plot_decor
 from game.game.dialogue_system import DialogueController
 from game.game.house import (basin_rect, bed_rects, draw_basement, draw_basin, draw_beds,
-                             draw_fence, draw_house, draw_shed, shed_rect)
+                             draw_fence, draw_house, draw_path, draw_shed, shed_rect)
 from game.game.story_sprites import WeakSergeySprites
 from game.scenes.common import BaseScene
 from game.ui.widgets import current_theme
@@ -65,6 +65,7 @@ TOOLS = (
 )
 
 # Площадь участка (забор по периметру — арена и дом внутри участка!)
+QUEST_PANEL = pygame.Rect(856, 40, 408, 212)   # меню заданий (#13): одна цель, нормальный размер
 PLOT_LEFT = -2000.0
 PLOT_RIGHT = 2000.0
 PLOT_TOP = -1420.0
@@ -94,7 +95,7 @@ class StoryDay1Scene(BaseScene):
         self.esc_to_back = False
         self.on_done = on_done
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None),
-                                path_open=True, rim_colliders=True)
+                                path_open=True)
         app._shared_ground_cache = self.arena.ground_cache
         self.camera = Camera(view_radius=640.0)
         # Стартуем на дорожке между южными воротами арены и домом.
@@ -127,6 +128,20 @@ class StoryDay1Scene(BaseScene):
         self.plot_ground = PlotGround(app.assets, pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
                                                               int(PLOT_RIGHT - PLOT_LEFT),
                                                               int(PLOT_BOTTOM - PLOT_TOP)))
+        # Декор участка ВНЕ круга арены (кусты/деревья) — только визуал, без коллизий:
+        from game.game.house import (house_world_rect, basement_rect, shed_rect as _shed_r,
+                                     basin_rect as _basin_r, PATH_TOP, PATH_BOTTOM)
+        beds = bed_rects()
+        avoid = tuple([house_world_rect().inflate(160, 160),
+                       basement_rect().inflate(120, 120),
+                       _shed_r().inflate(140, 140),
+                       _basin_r().inflate(120, 120),
+                       pygame.Rect(int(-110), int(PATH_TOP - 40), 220, int(PATH_BOTTOM - PATH_TOP) + 80)]
+                      + [b.inflate(90, 90) for b in beds])
+        self._plot_decor = build_plot_decor(pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
+                                                        int(PLOT_RIGHT - PLOT_LEFT),
+                                                        int(PLOT_BOTTOM - PLOT_TOP)),
+                                            app.assets, avoid=avoid)
 
         # --- Сергей и компаньоны (стартуют вместе, на дорожке у ворот арены) ---
         self.sergey_pos = pygame.Vector2(0.0, ARENA_RADIUS + 120.0)
@@ -157,6 +172,9 @@ class StoryDay1Scene(BaseScene):
         # --- пауза (Esc) ---
         self.paused = False
         self._pause_buttons = []
+        self._pause_anim_t = 1.0
+        self._pause_anim_dur = 0.24
+        self._pause_volume_row = None
 
     # ------------------------------------------------------------------ Kenney
     def kenney(self, key: str, scale: int = 3) -> pygame.Surface | None:
@@ -268,21 +286,26 @@ class StoryDay1Scene(BaseScene):
             self._walk_sergey_in(dt)
 
     # ------------------------------------------------------------------ пауза
+    def _pause_volume(self):
+        from game.ui.pause_menu import PauseVolume
+        vol = self._pause_volume_row
+        if vol is None:
+            vol = PauseVolume(self.app)
+            self._pause_volume_row = vol
+        return vol
+
     def _open_pause(self) -> None:
         if self.paused:
             return
         self.paused = True
+        self._pause_anim_t = 0.0
         self.app.music.pause()
-        from game.ui.widgets import Button
-        sw, sh = self.app.canvas.get_size()
-        pw = 440
-        x, y = (sw - pw) // 2, 176
-        self._pause_buttons = [
-            Button((x, y, pw, 52), "Продолжить  [Esc]", self._close_pause, style="primary", font_size=21, button_id="day1_pause_resume"),
-            Button((x, y + 66, pw, 48), "Начать день заново", self._restart_day, font_size=18, button_id="day1_pause_restart"),
-            Button((x, y + 124, pw, 48), "Настройки", self._open_settings_from_pause, font_size=18, button_id="day1_pause_settings"),
-            Button((x, y + 182, pw, 48), "В главное меню", self.app.go_main_menu, style="danger", font_size=18, button_id="day1_pause_menu"),
-        ]
+        from game.ui.pause_menu import make_pause_buttons
+        self._pause_buttons = make_pause_buttons(
+            [self._close_pause, self._restart_day, self._open_settings_from_pause, self.app.go_main_menu],
+            ["Продолжить  [Esc]", "Начать день заново", "Настройки", "В главное меню"],
+            ["day1_pause_resume", "day1_pause_restart", "day1_pause_settings", "day1_pause_menu"])
+        self.app.sounds.play_synth("ui_back", volume=0.8)
 
     def _close_pause(self) -> None:
         self.paused = False
@@ -297,24 +320,20 @@ class StoryDay1Scene(BaseScene):
         self.app.open_settings_overlay(origin=self)
 
     def _update_pause(self, dt: float, inp) -> None:
-        from game.ui.widgets import handle_buttons, draw_buttons  # noqa: F401
+        from game.ui.widgets import handle_buttons
         if inp.esc_pressed():
             self._close_pause()
             return
+        self._pause_anim_t = min(self._pause_anim_dur + 1.0, float(getattr(self, "_pause_anim_t", 0.0)) + dt)
         handle_buttons(self._pause_buttons, self.app)
+        self._pause_volume().handle()
 
     def _draw_pause(self, surf: pygame.Surface) -> None:
-        sw, sh = surf.get_size()
-        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
-        veil.fill((10, 12, 22, 150))
-        surf.blit(veil, (0, 0))
-        from game.ui.widgets import draw_buttons, current_theme, Button  # noqa: F401
-        fm = self.app.fonts
-        th = current_theme(self.app.settings)
-        panel = pygame.Rect((sw - 520) // 2, 128, 520, 396)
-        draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
-        draw_text(surf, fm.current(26, bold=True), "ПАУЗА", (panel.centerx, panel.y + 20), th["accent2"], anchor="midtop")
-        draw_buttons(surf, self._pause_buttons, self.app)
+        from game.ui.pause_menu import draw_pause_overlay
+        draw_pause_overlay(surf, self.app, self._pause_buttons, self._pause_volume(),
+                           title="ПАУЗА", footnote="Во время паузы время стоит.",
+                           anim_t=getattr(self, "_pause_anim_t", 1.0),
+                           anim_dur=getattr(self, "_pause_anim_dur", 0.24))
 
     # ------------------------------------------------------------------ коллизии
     def _keep_inside_plot(self) -> None:
@@ -583,23 +602,27 @@ class StoryDay1Scene(BaseScene):
             self.camera.center = pygame.Vector2(self.player_pos)
 
     # ------------------------------------------------------------------ отрисовка
-    def _draw_plot_fence(self, surf: pygame.Surface) -> None:
+    def _draw_plot_fence(self, surf: pygame.Surface, *, edges: str = "all") -> None:
         """Железный забор по периметру участка (арена и дом — ВНУТРИ участка)."""
         draw_fence(surf, self.camera, rect=pygame.Rect(int(PLOT_LEFT), int(PLOT_TOP),
                                                        int(PLOT_RIGHT - PLOT_LEFT),
-                                                       int(PLOT_BOTTOM - PLOT_TOP)))
+                                                       int(PLOT_BOTTOM - PLOT_TOP)),
+                   edges=edges)
 
     def draw(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         fm = self.app.fonts
         cam = self.camera
         cam.setup_surface(surf)
-        cam.center += (self.player_pos - cam.center) * 0.12
+        # Камера обновляется в update() — второй лерп в draw() вёл к «дрожанию».
         # Трава всего участка (та же «запечённая» трава, что и у арены),
-        # затем каменный ободок арены поверх неё:
+        # дорожку кладём под всех актёров (она полупрозрачная!),
+        # затем ВЕРХНЯЯ сторона забора (только она — слоем ниже игрока, #11)
+        # и ободок арены (без полной запеканки):
         self.plot_ground.draw(surf, cam)
-        self._draw_plot_fence(surf)
-        self.arena.draw_ground(surf, cam, clear=False)
+        draw_path(surf, cam)
+        self._draw_plot_fence(surf, edges="back")
+        self.arena.draw_ring(surf, cam)
 
         # Подсветка только БЛИЖАЙШЕЙ грядки (никогда не двух сразу):
         hilite: set[int] = set()
@@ -621,9 +644,12 @@ class StoryDay1Scene(BaseScene):
 
         # Пропсы арены + актёры (одной y-сортировкой, как в бою):
         self._draw_actors(surf)
-        self._draw_markers(surf)
+        # Ближняя сторона забора и бока — ПОВЕРХ актёров (слоем ниже игрока только верхняя!, #11):
+        self._draw_plot_fence(surf, edges="front")
         self._draw_prompts(surf, th, fm)
         self._draw_goals(surf, th, fm)
+        # Edge-стрелки — самыми последними: видны всегда (не прячутся под панель заданий):
+        self._draw_markers(surf)
         self._draw_hint_bar(surf, th, fm)
         self._draw_held_chip(surf, th, fm)
         if self.phase == "black":
@@ -708,7 +734,7 @@ class StoryDay1Scene(BaseScene):
         items.append((_shed_r().bottom, "shed", None))
         items.append((_basin_r().bottom, "basin", None))
         # Деревья кольца, внутренние деревья, кусты, ящики, бочки:
-        for pr in self.arena.props:
+        for pr in list(self.arena.props) + list(self._plot_decor):
             if not pr.alive:
                 continue
             if getattr(pr, "no_draw", False):
@@ -732,7 +758,7 @@ class StoryDay1Scene(BaseScene):
         items.sort(key=lambda t: t[0])
         for _y, tag, obj in items:
             if tag == "house":
-                draw_house(surf, cam, smoke_t=self.time)
+                draw_house(surf, cam, smoke_t=self.time, with_path=False)
                 continue
             if tag == "basement":
                 draw_basement(surf, cam, locked=True)
@@ -843,7 +869,12 @@ class StoryDay1Scene(BaseScene):
         if self.phase == "farm":
             goal = self._current_goal()
             if any(not t["taken"] for t in self.ground_tools):
-                text = "Подбери инструменты: подойди к предмету и нажми E"
+                # Ближайший невзятый инструмент — с edge-стрелкой, если он за экраном:
+                remaining = [t for t in self.ground_tools if not t["taken"]]
+                best = min(remaining, key=lambda t: self.player_pos.distance_to(t["pos"]))
+                spec = next((x for x in TOOLS if x["id"] == best["id"]), None)
+                label = spec["name"] if spec else "Инструмент"
+                targets.append((pygame.Vector2(best["pos"]), label))
             elif goal == "tools":
                 shed = shed_rect()
                 targets.append((pygame.Vector2(shed.centerx, shed.bottom), "Сарай"))
@@ -888,7 +919,11 @@ class StoryDay1Scene(BaseScene):
                 if d.length_squared() < 1e-6:
                     continue
                 d = d.normalize()
-                edge = pygame.Vector2(cx + d.x * (sw / 2.0 - 60), cy + d.y * (sh / 2.0 - 60))
+                # Дальше от краёв (60px прятало стрелку под нижней подсказкой и панелями):
+                edge = pygame.Vector2(cx + d.x * (sw / 2.0 - 110), cy + d.y * (sh / 2.0 - 110))
+                # Не даём стрелке залезть ВНУТРЬ панели заданий (иначе она там застревает):
+                if QUEST_PANEL.inflate(16, 16).collidepoint(edge.x, edge.y):
+                    edge.x = QUEST_PANEL.left - 24
                 ang = math.degrees(math.atan2(-d.y, d.x))
                 arrow = pygame.Surface((32, 32), pygame.SRCALPHA)
                 pygame.draw.polygon(arrow, (255, 232, 96), [(28, 16), (6, 4), (6, 28)])
@@ -897,26 +932,29 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ HUD
     def _draw_goals(self, surf: pygame.Surface, th: dict, fm) -> None:
-        """ЗАДАНИЯ: только текущая цель (цели открываются строго по очереди)."""
+        """ЗАДАНИЯ: СТРОГО текущая цель, нормальный размер — описание целиком, без «…»."""
         if self.phase not in ("farm", "arena"):
             return
         keys = ("tools", "beds", "water", "arena")
         current = self._current_goal()
         done_n = sum(1 for k in keys if k in self.done_goals)
-        panel = pygame.Rect(982, 130, 282, 158)
+        panel = pygame.Rect(QUEST_PANEL)
         draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16, width=3, shadow=True)
-        draw_text(surf, fm.current(14, bold=True), "ЗАДАНИЯ", (1000, 144), th["accent2"])
-        draw_text(surf, fm.current(12, bold=True), f"{done_n}/{len(keys)}", (panel.right - 16, 146),
+        pad = 22
+        draw_text(surf, fm.current(21, bold=True), "ЗАДАНИЯ", (panel.x + pad, panel.y + 14), th["accent2"])
+        draw_text(surf, fm.current(15, bold=True), f"{done_n}/{len(keys)}", (panel.right - pad, panel.y + 16),
                   th["muted"], anchor="topright")
-        pygame.draw.line(surf, th["accent2"], (1000, 168), (panel.right - 16, 168), 1)
+        pygame.draw.line(surf, th["accent2"], (panel.x + pad, panel.y + 50), (panel.right - pad, panel.y + 50), 2)
         if current is not None:
             idx = keys.index(current)
             title, desc = DAY1_GOALS[idx]
-            draw_text(surf, fm.current(17, bold=True), f"▶ {title}", (1000, 180), (255, 232, 96))
-            draw_text_lines(surf, fm.current(12), desc, (1014, 208), 236,
-                            color=th["muted"], line_height=17, max_lines=2)
+            draw_text(surf, fm.current(21, bold=True), f"▶ {title}", (panel.x + pad, panel.y + 64),
+                      (255, 232, 96))
+            draw_text_lines(surf, fm.current(15), desc, (panel.x + pad, panel.y + 102),
+                            panel.w - pad * 2, color=th["muted"], line_height=21, max_lines=4)
         else:
-            draw_text(surf, fm.current(16, bold=True), "Все дела сделаны ✓", (1000, 186), (120, 220, 140))
+            draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
+                      (120, 220, 140))
 
     # ------------------------------------------------------------------ подсказки
     def _prompt_panel(self, surf: pygame.Surface, sx: int, sy: int, text: str,

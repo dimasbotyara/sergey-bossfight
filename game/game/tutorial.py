@@ -539,7 +539,14 @@ class TutorialScene(BattleScene):
     def draw(self, surf):
         cam = self.camera
         cam.setup_surface(surf)
-        self.arena.draw_ground(surf, cam)
+        a_grass = getattr(self.app.assets, "grass_base", None)
+        if a_grass is None:
+            a_grass = (getattr(self.app.assets, "grass_chunks", [None]) or [None])[0]
+        from game.game.arena import draw_grass_everywhere
+        if not hasattr(self, "_grass_tile_cache"):
+            self._grass_tile_cache = {}
+        draw_grass_everywhere(surf, cam, a_grass, self._grass_tile_cache)
+        self.arena.draw_ground(surf, cam, clear=False)
         self._draw_ground_hazards(surf)
         self.fx.draw_ground_fx(surf, cam)
         self._draw_blink_range(surf)

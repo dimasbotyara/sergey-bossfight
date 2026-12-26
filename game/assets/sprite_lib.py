@@ -265,9 +265,12 @@ def make_pine_surface(w: int = 76, h: int = 140) -> pygame.Surface:
     return s
 
 
-def make_bush_surface(w: int = 76, h: int = 54, seed: int = 7, variant: int = 0) -> pygame.Surface:
+def make_bush_surface(w: int = 92, h: int = 54, seed: int = 7, variant: int = 0) -> pygame.Surface:
     """Процедурный куст вместо квадратного тайла: комки листвы с тёмной окантовкой,
-    бликами, ягодами/цветами — по вариантам (0: красные ягоды, 1: розовые цветы, 2: светлый с жёлтыми)."""
+    бликами, ягодами/цветами — по вариантам (0: красные ягоды, 1: розовые цветы, 2: светлый с жёлтыми).
+
+    Полотно шире комков с запасом: раньше внешние комки с тёмной окантовкой
+    срезались краем поверхности («обрубленные» бока куста) — теперь помещаются целиком."""
     import random as _random
     rng = _random.Random(seed * 131 + variant * 17 + 5)
     s = pygame.Surface((w, h), pygame.SRCALPHA)

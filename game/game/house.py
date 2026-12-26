@@ -159,16 +159,26 @@ def _path_surface(zoom: float) -> pygame.Surface:
     return surf
 
 
-def draw_house(surf: pygame.Surface, camera, *, smoke_t: float = 0.0) -> None:
-    """Рисует дом и дорожку к нему в мировых координатах (под ареной)."""
+def draw_path(surf: pygame.Surface, camera) -> None:
+    """Дорожка от кромки арены к крыльцу (отдельный проход — рисуется ПОД персонажами)."""
     sw, sh = surf.get_size()
     zoom = float(getattr(camera, "zoom", 1.0)) or 1.0
-
-    # Дорожка: от южной кромки арены к крыльцу.
     px, py = camera.world_to_screen_xy(HOUSE_CX - PATH_W // 2, PATH_TOP)
     path = _path_surface(zoom)
     if px + path.get_width() > 0 and px < sw and py + path.get_height() > 0 and py < sh:
         surf.blit(path, (px, py))
+
+
+def draw_house(surf: pygame.Surface, camera, *, smoke_t: float = 0.0, with_path: bool = True) -> None:
+    """Рисует дом (и, если `with_path`, дорожку) в мировых координатах (под ареной).
+
+    `with_path=False` — только дом: дорожка выводится отдельно через `draw_path`
+    в фоновом проходе, чтобы не закрашивать полупрозрачной заливкой тех, кто стоит на ней."""
+    sw, sh = surf.get_size()
+    zoom = float(getattr(camera, "zoom", 1.0)) or 1.0
+
+    if with_path:
+        draw_path(surf, camera)
 
     # Дом.
     house = _house_surface(zoom)
@@ -280,11 +290,16 @@ def _fence_tile() -> pygame.Surface:
     return s
 
 
-def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None) -> None:
+def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None, *,
+               edges: str = "all") -> None:
     """Железный забор по периметру участка.
 
     По умолчанию — нижняя часть участка под ареной; можно передать свой
-    прямоугольник (арена и дом при этом остаются ВНУТРИ участка)."""
+    прямоугольник (арена и дом при этом остаются ВНУТРИ участка).
+
+    `edges`: ``all`` — весь забор; ``back`` — только дальняя (верхняя) сторона
+    (рисуется ПОСЛЕ актёров, чтобы игрок проходил за ней); ``front`` —
+    ближняя сторона и бока (рисуется ДО актёров)."""
     tile = _fence_tile()
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
     sw, sh = surf.get_size()
@@ -298,25 +313,29 @@ def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None) ->
                 surf.blit(pygame.transform.smoothscale(tile, (tw, th)), (sx, sy))
             x += step
 
+    def _sides(y0: float, y1: float, x0: float, x1: float, step: int = 64) -> None:
+        side = pygame.transform.rotate(tile, 90)
+        y = y0
+        while y < y1:
+            for xx in (x0, x1 - FENCE_H):
+                sx, sy = camera.world_to_screen_xy(xx, y)
+                tw, th = int(round(side.get_width() * z)), int(round(side.get_height() * z))
+                if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
+                    surf.blit(pygame.transform.smoothscale(side, (tw, th)), (sx, sy))
+            y += step
+
     if rect is None:
         _row(FENCE_Y_TOP, -FENCE_X, FENCE_X)
         _row(FENCE_Y_BOTTOM - FENCE_H, -FENCE_X, FENCE_X)
         return
     x0, x1 = float(rect.left), float(rect.right)
     y0, y1 = float(rect.top), float(rect.bottom)
-    _row(y0, x0, x1)
-    _row(y1 - FENCE_H, x0, x1)
-    # Боковые стороны — тот же тайл, повёрнутый на 90°
-    side = pygame.transform.rotate(tile, 90)
-    step = 64
-    y = y0
-    while y < y1:
-        for xx in (x0, x1 - FENCE_H):
-            sx, sy = camera.world_to_screen_xy(xx, y)
-            tw, th = int(round(side.get_width() * z)), int(round(side.get_height() * z))
-            if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
-                surf.blit(pygame.transform.smoothscale(side, (tw, th)), (sx, sy))
-        y += step
+    if edges in ("all", "back"):
+        _row(y0, x0, x1)
+    if edges in ("all", "front"):
+        _row(y1 - FENCE_H, x0, x1)
+        # Боковые стороны — тот же тайл, повёрнутый на 90°
+        _sides(y0, y1, x0, x1)
 
 
 def draw_basement(surf: pygame.Surface, camera, *, locked: bool = True) -> None:
@@ -418,27 +437,23 @@ def _basin_tiles() -> tuple[pygame.Surface | None, pygame.Surface | None]:
 
 
 def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:
-    """Деревянный тазик с водой рядом с сараем (тайлы Kenney 0110+0111, ~96×48)."""
+    """Деревянный тазик с водой рядом с сараем (тайлы Kenney 0110+0111, ~96×48).
+
+    Пиксель-арт масштабируется ближайшим соседом (без smoothscale-блюра),
+    спрайт целиком — никаких «бегущих бликов» поверх."""
     x, y = camera.world_to_screen_xy(BASIN_X, BASIN_Y)
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
     start, end = _basin_tiles()
     if start is not None and end is not None:
-        tw = int(start.get_width() * 3 * z)
-        th = int(start.get_height() * 3 * z)
+        tw = max(1, int(round(start.get_width() * 3 * z)))
+        th = max(1, int(round(start.get_height() * 3 * z)))
         if tw > 0 and th > 0:
-            sw_tile, sh_tile = tw, th
-            total_w = tw + sw_tile
-            if x + total_w > 0 and x < surf.get_width() and y + sh_tile > 0 and y < surf.get_height():
-                left = pygame.transform.smoothscale(start, (tw, th))
-                right = pygame.transform.smoothscale(end, (tw, th))
+            total_w = tw * 2
+            if x + total_w > 0 and x < surf.get_width() and y + th > 0 and y < surf.get_height():
+                left = pygame.transform.scale(start, (tw, th))
+                right = pygame.transform.scale(end, (tw, th))
                 surf.blit(left, (x, y))
                 surf.blit(right, (x + tw, y))
-                # Лёгкие блики на воде (поверх тайлов):
-                if t:
-                    for i in range(2):
-                        ph = (t * 0.7 + i * 0.5) % 1.0
-                        bx = x + int(total_w * (0.2 + 0.6 * ph))
-                        pygame.draw.ellipse(surf, (206, 240, 255), (bx, y + int(th * 0.30), max(2, int(14 * z)), max(1, int(3 * z))))
             return
     # Фоллбэк: деревянный овал, если тайлы не нашлись.
     r = pygame.Rect(x, y, int(BASIN_W * z), int(BASIN_H * z))

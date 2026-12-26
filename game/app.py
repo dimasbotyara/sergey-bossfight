@@ -776,8 +776,20 @@ class App:
         from game.scenes.settings_menu import SettingsScene
 
         from game.game.day1 import StoryDay1Scene
+        from game.game.forest_chase import ForestChaseScene
         b = origin if isinstance(origin, BattleScene) else (self.scene if isinstance(self.scene, BattleScene) else None)
         story = origin if isinstance(origin, StoryDay1Scene) else (self.scene if isinstance(self.scene, StoryDay1Scene) else None)
+        chase = origin if isinstance(origin, ForestChaseScene) else (self.scene if isinstance(self.scene, ForestChaseScene) else None)
+        if chase is not None:
+            # Как в Дне 1: погоня замирает, настройки выезжают поверх —
+            # по возврату игрок снова видит меню паузы погони (музыка леса на паузе).
+            chase.paused = True
+            self._begin_scene_transition(0.32, mode="slide_in_left")
+            s = SettingsScene(self, on_back=self._close_settings_overlay_chase, from_battle=True)
+            s.enter()
+            self.scene_stack.append(s)
+            self.refresh_window_context()
+            return s
         if story is not None:
             story.paused = True
             self._begin_scene_transition(0.32, mode="slide_in_left")
@@ -833,6 +845,23 @@ class App:
             b = self.scene
             b.paused = True
             b._apply_world_music_freeze(True)
+        self.refresh_window_context()
+
+    def _close_settings_overlay_chase(self) -> None:
+        """Закрывает настройки, открытые из паузы погони (ForestChaseScene)."""
+        from game.game.forest_chase import ForestChaseScene
+        from game.scenes.settings_menu import SettingsScene
+        if self.scene_stack:
+            top = self.scene_stack[-1]
+            if isinstance(top, SettingsScene):
+                self._begin_scene_transition(0.26, mode="slide_out_left")
+            top = self.scene_stack.pop()
+            try:
+                top.leave()
+            except Exception:
+                pass
+        if not self.scene_stack and isinstance(self.scene, ForestChaseScene):
+            self.scene.paused = True
         self.refresh_window_context()
 
     def open_ending_choice(self, source_battle=None, mode: str | None = None):
