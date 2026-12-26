@@ -136,9 +136,44 @@ def _house_surface(zoom: float) -> pygame.Surface:
     return cached
 
 
-def _path_surface(zoom: float) -> pygame.Surface:
-    """Дорожка от кромки арены к крыльцу (асфальт/утоптанная земля)."""
-    key = ("path", round(float(zoom), 3))
+def _path_mask(w: int, h: int, fade_top: float, taper: float, start: float = 0.0) -> pygame.Surface:
+    """Маска дорожки: плавное растворение верхнего края + сужение к арене (перспектива).
+
+    Нужна там, где дорожка входит в кадр не от кромки арены, а «из ниоткуда» (экран
+    выбора дня: камера поднята к дому) — иначе верхний срез читался обрезанной доской.
+    `start` — ряд поверхности, с которого начинается видимая часть кадра (всё выше кадра
+    прозрачно, а фейд и сужение считаются от него, иначе они остаются за верхним краем).
+    """
+    mask = pygame.Surface((max(1, w), max(1, h)), pygame.SRCALPHA)
+    st = max(0, min(int(h) - 1, int(round(float(start)))))
+    fade_px = max(1.0, float(fade_top))
+    tw = float(max(0.0, min(0.75, taper)))
+    span = max(1.0, float(h - 1 - st))
+    for y in range(st, h):
+        t = (y - st) / span
+        inset = int(round(w * 0.5 * tw * (1.0 - t)))
+        x0, x1 = inset, w - 1 - inset
+        if x1 <= x0:
+            continue
+        a = 255
+        if y - st < fade_px:
+            a = int(round(255 * (max(0.5, y - st + 0.5) / fade_px) ** 1.4))
+        if a <= 0:
+            continue
+        pygame.draw.line(mask, (255, 255, 255, a), (x0, y), (x1, y))
+    return mask
+
+
+def _path_surface(zoom: float, fade_top: float = 0.0, taper: float = 0.0,
+                  start: float = 0.0) -> pygame.Surface:
+    """Дорожка от кромки арены к крыльцу (асфальт/утоптанная земля).
+
+    `fade_top` — сколько пикселей поверхности сверху растворяются в траве (0 — резкая кромка),
+    `taper` — насколько сузить верхний край (0 — ровная полоса, 0.5 — вдвое уже),
+    `start` — с какого ряда поверхности начинается видимая область кадра (см. `_path_mask`).
+    """
+    key = ("path", round(float(zoom), 3), round(float(fade_top), 1),
+           round(float(taper), 3), int(round(float(start))))
     cached = _HOUSE_ZOOM_CACHE.get(key)
     if cached is not None:
         return cached
@@ -154,6 +189,8 @@ def _path_surface(zoom: float) -> pygame.Surface:
         surf.fill((126, 106, 78, 235), (w - max(1, int(8 * zoom)) - jitter, int(rr),
                                         max(1, int(8 * zoom)) + jitter, max(1, int(3 * zoom))))
         rr += 26 * zoom
+    if fade_top > 0.0 or taper > 0.0:
+        surf.blit(_path_mask(w, h, fade_top, taper, start), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     _HOUSE_ZOOM_CACHE[key] = surf
     if len(_HOUSE_ZOOM_CACHE) > 8:
         for k in list(_HOUSE_ZOOM_CACHE.keys())[:-6]:
@@ -161,12 +198,21 @@ def _path_surface(zoom: float) -> pygame.Surface:
     return surf
 
 
-def draw_path(surf: pygame.Surface, camera) -> None:
-    """Дорожка от кромки арены к крыльцу (отдельный проход — рисуется ПОД персонажами)."""
+def draw_path(surf: pygame.Surface, camera, *, fade_top: float = 0.0, taper: float = 0.0) -> None:
+    """Дорожка от кромки арены к крыльцу (отдельный проход — рисуется ПОД персонажами).
+
+    `fade_top` (мировые пиксели) и `taper` нужны для «открыточных» кадров, где дорожка
+    входит в обзор не от кромки арены: там резкий верхний срез выглядел обрезанной доской.
+    Оба параметра считаются от верхнего края кадра, а не от начала дорожки — иначе они
+    оставались бы за кадром (камера поднята к дому, начало дорожки выше экрана).
+    """
     sw, sh = surf.get_size()
     zoom = float(getattr(camera, "zoom", 1.0)) or 1.0
     px, py = camera.world_to_screen_xy(HOUSE_CX - PATH_W // 2, PATH_TOP)
-    path = _path_surface(zoom)
+    start = 0.0
+    if fade_top > 0.0 or taper > 0.0:
+        start = max(0.0, -float(py))            # ряд поверхности, который приходится на y=0 кадра
+    path = _path_surface(zoom, float(fade_top) * zoom, taper, start)
     if px + path.get_width() > 0 and px < sw and py + path.get_height() > 0 and py < sh:
         surf.blit(path, (px, py))
 

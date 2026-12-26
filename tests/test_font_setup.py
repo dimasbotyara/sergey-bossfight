@@ -44,19 +44,25 @@ def test_font_setup_appears_after_audio_and_before_tutorial(make_app):
     assert ov.selected == "fira_code"
     assert app.settings.get("font_id") == "fira_code"
 
-    # «Продолжить» закрывает выбор и открывает вопрос об обучении.
+    # «Продолжить» закрывает выбор; дальше идёт окно крови, и только потом обучение.
     _click(app, ov.buttons[0].rect.center)
     assert menu.font_setup_overlay is None
-    assert menu.tutorial_prompt
+    assert menu.blood_setup_overlay is not None
+    assert not menu.tutorial_prompt
     assert app.settings.get("font_setup_done") is True
     saved = json.loads(app.settings.path.read_text(encoding="utf-8"))
     assert saved["font_setup_done"] is True
     assert saved["font_id"] == "fira_code"
 
+    menu.blood_setup_overlay.skip()
+    app.step(1 / 60)
+    assert menu.tutorial_prompt
+
     # Повторный запуск: выбора шрифта больше нет, а выбранный шрифт сохранён.
     other = App(data_dir=app.data_dir, headless=True)
     try:
         assert other.scene.font_setup_overlay is None
+        assert other.scene.blood_setup_overlay is None
         assert other.scene.tutorial_prompt
         assert other.settings.get("font_id") == "fira_code"
     finally:
@@ -80,15 +86,24 @@ def test_font_setup_keyboard_and_skip(make_app):
     assert ov.selected == "fira_code"
     assert app.settings.get("font_id") == "fira_code"
 
-    # Escape пропускает выбор: окно закрывается и больше не появится.
+    # Escape пропускает выбор: окно закрывается, следом — окно крови, потом обучение.
     _press_key(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE, "\x1b")
     assert menu.font_setup_overlay is None
     assert app.settings.get("font_setup_done") is True
+    assert menu.blood_setup_overlay is not None
+    assert not menu.tutorial_prompt
+
+    # Escape в окне крови тоже пропускает шаг (кровь остаётся выключенной).
+    _press_key(app, pygame.K_ESCAPE, pygame.KSCAN_ESCAPE, "\x1b")
+    assert menu.blood_setup_overlay is None
+    assert app.settings.get("blood_setup_done") is True
+    assert app.settings.get("show_blood") is False
     assert menu.tutorial_prompt
 
     other = App(data_dir=app.data_dir, headless=True)
     try:
         assert other.scene.font_setup_overlay is None
+        assert other.scene.blood_setup_overlay is None
     finally:
         other.quit()
 

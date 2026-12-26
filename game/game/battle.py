@@ -1563,6 +1563,30 @@ class BattleScene:
             kwargs["pierce_dodge"] = pierce_dodge
         return self._hurt_player(float(amount) * ENEMY_DAMAGE_BASE_MULT, **kwargs)
 
+    def _blood_enabled(self) -> bool:
+        """Кровь в игре: настройка «Кровь» в меню (по умолчанию ВЫКЛЮЧЕНА)."""
+        try:
+            return bool(self.app.settings.get("show_blood", False))
+        except Exception:
+            return False
+
+    def _player_blood_ratio(self) -> float | None:
+        """Доля оставшегося HP для кровавых спрайтов (None — кровь выключена)."""
+        if not self._blood_enabled():
+            return None
+        hp_max = float(getattr(self, "max_player_hp", 0.0) or 0.0)
+        if hp_max <= 0.0:
+            return None
+        return max(0.0, min(1.0, float(self.player_hp) / hp_max))
+
+    def _blood_on_hit(self, dmg: float) -> None:
+        """Брызги крови на месте попадания (только если кровь включена в настройках)."""
+        if dmg <= 0 or not self._blood_enabled():
+            return
+        count = int(max(6, min(24, 6 + dmg * 0.55)))
+        speed = min(340.0, 150.0 + dmg * 5.5)
+        self.fx.blood_burst(self.player_pos.x, self.player_pos.y - 28, count=count, speed=speed)
+
     def _hurt_player(self, amount: float, source: str = "", *, tick_invuln: float | None = None,
                      pierce_dodge: bool = False) -> bool:
         """Наносит игроку урон. Игрок в рывке (invuln) или в окне парирования урон не получает.
@@ -1607,6 +1631,7 @@ class BattleScene:
         self.fx.damage_text(self.player_pos.x, self.player_pos.y - 50, f"-{int(round(dmg))}", (255, 92, 110), crit=dmg >= 22)
         self.app.sounds.play_synth("hurt", volume=0.9, cooldown=0.15)
         self._spawn_player_emotes(["hurt", "scared"], count=3)
+        self._blood_on_hit(dmg)
         if self.player_hp <= 0 and self.state == "fight":
             self._death_cause = source
             self._enter_death()
@@ -6905,7 +6930,10 @@ class BattleScene:
                         pygame.draw.circle(surf, sc_col, (sx_i, sy_i), 4)
                         pygame.draw.circle(surf, (255, 255, 255), (sx_i - 1, sy_i - 1), 1)
 
-        raw_im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem)
+        # Кровь на спрайте: вариант выбирается по остатку HP (femboy — своя форма, без вариантов).
+        blood_ratio = self._player_blood_ratio() if not fem else None
+        raw_im = a.bob_sprite(self.player_dir, self.player_moving, self.time, femboy=fem,
+                              blood_ratio=blood_ratio)
         target_h = PLAYER_FEMBOY_HEIGHT if fem else PLAYER_DRAW_HEIGHT  # 144 против 64 px!
         if raw_im.get_height() != target_h:
             sc = target_h / float(max(1, raw_im.get_height()))
@@ -6917,7 +6945,9 @@ class BattleScene:
             pkey = (raw_im, tw, target_h)
             im = pc.get(pkey)
             if im is None:
-                if len(pc) >= 64:
+                # 64 -> 160: с включённой кровью кадров-вариантов больше (9 порогов × 4 стороны),
+                # иначе кэш чистился почти каждый кадр и масштабирование шло заново.
+                if len(pc) >= 160:
                     pc.clear()
                 im = ensure_srcalpha(pygame.transform.scale(raw_im, (tw, target_h)))
                 pc[pkey] = im

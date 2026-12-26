@@ -35,9 +35,9 @@ def test_tutorial_femboy_appearance_and_heart_shot(app, monkeypatch):
     b.stage = next(i for i, item in enumerate(STAGES) if item[3] == 'ult')
     calls = []
     original = app.assets.bob_sprite
-    def sprite(direction, moving, t, femboy=False):
+    def sprite(direction, moving, t, femboy=False, blood_ratio=None):
         calls.append(femboy)
-        return original(direction, moving, t, femboy=femboy)
+        return original(direction, moving, t, femboy=femboy, blood_ratio=blood_ratio)
     monkeypatch.setattr(app.assets, 'bob_sprite', sprite)
     app.input.feed_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, scancode=pygame.KSCAN_F, unicode='f'))
     app.step(.016)

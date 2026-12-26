@@ -41,6 +41,8 @@ DEFAULT_SETTINGS: dict = {
     "drop_fx_intensity": 1.0,
     "reduce_flashes": False,
     "show_damage_numbers": True,
+    # Кровь: спрайты димаса с ранами по мере потери HP и брызги при уроне. По умолчанию ВЫКЛ.
+    "show_blood": False,
     "sergey_background": True,  # эксперимент: оригинальные фотографии с фоном
     "emote_density": 1.0,
     # Курсоры
@@ -59,6 +61,7 @@ DEFAULT_SETTINGS: dict = {
     "ui_theme": "bar",
     "audio_setup_done": False,
     "font_setup_done": False,
+    "blood_setup_done": False,   # первичное меню «показывать ли кровь» пройдено
     "tutorial_completed": False,
     "console_language": "ru",  # пока интерфейс игры существует только на русском
     # Новичкам по умолчанию — самая первая и щадящая сложность «Прогулка».
@@ -162,6 +165,8 @@ class SettingsManager:
         merged["vsync"] = bool(merged.get("vsync", False))
         merged["hw_accel"] = bool(merged.get("hw_accel", True))
         merged["audio_setup_done"] = bool(merged.get("audio_setup_done", False))
+        merged["show_blood"] = bool(merged.get("show_blood", False))
+        merged["blood_setup_done"] = bool(merged.get("blood_setup_done", False))
         if merged.get("font_id") not in FONT_OPTIONS:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:
@@ -221,7 +226,7 @@ class SettingsManager:
             "video": ("display_mode", "resolution_auto", "resolution", "fullscreen", "fps_limit", "vsync", "hw_accel", "smooth_scaling", "show_fps", "dynamic_window_title", "screen_shake", "reduce_flashes"),
             "font": ("font_id", "ui_scale", "show_subtitles", "subtitle_size"),
             "cursor": ("custom_cursor", "cursor_menu_id", "cursor_crosshair_id", "cursor_scale", "cursor_trail"),
-            "fx": ("drop_fx_intensity", "show_damage_numbers", "emote_density"),
+            "fx": ("drop_fx_intensity", "show_damage_numbers", "show_blood", "emote_density"),
             "dialogue": ("dialogue_text_speed", "show_intro_on_retry"),
             "tiktok": ("tiktok_enabled", "tiktok_intensity"),
             "bindings": ("bindings",),

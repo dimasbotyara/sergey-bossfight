@@ -293,8 +293,11 @@ In `_draw_gameplay_tab` there are only **5 toggle rows** top to bottom (`y = 150
 | `Сложность босса` | `difficulty` | `Прогулка` (`story`) / `Легко` (`easy`) / `Обычная` (`normal`, default) / `Хардкор` (`hard`) / `Кошмар` (`nightmare`) — opens the difficulty modal (see below!) |
 | `Субтитры песни EN/RU (Фам Суль)` | `show_subtitles` | `Включены` (`True`, default) / `Выключены` (`False`) |
 | `Цифры урона над Сергеем` | `show_damage_numbers` | `Показываются` (`True`, default) / `Скрыты` (`False`) |
+| `Кровь` | `show_blood` | `ВКЛ` / `ВЫКЛ` (**default** — blood is off). Turns on the wounded Dimas sprites (`dimas_idle_anim_hpNN.png` / `dimas_run_hpNN.png`, where NN is the remaining HP: `hp90` slightly hurt … `hp10` nearly dead) and blood particles when the player takes damage |
 | `Меньше вспышек (мягкий режим)` | `reduce_flashes` | `Включено (бережно)` (`True`) / `Стандартные` (`False`, default) |
 | `Спрайты Сергея` | `sergey_background` | `С фоном` (`True`, default) / `Вырезанные` (`False`) |
+
+The first encounter with blood is a separate first-run window (after the audio and font steps, but BEFORE the tutorial prompt, `game/ui/blood_setup.py`): two options `Без крови` / `С кровью`, the default being "no blood". The right side is a live preview: with the option off it shows the ordinary Dimas botyara; as soon as the player enables blood, the preview cycles every 0.5 s through all wounded sprite variants (`hp90 → hp10`) and throws blood particles. The `blood_setup_done` flag hides this window afterwards, and `Esc`/`Продолжить` keep the setting as it is.
 
 At the bottom a separate panel (`y=500`): caption **`Частота ТикТок-вторжений`** and **two** buttons on the right: `Размер субтитров: ×N.NN` (`subtitle_size`, step `+0.25`, wrap `>1.4 → 0.8`!) and `Частота тиктоков: ×N.N` (`tiktok_intensity`, step `+0.5`, wrap `>2.5 → 0.5`!). At the very bottom of the tab a memo: «Заметь: в мега-дропе DEMON'S-SHOT с 108.57 до ~123.5 секунды субтитры ВЫКЛЮЧАЮТСЯ полностью — это канонный инструментальный проигрыш!»
 

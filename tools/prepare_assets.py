@@ -8,6 +8,7 @@ imageio-ffmpeg разрешены ТОЛЬКО на этапе подготов�
 Что делает:
 1. Все `.mp3` и `.m4a` из `assets/memes/` -> `assets/generated/audio/memes/<stem>.ogg`
    с нормализацией до RMS ~ -18 dBFS и soft limiter (без картинок cover-art `-vn -map 0:a:0`, libvorbis).
+   Исключения (громче общего уровня / с обрезкой тишины) — таблица `MEME_SPECS` (сейчас `хомяк`).
 2. Специальные срезы звуков по ТЗ смерти/победы/Re:Zero/VHS/гимна авианалёта/ракеты ->
    `assets/generated/audio/clips/*.ogg` (см. таблицу `CLIPS_SPEC` ниже). Файл `vhs_loop.ogg`
    нормализуется ровно до -43 dBFS; `rezero.ogg` идёт с 0-й секунды файла.
@@ -172,6 +173,16 @@ def encode_ogg(
 # ---------------------------------------------------------------------------
 # 1. Все мемы из assets/memes/ -> .ogg
 # ---------------------------------------------------------------------------
+# Мемы, которым мало общего -18 dBFS (в игре они тонут под остальными звуками).
+# `target_db` — целевой RMS готового `.ogg`, `trim_silence` — срезать пустой хвост,
+# чтобы клик звучал сразу и целиком (иначе тишина «разбавляет» нормализацию).
+MEME_SPECS: dict[str, dict] = {
+    # Хомяк (шанс-мем на клик по Сергею в главном меню) — просили сделать громче:
+    # -13 dBFS вместо -18 dBFS (~+5 дБ) и без 1.3 с тишины в конце.
+    "хомяк": {"target_db": -13.0, "trim_silence": True},
+}
+
+
 def process_memes() -> list[dict]:
     OUT_MEMES.mkdir(parents=True, exist_ok=True)
     # `.m4a` (AAC) — тоже мемы: игра грузит только готовые `.ogg`, поэтому конвертируем и их.
@@ -179,11 +190,30 @@ def process_memes() -> list[dict]:
         [p for ext in ("*.mp3", "*.m4a") for p in (ROOT / "assets" / "memes").glob(ext)],
         key=lambda p: p.name.lower(),
     )
-    print(f"[audio/memes] Нормализуем {len(files)} мемов в .ogg (~ -18 dBFS)...")
+    print(f"[audio/memes] Нормализуем {len(files)} мемов в .ogg (~ -18 dBFS, "
+          f"громче: {', '.join(sorted(MEME_SPECS)) or '—'})...")
 
     def work(p: Path) -> dict:
         dst = OUT_MEMES / f"{p.stem}.ogg"
-        info = encode_ogg(p, dst, target_db=-18.0, q="3")
+        spec = MEME_SPECS.get(p.stem, {})
+        src = p
+        tmpdir: tempfile.TemporaryDirectory | None = None
+        try:
+            if spec.get("trim_silence"):
+                # Срезаем тишину ДО замера громкости: иначе тихий хвост «разбавляет»
+                # средний RMS и нормализация делает клип тише, чем нужно.
+                tmpdir = tempfile.TemporaryDirectory(prefix="meme_trim_")
+                src = Path(tmpdir.name) / f"{p.stem}.wav"
+                _run([
+                    FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(p),
+                    "-vn", "-map", "0:a:0",
+                    "-af", "silenceremove=stop_periods=-1:stop_duration=0.25:stop_threshold=-42dB",
+                    "-ar", "44100", "-ac", "2", str(src),
+                ])
+            info = encode_ogg(src, dst, target_db=float(spec.get("target_db", -18.0)), q="3")
+        finally:
+            if tmpdir is not None:
+                tmpdir.cleanup()
         return {"stem": p.stem, "source_name": p.name, "file": f"memes/{dst.name}", **info}
 
     results: list[dict] = []
