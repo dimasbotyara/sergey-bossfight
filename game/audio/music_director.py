@@ -72,13 +72,23 @@ class MusicDirector:
             return self.story_fight_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
+    # Индивидуальное усиление треков: файлы сведены с разной громкостью,
+    # поэтому громкость микшера выравниваем ПО ТРЕКУ (а не «одной цифрой на всё»).
+    TRACK_GAIN: dict[str, float] = {
+        # Джингл заставки на ~2.5 LUFS тише Sketchbook — выравниваем, чтобы переход в меню не «прыгал».
+        "splash": 1.3,
+        # «Flow x Last Sahur» — музыка погони за Святым Сахуром. Она тише боевых треков
+        # по восприятию, а это главный момент сценки, поэтому играем её заметно громче
+        # (ниже ограничение 1.0 — дальше громкость микшера всё равно не поднять).
+        "sahur": 1.65,
+    }
+
     def effective_music_volume(self, track: str | None = None) -> float:
         if self.settings is None:
             base = 0.62
         else:
             base = float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("music_volume", 0.62))
-        # Трек заставки на ~2.5 LUFS тише Sketchbook — выравниваем, чтобы переход в меню не «прыгал».
-        gain = 1.3 if (track or self.current_track) == "splash" else 1.0
+        gain = self.TRACK_GAIN.get(track or self.current_track or "", 1.0)
         return max(0.0, min(1.0, base * gain))
 
     def _apply_volume(self) -> None:

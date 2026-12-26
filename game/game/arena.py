@@ -37,8 +37,12 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
 
     Плитка `grass_base` + мягкие лужайки/пятна/травинки/пучки/крапинки/цветочные
     полянки — статистически один-в-один с ареной (тот же генератор, тот же порядок
-    слоёв). Используется оговоркой: `ArenaWorld._bake_ground` печёт круг и уже
-    применяет маску/ободок поверх этого результата; участок дачи печёт просто
+    слоёв). Каждый промежуточный слой освобождается сразу после блита: раньше все
+    восемь полноразмерных SRCALPHA-копий жили одновременно, и на большой запеканке
+    (лес 4040×9700) пик памяти доходил до ~1,5 ГБ вместо ~0,5 ГБ.
+
+    Используется так: `ArenaWorld._bake_ground` печёт круг и уже применяет
+    маску/ободок поверх этого результата; участок дачи и лес печатают просто
     прямоугольник — получится одна и та же трава везде.
     """
     ratio = (width * height) / (2560.0 * 2560.0)
@@ -69,6 +73,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         rx, ry = rr.randint(110, 260), rr.randint(90, 200)
         pygame.draw.ellipse(light_layer, (186, 236, 128, 22), (lx - rx, ly - ry, rx * 2, ry * 2))
     grass_layer.blit(light_layer, (0, 0))
+    del light_layer      # слой больше не нужен: не держим полноразмерные копии в памяти
 
     # Неброские пучки травы разного оттенка и размера.
     blades = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -78,6 +83,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         h = rr.randint(4, 12)
         pygame.draw.line(blades, color, (x, y), (x + rr.randint(-3, 3), y - h), 1)
     grass_layer.blit(blades, (0, 0))
+    del blades
 
     # Разнообразие тона травы: заметные мягкие лужайки/тени.
     # Радиусы ограничены: раньше одиночное пятно 260×190 px перекрывало пол-участка
@@ -98,6 +104,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         rx, ry = rr.randint(36, 90), rr.randint(24, 60)
         pygame.draw.ellipse(patches, (150, 124, 78, 48), (lx - rx, ly - ry, rx * 2, ry * 2))
     grass_layer.blit(patches, (0, 0))
+    del patches
 
     # Пушистые пучки травы: вееры из 3–5 травинок повыше обычных мазков.
     tufts = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -110,6 +117,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
             h = rr.randint(10, 18)
             pygame.draw.line(tufts, col, (tx_ + rr.randint(-4, 4), ty_), (tx_ + rr.randint(-6, 6), ty_ - h), 2)
     grass_layer.blit(tufts, (0, 0))
+    del tufts
 
     # Мелкие крапинки разного оттенка.
     dots = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -120,6 +128,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         col = rr.choice(((38, 90, 38, 135), (180, 226, 120, 120), (86, 140, 62, 135), (222, 240, 152, 95)))
         pygame.draw.rect(dots, col, (dx_, dy_, rr.randint(2, 4), rr.randint(2, 3)))
     grass_layer.blit(dots, (0, 0))
+    del dots
 
     # Одиночные луговые цветочки по всей траве.
     singles = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -132,6 +141,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
         pygame.draw.rect(singles, col, (sx_ - 2, sy_, 5, 2))
         pygame.draw.rect(singles, col, (sx_, sy_ - 2, 2, 5))
     grass_layer.blit(singles, (0, 0))
+    del singles
 
     # Цветочные полянки.
     fg = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -147,6 +157,7 @@ def bake_grass_base(assets, width: int, height: int, seed: int = 7777) -> pygame
                 fl = rr.choice(flower_surfs)
                 fg.blit(fl, (int(fx - 6), int(fy - 6)))
     grass_layer.blit(fg, (0, 0))
+    del fg
 
     ground.blit(grass_layer, (0, 0))
     try:
