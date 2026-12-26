@@ -580,6 +580,8 @@ class AssetLibrary:
                 min_top = min(min_top, bb.top)
         # Отступ на 1 пиксель сверху макушки (но не выше 6), нижний край строго на y=32 (стопы!)
         crop_y0 = max(6, min(min_top, 14) - 1)
+        # Кровавые варианты режем тем же порогом — иначе стопы/рост «прыгали» бы между кадрами.
+        self._bob_crop_y0 = crop_y0
 
         self.bob_idle = {
             "right": self._scale_bob_cropped(idle4[0], crop_y0),
@@ -611,7 +613,60 @@ class AssetLibrary:
         # Смягчаем насыщенность слегка (приглушаем цвета) — готовая картинка на время 0..1 с
         self.bob_corpse_surf = scale_nearest(flat, (int(flat.get_width() * 1.05), int(flat.get_height() * 1.05)))
 
-    def bob_sprite(self, direction: str, moving: bool, t: float, femboy: bool = False) -> pygame.Surface:
+    # ------------------------------------------------------------------
+    # Кровавые варианты димаса (assets/dimasbotyara/dimas_{idle_anim,run}_hpNN.png):
+    # те же 24 кадра 16×32, но с ранами. NN — сколько ПРОЦЕНТОВ HP осталось
+    # (hp90 — легко задет, hp10 — почти труп). Грузятся лениво: пока кровь выключена
+    # в настройках, ни один файл не читается.
+    # ------------------------------------------------------------------
+    BOB_BLOOD_STEPS: tuple[int, ...] = (90, 80, 70, 60, 50, 40, 30, 20, 10)
+    BOB_BLOOD_DIR_GROUPS = {"right": (0, 6), "up": (6, 12), "left": (12, 18), "down": (18, 24)}
+
+    def bob_blood_step(self, hp_ratio: float | None) -> int | None:
+        """Порог спрайта с кровью по доле оставшегося HP (None — кровь не нужна)."""
+        if hp_ratio is None:
+            return None
+        try:
+            pct = float(hp_ratio) * 100.0
+        except (TypeError, ValueError):
+            return None
+        if pct >= 91.0:
+            return None
+        step = int(math.ceil(max(1.0, pct) / 10.0) * 10)
+        for cand in self.BOB_BLOOD_STEPS:            # ближайший СУЩЕСТВУЮЩИЙ порог
+            if step >= cand:
+                return cand
+        return self.BOB_BLOOD_STEPS[-1]
+
+    def _load_bob_blood(self, kind: str, step: int) -> dict[str, list[pygame.Surface]]:
+        """Кадры с кровью одного порога (`kind` = "run" | "idle"). Кэш на библиотеке."""
+        cache = getattr(self, "_bob_blood_cache", None)
+        if cache is None:
+            cache = {}
+            self._bob_blood_cache = cache
+        key = (kind, int(step))
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        prefix = "dimas_run" if kind == "run" else "dimas_idle_anim"
+        y0 = int(getattr(self, "_bob_crop_y0", 8))
+        path = asset("dimasbotyara") / f"{prefix}_hp{int(step)}.png"
+        # Нет файла (старый набор ассетов) — молча остаёмся на обычных кадрах, без «розового креста».
+        frames = self._slice_strip(path) if path.exists() else []
+        out: dict[str, list[pygame.Surface]] = {}
+        if frames:
+            for d, (a, b) in self.BOB_BLOOD_DIR_GROUPS.items():
+                out[d] = [self._scale_bob_cropped(fr, y0) for fr in frames[a:b]]
+        cache[key] = out
+        return out
+
+    def bob_sprite(self, direction: str, moving: bool, t: float, femboy: bool = False,
+                   blood_ratio: float | None = None) -> pygame.Surface:
+        """Кадр димаса ботяры. `blood_ratio` — доля оставшегося HP (0..1) для кровавых кадров.
+
+        Кровь включается ТОЛЬКО когда её передали (`blood_ratio`) — т.е. вызывает бой и только
+        при включённой настройке `show_blood`. Без аргумента поведение прежнее.
+        """
         if femboy:
             table = self.fem_run if moving else self.fem_idle
             grp = table.get(direction) or table.get("down") or []
@@ -620,14 +675,26 @@ class AssetLibrary:
                 return grp[int(t * speed) % len(grp)]
         d = direction if direction in ("right", "up", "left", "down") else "down"
         if moving:
-            grp = self.bob_run.get(d) or [self.bob_idle[d]]
-            return grp[int(t * 13.0) % len(grp)]
+            frames = self._bob_frames("run", d, blood_ratio)
+            return frames[int(t * 13.0) % len(frames)]
         # Спокойная анимация дыхания (берём равномерно распределённые по 6 кадрам позы кадры без прыжка)
-        grp = self.bob_idle_anim.get(d, [])
-        if grp:
-            idx = int(t * 3.0) % len(grp)
-            return grp[idx]
+        frames = self._bob_frames("idle", d, blood_ratio)
+        if frames:
+            idx = int(t * 3.0) % len(frames)
+            return frames[idx]
         return self.bob_idle[d]
+
+    def _bob_frames(self, kind: str, d: str, blood_ratio: float | None) -> list[pygame.Surface]:
+        """Кадры для направления: с кровью, если она включена и файл порога есть."""
+        if blood_ratio is not None:
+            step = self.bob_blood_step(blood_ratio)
+            if step is not None:
+                grp = self._load_bob_blood(kind, step).get(d)
+                if grp:
+                    return grp
+        if kind == "run":
+            return self.bob_run.get(d) or [self.bob_idle[d]]
+        return self.bob_idle_anim.get(d, [])
 
     # ------------------------------------------------------------------
     # Фембой: 64×128 кадры (row0=down, row1=left, row2=right, row3=up), стопы y≈114

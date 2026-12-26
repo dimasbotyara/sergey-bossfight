@@ -93,6 +93,16 @@ CURSOR_SCALE_OPTIONS = [
 SIDEBAR_RECT = pygame.Rect(18, 16, 274, 688)
 CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
 WORK_X = 328
+# Вкладка «Геймплей»: 5 тумблеров подряд (кровь добавилась третьей строкой). Шаг строк и высоты
+# подобраны так, чтобы карточка размера субтитров и подсказка внизу всё ещё влезали без прокрутки
+# (низ контента упирается в `BODY_BASE_BOTTOM = 686`).
+GAMEPLAY_TOGGLES_Y = 204
+GAMEPLAY_TOGGLES_PITCH = 70
+GAMEPLAY_TOGGLE_H = 64
+GAMEPLAY_SUB_CARD_Y = 560
+GAMEPLAY_SUB_CARD_H = 76
+GAMEPLAY_NOTE_Y = 648
+GAMEPLAY_NOTE_H = 38
 WORK_W = 914
 # Область прокрутки тела вкладки (под шапкой, над низом панели) и её полоска справа:
 BODY_VIEW = pygame.Rect(WORK_X - 6, 112, WORK_W + 12, 584)
@@ -264,6 +274,7 @@ class SettingsScene(BaseScene):
                 ("show_subtitles", True),
                 ("subtitle_size", 1.0),
                 ("show_damage_numbers", True),
+                ("show_blood", False),
                 ("reduce_flashes", False),
                 ("sergey_background", True),
             ):
@@ -344,20 +355,21 @@ class SettingsScene(BaseScene):
             toggles = [
                 ("show_subtitles", ["True", "False"]),
                 ("show_damage_numbers", ["True", "False"]),
+                ("show_blood", ["True", "False"]),
                 ("reduce_flashes", ["True", "False"]),
                 ("sergey_background", ["True", "False"]),
             ]
             for i, (key, _v) in enumerate(toggles):
-                y = 206 + i * 74
+                y = GAMEPLAY_TOGGLES_Y + i * GAMEPLAY_TOGGLES_PITCH
                 self.body_buttons.append(Button(
-                    (WORK_X, y, WORK_W, 66), "", self._cycle_setting_cb(key, [True, False]),
+                    (WORK_X, y, WORK_W, GAMEPLAY_TOGGLE_H), "", self._cycle_setting_cb(key, [True, False]),
                     style="normal", font_size=15, button_id=f"gameplay_{key}",
                 ))
             # Выпадающий список размера субтитров (на всю ширину строки):
             cur_sub = float(st.get("subtitle_size", 1.0))
             sub_dd_val = min((v for v, _ in SUB_SIZE_OPTIONS), key=lambda v: abs(v - cur_sub))
             self.dropdowns.append(Dropdown(
-                (912, 534, 312, 42),
+                (912, GAMEPLAY_SUB_CARD_Y + 18, 312, 40),
                 SUB_SIZE_OPTIONS,
                 sub_dd_val,
                 self._sub_size_set,
@@ -1105,17 +1117,18 @@ class SettingsScene(BaseScene):
             diff_btn.text = f"{dn}  ▼"
             diff_btn.draw(surf, self.app, hovered=(not any_dd) and diff_btn.contains((mx, my)))
 
-        # 4 переключателя-тумблера
+        # 5 переключателей-тумблеров
         toggles = [
             ("show_subtitles", "Субтитры песни EN/RU", "Отображаются в бою с Фам Суль под трек DEMON'S-SHOT", "dialogue"),
             ("show_damage_numbers", "Цифры урона над Сергеем", "Всплывающие значения попаданий и критов", "number"),
+            ("show_blood", "Кровь", "Спрайты димаса с ранами по мере потери HP и брызги при уроне", "sword_blood"),
             ("reduce_flashes", "Мягкий режим (меньше вспышек)", "Смягчает резкие стробоскопы и белые вспышки экрана", "light_off"),
             ("sergey_background", "Фон на спрайтах Сергея", "Оригинальные стикеры с фоном или вырезанные силуэты", "image"),
         ]
         for i, (key, title, desc, ic_name) in enumerate(toggles):
-            y = 206 + i * 74
-            r = pygame.Rect(WORK_X, y, WORK_W, 66)
-            on = bool(self.app.settings.get(key, True))
+            y = GAMEPLAY_TOGGLES_Y + i * GAMEPLAY_TOGGLES_PITCH
+            r = pygame.Rect(WORK_X, y, WORK_W, GAMEPLAY_TOGGLE_H)
+            on = bool(self.app.settings.get(key, DEFAULT_SETTINGS.get(key, True)))
             hov = (not any_dd) and r.collidepoint((mx, my))
             draw_round_panel(
                 surf, r,
@@ -1129,25 +1142,25 @@ class SettingsScene(BaseScene):
             _draw_toggle_pill(surf, pygame.Rect(r.right - 140, r.y, 122, r.h), on, th, fm, hovered=hov)
 
         # Карточка с выпадающим списком размера субтитров
-        sub_r = pygame.Rect(WORK_X, 514, WORK_W, 82)
+        sub_r = pygame.Rect(WORK_X, GAMEPLAY_SUB_CARD_Y, WORK_W, GAMEPLAY_SUB_CARD_H)
         draw_round_panel(surf, sub_r, fill=_blend(th["bg"], th["panel"], 0.42), border=th["border"], radius=12, width=1, shadow=False)
-        _draw_icon_badge(surf, pygame.Rect(sub_r.x + 14, sub_r.y + 19, 44, 44), "font_size", th, accent=th["accent2"], icon_size=26)
-        draw_text(surf, fm.current(16, bold=True), "Размер субтитров", (sub_r.x + 70, sub_r.y + 21), th["text"])
-        draw_text(surf, fm.current(12), "Масштаб текста песни EN/RU в бою с Фам Суль.", (sub_r.x + 70, sub_r.y + 47), th["muted"])
+        _draw_icon_badge(surf, pygame.Rect(sub_r.x + 14, sub_r.y + 16, 44, 44), "font_size", th, accent=th["accent2"], icon_size=26)
+        draw_text(surf, fm.current(16, bold=True), "Размер субтитров", (sub_r.x + 70, sub_r.y + 16), th["text"])
+        draw_text(surf, fm.current(12), "Масштаб текста песни EN/RU в бою с Фам Суль.", (sub_r.x + 70, sub_r.y + 42), th["muted"])
 
         for dd in self.dropdowns:
             dd.draw(surf, self.app)
 
         # Подсказка внизу
-        note_r = pygame.Rect(WORK_X, 628, WORK_W, 50)
+        note_r = pygame.Rect(WORK_X, GAMEPLAY_NOTE_Y, WORK_W, GAMEPLAY_NOTE_H)
         draw_round_panel(surf, note_r, fill=_blend(th["bg"], (255, 198, 120), 0.10), border=_blend(th["border"], (255, 198, 120), 0.45), radius=10, width=1, shadow=False)
-        wic = load_rpg_icon("warning", 22)
+        wic = load_rpg_icon("warning", 20)
         if wic is not None:
             surf.blit(wic, wic.get_rect(midleft=(note_r.x + 14, note_r.centery)))
         draw_text_lines(
             surf, fm.current(12),
             "Мега-дроп DEMON'S-SHOT (108.6–123.5 с): инструментал, субтитров нет.",
-            (note_r.x + 46, note_r.y + 17), note_r.w - 60, color=(255, 224, 186), line_height=16, max_lines=2,
+            (note_r.x + 44, note_r.y + 11), note_r.w - 60, color=(255, 224, 186), line_height=15, max_lines=1,
         )
 
     # --- Вкладка 3: Графика ---------------------------------------------

@@ -157,6 +157,28 @@ class FXManager:
             del self.craters[:len(self.craters) - 70]
         self.shake(8 * scale if kind != "phosphor" else 12 * scale, 0.28)
 
+    # Палитра крови: тёмная венозная, алая артериальная и пара промежуточных.
+    BLOOD_COLORS = ((150, 12, 24), (188, 20, 34), (118, 8, 18), (214, 46, 54))
+
+    def blood_burst(self, x: float, y: float, count: int = 12, speed: float = 200.0) -> None:
+        """Брызги крови игрока при уроне (мировые координаты; включается настройкой `show_blood`).
+
+        Капли летят вверх-в стороны и падают с гравитацией — читается как «кровь», а не искры:
+        у них `kind="blood"`, свой цвет и никакого белого блика в отрисовке.
+        """
+        if count <= 0 or len(self.sparks) > 700:
+            return
+        for _ in range(int(count)):
+            ang = self.rng.uniform(-math.pi * 0.88, -math.pi * 0.12)
+            sp = self.rng.uniform(0.35, 1.25) * float(speed)
+            self.sparks.append(Spark(
+                x + self.rng.uniform(-7.0, 7.0), y + self.rng.uniform(-12.0, 6.0),
+                math.cos(ang) * sp, math.sin(ang) * sp,
+                self.rng.uniform(0.32, 0.72),
+                self.rng.choice(self.BLOOD_COLORS),
+                size=self.rng.uniform(2.2, 4.8), drag=1.3, grav=600.0, kind="blood",
+            ))
+
     def hit_burst(self, x: float, y: float, color=(255, 105, 200), count: int = 8, speed: float = 170) -> None:
         for _ in range(count):
             a = self.rng.uniform(0, math.tau)
@@ -301,6 +323,15 @@ class FXManager:
                 ps = pygame.Surface((rad * 2 + 4, rad * 2 + 4), pygame.SRCALPHA)
                 pygame.draw.circle(ps, (*p.color, int(105 * lr)), (rad + 2, rad + 2), rad)
                 surf.blit(ps, (int(sx - rad - 2), int(sy - rad - 2)))
+            elif p.kind == "blood":
+                # Капля крови: тёмный сгусток без искрового блика, слегка вытянутый по полёту.
+                rad = max(1, int(round(p.size * (0.55 + 0.45 * lr))))
+                sx_i, sy_i = int(sx), int(sy)
+                if rad <= 1:
+                    surf.fill(p.color, (sx_i, sy_i, 2, 2))
+                else:
+                    drop_h = rad + max(0, int(abs(p.vy) / 220.0))
+                    pygame.draw.ellipse(surf, p.color, (sx_i - rad, sy_i - drop_h, rad * 2, drop_h * 2))
             else:
                 rad = max(2, int(p.size * lr))
                 sx_i, sy_i = int(sx), int(sy)
