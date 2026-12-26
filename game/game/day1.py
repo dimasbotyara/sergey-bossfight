@@ -65,7 +65,7 @@ TOOLS = (
 )
 
 # Площадь участка (забор по периметру — арена и дом внутри участка!)
-QUEST_PANEL = pygame.Rect(856, 40, 408, 436)   # большое меню заданий (#13)
+QUEST_PANEL = pygame.Rect(856, 40, 408, 212)   # меню заданий (#13): одна цель, нормальный размер
 PLOT_LEFT = -2000.0
 PLOT_RIGHT = 2000.0
 PLOT_TOP = -1420.0
@@ -932,7 +932,7 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ HUD
     def _draw_goals(self, surf: pygame.Surface, th: dict, fm) -> None:
-        """ЗАДАНИЯ: БОЛЬШОЕ меню — ВСЕ цели сразу, без «…» в конце (ничего не прячем)."""
+        """ЗАДАНИЯ: СТРОГО текущая цель, нормальный размер — описание целиком, без «…»."""
         if self.phase not in ("farm", "arena"):
             return
         keys = ("tools", "beds", "water", "arena")
@@ -944,28 +944,17 @@ class StoryDay1Scene(BaseScene):
         draw_text(surf, fm.current(21, bold=True), "ЗАДАНИЯ", (panel.x + pad, panel.y + 14), th["accent2"])
         draw_text(surf, fm.current(15, bold=True), f"{done_n}/{len(keys)}", (panel.right - pad, panel.y + 16),
                   th["muted"], anchor="topright")
-        pygame.draw.line(surf, th["accent2"], (panel.x + pad, panel.y + 48), (panel.right - pad, panel.y + 48), 2)
-        y = panel.y + 64
-        for i, (title, desc) in enumerate(DAY1_GOALS):
-            key = keys[i]
-            done = key in self.done_goals
-            is_cur = (current == key)
-            if done:
-                marker, title_col = "✓", (120, 220, 140)
-                desc_col = (96, 168, 112)
-            elif is_cur:
-                marker, title_col = "▶", (255, 232, 96)
-                desc_col = th["muted"]
-            else:
-                marker, title_col = "•", (176, 184, 204)
-                desc_col = (128, 136, 156)
-            draw_text(surf, fm.current(17, bold=True), f"{marker} {title}", (panel.x + pad, y), title_col)
-            desc_h = draw_text_lines(surf, fm.current(13), desc, (panel.x + pad + 20, y + 24),
-                                     panel.w - pad * 2 - 20,
-                                     color=desc_col, line_height=18, max_lines=3)
-            y += 24 + desc_h + 14
-        if current is None:
-            draw_text(surf, fm.current(16, bold=True), "Все дела сделаны ✓", (panel.x + pad, y + 2), (120, 220, 140))
+        pygame.draw.line(surf, th["accent2"], (panel.x + pad, panel.y + 50), (panel.right - pad, panel.y + 50), 2)
+        if current is not None:
+            idx = keys.index(current)
+            title, desc = DAY1_GOALS[idx]
+            draw_text(surf, fm.current(21, bold=True), f"▶ {title}", (panel.x + pad, panel.y + 64),
+                      (255, 232, 96))
+            draw_text_lines(surf, fm.current(15), desc, (panel.x + pad, panel.y + 102),
+                            panel.w - pad * 2, color=th["muted"], line_height=21, max_lines=4)
+        else:
+            draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
+                      (120, 220, 140))
 
     # ------------------------------------------------------------------ подсказки
     def _prompt_panel(self, surf: pygame.Surface, sx: int, sy: int, text: str,
