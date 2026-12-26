@@ -3885,6 +3885,10 @@ class BattleScene:
                 })
 
     def _update_planes(self, dt: float) -> None:
+        if self.state != "fight":
+            # После смерти/победы самолёты не должны снова создавать бомбы.
+            self.planes.clear()
+            return
         if not self.planes:
             if self._air_raid_running:
                 self._air_raid_running = False
@@ -3961,6 +3965,11 @@ class BattleScene:
         vortices = [(hz["x"], hz["y"], hz.get("r", 190.0)) for hz in self.hazards
                     if hz.get("kind") == "vortex" and hz.get("t", 0.0) >= hz.get("warn_dur", 1.0)]
         for pr in list(self.projectiles):
+            # Смерть или победа могли очистить поле внутри предыдущего снаряда.
+            # Не продолжаем симуляцию и не восстанавливаем старые списки после `_enter_*`.
+            if self.state != "fight":
+                self.projectiles.clear()
+                return
             if not pr.get("from_player"):
                 pr["age"] = pr.get("age", 0.0) + max(0.0, dt)
                 # Нейро-орбы: скорость подруливает к игроку с капом поворота (убегаемо рывком):
@@ -4080,6 +4089,11 @@ class BattleScene:
                     continue
 
             keep.append(pr)
+        if self.state != "fight":
+            # `_enter_death`/`_enter_victory` уже очистили поле; не вернём в него
+            # снаряды, включая дочерние снаряды разделяющихся орбов.
+            self.projectiles.clear()
+            return
         self.projectiles = keep + spawned
 
     # ------------------------------------------------------------------
@@ -4122,6 +4136,11 @@ class BattleScene:
         self.miss_banners_cd = max(0.0, self.miss_banners_cd - dt)
 
         for hz in list(self.hazards):
+            # Смерть внутри предыдущей опасности уже очистила поле.
+            # Не обрабатываем оставшиеся объекты и не создаём новые после `_enter_death`.
+            if self.state != "fight":
+                self.hazards.clear()
+                return
             k = hz["kind"]
             if k == "gas":
                 hz["t"] += dt
@@ -4363,6 +4382,12 @@ class BattleScene:
                 if not hz.get("exploded"):
                     keep.append(hz)
 
+        if self.state != "fight":
+            # Не вернём в поле опасности, очищенные при смерти или победе,
+            # а также потомков бомб и томатных дропов, созданных в этом кадре.
+            self.hazards.clear()
+            return
+
         # Накопительный счётчик секунд в лимонных лужах для секретной ачивки «Кислая любовь» (20 сек):
         if in_lemon_this_frame:
             st_val = float(self.app.profile.data["stats"].get("lemon_seconds", 0)) + dt
@@ -4520,11 +4545,47 @@ class BattleScene:
         dw = in_drop(t_song)
         cur_start = float(dw["start"]) if dw else None
 
-        # Активные дропы этого боя (для начисления `drops_survived` ровно один раз за окно):
+        # Активные дропы текущего круга песни (для начисления `drops_survived` ровно один раз за окно):
         if not hasattr(self, "_active_drop_starts"):
             self._active_drop_starts = set()
         if not hasattr(self, "_finished_drop_starts"):
             self._finished_drop_starts = set()
+
+        # Окно с одинаковым `start` в следующем круге песни — новое окно,
+        # а не повторное срабатывание уже зачтённого. Отслеживаем и обычный
+        # переход через `DEMONS_DURATION`, и сброс часов аудиодрайвера в ноль.
+        # Ручной seek назад в середину трека не обнуляет учёт окон.
+        raw_t = max(0.0, float(self.app.music.song_time))
+        prev_raw = getattr(self, "_drop_prev_raw", None)
+        loop_idx = int(raw_t // DEMONS_DURATION)
+        prev_loop_idx = int(prev_raw // DEMONS_DURATION) if prev_raw is not None else loop_idx
+        wrapped = prev_raw is not None and (
+            loop_idx > prev_loop_idx
+            or (raw_t < prev_raw and prev_raw - raw_t > DEMONS_DURATION * 0.5 and raw_t < 5.0)
+        )
+        self._drop_prev_raw = raw_t
+
+        # Сначала засчитываем выходы из окон прошлого кадра. При скачке через
+        # границу круга все старые активные окна считаются завершёнными, даже
+        # если следующее обновление уже попало в окно с тем же `start`.
+        if wrapped:
+            done_now = [st for st in self._active_drop_starts if st not in self._finished_drop_starts]
+        else:
+            done_now = [st for st in self._active_drop_starts
+                        if st not in self._finished_drop_starts and st != cur_start]
+        for st in done_now:
+            self._active_drop_starts.discard(st)
+            self._finished_drop_starts.add(st)
+            if self.player_hp > 0 and self.state == "fight":
+                self.app.profile.add_stat("drops_survived", 1, save=False)
+                self.app.achievements.refresh(silent=False)
+                self.player_hp = min(self.max_player_hp, self.player_hp + 8.0)
+                self.fx.notice("Дроп пережит!", (130, 255, 175), duration=1.8, sub="+8 HP за стойкость духа (и организма)")
+        if wrapped:
+            # Старые отметки больше не нужны: следующий круг получает новые
+            # идентификаторы окон, а профильный счётчик остаётся накопительным.
+            self._active_drop_starts.clear()
+            self._finished_drop_starts.clear()
 
         if dw is not None:
             st = float(dw["start"])
@@ -4536,17 +4597,6 @@ class BattleScene:
             if st >= 218.59 and not self.drop_finale_done:
                 self.drop_finale_done = True
                 self.app.achievements.grant("drop_finale")
-
-        # Все ранее активные дропы, из окон которых уже вышли:
-        done_now = [st for st in self._active_drop_starts if st not in self._finished_drop_starts and (dw is None or float(dw["start"]) != st)]
-        for st in done_now:
-            self._active_drop_starts.discard(st)
-            self._finished_drop_starts.add(st)
-            if self.player_hp > 0 and self.state == "fight":
-                self.app.profile.add_stat("drops_survived", 1, save=False)
-                self.app.achievements.refresh(silent=False)
-                self.player_hp = min(self.max_player_hp, self.player_hp + 8.0)
-                self.fx.notice("Дроп пережит!", (130, 255, 175), duration=1.8, sub="+8 HP за стойкость духа (и организма)")
         self._was_in_drop = dw is not None
 
 
@@ -5123,6 +5173,10 @@ class BattleScene:
         self._song_script_prev = None
         self._song_script_fired.clear()
         self._song_script_loop_seen = int(max(0.0, float(self.app.music.song_time)) // DEMONS_DURATION)
+        # Новая жизнь — новый набор окон для зачёта; профильный счётчик не сбрасываем.
+        self._active_drop_starts = set()
+        self._finished_drop_starts = set()
+        self._drop_prev_raw = None
         self.boss_attack_cd = 3.0
         self._melee_proximity_cd = 0.0
         self.boss_stem = "areyouserious"
