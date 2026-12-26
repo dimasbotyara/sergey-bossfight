@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import copy
 import os
 import time
 from collections import deque
@@ -560,7 +561,7 @@ class App:
             p_surf = f_pct.render(f"{int(round(p * 100))}%", True, (255, 255, 255))
             c.blit(p_surf, p_surf.get_rect(center=(640, 442)))
 
-            self._present_canvas()
+            self.present()
             pygame.event.pump()
         except Exception:
             pass
@@ -593,34 +594,6 @@ class App:
         return s
 
     # ------------------------------------------------------------------ сюжетный бой
-    @staticmethod
-    def _silent_profile(real):
-        """Профиль-«губка» на время сюжетного боя: чтение сквозь, записи проглатываются."""
-
-        class _SilentProfile:
-            def __init__(self, r): self._r = r
-            def __getattr__(self, name): return getattr(self._r, name)
-            @property
-            def data(self): return self._r.data
-            def add_stat(self, *a, **k): pass
-            def record_win(self, *a, **k): pass
-            def max_stat(self, *a, **k): pass
-            def discover_attack(self, *a, **k): return False
-            def add_ending(self, *a, **k): pass
-        return _SilentProfile(real)
-
-    @staticmethod
-    def _silent_achievements(real):
-        class _SilentAchievements:
-            def __init__(self, r): self._r = r
-            def __getattr__(self, name): return getattr(self._r, name)
-            def grant(self, *a, **k): return False
-            def refresh(self, *a, **k): return None
-            def give_progress(self, *a, **k): pass
-            def set_metric(self, *a, **k): pass
-            def unlock_battle_lock(self, *a, **k): pass
-        return _SilentAchievements(real)
-
     def start_story_fight(self, day1):
         """Настоящий бой для сюжета дня 1: тот же BattleScene (механики/урон/HUD как в
         основной игре), но без записей в профиль/достижения и со «слабым» Сергеем."""
@@ -628,11 +601,17 @@ class App:
         from game.game.battle import BattleScene
         mode = self.settings.get("companion_choice", MODE_ANYA)
         mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
-        # Тихие фасады поверх профиля/достижений: бой не пишет ничего в сохранения:
+        # Сюжетный бой получает изолированную копию профиля и достижения.
+        # Важно не оставлять фасад с общим `data`: прямой записи в stats/achievements
+        # иначе всё равно попадают в реальный профиль и в файл сохранения.
         if not hasattr(self, "_story_real_stats"):
             self._story_real_stats = (self.profile, self.achievements)
-            self.profile = self._silent_profile(self.profile)
-            self.achievements = self._silent_achievements(self.achievements)
+        real_profile, _real_achievements = self._story_real_stats
+        story_profile = copy.deepcopy(real_profile)
+        story_profile.autosave = False
+        story_profile.listeners = []
+        self.profile = story_profile
+        self.achievements = AchievementService(story_profile)
         # Музыка боя — та же, что и в основной игре (по режиму выбранного компаньона):
         scene = BattleScene(self, mode=mode, start_song_offset=0.0, intro_info={}, auto_music=True)
         scene.story_mode = True

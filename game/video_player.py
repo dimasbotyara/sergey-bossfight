@@ -245,10 +245,11 @@ class VideoOverlay:
         self._was_music_playing = False
 
         # Музыку ставим на паузу на время любого видеоплеера, чтобы звук видео шёл чисто
-        # (особенно важно для homelander — строго БЕЗ звука!). Запомним, что она была активна.
+        # (особенно важно для homelander — строго БЕЗ звука!). Восстанавливаем только
+        # ту паузу, которую поставили сами: чужую паузу после закрытия не снимаем.
         md = getattr(app, "music", None)
         if md is not None:
-            self._was_music_playing = bool(md.playing)
+            self._was_music_playing = bool(md.playing and not md.paused)
             md.pause()
 
         # Сразу кадр подгружаем и включаем правильный звук (или гарантированную тишину для homelander)
