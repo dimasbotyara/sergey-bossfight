@@ -111,6 +111,9 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Флекс", emote="gross", secret=False, target=1, reward="Сам себе враг"),
     dict(id="double_scream", title="Двойной крик", desc="Вызвать двух Владов одновременно — слева и справа от себя!",
          category="Бой", emote="SOshocked", secret=False, target=1, reward="Стерео-войс"),
+    dict(id="day2_scripted_death", title="Смерть по сценарию",
+         desc="Погибнуть в День 2 от усиленного Сергея: 8 атак разом, реген 20 HP/с — шансов не было, и это не баг.",
+         category="Секреты", emote="dead", secret=True, target=1, reward="Несгибаемый димас ботяра"),
 ]
 
 ACHIEVEMENT_MAP: dict[str, dict] = {a["id"]: a for a in ACHIEVEMENT_DEFS}

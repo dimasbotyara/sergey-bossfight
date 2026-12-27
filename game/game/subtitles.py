@@ -78,7 +78,14 @@ class SubtitleCue:
         return 1.0 + 0.5 * p
 
 
-def parse_lrc_entries(path: Path | None = None) -> list[dict]:
+def parse_lrc_entries(path: Path | None = None, *, translate: bool = True) -> list[dict]:
+    """Парсит LRC-файл в список `SubtitleCue`.
+
+    ``translate=True`` (по умолчанию) — боевой режим «Сергей + Фам Суль»:
+    строка 1 — оригинал EN, строка 2 — русский перевод из `LYRIC_TRANSLATIONS`.
+    ``translate=False`` — одноязычный текст (гонка Дня 2, «ГАЗЯВА»): перевод НЕ
+    подмешивается, в плашке остаётся только строка как она есть в файле (русская).
+    """
     p = path or asset("drunk-woman", "LYRICS-DEMON'S-SHOT")
     markers: list[tuple[float, str, str]] = []
     raw_text = p.read_text(encoding="utf-8") if p.exists() else ""
@@ -121,7 +128,7 @@ def parse_lrc_entries(path: Path | None = None) -> list[dict]:
         # Особый гарант для куплета 1:46.56 ("Turn up... tomorrow") — там потом идёт пустая 1:48.57
         end = max(t + 0.25, end) if end > t else t + 0.25
         en = txt
-        ru = LYRIC_TRANSLATIONS.get(key, "")
+        ru = LYRIC_TRANSLATIONS.get(key, "") if translate else ""
         idx = len(cues)
         c = SubtitleCue(idx, t, end, en, ru, key, is_empty_marker_end=(next_empty_t is not None and end <= next_empty_t + 0.01))
         cues.append(c)
@@ -133,14 +140,24 @@ def parse_lrc_entries(path: Path | None = None) -> list[dict]:
 class SubtitleRenderer:
     """Хранит распарсенные строки и рисует активную на момент часов песни."""
 
-    def __init__(self, font_manager=None, settings=None) -> None:
-        self.cues: list[SubtitleCue] = parse_lrc_entries()
+    def __init__(self, font_manager=None, settings=None, lrc_path: Path | None = None,
+                 *, single_line: bool = False) -> None:
+        """Рендерер субтитров по LRC-файлу.
+
+        По умолчанию (`lrc_path=None`) — боевой `LYRICS-DEMON'S-SHOT` с EN+RU.
+        `single_line=True` — одноязычный режим (гонка Дня 2): только строка из
+        файла, без перевода второй строкой. Отсутствующий файл не падает:
+        cues просто пуст (субтитров нет, гонка едет дальше).
+        """
+        self.lrc_path = lrc_path or asset("drunk-woman", "LYRICS-DEMON'S-SHOT")
+        self.single_line = bool(single_line)
+        self.cues: list[SubtitleCue] = parse_lrc_entries(self.lrc_path, translate=not self.single_line)
         self.font_manager = font_manager
         self.settings = settings
         self._font_cache: dict[int, pygame.font.Font] = {}
         # Интервалы [от_пустой_метки, до_следующей_непустой), где субтитры гарантированно выключены.
         self.hidden_intervals: list[tuple[float, float]] = []
-        raw_text = (asset("drunk-woman", "LYRICS-DEMON'S-SHOT")).read_text(encoding="utf-8")
+        raw_text = self.lrc_path.read_text(encoding="utf-8") if self.lrc_path.exists() else ""
         marks: list[tuple[float, bool]] = []
         for raw in raw_text.splitlines():
             m = LRC_LINE_RE.match(raw)

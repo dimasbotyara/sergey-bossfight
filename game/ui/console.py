@@ -870,6 +870,17 @@ class GameConsole:
             args = parts[1:]
             argstr = text[len(parts[0]):].strip()
 
+            # День 2 сюжета — бой со скриптованной смертью: читы там не работают СОВСЕМ.
+            _CHEAT_CMDS = {
+                'god', 'noclip', 'speed', 'health', 'bosshealth', 'mana', 'sobriety',
+                'heal', 'killboss', 'cooldowns', 'projectiles', 'hazards', 'playerdmg',
+                'damagetaken', 'bossdmg', 'projspeed', 'infinitemana', 'teleport', 'femboy',
+            }
+            if cmd in _CHEAT_CMDS and getattr(self.app.scene, 'scripted_death', False):
+                raise ConsoleError(self.tr(
+                    'Читы отключены: это смертельный бой Дня 2 по сценарию. Сергей не даст сжульничать.',
+                    'Cheats are disabled: this is the scripted Day 2 death fight. Sergey will not allow cheating.'))
+
             if cmd == 'help':
                 if not args:
                     self._wrap_print('\n'.join(self._help_overview_lines()))
