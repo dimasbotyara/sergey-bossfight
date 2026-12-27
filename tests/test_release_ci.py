@@ -23,8 +23,10 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
     assert 'tags: ["v*"]' in text
     assert "workflow_dispatch" in text
     assert "python -m pytest -q" in text
-    # Параллельный прогон (pytest-xdist): CI из минут превращается в ~минуту.
-    assert "pytest-xdist" in text and "-n auto" in text
+    # Ограниченный параллельный прогон: `auto` на некоторых hosted runners
+    # видел все ядра хоста, создавал слишком много pygame-воркеров и зависал.
+    assert "pytest-xdist" in text and "-n 2" in text
+    assert "timeout-minutes" in text
     # Windows — прямой .exe, Linux — .tar.gz с сохранением +x.
     assert "sergey-bossfight-*.exe" in text
     assert "sergey-bossfight-*.tar.gz" in text
