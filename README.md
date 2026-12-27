@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.3-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-758%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-759%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.3** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
@@ -36,7 +36,7 @@ This is a game where:
 - 💻 **Console additions:** `wipedata` / `удалить_данные` (with warning confirmation overlay). Cheats lock achievements for the current battle until retry/new battle, and `unlockall` has been removed.
 - 🪟 **No console window:** the Windows release build is now windowed — double-click and only the game window opens, no black console behind it.
 - 🏡🌻 **Story Mode — Day 2 («Дача димаса ботяры»):** after Day 1, dimas returns to the shed for just a bucket, waters four beds (the basin runs dry on the second fill), carries the harvest by hand (max 2 plants, never together with a tool), fills four crates — and races a pitbike through golden rings to «ГАЗЯВА» starting at 00:10.76 (Russian subtitles, traffic-light start). Strong Sergey then waits on the arena for a scripted, unwinnable fight (nightmare ×8 attacks, 20 HP/s regen, cheats and surrender disabled).
-- 🖼️ **Fresh screenshots:** all 29 reachable frames re-shot in `docs/images/`, including four new Story Day 2 frames (bucket run, harvest, the «ГАЗЯВА» pitbike race with subtitles, and strong Sergey waiting on the arena) and a Day 1 ending frame (in the final seconds Sergey swaps to his strong battle form); unreachable console-only menu shots (`07_museum_sounds.png`, `22_cinema_video.png`) stay out of the gallery.
+- 🖼️ **Fresh screenshots:** all 29 reachable frames re-shot in `docs/images/`, including four new Story Day 2 frames (bucket run, harvest, the «ГАЗЯВА» pitbike race with subtitles, and strong Sergey waiting on the arena) and a Day 1 forest frame (in the last 2 seconds of Saint Sahur's blessing Sergey transforms into his strong battle form); unreachable console-only menu shots (`07_museum_sounds.png`, `22_cinema_video.png`) stay out of the gallery.
 
 ## ✨ What's new in v0.1.2
 
@@ -76,7 +76,7 @@ This is a game where:
 | ![Ending bar](docs/images/21_ending_bar.png)<br>**23 · Ending — the bar closes** | ![Console](docs/images/23_console.png)<br>**24 · In-game console (Ё)** |
 | ![Story Day 2 bucket](docs/images/27_story_day2_start.png)<br>**25 · Story Day 2 — bucket from the shed** | ![Story Day 2 harvest](docs/images/28_story_day2_harvest.png)<br>**26 · Story Day 2 — harvest in hand (2 max)** |
 | ![Story Day 2 race](docs/images/29_story_day2_race.png)<br>**27 · Story Day 2 — pitbike race «ГАЗЯВА»** | ![Story Day 2 strong Sergey](docs/images/30_story_day2_arena_sergey.png)<br>**28 · Story Day 2 — strong Sergey awaits** |
-| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**29 · Story Day 1 ending — Sergey turns strong** | |
+| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**29 · Day 1 forest — Sergey transforms strong** | |
 
 ---
 
@@ -116,7 +116,7 @@ python main.py
 ```
 
 - **All `main.py` flags** (`--windowed`, `--fullscreen`, `--difficulty`, `--log-file`, …) and release builds via PyInstaller (tag `v*` → Windows/Linux zips on GitHub Releases): → [Install, launch & flags](docs/development.md#sec-install)
-- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 758 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
+- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 759 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
 - **Re-shoot the gallery:** `python tools/capture_screenshots.py --out docs/images` (headless, no window needed; your saves are never touched).
 - **Where saves live** depends on the OS — data dir vs config dir are *different* folders; details and the full repo tree: → [Saves & structure](docs/development.md#sec-layout)
 
