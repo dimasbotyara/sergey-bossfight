@@ -48,10 +48,13 @@ def test_tiktok_cannot_be_skipped_before_10_seconds(app):
 
 
 def test_config_uses_xdg_config_not_data(monkeypatch, tmp_path):
-    from game.core.config import get_config_dir
+    from game.core import config
+    # XDG — Linux-ветка. На Windows приложение намеренно использует APPDATA,
+    # поэтому платформа теста не должна менять проверяемый сценарий.
+    monkeypatch.setattr(config.sys, "platform", "linux")
     monkeypatch.delenv("SERGEY_BOSSFIGHT_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    assert get_config_dir() == tmp_path / "sergey-bossfight"
+    assert config.get_config_dir() == tmp_path / "sergey-bossfight"
 
 @pytest.mark.parametrize("attack", ["crossfire", "split_fan"])
 def test_new_attacks_telegraph_and_fire_three_volleys(app, attack):
