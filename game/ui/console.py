@@ -71,6 +71,7 @@ ALIASES = {
     'screenshot': ['скриншот', 'снимок'],
     'title': ['заголовок'],
     'version': ['версия'],
+    'mapedit': ['редактор', 'карта', 'editor', 'mapeditor'],
     'wipedata': ['удалить_данные', 'удалитьданные', 'стереть_данные', 'удалить_конфиги', 'удалитьконфиги', 'resetall', 'wipe'],
 }
 
@@ -881,20 +882,16 @@ class GameConsole:
                     'Читы отключены: это смертельный бой Дня 2 по сценарию. Сергей не даст сжульничать.',
                     'Cheats are disabled: this is the scripted Day 2 death fight. Sergey will not allow cheating.'))
 
-            # Секретный редактор карт (не выводится в help): mapedit / редактор / карта / editor / mapforge …
-            if cmd_raw in ('mapedit', 'редактор', 'карта', 'editor', 'mapforge', 'leveledit', 'lvledit', 'mapeditor'):
-                from game.map_editor import MapEditorScene
-                self.close()
-                self.log(self.tr('Открываю секретный редактор карт (День 3)…',
-                                  'Opening the secret map editor (Day 3)…'))
-                self.app.set_scene(MapEditorScene(self.app))
-                return
-
             if cmd == 'help':
                 if not args:
                     self._wrap_print('\n'.join(self._help_overview_lines()))
                 else:
                     self._show_help_for(' '.join(args))
+            elif cmd == 'mapedit':
+                from game.map_editor import MapEditorScene
+                self.close()
+                self.log(self.tr('Открываю редактор карт (День 3)…', 'Opening the map editor (Day 3)…'))
+                self.app.set_scene(MapEditorScene(self.app))
             elif cmd == 'version':
                 self.log(f"Сергей Боссфайт v{__version__} / Sergey Bossfight v{__version__} — python {__import__('platform').python_version()}")
             elif cmd == 'close':

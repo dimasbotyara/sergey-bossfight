@@ -49,6 +49,24 @@ COMMANDS_DOC: dict[str, dict] = {
             ("help difficulty", "Диапазон и варианты настройки сложности", "Range and choices of the difficulty setting"),
         ],
     },
+    "mapedit": {
+        "cat": "general",
+        "usage": ("mapedit [редактор | editor]", "mapedit [редактор | editor]"),
+        "short": ("Открыть редактор карт (уровни Дня 3): слои, столкновения, диалоги, превью", "Open the map editor (Day 3 levels): layers, collisions, dialogues, preview"),
+        "desc": (
+            "Открывает встроенный редактор карт. Карты сохраняются в assets/maps/ в JSON. "
+            "Внутри: тайлы из kenney-набора, слои, столкновения, спавн, зелья, метка Навального, триггеры "
+            "(диалоги, телепорт, бой, звук, музыка) и превью с ходьбой Димаса Ботяры.",
+            "Opens the built-in map editor. Maps are saved as JSON in assets/maps/. "
+            "Inside: Kenney tiles, layers, collisions, spawn, potions, Navalny marker, triggers "
+            "(dialogue, teleport, battle, sound, music) and a preview where Dimas Botyara walks around.",
+        ),
+        "args": [],
+        "examples": [
+            ("mapedit", "Открыть редактор карт", "Open the map editor"),
+            ("редактор", "То же самое русским синонимом", "Same, via Russian alias"),
+        ],
+    },
     "close": {
         "cat": "general",
         "usage": ("close", "close"),

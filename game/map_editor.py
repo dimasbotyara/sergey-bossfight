@@ -22,14 +22,18 @@ from __future__ import annotations
 import copy
 import json
 import math
+import random
 from pathlib import Path
 
 import pygame
 
 from game.core.config import (
     ASSETS_DIR,
+    PLAYER_MANA_REGEN,
     PLAYER_MAX_HP,
     PLAYER_MAX_MANA,
+    PLAYER_RADIUS,
+    PLAYER_SPEED,
     SPEAKER_ANYA,
     SPEAKER_FAMSUL,
     SPEAKER_PLAYER,
@@ -38,21 +42,28 @@ from game.core.config import (
 )
 from game.core.utils import clamp, draw_round_panel, draw_text, wrap_text
 from game.scenes.common import BaseScene
+from game.game.dialogue_system import DialogueController
 from game.ui.widgets import current_theme
 
 # ----------------------------------------------------------------------------
 # Геометрия экрана (холст 1280×720)
 # ----------------------------------------------------------------------------
 CANVAS_W, CANVAS_H = 1280, 720
-TOPBAR_H = 78
-PALETTE_X, PALETTE_W = 0, 240
-MAP_X = PALETTE_X + PALETTE_W            # 240
-MAP_W = 760
-VIEW_Y = TOPBAR_H                        # 78
-VIEW_H = CANVAS_H - VIEW_Y               # 642
-INSPECTOR_X = MAP_X + MAP_W              # 1000
-INSPECTOR_W = CANVAS_W - INSPECTOR_X     # 280
+HEADER_H = 56                            # шапка: файл, размер, превью, справка
+OPTS_H = 40                              # панель опций инструмента (форма/размер кисти)
+TOPBAR_H = HEADER_H + OPTS_H             # 96 — всё, что сверху
+RAIL_W = 76                              # левая панель инструментов
+PALETTE_X, PALETTE_W = RAIL_W, 212
+MAP_X = PALETTE_X + PALETTE_W            # 288
+MAP_W = 700
+VIEW_Y = TOPBAR_H                        # 96
+VIEW_H = CANVAS_H - VIEW_Y               # 624
+INSPECTOR_X = MAP_X + MAP_W              # 988
+INSPECTOR_W = CANVAS_W - INSPECTOR_X     # 292
 STATUS_H = 24
+WORLD_TILE = 32.0                        # мировых пикселей в тайле игры (Димас 64 px = 2 тайла)
+BRUSH_SIZES = [1, 2, 3, 4, 5, 7]
+BRUSH_SHAPES = [("square", "Квадрат"), ("circle", "Круг")]
 
 # Тайлы (colored_packed.png — плотная упаковка, просветов нет)
 TILE_SRC = 16
@@ -66,8 +77,6 @@ FORMAT_VERSION = 3
 AUDIO_EXTS = (".ogg", ".mp3", ".wav")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg")
 MAP_MIN, MAP_MAX = 8, 200
-PLAYER_SPEED = 6.0                       # тайлов в секунду (превью)
-PLAYER_RADIUS = 0.3                      # полуширина хитбокса в тайлах (превью)
 MAX_LAYERS = 12
 MAX_DIALOG_LINES = 20
 
@@ -81,7 +90,7 @@ TOOLS = [
     ("spawn", "Спавн", "P"),
     ("navalniy", "Навальн.", "N"),
     ("trigger", "Триггер", "T"),
-    ("wall", "Стена", "C"),
+    ("wall", "Стены", "C"),
     ("potion", "Зелье", "O"),
 ]
 TOOL_KEYS = {
@@ -210,7 +219,7 @@ def list_image_files() -> list[str]:
     return _list_under_assets(IMAGE_EXTS)
 
 
-BOB_PORTRAIT = "@bob"                    # портрет игрока: строится из спрайтов игры, файла нет
+PLAYER_PORTRAIT = "@player"                    # портрет Димаса Ботяры (игрока): строится из спрайтов игры, файла нет
 
 
 def list_portrait_files() -> list[str]:
@@ -228,7 +237,7 @@ def list_portrait_files() -> list[str]:
 
 def portrait_surface(app, rel: str) -> pygame.Surface | None:
     """Портрет для показа: файл из assets/ или портрет игрока из спрайтов игры."""
-    if rel == BOB_PORTRAIT:
+    if rel == PLAYER_PORTRAIT:
         assets = getattr(app, "assets", None)
         if assets is None:
             return None
@@ -289,6 +298,7 @@ def default_map(w: int = 40, h: int = 23) -> dict:
         "spawn": {"x": 5, "y": 5},
         "spawn_hp": {"mode": "keep", "value": PLAYER_MAX_HP},
         "start_music": {"file": "", "loop": True, "stop_on_other": False},
+        "tile_solid": {},
         "navalniy": [],
         "potions": [],
         "triggers": [],
@@ -402,6 +412,15 @@ def normalize_map(data: dict) -> dict:
     m["start_music"] = {"file": str(sm.get("file", "") or ""), "loop": bool(sm.get("loop", True)),
                         "stop_on_other": bool(sm.get("stop_on_other", False))}
 
+    ts = {}
+    for k, v in (data.get("tile_solid") or {}).items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if v and 0 <= i < N_TILES:
+            ts[str(i)] = True
+    m["tile_solid"] = ts
     m["navalniy"] = []
     for nv in data.get("navalniy") or []:
         asset = str(nv.get("asset", "1"))
@@ -486,6 +505,63 @@ def _line_cells(a: tuple, b: tuple) -> list[tuple[int, int]]:
             err += dx
             y0 += sy
     return out
+
+
+def top_tile(m: dict, x: int, y: int, visible_only: bool = False) -> int:
+    """Самый верхний тайл клетки (по слоям сверху вниз), -1 если пусто."""
+    for L in reversed(m["layers"]):
+        if visible_only and not L["visible"]:
+            continue
+        v = L["tiles"][y][x]
+        if v >= 0:
+            return v
+    return -1
+
+
+def cell_blocked(m: dict, x: int, y: int, visible_only: bool = False) -> bool:
+    """Клетка непроходима: стена, нарисованная вручную, или непроходимый тайл."""
+    if m["collision"][y][x]:
+        return True
+    t = top_tile(m, x, y, visible_only)
+    return t >= 0 and bool(m.get("tile_solid", {}).get(str(t)))
+
+
+_PLAYER_SCALE_CACHE: dict = {}
+
+
+def player_frame(app, facing: str = "down", moving: bool = False, t: float = 0.0):
+    """Кадр спрайта игрока (Димас Ботяра) из ассетов игры: бег или стойка."""
+    assets = getattr(app, "assets", None)
+    if assets is None:
+        return None
+    if moving:
+        frames = (getattr(assets, "bob_run", None) or {}).get(facing) or []
+        if frames:
+            return frames[int(t * 10) % len(frames)]
+    idle = getattr(assets, "bob_idle", None) or {}
+    return idle.get(facing) or idle.get("down")
+
+
+def scaled_player(img, h: int):
+    """Кадр игрока, масштабированный по высоте (кэш)."""
+    key = (id(img), h)
+    if key not in _PLAYER_SCALE_CACHE:
+        if len(_PLAYER_SCALE_CACHE) > 300:
+            _PLAYER_SCALE_CACHE.clear()
+        w = max(1, int(img.get_width() * h / max(1, img.get_height())))
+        _PLAYER_SCALE_CACHE[key] = pygame.transform.smoothscale(img, (w, h))
+    return _PLAYER_SCALE_CACHE[key]
+
+
+def draw_player(surf, app, cx: float, cy: float, tp: int, facing="down", moving=False, t=0.0) -> None:
+    """Димас Ботяра стоит ногами у низа клетки; рост — 2 тайла (как 64 px у 32 px тайла игры)."""
+    img = player_frame(app, facing, moving, t)
+    if img is None:
+        pygame.draw.circle(surf, (255, 205, 90), (int(cx), int(cy)), max(4, tp // 3))
+        return
+    h = max(8, int(tp * 2))
+    im = scaled_player(img, h)
+    surf.blit(im, im.get_rect(midbottom=(int(cx), int(cy + tp / 2))))
 
 
 def _tp_int(tile_px: float) -> int:
@@ -883,7 +959,7 @@ class _DialogModal(_Modal):
             self.child = _PickModal("Собеседник из игры", [(n, n) for n in SPEAKERS], self._set_speaker,
                                     none_label="— без имени (ремарка) —")
         elif bid == "portrait":
-            opts = [(BOB_PORTRAIT, "Димас (Боб) — из спрайтов игры")] + [(f, f) for f in list_portrait_files()]
+            opts = [(PLAYER_PORTRAIT, "Димас Ботяра — спрайт игрока")] + [(f, f) for f in list_portrait_files()]
             self.child = _PickModal("Портрет из файлов игры", opts, self._set_portrait,
                                     none_label="— без портрета —")
         elif bid == "done":
@@ -925,8 +1001,8 @@ class _DialogModal(_Modal):
     def _portrait_label(rel: str) -> str:
         if not rel:
             return "нет"
-        if rel == BOB_PORTRAIT:
-            return "Димас (Боб)"
+        if rel == PLAYER_PORTRAIT:
+            return "Димас Ботяра"
         return rel.rsplit("/", 1)[-1]
 
     def _list_rect(self) -> pygame.Rect:
@@ -1057,7 +1133,13 @@ class MapEditorScene(BaseScene):
         self.active_layer = 0
         self.snap = True                      # привязка к сетке (F)
         self.new_scale = 1.0                  # масштаб новых свободных спрайтов
-        self.ins_tab = "props"                # "props" | "layers"
+        self.ins_tab = "props"                # "props" | "layers" | "coll"
+        # Площадь кисти: форма и размер (в клетках). Для каждого инструмента свои.
+        self.area = {"brush": {"shape": "square", "size": 1},
+                     "eraser": {"shape": "square", "size": 3},
+                     "wall": {"shape": "square", "size": 1}}
+        self.wall_mode = "paint"              # "paint" — ставить стену, "erase" — убрать
+        self.show_coll = True                 # оверлей столкновений на карте
 
         self.tile_px = 24.0
         self.cam_ox = 0.0
@@ -1151,29 +1233,107 @@ class MapEditorScene(BaseScene):
 
     # ------------------------------------------------------------------ UI: верхняя панель
     def _build_topbar(self) -> None:
-        self.topbuttons = []
-        actions = ["Новая", "Открыть", "Сохранить", "Превью", "Справка", "В меню"]
-        bw = 100
-        bx = CANVAS_W - 12 - bw
-        for label in reversed(actions):
-            self.topbuttons.append({"id": "act:" + label, "rect": pygame.Rect(bx, 8, bw, 26), "label": label})
-            bx -= bw + 6
-        self._title_x = 12
-        self._title_max_w = bx - 12
-        x = 8
-        for tid, label, _key in TOOLS:
-            self.topbuttons.append({"id": "tool:" + tid, "rect": pygame.Rect(x, 44, 84, 28),
-                                    "label": label, "tool": tid})
-            x += 88
-        sx = x + 8
-        self.topbuttons += [
-            {"id": "w-", "rect": pygame.Rect(sx, 44, 30, 28), "label": "-"},
-            {"id": "w+", "rect": pygame.Rect(sx + 84, 44, 30, 28), "label": "+"},
-            {"id": "h-", "rect": pygame.Rect(sx + 122, 44, 30, 28), "label": "-"},
-            {"id": "h+", "rect": pygame.Rect(sx + 206, 44, 30, 28), "label": "+"},
-        ]
-        self._size_label_rect = pygame.Rect(sx + 34, 44, 48, 28)
-        self._size_label_rect2 = pygame.Rect(sx + 156, 44, 48, 28)
+        """Все кнопки верхней части: шапка, левая панель инструментов, панель опций.
+        Пересобирается каждый кадр (состояние кнопок зависит от инструмента и настроек)."""
+        btns: list[dict] = []
+        labels: list[tuple] = []
+        # ---- шапка
+        y = 12
+        h = 32
+        x = 262
+        for lab, bid, w in (("Новая", "act:Новая", 70), ("Открыть", "act:Открыть", 98),
+                            ("Сохранить", "act:Сохранить", 122)):
+            btns.append({"id": bid, "rect": pygame.Rect(x, y, w, h), "label": lab})
+            x += w + 6
+        x += 14
+        labels.append(("Ш", (x + 3, 9), 11, "muted"))
+        labels.append(("В", (x + 99, 9), 11, "muted"))
+        for axis, base in (("w", x), ("h", x + 96)):
+            btns.append({"id": f"{axis}-", "rect": pygame.Rect(base, y, 26, h), "label": "−"})
+            btns.append({"id": f"{axis}+", "rect": pygame.Rect(base + 66, y, 26, h), "label": "+"})
+        labels.append((str(self.map["width"]), (x + 46, y + h // 2), 14, "accent"))
+        labels.append((str(self.map["height"]), (x + 142, y + h // 2), 14, "accent"))
+        self._size_x = x
+        # справа: превью, справка, меню
+        rx = CANVAS_W - 12
+        for lab, bid, w, accent in (("В меню", "act:В меню", 90, False), ("Справка", "act:Справка", 100, False),
+                                    ("▶ Превью", "act:Превью", 124, True)):
+            rx -= w
+            btns.append({"id": bid, "rect": pygame.Rect(rx, y, w, h), "label": lab, "accent": accent})
+            rx -= 6
+        self._title_max_w = rx - 262 - 12
+        # ---- левая панель инструментов
+        for i, (tid, lab, key) in enumerate(TOOLS):
+            btns.append({"id": "tool:" + tid, "rect": pygame.Rect(6, HEADER_H + 8 + i * 58, RAIL_W - 12, 52),
+                         "label": lab, "tool": tid, "key": key})
+        # ---- панель опций (меняется от инструмента)
+        ox, oy, oh = RAIL_W + 10, HEADER_H + 6, 28
+        akey = self._area_key()
+        if self.tool in ("pencil", "eraser", "wall"):
+            labels.append(("Форма", (ox, oy + 7), 12, "muted"))
+            ox += 64
+            a = self.area[akey]
+            for shape, lab in BRUSH_SHAPES:
+                w = 84
+                btns.append({"id": f"shape:{shape}", "rect": pygame.Rect(ox, oy, w, oh), "label": lab,
+                             "active": a["shape"] == shape})
+                ox += w + 4
+            ox += 10
+            labels.append(("Размер", (ox, oy + 7), 12, "muted"))
+            ox += 74
+            for sz in BRUSH_SIZES:
+                w = 30
+                btns.append({"id": f"size:{sz}", "rect": pygame.Rect(ox, oy, w, oh), "label": str(sz),
+                             "active": a["size"] == sz})
+                ox += w + 4
+            if self.tool == "wall":
+                ox += 10
+                labels.append(("Режим", (ox, oy + 7), 12, "muted"))
+                ox += 56
+                for mode, lab in (("paint", "Ставить"), ("erase", "Убрать")):
+                    btns.append({"id": f"wallmode:{mode}", "rect": pygame.Rect(ox, oy, 90, oh), "label": lab,
+                                 "active": self.wall_mode == mode, "danger": mode == "erase"})
+                    ox += 94
+        else:
+            hint = {"fill": "Заливка: клик по клетке заливает похожие тайлы активного слоя",
+                    "rect": "Прямоугольник: протяните мышью", "picker": "Пипетка: клик — взять тайл",
+                    "select": "Выбор: перетаскивайте объекты, угол триггера — размер",
+                    "spawn": "Спавн: клик ставит точку появления игрока",
+                    "navalniy": "Навальный: клик ставит метку", "trigger": "Триггер: протяните прямоугольник",
+                    "potion": "Зелье: клик ставит выбранный вид"}.get(self.tool, "")
+            labels.append((hint, (ox, oy + 7), 12, "muted"))
+        # ---- переключатели справа
+        rx = INSPECTOR_X - 10
+        for oid, lab, active, w in (("opt:coll", "Столкн.", self.show_coll, 96),
+                                    ("opt:snap", "Привязка", self.snap, 118),
+                                    ("opt:grid", "Сетка", self.show_grid, 80)):
+            rx -= w
+            btns.append({"id": oid, "rect": pygame.Rect(rx, oy, w, oh), "label": lab, "active": active})
+            rx -= 6
+        self.topbuttons = btns
+        self.toplabels = labels
+
+    def _area_key(self) -> str:
+        return {"pencil": "brush", "eraser": "eraser", "wall": "wall"}.get(self.tool, "brush")
+
+    def _area_cells(self, tile, key: str) -> list[tuple[int, int]]:
+        """Клетки, которые накрывает кисть/ластик площадью size×size в форме square|circle."""
+        tx, ty = tile
+        a = self.area[key]
+        size = a["size"]
+        lo = -(size // 2) if size % 2 else -(size // 2 - 1)
+        hi = size // 2
+        c0 = 0.0 if size % 2 else 0.5
+        r2 = (size / 2 - 0.2) ** 2
+        out = []
+        for dy in range(lo, hi + 1):
+            for dx in range(lo, hi + 1):
+                if a["shape"] == "circle" and (dx - c0) ** 2 + (dy - c0) ** 2 > r2:
+                    continue
+                x, y = tx + dx, ty + dy
+                if self._tile_ok(x, y):
+                    out.append((x, y))
+        return out
 
     def _center_camera(self) -> None:
         tp = self.tile_px
@@ -1258,12 +1418,15 @@ class MapEditorScene(BaseScene):
         x = INSPECTOR_X + 12
         w = INSPECTOR_W - 24
         y = VIEW_Y + 8
-        tabw = (w - 4) // 2
-        self._B("tab:props", (x, y, tabw, 26), "Свойства", active=(self.ins_tab == "props"))
-        self._B("tab:layers", (x + tabw + 4, y, tabw, 26), "Слои", active=(self.ins_tab == "layers"))
+        tabw = (w - 8) // 3
+        for k, (tid, lab) in enumerate((("props", "Карта"), ("layers", "Слои"), ("coll", "Столкн."))):
+            self._B("tab:" + tid, (x + k * (tabw + 4), y, tabw, 26), lab, active=(self.ins_tab == tid))
         y += 38
         if self.ins_tab == "layers":
             self._build_layers_tab(x, y, w)
+            return
+        if self.ins_tab == "coll":
+            self._build_coll_tab(x, y, w)
             return
         sel = self.selected
         if sel is not None and not self._selection_valid(sel):
@@ -1283,6 +1446,42 @@ class MapEditorScene(BaseScene):
             self._build_trig_props(sel[1], x, y, w)
         elif sel[0] == "sprite":
             self._build_sprite_props(sel[1], sel[2], x, y, w)
+
+    def _build_coll_tab(self, x, y, w) -> None:
+        m = self.map
+        walls = sum(sum(r) for r in m["collision"])
+        solid_tiles = sum(1 for r in range(m["height"]) for c in range(m["width"])
+                          if m.get("tile_solid") and top_tile(m, c, r) >= 0
+                          and m["tile_solid"].get(str(top_tile(m, c, r))))
+        self._L("Столкновения", x, y, 17, "text")
+        y += 28
+        for line in ("Игрок не проходит через клетки, помеченные стеной,",
+                     "через непроходимые тайлы и через solid-спрайты.",
+                     "Стены ставит инструмент «Стены» (C) — форма и",
+                     "размер кисти в панели сверху, режим «Ставить/Убрать»."):
+            self._L(line, x, y, 10)
+            y += 14
+        y += 8
+        self._B("coll.show", (x, y, w, 26), "Показать на карте: " + ("да" if self.show_coll else "нет"),
+                active=self.show_coll)
+        y += 32
+        self._B("coll.tool", (x, y, w, 26), "Выбрать инструмент «Стены»", active=(self.tool == "wall"))
+        y += 40
+        self._L(f"Стен нарисовано вручную: {walls} клеток", x, y, 12, "text")
+        y += 18
+        self._L(f"Клеток под непроходимыми тайлами: {solid_tiles}", x, y, 12)
+        y += 18
+        self._L(f"Solid-спрайтов: {sum(1 for L in self.layers for sp in L['sprites'] if sp['solid'])}", x, y, 12)
+        y += 26
+        self._B("coll.perim", (x, y, w, 26), "Обвести периметр карты стенами")
+        y += 32
+        self._B("coll.clear", (x, y, w, 26), "Очистить все стены вручную", danger=True)
+        y += 40
+        self._L("Непроходимый ТАЙЛ настраивается в инспекторе тайла:", x, y, 10, "text")
+        y += 14
+        self._L("выберите тайл в палитре (клик) → «Непроходимый».", x, y, 10)
+        y += 14
+        self._L("Красный оверлей — стены вручную, оранжевый — тайлы.", x, y, 10)
 
     def _selection_valid(self, sel) -> bool:
         m = self.map
@@ -1356,9 +1555,14 @@ class MapEditorScene(BaseScene):
         self._L("Обозначение тайла (имя в редакторе)", x, y, 12, "text")
         self._F("tile.name", "", self.map["tile_names"].get(str(idx), ""), (x, y + 4, w, 26), maxlen=40)
         y += 44
-        self._L("Обозначение сохраняется в JSON карты и видно", x, y, 10)
+        solid = bool(self.map.get("tile_solid", {}).get(str(idx)))
+        self._L("Столкновения", x, y, 12, "text")
+        y += 18
+        self._B("tile.solid", (x, y, w, 26), "Непроходимый тайл: " + ("да" if solid else "нет"), active=solid)
+        y += 32
+        self._L("Игрок не пройдёт через клетки с этим тайлом,", x, y, 10)
         y += 13
-        self._L("в строке состояния при наведении на клетку.", x, y, 10)
+        self._L("если выше по слоям нет другого тайла.", x, y, 10)
         y += 20
         self._L("Кликните по карте кистью, чтобы поставить тайл.", x, y, 10)
 
@@ -1658,7 +1862,7 @@ class MapEditorScene(BaseScene):
 
     # ------------------------------------------------------------------ кнопки
     def _on_button(self, bid: str) -> None:
-        """Верхняя панель."""
+        """Верхняя панель: шапка, инструменты, опции кисти и переключатели."""
         if bid.startswith("act:"):
             act = bid[4:]
             if act == "Новая":
@@ -1677,7 +1881,24 @@ class MapEditorScene(BaseScene):
         if bid.startswith("tool:"):
             self.tool = bid[5:]
             return
-        if bid == "w-":
+        if bid.startswith("shape:"):
+            self.area[self._area_key()]["shape"] = bid[6:]
+            return
+        if bid.startswith("size:"):
+            self.area[self._area_key()]["size"] = int(bid[5:])
+            return
+        if bid.startswith("wallmode:"):
+            self.wall_mode = bid[9:]
+            return
+        if bid == "opt:coll":
+            self.show_coll = not self.show_coll
+        elif bid == "opt:snap":
+            self.snap = not self.snap
+            self.push_toast("Привязка к сетке: " + ("вкл" if self.snap else "выкл — свободная расстановка"))
+            self._rebuild_inspector()
+        elif bid == "opt:grid":
+            self.show_grid = not self.show_grid
+        elif bid == "w-":
             self.resize_map(self.map["width"] - 1, self.map["height"])
         elif bid == "w+":
             self.resize_map(self.map["width"] + 1, self.map["height"])
@@ -1688,6 +1909,9 @@ class MapEditorScene(BaseScene):
 
     def _inspector_action(self, bid: str) -> None:
         m = self.map
+        if bid.startswith(("coll.", "tile.solid")):
+            self._coll_action(bid)
+            return
         if bid == "tab:props" or bid == "tab:layers":
             self.ins_tab = bid[4:]
             self._rebuild_inspector()
@@ -1730,6 +1954,37 @@ class MapEditorScene(BaseScene):
             self._sprite_action(bid)
         elif bid.startswith("trig.") and self.selected and self.selected[0] == "trig":
             self._trig_action(bid)
+
+    def _coll_action(self, bid: str) -> None:
+        m = self.map
+        if bid == "coll.show":
+            self.show_coll = not self.show_coll
+        elif bid == "coll.tool":
+            self.tool = "wall"
+        elif bid == "coll.perim":
+            self._snapshot()
+            w, h = m["width"], m["height"]
+            for x in range(w):
+                m["collision"][0][x] = 1
+                m["collision"][h - 1][x] = 1
+            for y in range(h):
+                m["collision"][y][0] = 1
+                m["collision"][y][w - 1] = 1
+            self.push_toast("Периметр обведён стенами")
+        elif bid == "coll.clear":
+            self._snapshot()
+            for row in m["collision"]:
+                for x in range(len(row)):
+                    row[x] = 0
+            self.push_toast("Стены вручную очищены")
+        elif bid == "tile.solid" and self.selected and self.selected[0] == "tile":
+            key = str(self.selected[1])
+            ts = m.setdefault("tile_solid", {})
+            if ts.get(key):
+                ts.pop(key, None)
+            else:
+                ts[key] = True
+        self._rebuild_inspector()
 
     def _layer_action(self, bid: str) -> None:
         layers = self.layers
@@ -1901,6 +2156,7 @@ class MapEditorScene(BaseScene):
         self.time += dt
         mpos = tuple(inp.mouse_pos)
         self.hover = self.tile_at(mpos)
+        self._build_topbar()
         self.space_down = inp.scancode_down(pygame.KSCAN_SPACE)
         ctrl = inp.scancode_down(pygame.KSCAN_LCTRL) or inp.scancode_down(pygame.KSCAN_RCTRL)
 
@@ -2193,29 +2449,37 @@ class MapEditorScene(BaseScene):
         self._last_sprite = tf
 
     def _erase_sprites_at(self, tf) -> None:
+        """Ластик в свободном режиме: удаляет спрайты внутри площади (квадрат или круг)."""
         L = self._active()
         if L["locked"]:
             return
+        a = self.area["eraser"]
+        half = a["size"] / 2.0
+        circle = a["shape"] == "circle"
         for si in range(len(L["sprites"]) - 1, -1, -1):
-            if _point_in_sprite(L["sprites"][si], *tf):
+            sp = L["sprites"][si]
+            dx, dy = sp["x"] - tf[0], sp["y"] - tf[1]
+            if (circle and math.hypot(dx, dy) <= half) or (not circle and abs(dx) <= half and abs(dy) <= half):
                 del L["sprites"][si]
-                return
 
     def _paint_at(self, tile, inp=None) -> None:
-        tx, ty = tile
+        if self.tool not in ("pencil", "eraser", "wall"):
+            return
         self._last_paint = tile
         m = self.map
         if self.tool == "wall":
-            shift = bool(inp is not None and (inp.scancode_down(pygame.KSCAN_LSHIFT) or inp.scancode_down(pygame.KSCAN_RSHIFT)))
-            m["collision"][ty][tx] = 0 if shift else 1
+            shift = bool(inp is not None and (inp.scancode_down(pygame.KSCAN_LSHIFT)
+                                              or inp.scancode_down(pygame.KSCAN_RSHIFT)))
+            erase = shift or self.wall_mode == "erase"
+            for x, y in self._area_cells(tile, "wall"):
+                m["collision"][y][x] = 0 if erase else 1
             return
         L = self._active()
         if L["locked"] or not L["visible"]:
             return
-        if self.tool == "pencil":
-            L["tiles"][ty][tx] = self.cur_tile
-        elif self.tool == "eraser":
-            L["tiles"][ty][tx] = -1
+        val = self.cur_tile if self.tool == "pencil" else -1
+        for x, y in self._area_cells(tile, self._area_key()):
+            L["tiles"][y][x] = val
 
     def _flood_fill(self, tx, ty, val) -> None:
         tiles = self._active()["tiles"]
@@ -2367,27 +2631,38 @@ class MapEditorScene(BaseScene):
             self.modal.draw(surf, th, self.app.fonts)
 
     def _draw_topbar(self, surf, th) -> None:
-        pygame.draw.rect(surf, th["panel"], (0, 0, CANVAS_W, TOPBAR_H))
-        pygame.draw.line(surf, th["border"], (0, TOPBAR_H - 1), (CANVAS_W, TOPBAR_H - 1), 1)
+        fonts = self.app.fonts
         mouse = pygame.mouse.get_pos()
-        title = f"Редактор карт · {self.map['name']} · {self.map['width']}×{self.map['height']}"
-        ft = self.app.fonts.current(16)
-        draw_text(surf, ft, _fit(ft, title, self._title_max_w), (self._title_x, 14), th["text"])
+        # фон шапки и панели опций
+        pygame.draw.rect(surf, th["panel"], (0, 0, CANVAS_W, HEADER_H))
+        pygame.draw.rect(surf, th["bg"], (0, HEADER_H, CANVAS_W, OPTS_H))
+        pygame.draw.line(surf, th["border"], (0, TOPBAR_H - 1), (CANVAS_W, TOPBAR_H - 1), 1)
+        pygame.draw.line(surf, th["accent"], (0, HEADER_H - 1), (CANVAS_W, HEADER_H - 1), 1)
+        # заголовок: название и размер карты
+        draw_text(surf, fonts.current(16), "Редактор карт", (14, 9), th["accent2"])
+        sub = f"{self.map['name']} · {self.map['width']}×{self.map['height']}"
+        ft = fonts.current(12)
+        draw_text(surf, ft, _fit(ft, sub, 236), (14, 32), th["muted"])
+        # подписи
+        for text, pos, size, col in self.toplabels:
+            cc = th["accent2"] if col == "accent" else (th["text"] if col == "text" else th["muted"])
+            anchor = "center" if col == "accent" else "topleft"
+            draw_text(surf, fonts.current(size), text, pos, cc, anchor=anchor)
+        # левая панель инструментов: фон и подпись
+        pygame.draw.rect(surf, th["panel"], (0, HEADER_H, RAIL_W, CANVAS_H - HEADER_H))
+        pygame.draw.line(surf, th["border"], (RAIL_W - 1, HEADER_H), (RAIL_W - 1, CANVAS_H), 1)
         for b in self.topbuttons:
             hover = b["rect"].collidepoint(mouse)
             if "tool" in b:
-                _btn(surf, self.app.fonts, th, b["rect"], b["label"], active=(self.tool == b["tool"]),
+                _btn(surf, fonts, th, b["rect"], b["label"], active=(self.tool == b["tool"]),
                      hover=hover, size=11)
-            elif b["id"] in ("w-", "w+", "h-", "h+"):
-                _btn(surf, self.app.fonts, th, b["rect"], b["label"], hover=hover, size=13)
+                draw_text(surf, fonts.current(10), b["key"], (b["rect"].right - 5, b["rect"].bottom - 3),
+                          th["muted"], anchor="bottomright")
+            elif b.get("accent"):
+                _btn(surf, fonts, th, b["rect"], b["label"], active=True, hover=hover, size=13)
             else:
-                _btn(surf, self.app.fonts, th, b["rect"], b["label"], hover=hover, size=12,
-                     active=(b["label"] == "Справка" and self.help_open))
-        f = self.app.fonts.current(13)
-        draw_text(surf, f, f"{self.map['width']}", self._size_label_rect.center, th["accent2"], anchor="center")
-        draw_text(surf, f, f"{self.map['height']}", self._size_label_rect2.center, th["accent2"], anchor="center")
-        draw_text(surf, self.app.fonts.current(11), "Ш", (self._size_label_rect.x - 2, 30), th["muted"])
-        draw_text(surf, self.app.fonts.current(11), "В", (self._size_label_rect2.x - 2, 30), th["muted"])
+                _btn(surf, fonts, th, b["rect"], b["label"], active=bool(b.get("active")),
+                     danger=bool(b.get("danger")), hover=hover, size=12)
 
     def _draw_palette(self, surf, th) -> None:
         pygame.draw.rect(surf, th["panel"], (PALETTE_X, VIEW_Y, PALETTE_W, CANVAS_H - VIEW_Y))
@@ -2437,16 +2712,16 @@ class MapEditorScene(BaseScene):
         ox = MAP_X - self.cam_ox
         oy = VIEW_Y - self.cam_oy
         pf = self.app.fonts.current(11)
+        c0 = max(0, int((view.left - ox) // tp))
+        c1 = min(w, int((view.right - ox) // tp) + 1)
+        r0 = max(0, int((view.top - oy) // tp))
+        r1 = min(h, int((view.bottom - oy) // tp) + 1)
         # слои под объектами
         for L in self.layers:
             if L["visible"] and not L["above"]:
                 _draw_layer(surf, L, self.tiles, self._scaled, tp, ox, oy, view, w, h)
-        # сетка
+        # сетка (только при привязке)
         if self.show_grid and tp >= 10 and self.snap:
-            c0 = max(0, int((view.left - ox) // tp))
-            c1 = min(w, int((view.right - ox) // tp) + 1)
-            r0 = max(0, int((view.top - oy) // tp))
-            r1 = min(h, int((view.bottom - oy) // tp) + 1)
             layer = pygame.Surface((view.w, view.h), pygame.SRCALPHA)
             for cx in range(c0, c1 + 1):
                 x = int(ox + cx * tp) - MAP_X
@@ -2455,26 +2730,26 @@ class MapEditorScene(BaseScene):
                 y = int(oy + ry * tp) - VIEW_Y
                 pygame.draw.line(layer, (255, 255, 255, 22), (0, y), (view.w, y))
             surf.blit(layer, view.topleft)
-        # проходимость клеток
-        c0 = max(0, int((view.left - ox) // tp))
-        c1 = min(w, int((view.right - ox) // tp) + 1)
-        r0 = max(0, int((view.top - oy) // tp))
-        r1 = min(h, int((view.bottom - oy) // tp) + 1)
-        wall = pygame.Surface((tp, tp), pygame.SRCALPHA)
-        wall.fill((230, 40, 60, 95))
-        for ry in range(r0, r1):
-            for cx in range(c0, c1):
-                if m["collision"][ry][cx]:
+        # столкновения: стены вручную — красные, непроходимые тайлы — оранжевые
+        if self.show_coll:
+            wall_s = pygame.Surface((tp, tp), pygame.SRCALPHA)
+            wall_s.fill((230, 40, 60, 110))
+            solid_s = pygame.Surface((tp, tp), pygame.SRCALPHA)
+            solid_s.fill((255, 150, 40, 70))
+            for ry in range(r0, r1):
+                for cx in range(c0, c1):
                     px_, py_ = int(ox + cx * tp), int(oy + ry * tp)
-                    surf.blit(wall, (px_, py_))
-                    pygame.draw.line(surf, (255, 90, 110), (px_, py_), (px_ + tp - 1, py_ + tp - 1), 1)
-        # спавн
+                    if m["collision"][ry][cx]:
+                        surf.blit(wall_s, (px_, py_))
+                        pygame.draw.line(surf, (255, 90, 110), (px_, py_), (px_ + tp - 1, py_ + tp - 1), 1)
+                        pygame.draw.line(surf, (255, 90, 110), (px_ + tp - 1, py_), (px_, py_ + tp - 1), 1)
+                    elif cell_blocked(m, cx, ry):
+                        surf.blit(solid_s, (px_, py_))
+        # спавн: спрайт Димаса на точке появления
         sp = m["spawn"]
-        sx, sy = int(ox + sp["x"] * tp), int(oy + sp["y"] * tp)
-        pygame.draw.rect(surf, (60, 230, 110), (sx, sy, tp, tp), 2)
-        pygame.draw.circle(surf, (60, 230, 110), (sx + tp // 2, sy + tp // 2), max(3, tp // 3), 2)
-        if tp >= 14:
-            draw_text(surf, pf, "S", (sx + tp // 2, sy + tp // 2), (60, 230, 110), anchor="center")
+        sx, sy = ox + sp["x"] * tp + tp / 2, oy + sp["y"] * tp + tp / 2
+        pygame.draw.rect(surf, (60, 230, 110), (int(ox + sp["x"] * tp), int(oy + sp["y"] * tp), tp, tp), 1)
+        draw_player(surf, self.app, sx, sy, tp)
         # зелья
         for p in m["potions"]:
             _draw_potion(surf, pf, p["kind"], ox + p["x"] * tp + tp / 2, oy + p["y"] * tp + tp / 2, tp)
@@ -2514,12 +2789,12 @@ class MapEditorScene(BaseScene):
                     pygame.draw.polygon(surf, (230, 60, 80), pts, 1)
                 if self.selected == ("sprite", li, si):
                     pygame.draw.polygon(surf, (255, 240, 120), pts, 2)
-        # подсветка клетки
-        if self.hover is not None:
-            hx, hy = self.hover
-            hl = pygame.Surface((tp, tp), pygame.SRCALPHA)
-            hl.fill((255, 255, 255, 40))
-            surf.blit(hl, (int(ox + hx * tp), int(oy + hy * tp)))
+        # площадь кисти/ластика под курсором
+        if self.hover is not None and self.tool in ("pencil", "eraser", "wall") and self.drag is None:
+            if not (self.tool != "wall" and not self.snap):
+                col = {"pencil": (255, 255, 255), "eraser": (255, 170, 120), "wall": (230, 60, 80)}[self.tool]
+                for cx, cy in self._area_cells(self.hover, self._area_key()):
+                    pygame.draw.rect(surf, col, (int(ox + cx * tp), int(oy + cy * tp), tp, tp), 1)
         # призрак свободного спрайта
         if not self.snap and self.tool == "pencil" and self._in_map_view(pygame.mouse.get_pos()) and self.drag is None:
             gf = self.screen_to_tile_f(*pygame.mouse.get_pos())
@@ -2565,7 +2840,8 @@ class MapEditorScene(BaseScene):
         mouse = pygame.mouse.get_pos()
         for text, pos, size, col in self.ilabels:
             cc = th["text"] if col == "text" else th["muted"]
-            draw_text(surf, fonts.current(size), text, pos, cc)
+            lf = fonts.current(size)
+            draw_text(surf, lf, _fit(lf, text, INSPECTOR_W - 24), pos, cc)
         for key, rect in self.iimages:
             if isinstance(key, str):
                 img = self.navalniy.get(key)
@@ -2631,7 +2907,51 @@ class MapEditorScene(BaseScene):
 # ----------------------------------------------------------------------------
 # Превью карты: ходьба, коллизии, триггеры, диалоги, звук/музыка, зелья, телепорт
 # ----------------------------------------------------------------------------
+def _game_consts() -> dict:
+    """Числа зелий и бафов из боя игры (те же, что в battle.py)."""
+    from game.game import battle as b
+    return {"POISON_TOTAL_DMG": b.POISON_TOTAL_DMG, "POISON_TICK_SEC": b.POISON_TICK_SEC,
+            "POISON_TICK_DMG": b.POISON_TICK_DMG, "RAINBOW_TICK_SEC": b.RAINBOW_TICK_SEC,
+            "RAINBOW_TICKS": b.RAINBOW_TICKS, "RAINBOW_HP_MIN": b.RAINBOW_HP_MIN,
+            "RAINBOW_HP_MAX": b.RAINBOW_HP_MAX, "SPEED_POTION_MULT": b.SPEED_POTION_MULT,
+            "SPEED_POTION_DURATION": b.SPEED_POTION_DURATION}
+
+
+_GAME_SPEAKERS = {SPEAKER_SERGEY, SPEAKER_PLAYER, SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_SAINT}
+_PLACEHOLDER_CACHE: dict = {}
+
+
+def _placeholder_portrait(who: str) -> pygame.Surface:
+    """Силуэт для собеседника без портрета (чтобы окно диалога не пустело)."""
+    if who not in _PLACEHOLDER_CACHE:
+        surf = pygame.Surface((256, 256), pygame.SRCALPHA)
+        surf.fill((28, 30, 44, 255))
+        col = NAME_COLORS.get(who, (150, 160, 190))
+        pygame.draw.circle(surf, col, (128, 96), 52)
+        pygame.draw.ellipse(surf, col, (56, 158, 144, 150))
+        _PLACEHOLDER_CACHE[who] = surf
+    return _PLACEHOLDER_CACHE[who]
+
+
+class _MapDialogue(DialogueController):
+    """Настоящий контроллер диалогов игры (печать, звуки, эмоции, пропуск).
+    Отличие только в портретах: картинки из assets/ карты и силуэт, если портрета нет."""
+
+    def _get_portrait(self, who: str, mood: str):
+        line = self.current_line or {}
+        rel = line.get("portrait", "")
+        if rel:
+            img = portrait_surface(self.app, rel)
+            if img is not None:
+                return img, NAME_COLORS.get(who, (255, 255, 255))
+        if who in _GAME_SPEAKERS:
+            return super()._get_portrait(who, mood)
+        return _placeholder_portrait(who), NAME_COLORS.get(who, (235, 235, 245))
+
+
 class MapPreviewScene(BaseScene):
+    """Превью карты: Димас Ботяра из спрайтов игры, скорость и радиус как в бою,
+    настоящие диалоги, таймеры зелий как в бою, телепорт с переносом HP."""
     name = "map_preview"
     esc_to_back = False
 
@@ -2641,13 +2961,24 @@ class MapPreviewScene(BaseScene):
         self.editor = editor
         self.tiles = load_tiles()
         self.navalniy = load_navalniy()
-        self.tile_px = 28.0
+        self.tile_px = 32.0
         self._scaled_cache: dict = {}
         self.toasts: list[list] = []
+        self.dialog_ctrl = _MapDialogue(app)
+        self.rng = random.Random()
         self.hp = float(PLAYER_MAX_HP)
         self.mana = float(PLAYER_MAX_MANA)
         self.speed_timer = 0.0
+        self.poison_left = 0.0
+        self.poison_tick = 0.0
+        self.rain_ticks = 0
+        self.rain_tick = 0.0
+        self.rain_hp = 0.0
+        self.rain_mana = 0.0
         self.carry_hp: float | None = None
+        self.facing = "down"
+        self.moving = False
+        self.anim_t = 0.0
         self.map: dict = {}
         self.solid_boxes: list = []
         self.fired: set[int] = set()
@@ -2655,26 +2986,27 @@ class MapPreviewScene(BaseScene):
         self.picked: set[int] = set()
         self.sounds: list[dict] = []
         self.music: dict | None = None
-        self.dialog: dict | None = None     # {"lines": [...], "idx": int}
         self.px = 0.0
         self.py = 0.0
         self.cam_x = 0.0
         self.cam_y = 0.0
         self.prompt = ""
-        self._portrait_cache: dict = {}
         self._load_map(map_data, arrived_by_teleport=False, start_audio=False)
 
     # ------------------------------------------------------------------ загрузка карты
     def _load_map(self, data: dict, *, arrived_by_teleport: bool, at: tuple | None = None,
                   start_audio: bool = True) -> None:
         self._stop_audio()
+        self.dialog_ctrl.stop()
         self.map = data
         self.solid_boxes = _solid_boxes(data)
         self.fired = set()
         self.inside = set()
         self.picked = set()
-        self.dialog = None
         self.prompt = ""
+        self.speed_timer = 0.0
+        self.poison_left = self.rain_ticks = 0
+        self.facing, self.moving = "down", False
         sp = self.map["spawn"]
         ax, ay = at if at is not None else (sp["x"], sp["y"])
         self.px = clamp(ax, 0, self.map["width"] - 1) + 0.5
@@ -2704,7 +3036,7 @@ class MapPreviewScene(BaseScene):
         ty = self.py * tp - CANVAS_H / 2
         return clamp_cam(tx, mw, CANVAS_W), clamp_cam(ty, mh, CANVAS_H)
 
-    # ------------------------------------------------------------------ аудио
+    # ------------------------------------------------------------------ аудио (pygame.mixer)
     def _start_start_music(self) -> None:
         sm = self.map.get("start_music") or {}
         if sm.get("file"):
@@ -2775,6 +3107,7 @@ class MapPreviewScene(BaseScene):
 
     def leave(self) -> None:
         self._stop_audio()
+        self.dialog_ctrl.stop()
 
     def push_toast(self, msg: str, t: float = 3.0) -> None:
         self.toasts.append([msg, t])
@@ -2783,14 +3116,14 @@ class MapPreviewScene(BaseScene):
 
     # ------------------------------------------------------------------ коллизии
     def _blocked(self, x: float, y: float) -> bool:
-        r = PLAYER_RADIUS
+        r = PLAYER_RADIUS / WORLD_TILE
         m = self.map
         for cx in (x - r, x + r - 1e-4):
             for cy in (y - r, y + r - 1e-4):
                 tx, ty = int(math.floor(cx)), int(math.floor(cy))
                 if not (0 <= tx < m["width"] and 0 <= ty < m["height"]):
                     return True
-                if m["collision"][ty][tx]:
+                if cell_blocked(m, tx, ty, visible_only=True):
                     return True
         for bx0, by0, bx1, by1 in self.solid_boxes:
             if x + r > bx0 and x - r < bx1 and y + r > by0 and y - r < by1:
@@ -2806,23 +3139,18 @@ class MapPreviewScene(BaseScene):
     # ------------------------------------------------------------------ обновление
     def update(self, dt, inp) -> None:
         self.time += dt
+        if self.dialog_ctrl.active:
+            # диалог — настоящий контроллер игры: Space/Enter/клик дальше, Esc — пропуск всех реплик
+            self.dialog_ctrl.update(dt, inp)
+            self._tick_status(dt)
+            self._frame_tail(dt)
+            return
         if inp.scancode_pressed(pygame.KSCAN_ESCAPE):
             self._back_to_editor()
             return
         if inp.wheel_y:
             factor = 1.12 if inp.wheel_y > 0 else 1 / 1.12
-            self.tile_px = clamp(self.tile_px * factor, 12, 48)
-
-        if self.dialog is not None:
-            advance = (inp.scancode_pressed(pygame.KSCAN_E) or inp.scancode_pressed(pygame.KSCAN_SPACE)
-                       or inp.scancode_pressed(pygame.KSCAN_RETURN) or inp.scancode_pressed(pygame.KSCAN_KP_ENTER)
-                       or inp.mouse_pressed(1))
-            if advance:
-                self.dialog["idx"] += 1
-                if self.dialog["idx"] >= len(self.dialog["lines"]):
-                    self.dialog = None
-            self._frame_tail(dt)
-            return
+            self.tile_px = clamp(self.tile_px * factor, 16, 56)
 
         dx = dy = 0.0
         if inp.scancode_down(pygame.KSCAN_W) or inp.scancode_down(pygame.KSCAN_UP):
@@ -2833,15 +3161,24 @@ class MapPreviewScene(BaseScene):
             dx -= 1
         if inp.scancode_down(pygame.KSCAN_D) or inp.scancode_down(pygame.KSCAN_RIGHT):
             dx += 1
+        self.moving = bool(dx or dy)
+        if self.moving:
+            if dx and (abs(dx) >= abs(dy)):
+                self.facing = "right" if dx > 0 else "left"
+            else:
+                self.facing = "down" if dy > 0 else "up"
+            self.anim_t += dt
         if dx and dy:
             dx *= 0.7071
             dy *= 0.7071
-        self.speed_timer = max(0.0, self.speed_timer - dt)
-        speed = PLAYER_SPEED * (1.45 if self.speed_timer > 0 else 1.0) * dt
+        mult = _game_consts()["SPEED_POTION_MULT"] if self.speed_timer > 0 else 1.0
+        step = PLAYER_SPEED / WORLD_TILE * mult * dt   # 270 px/с игры → тайлов/с
         if dx:
-            self._try_move(dx * speed, 0.0)
+            self._try_move(dx * step, 0.0)
         if dy:
-            self._try_move(0.0, dy * speed)
+            self._try_move(0.0, dy * step)
+
+        self._tick_status(dt)
 
         ptx, pty = int(math.floor(self.px)), int(math.floor(self.py))
         for i, p in enumerate(self.map["potions"]):
@@ -2870,11 +3207,28 @@ class MapPreviewScene(BaseScene):
             if inp.scancode_pressed(pygame.KSCAN_E):
                 if self._fire(interact_ids[0]):
                     return
-                if self.dialog is not None:
-                    self._frame_tail(dt)
-                    return
-
         self._frame_tail(dt)
+
+    def _tick_status(self, dt: float) -> None:
+        """Регенерация маны и таймеры зелий — как в бою (яд тикает по 5 HP, не убивает)."""
+        c = _game_consts()
+        if self.speed_timer > 0:
+            self.speed_timer = max(0.0, self.speed_timer - dt)
+        self.mana = min(PLAYER_MAX_MANA, self.mana + PLAYER_MANA_REGEN * dt)
+        if self.poison_left > 0:
+            self.poison_tick -= dt
+            if self.poison_tick <= 0:
+                self.poison_tick += c["POISON_TICK_SEC"]
+                dmg = min(c["POISON_TICK_DMG"], self.poison_left)
+                self.poison_left = max(0.0, self.poison_left - dmg)
+                self.hp = max(1.0, self.hp - dmg)
+        if self.rain_ticks > 0:
+            self.rain_tick -= dt
+            if self.rain_tick <= 0:
+                self.rain_tick += c["RAINBOW_TICK_SEC"]
+                self.rain_ticks -= 1
+                self.hp = min(PLAYER_MAX_HP, self.hp + self.rain_hp / c["RAINBOW_TICKS"])
+                self.mana = min(PLAYER_MAX_MANA, self.mana + self.rain_mana / c["RAINBOW_TICKS"])
 
     def _frame_tail(self, dt: float) -> None:
         self.sounds = [s for s in self.sounds if s["ch"].get_busy()]
@@ -2894,6 +3248,7 @@ class MapPreviewScene(BaseScene):
 
     def _back_to_editor(self) -> None:
         self._stop_audio()
+        self.dialog_ctrl.stop()
         self.app.set_scene(self.editor)
 
     # ------------------------------------------------------------------ триггеры
@@ -2908,7 +3263,7 @@ class MapPreviewScene(BaseScene):
             if not lines:
                 self.push_toast("Диалог пуст")
             else:
-                self.dialog = {"lines": lines, "idx": 0}
+                self._start_dialog(lines)
         elif kind == "teleport":
             target = t.get("target", "")
             if not target:
@@ -2916,12 +3271,17 @@ class MapPreviewScene(BaseScene):
                 return False
             return self._teleport(target, int(t.get("tx", 0)), int(t.get("ty", 0)))
         elif kind == "battle":
-            self.push_toast(f"БОЙ → режим {t.get('mode', 'famsul')} (в превью — только сообщение)")
+            self.push_toast("Бой в превью не запускается — проверьте его в самой игре")
         elif kind == "sound":
             self._start_audio("sound", i, t)
         elif kind == "music":
             self._start_audio("music", i, t)
         return False
+
+    def _start_dialog(self, lines: list[dict]) -> None:
+        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""), "mood": "default",
+                   "emotes": [], "think": False, "portrait": ln.get("portrait", "")} for ln in lines]
+        self.dialog_ctrl.start(script, on_complete=None, allow_skip=True)
 
     def _teleport(self, target: str, tx: int, ty: int) -> bool:
         path = MAPS_DIR / target
@@ -2938,8 +3298,9 @@ class MapPreviewScene(BaseScene):
         self.push_toast(f"ТЕЛЕПОРТ → {target} ({tx}, {ty})")
         return True
 
-    # ------------------------------------------------------------------ зелья (как в бою)
+    # ------------------------------------------------------------------ зелья (числа из боя)
     def _apply_potion(self, kind: str) -> None:
+        c = _game_consts()
         if kind == "potion":
             self.mana = min(PLAYER_MAX_MANA, self.mana + 26)
             self.push_toast("Зелье маны: +26 маны")
@@ -2947,19 +3308,23 @@ class MapPreviewScene(BaseScene):
             self.hp = min(PLAYER_MAX_HP, self.hp + 20)
             self.push_toast("Сердце: +20 HP")
         elif kind == "poison":
-            self.hp = max(1.0, self.hp - 30)
-            self.push_toast("Отравление: −30 HP (в превью сразу, в бою — тиками)")
+            self.poison_left = c["POISON_TOTAL_DMG"]
+            self.poison_tick = c["POISON_TICK_SEC"]
+            self.push_toast("Отравление: −5 HP каждые 0.5 с, не убивает")
         elif kind == "rainbow":
-            self.hp = min(PLAYER_MAX_HP, self.hp + 40)
-            self.mana = min(PLAYER_MAX_MANA, self.mana + 30)
-            self.push_toast("Радужное зелье: +40 HP и +30 маны (в превью сразу)")
+            total = self.rng.randint(c["RAINBOW_HP_MIN"], c["RAINBOW_HP_MAX"])
+            self.rain_hp = float(total)
+            self.rain_mana = float(max(0, total - 10))
+            self.rain_ticks = c["RAINBOW_TICKS"]
+            self.rain_tick = c["RAINBOW_TICK_SEC"]
+            self.push_toast(f"Радужное зелье: +{total} HP и маны постепенно")
         elif kind == "speed":
-            self.speed_timer = 8.0
+            self.speed_timer = c["SPEED_POTION_DURATION"]
             self.push_toast("Скорость ×1.45 на 8 с")
         elif kind == "vlad":
-            self.push_toast("Зелье Влада: 2-й заряд призыва (в превью только сообщение)")
+            self.push_toast("Зелье Влада: призыв работает только в бою")
         elif kind == "teleport":
-            self.push_toast("Блинк без КД на 10 с (в превью только сообщение)")
+            self.push_toast("Блинк без перезарядки работает только в бою")
 
     # ------------------------------------------------------------------ рисование
     def draw(self, surf) -> None:
@@ -2975,17 +3340,17 @@ class MapPreviewScene(BaseScene):
         for L in m["layers"]:
             if L["visible"] and not L["above"]:
                 _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
-        # стены — затемнение, чтобы были видны границы
-        wall = pygame.Surface((tp, tp), pygame.SRCALPHA)
-        wall.fill((0, 0, 0, 120))
+        # непроходимое — затемнено, чтобы было видно границы
+        shade = pygame.Surface((tp, tp), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 120))
         c0 = max(0, int((-ox) // tp))
         c1 = min(w, int((CANVAS_W - ox) // tp) + 1)
         r0 = max(0, int((-oy) // tp))
         r1 = min(h, int((CANVAS_H - oy) // tp) + 1)
         for ry in range(r0, r1):
             for cx in range(c0, c1):
-                if m["collision"][ry][cx]:
-                    surf.blit(wall, (int(ox + cx * tp), int(oy + ry * tp)))
+                if cell_blocked(m, cx, ry, visible_only=True):
+                    surf.blit(shade, (int(ox + cx * tp), int(oy + ry * tp)))
         pf = self.app.fonts.current(11)
         for i, p in enumerate(m["potions"]):
             if i not in self.picked:
@@ -3000,87 +3365,56 @@ class MapPreviewScene(BaseScene):
             gw, gh = t["w"] * tp, t["h"] * tp
             dim = i in self.fired
             pygame.draw.rect(surf, col if not dim else (90, 90, 90), (int(gx), int(gy), int(gw), int(gh)), 1)
-        # игрок
-        ppx = ox + self.px * tp
-        ppy = oy + self.py * tp
-        r = max(5, int(tp * 0.38))
-        pygame.draw.circle(surf, (20, 22, 30), (int(ppx), int(ppy)), r + 2)
-        pygame.draw.circle(surf, (255, 205, 90), (int(ppx), int(ppy)), r)
-        pygame.draw.circle(surf, (255, 255, 255), (int(ppx), int(ppy)), r, 1)
+        # Димас Ботяра — спрайт игры, бег/стойка по направлению
+        draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
+                    facing=self.facing, moving=self.moving, t=self.anim_t)
         for L in m["layers"]:
             if L["visible"] and L["above"]:
                 _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
-        if self.prompt and self.dialog is None:
-            draw_text(surf, self.app.fonts.current(14), self.prompt, (int(ppx), int(ppy - r - 10)),
-                      (255, 240, 170), anchor="midbottom")
+        if self.prompt and not self.dialog_ctrl.active:
+            draw_text(surf, self.app.fonts.current(14), self.prompt,
+                      (int(ox + self.px * tp), int(oy + self.py * tp - tp * 1.2)), (255, 240, 170), anchor="midbottom")
         self._draw_hud(surf, th)
-        if self.dialog is not None:
-            self._draw_dialog(surf, th)
+        if self.dialog_ctrl.active:
+            self.dialog_ctrl.draw(surf)
         else:
             draw_text(surf, self.app.fonts.current(12),
-                      "WASD/стрелки — ходьба · E — взаимодействие · Esc — в редактор",
+                      "WASD/стрелки — ходьба · E — взаимодействие · колесо — зум · Esc — в редактор",
                       (CANVAS_W // 2, CANVAS_H - 18), th["muted"], anchor="midbottom")
         f = self.app.fonts.current(13)
-        base = CANVAS_H - 88 - (150 if self.dialog is not None else 0)
+        base = 150 if self.dialog_ctrl.active else 0
         for i, (msg, _tt) in enumerate(self.toasts[-3:]):
-            rr = pygame.Rect(CANVAS_W // 2 - 380, base - i * 30, 760, 26)
+            rr = pygame.Rect(CANVAS_W // 2 - 380, 120 + i * 30 + base // 2, 760, 26)
             draw_round_panel(surf, rr, th["panel"], th["accent2"], 8, 1)
             draw_text(surf, f, _fit(f, msg, rr.w - 16), rr.center, th["text"], anchor="center")
 
-    def _portrait(self, rel: str) -> pygame.Surface | None:
-        if not rel:
-            return None
-        if rel not in self._portrait_cache:
-            img = portrait_surface(self.app, rel)
-            if img is not None:
-                k = min(150 / img.get_width(), 150 / img.get_height())
-                img = pygame.transform.smoothscale(img, (max(1, int(img.get_width() * k)), max(1, int(img.get_height() * k))))
-            self._portrait_cache[rel] = img
-        return self._portrait_cache[rel]
-
-    def _draw_dialog(self, surf, th) -> None:
-        d = self.dialog
-        ln = d["lines"][d["idx"]]
-        box = pygame.Rect(16, CANVAS_H - 196, CANVAS_W - 32, 180)
-        draw_round_panel(surf, box, th["panel"], th["accent"], 10, 2)
-        img = self._portrait(ln["portrait"])
-        tx = box.x + 16
-        if img is not None:
-            surf.blit(img, (box.x + 14, box.bottom - 14 - img.get_height()))
-            tx = box.x + 14 + 150 + 18
-        col = NAME_COLORS.get(ln["name"], th["text"])
-        draw_text(surf, self.app.fonts.current(20), ln["name"] or "(ремарка)", (tx, box.y + 12), col)
-        f = self.app.fonts.current(17)
-        yy = box.y + 46
-        for wline in wrap_text(f, ln["text"], box.right - tx - 20)[:5]:
-            draw_text(surf, f, wline, (tx, yy), th["text"])
-            yy += 24
-        draw_text(surf, self.app.fonts.current(12),
-                  f"E / Пробел / клик — дальше ({d['idx'] + 1}/{len(d['lines'])})",
-                  (box.right - 14, box.bottom - 26), th["muted"], anchor="topright")
-
     def _draw_hud(self, surf, th) -> None:
         fonts = self.app.fonts
-        panel = pygame.Rect(12, 12, 360, 118)
+        panel = pygame.Rect(12, 12, 340, 118)
         draw_round_panel(surf, panel, th["panel"], th["border"], 10, 1)
-        draw_text(surf, fonts.current(16), f"ПРЕВЬЮ · {self.map.get('name', '')}"[:44], (panel.x + 12, panel.y + 8), th["text"])
+        draw_text(surf, fonts.current(16), SPEAKER_PLAYER.title(), (panel.x + 12, panel.y + 8), th["text"])
+        draw_text(surf, fonts.current(11), f"превью · {self.map.get('name', '')}"[:44],
+                  (panel.right - 12, panel.y + 12), th["muted"], anchor="topright")
         bar_w = panel.w - 24
         hp_frac = clamp(self.hp / PLAYER_MAX_HP, 0, 1)
         mana_frac = clamp(self.mana / PLAYER_MAX_MANA, 0, 1)
-        pygame.draw.rect(surf, (40, 20, 24), (panel.x + 12, panel.y + 40, bar_w, 14))
-        pygame.draw.rect(surf, (235, 80, 96), (panel.x + 12, panel.y + 40, int(bar_w * hp_frac), 14))
-        draw_text(surf, fonts.current(12), f"HP {int(self.hp)}/{PLAYER_MAX_HP}", (panel.x + 16, panel.y + 41), (255, 255, 255))
-        pygame.draw.rect(surf, (20, 30, 50), (panel.x + 12, panel.y + 60, bar_w, 10))
-        pygame.draw.rect(surf, (90, 170, 255), (panel.x + 12, panel.y + 60, int(bar_w * mana_frac), 10))
-        mtxt = []
-        if self.music:
-            mtxt.append("музыка: " + Path(self.music["file"]).name)
-        if self.sounds:
-            mtxt.append(f"звуков: {len(self.sounds)}")
+        pygame.draw.rect(surf, (40, 20, 24), (panel.x + 12, panel.y + 36, bar_w, 14))
+        pygame.draw.rect(surf, (235, 80, 96), (panel.x + 12, panel.y + 36, int(bar_w * hp_frac), 14))
+        draw_text(surf, fonts.current(12), f"HP {int(self.hp)}/{PLAYER_MAX_HP}", (panel.x + 16, panel.y + 37), (255, 255, 255))
+        pygame.draw.rect(surf, (20, 30, 50), (panel.x + 12, panel.y + 56, bar_w, 10))
+        pygame.draw.rect(surf, (90, 170, 255), (panel.x + 12, panel.y + 56, int(bar_w * mana_frac), 10))
+        effects = []
         if self.speed_timer > 0:
-            mtxt.append(f"скорость {self.speed_timer:.0f}с")
-        mf = fonts.current(12)
-        draw_text(surf, mf, _fit(mf, "  ·  ".join(mtxt) or "тихо", panel.w - 24), (panel.x + 12, panel.y + 80), th["muted"])
-        draw_text(surf, fonts.current(11), f"Зелий собрано: {len(self.picked)}/{len(self.map['potions'])} · колесо — зум",
-                  (panel.x + 12, panel.y + 98), th["muted"])
-
+            effects.append(f"скорость {self.speed_timer:.0f}с")
+        if self.poison_left > 0:
+            effects.append(f"яд {int(self.poison_left)}")
+        if self.rain_ticks > 0:
+            effects.append(f"радуга ×{self.rain_ticks}")
+        if self.music:
+            effects.append("♪ " + Path(self.music["file"]).name)
+        if self.sounds:
+            effects.append(f"звуков {len(self.sounds)}")
+        ef = fonts.current(11)
+        draw_text(surf, ef, _fit(ef, "  ·  ".join(effects) or "тихо", bar_w), (panel.x + 12, panel.y + 74), th["muted"])
+        draw_text(surf, ef, f"Зелий собрано: {len(self.picked)}/{len(self.map['potions'])}",
+                  (panel.x + 12, panel.y + 94), th["muted"])
