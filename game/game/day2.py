@@ -35,7 +35,7 @@ from game.game.arena import (ArenaWorld, MeadowLayer, PlotGround, build_plot_dec
 from game.game.dialogue_system import DialogueController
 from game.game.house import (basin_rect, bed_rects, draw_basement, draw_basin, draw_beds,
                              draw_fence, draw_house, draw_path, draw_shed, shed_rect)
-from game.game.story_sprites import WeakSergeySprites
+from game.game.story_sprites import WeakSergeySprites, strong_sergey_surface
 from game.scenes.common import BaseScene
 import random as _random
 from game.ui.widgets import current_theme
@@ -1448,19 +1448,28 @@ class StoryDay2Scene(BaseScene):
             surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
 
     def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
-        """Сергей в СИЛЬНОЙ форме: тот же спрайт-лист, что и слабый, но крупнее и с аурой."""
-        sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
+        """Сергей в СИЛЬНОЙ форме (День 2): обычный боевой стикер из `assets/sergey/`
+        (как в настоящем бою), а НЕ слабые пиксельки из `assets/sergey/weak/`.
+        Стикер фронтальный — как у босса в бою; покачивание как в бою."""
         sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
-        scale = 1.22
-        big = pygame.transform.smoothscale(
-            sprite, (max(1, int(sprite.get_width() * scale)), max(1, int(sprite.get_height() * scale))))
         pulse = 0.72 + 0.28 * math.sin(self.time * 5.0)
-        aura_r = int(74 * z * (0.9 + 0.18 * pulse))
+        aura_r = int(102 * z * (0.9 + 0.18 * pulse))
         aura = pygame.Surface((aura_r * 2, aura_r * 2), pygame.SRCALPHA)
         pygame.draw.circle(aura, (255, 70, 60, int(72 * pulse)), (aura_r, aura_r), aura_r)
         pygame.draw.circle(aura, (255, 150, 70, int(105 * pulse)), (aura_r, aura_r), int(aura_r * 0.62))
-        surf.blit(aura, (int(sx - aura_r), int(sy - aura_r - 10 * z)))
-        surf.blit(big, (sx - big.get_width() // 2, sy - big.get_height()))
+        surf.blit(aura, (int(sx - aura_r), int(sy - aura_r - 34 * z)))
+        im0 = strong_sergey_surface(self.app)
+        if im0 is None:  # стикеры не загрузились — откат на слабый лист крупнее
+            sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
+            big = pygame.transform.smoothscale(
+                sprite, (max(1, int(sprite.get_width() * 1.22)), max(1, int(sprite.get_height() * 1.22))))
+            surf.blit(big, (sx - big.get_width() // 2, sy - big.get_height()))
+            return
+        bob = math.sin(self.time * 5.0) * (4.0 if self.sergey_moving else 1.5) * z
+        w = max(1, int(round(im0.get_width() * z)))
+        h = max(1, int(round(im0.get_height() * z)))
+        im = pygame.transform.smoothscale(im0, (w, h)) if (w, h) != im0.get_size() else im0
+        surf.blit(im, (int(round(sx - w / 2)), int(round(sy - h + bob))))
 
     def _held_surfaces(self, z: float) -> list[pygame.Surface]:
         """Предметы в руках: ведро ИЛИ до 2 растений (одновременно — никогда)."""

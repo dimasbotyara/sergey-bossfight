@@ -449,3 +449,18 @@ def test_day2_draw_smoke_each_stage(app):
     d.draw(surf)  # вылет + фраза сверху
     d._finish_race()
     d.draw(surf)  # Сергей виден на арене
+
+
+def test_day2_sergey_strong_form_is_battle_sticker(app):
+    """Сильная форма Дня 2 — обычный боевой стикер из assets/sergey (как в бою),
+    а не слабые пиксельки из assets/sergey/weak (те — только для Дня 1)."""
+    from game.game.story_sprites import strong_sergey_surface
+
+    im = strong_sergey_surface(app)
+    assert im is not None
+    assert im is app.assets.sergey["areyouserious"]
+    assert im.get_height() > 100, "боевой силуэт ~152px против weak-кадра 56px"
+    d = _day2(app)
+    d._set_phase("arena")
+    d.sergey_present = True
+    d.draw(pygame.Surface((1280, 720)))  # арена с сильным Сергеем рисуется без падений

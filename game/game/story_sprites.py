@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Спрайты для сюжетки: слабый Сергей (assets/sergey/weak/).
+"""Спрайты для сюжетки: слабый Сергей (assets/sergey/weak/) и сильный (assets/sergey/).
 
 Система листа — ровно как у димаса ботяры: 16×32 кадры, 24 кадра на лист,
 группы направлений right=(0..6), up=(6..12), left=(12..18), down=(18..24).
@@ -87,3 +87,14 @@ class WeakSergeySprites:
         if grp:
             return grp[int(t * 3.0) % len(grp)]
         return self.idle[d]
+
+
+def strong_sergey_surface(app, stem: str = "areyouserious"):
+    """СИЛЬНАЯ форма Сергея: обычный боевой стикер из `assets/sergey/` — точно
+    тот же спрайт, что рисует настоящий бой (`app.assets.sergey[stem]`, ~152px).
+    Это НЕ слабые пиксельки из `assets/sergey/weak/` (те — для Дня 1)."""
+    sergey = getattr(getattr(app, "assets", None), "sergey", None) or {}
+    im = sergey.get(stem) or sergey.get("areyouserious")
+    if im is None and sergey:
+        im = next(iter(sergey.values()))
+    return im
