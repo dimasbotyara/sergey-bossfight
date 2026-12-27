@@ -20,6 +20,11 @@ on:
         required: true
         default: true
         type: boolean
+      full_tests:
+        description: "Повторно прогнать весь набор тестов (можно отключить, если этот commit уже прошёл PR-проверку)"
+        required: true
+        default: true
+        type: boolean
 
 jobs:
   test:
@@ -45,7 +50,18 @@ jobs:
           python -m pip install -r requirements.txt pytest pytest-xdist
 
       - name: Автотесты
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.full_tests }}
         run: python -m pytest -q -n 2
+
+      # Ручной аварийный путь для commit, который уже прошёл полный PR-check:
+      # hosted runner workflow_dispatch иногда зависает именно на длинном xdist-прогоне.
+      - name: Быстрая проверка релизного контура
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_tests == false }}
+        run: >-
+          python -m pytest -q
+          tests/test_release_ci.py
+          tests/test_numpy_compat.py
+          tests/test_assets_cursors_sounds.py
 
   build:
     name: PyInstaller (${{ matrix.platform }})

@@ -27,6 +27,9 @@ def test_release_workflow_builds_only_windows_and_linux_with_pyinstaller():
     # видел все ядра хоста, создавал слишком много pygame-воркеров и зависал.
     assert "pytest-xdist" in text and "-n 2" in text
     assert "timeout-minutes" in text
+    # Ручной релиз можно продолжить после уже успешного PR-check, если длинный
+    # workflow_dispatch-прогон завис на стороне hosted runner.
+    assert "full_tests" in text and "Быстрая проверка релизного контура" in text
     # Windows — прямой .exe, Linux — .tar.gz с сохранением +x.
     assert "sergey-bossfight-*.exe" in text
     assert "sergey-bossfight-*.tar.gz" in text
