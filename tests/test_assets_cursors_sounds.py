@@ -5,6 +5,7 @@ from __future__ import annotations
 import pygame
 
 from game.assets.sprite_lib import EMPTY_CURSOR_INDICES
+from game.core.config import ASSETS_DIR
 from game.data.drink_data import DRINKS, DRINK_IDS
 
 
@@ -54,6 +55,15 @@ def test_emotes_48_count_and_surface():
     assert len(a.emotes) == 48, f"ожидалось 48 эмоций, найдено {len(a.emotes)}"
     assert "skull" in a.emotes
     assert len(a.emote_names) == 48
+
+
+def test_emote_paths_are_unique_on_case_insensitive_filesystems():
+    names = [path.name for path in (ASSETS_DIR / "emotes").glob("*.png")]
+    folded: dict[str, list[str]] = {}
+    for name in names:
+        folded.setdefault(name.casefold(), []).append(name)
+    collisions = [group for group in folded.values() if len(group) > 1]
+    assert not collisions, f"имена эмоций различаются только регистром: {collisions}"
 
 
 def test_cursors_exactly_220_slots_and_38_truly_empty():

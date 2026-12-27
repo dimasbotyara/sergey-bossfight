@@ -1100,7 +1100,8 @@ class AssetLibrary:
             if p.stem == "em_outline_shadow_83":
                 continue
             self.emotes[p.stem] = _safe_load(p)
-        # Сохраняем регистрозависимые оригинальные имена (SOshocked, VERYangry, VERYscared!)
+        # Ключи совпадают с именами файлов. Названия файлов не должны различаться
+        # только регистром, иначе часть эмоций пропадёт на Windows и macOS.
         self.emote_names = sorted(self.emotes.keys())
         VALID_EMOTE_NAMES = list(self.emote_names)
         for name, surf in self.emotes.items():
