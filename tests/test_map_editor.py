@@ -1,0 +1,498 @@
+# -*- coding: utf-8 -*-
+"""Секретный редактор карт: модель данных, слои, свободная расстановка, диалоги, превью."""
+from __future__ import annotations
+
+import json
+
+import pygame
+import pytest
+
+from game.core.config import ASSETS_DIR, PLAYER_MAX_HP, SPEAKER_ANYA, SPEAKER_SERGEY
+from game import map_editor as me
+
+
+class FakeInp:
+    """Минимальная замена game.core.input_state.InputState для прямых вызовов update()."""
+
+    def __init__(self):
+        self.mouse_pos = (0, 0)
+        self.wheel_y = 0
+        self.key_presses: list = []
+        self._down: set = set()
+        self._pressed: set = set()
+        self._mouse_down: set = set()
+        self._mouse_pressed: set = set()
+
+    def scancode_down(self, sc):
+        return sc in self._down
+
+    def scancode_pressed(self, sc):
+        return sc in self._pressed
+
+    def mouse_down(self, b):
+        return b in self._mouse_down
+
+    def mouse_pressed(self, b=1):
+        return b in self._mouse_pressed
+
+    def tick(self):
+        """Сбрасывает одноразовые события текущего кадра."""
+        self._pressed.clear()
+        self._mouse_pressed.clear()
+        self.key_presses.clear()
+        self.wheel_y = 0
+
+    def type_text(self, text):
+        for ch in text:
+            self.key_presses.append((0, 0, ch))
+
+    def press_key(self, key, sc=0, uni=""):
+        self.key_presses.append((key, sc, uni))
+        if sc:
+            self._pressed.add(sc)
+
+
+def _step(scene, inp, dt=1 / 60):
+    scene.update(dt, inp)
+    inp.tick()
+
+
+def _click(scene, inp, pos, button=1):
+    inp.mouse_pos = pos
+    inp._mouse_pressed.add(button)
+    inp._mouse_down.add(button)
+    scene.update(1 / 60, inp)
+    inp._mouse_pressed.clear()
+    inp._mouse_down.discard(button)
+    inp.tick()
+
+
+@pytest.fixture
+def scene(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(me, "MAPS_DIR", tmp_path / "maps")
+    (tmp_path / "maps").mkdir()
+    s = me.MapEditorScene(app)
+    s.enter()
+    return s
+
+
+@pytest.fixture
+def inp():
+    return FakeInp()
+
+
+# ----------------------------------------------------------------- данные
+def test_tile_sheet_has_1078_tiles_and_names_are_stored(scene):
+    assert len(scene.tiles) == me.N_TILES == 1078
+    scene.map["tile_names"]["5"] = "Дорога"
+    assert me.tile_name(scene.map, 5) == "Дорога"
+    assert me.tile_name(scene.map, -1) == "пусто"
+
+
+def test_normalize_v1_map_gets_layer_and_defaults():
+    v1 = {"width": 10, "height": 8, "tiles": [[3] * 10 for _ in range(8)], "spawn": {"x": 2, "y": 3}}
+    m = me.normalize_map(v1)
+    assert m["version"] == 3
+    assert len(m["layers"]) == 1 and m["layers"][0]["tiles"][0][0] == 3
+    assert m["spawn_hp"] == {"mode": "keep", "value": PLAYER_MAX_HP}
+    assert m["start_music"]["file"] == "" and m["triggers"] == [] and m["potions"] == []
+
+
+def test_normalize_clamps_out_of_range_values():
+    data = {"width": 8, "height": 8, "spawn": {"x": 99, "y": -4},
+            "potions": [{"kind": "nope", "x": 50, "y": 50}],
+            "triggers": [{"type": "dialog", "x": 7, "y": 7, "w": 9, "h": 9, "lines": ["старый формат"]}]}
+    m = me.normalize_map(data)
+    assert m["spawn"] == {"x": 7, "y": 0}
+    assert m["potions"][0]["kind"] == "heart"
+    t = m["triggers"][0]
+    assert (t["w"], t["h"]) == (1, 1)
+    assert t["lines"] == [{"name": "", "portrait": "", "text": "старый формат"}]
+
+
+def test_save_and_load_roundtrip_v3(scene, tmp_path):
+    scene.map["name"] = "Тест"
+    scene.map["layers"].append(me.default_layer(40, 23, "Второй"))
+    scene.map["layers"][1]["sprites"].append({"tile": 7, "x": 3.5, "y": 2.25, "scale": 1.5, "rot": 30, "solid": True})
+    scene.map["collision"][4][4] = 1
+    scene.map["potions"].append({"kind": "speed", "x": 2, "y": 2})
+    scene.map["navalniy"].append({"x": 1, "y": 1, "asset": "2", "name": "Алексей Навальный"})
+    scene.map["triggers"].append(me.make_trigger("dialog", 3, 3, 2, 2))
+    scene.map["triggers"][0]["lines"] = [{"name": SPEAKER_SERGEY, "portrait": "x.png", "text": "А"},
+                                         {"name": SPEAKER_ANYA, "portrait": "", "text": "Б"}]
+    scene.map["spawn_hp"] = {"mode": "fixed", "value": 77}
+    scene._do_save("roundtrip")
+    raw = json.loads((tmp_path / "maps" / "roundtrip.json").read_text(encoding="utf-8"))
+    assert raw["format"] == me.FORMAT_ID and raw["version"] == 3
+    scene._do_load("roundtrip.json")
+    m = scene.map
+    assert m["name"] == "Тест"
+    assert len(m["layers"]) == 2 and m["layers"][1]["sprites"][0]["solid"] is True
+    assert m["collision"][4][4] == 1
+    assert m["spawn_hp"] == {"mode": "fixed", "value": 77}
+    assert [l["text"] for l in m["triggers"][0]["lines"]] == ["А", "Б"]
+
+
+# ----------------------------------------------------------------- камера
+@pytest.mark.parametrize("c, expected", [(-50, 0), (10, 10), (9999, 100)])
+def test_camera_pinned_to_map_edges(c, expected):
+    assert me.clamp_cam(c, 200, 100) == expected
+
+
+def test_camera_centers_small_maps():
+    assert me.clamp_cam(0, 60, 100) == -20
+
+
+def test_editor_camera_never_shows_past_map(scene):
+    scene.resize_map(60, 50)
+    scene.tile_px = 24.0
+    scene.cam_ox, scene.cam_oy = 10_000, 10_000
+    scene._clamp_camera()
+    assert scene.cam_ox == pytest.approx(60 * 24 - me.MAP_W)
+    assert scene.cam_oy == pytest.approx(50 * 24 - me.VIEW_H)
+    scene.cam_ox = scene.cam_oy = -500
+    scene._clamp_camera()
+    assert scene.cam_ox == 0 and scene.cam_oy == 0
+
+
+def test_editor_small_map_is_centered_in_view(scene):
+    scene.tile_px = 24.0  # 40×23: по высоте меньше окна → центрируется
+    scene.cam_ox, scene.cam_oy = 300, 300
+    scene._clamp_camera()
+    assert scene.cam_ox == 300 or scene.cam_ox == pytest.approx(scene.map["width"] * 24 - me.MAP_W)
+    assert scene.cam_oy == pytest.approx((23 * 24 - me.VIEW_H) / 2)
+
+
+def test_preview_camera_pinned_at_corner(app):
+    p = me.MapPreviewScene(app, me.default_map(60, 50), None)
+    p.px, p.py = 0.5, 0.5
+    p._snap_camera()
+    assert p.cam_x == 0 and p.cam_y == 0
+    p.px, p.py = 59.5, 49.5
+    p._snap_camera()
+    tp = p._tp()
+    assert p.cam_x == pytest.approx(60 * tp - me.CANVAS_W)
+    assert p.cam_y == pytest.approx(50 * tp - me.CANVAS_H)
+
+
+# ----------------------------------------------------------------- слои и свободная расстановка
+def test_layers_add_hide_lock_and_limit(scene, inp):
+    scene._layer_action("layer.add")
+    assert len(scene.layers) == 2 and scene.active_layer == 1
+    scene._layer_action("layer.vis:1")
+    assert scene.layers[1]["visible"] is False
+    scene.tool = "pencil"
+    scene.cur_tile = 9
+    scene._paint_at((2, 2))
+    assert scene.layers[1]["tiles"][2][2] == -1  # скрытый слой не рисуется
+    scene._layer_action("layer.vis:1")
+    scene._layer_action("layer.lock:1")
+    scene._paint_at((2, 2))
+    assert scene.layers[1]["tiles"][2][2] == -1  # закрытый слой не рисуется
+    scene._layer_action("layer.lock:1")
+    scene._paint_at((2, 2))
+    assert scene.layers[1]["tiles"][2][2] == 9
+    for _ in range(me.MAX_LAYERS):
+        scene._layer_action("layer.add")
+    assert len(scene.layers) == me.MAX_LAYERS
+
+
+def test_free_placement_puts_sprite_at_fraction(scene):
+    scene.snap = False
+    scene.cur_tile = 4
+    scene.tool = "pencil"
+    scene._place_sprite((3.37, 5.81))
+    sp = scene._active()["sprites"][-1]
+    assert sp["tile"] == 4 and sp["x"] == pytest.approx(3.37) and sp["y"] == pytest.approx(5.81)
+    assert scene._active()["tiles"][5][3] == -1  # тайловый слой не тронут
+
+
+def test_sprite_hit_test_respects_rotation():
+    sp = {"tile": 0, "x": 5.0, "y": 5.0, "scale": 2.0, "rot": 0.0, "solid": False}
+    assert me._point_in_sprite(sp, 5.9, 5.9)
+    assert not me._point_in_sprite(sp, 6.2, 5.0)
+    sp["rot"] = 45.0
+    assert not me._point_in_sprite(sp, 6.6, 5.0)  # повёрнутый квадрат уже
+
+
+def test_solid_sprite_blocks_preview_player(app):
+    data = me.default_map(12, 12)
+    data["layers"][0]["sprites"].append({"tile": 1, "x": 6.0, "y": 6.5, "scale": 1.0, "rot": 0.0, "solid": True})
+    p = me.MapPreviewScene(app, data, None)
+    p.solid_boxes = me._solid_boxes(data)
+    assert p._blocked(6.5, 6.5)
+    assert not p._blocked(2.5, 2.5)
+
+
+# ----------------------------------------------------------------- триггеры и диалоги
+def test_trigger_defaults_and_type_change_keeps_geometry():
+    t = me.make_trigger("dialog", 2, 3, 4, 5)
+    assert t["activate"] == "enter" and t["once"] is False
+    assert len(t["lines"]) == 2
+    tt = dict(t)
+    tt["type"] = "teleport"
+    me._fill_trigger_defaults(tt)
+    assert (tt["x"], tt["y"], tt["w"], tt["h"]) == (2, 3, 4, 5)
+    assert "target" in tt
+
+
+def test_dialog_modal_edits_lines_in_sequence(scene, inp):
+    scene.map["triggers"].append(me.make_trigger("dialog", 1, 1, 1, 1))
+    scene._select(("trig", 0))
+    scene._trig_action("trig.lines")
+    modal = scene.modal
+    assert isinstance(modal, me._DialogModal)
+    modal.lines = []
+    modal._action("add")  # добавляет пустую реплику после текущей
+    modal.lines = [{"name": "Сергей", "portrait": "", "text": "Один"}]
+    modal.cur = 0
+    modal._sync()
+    modal._action("add")
+    assert len(modal.lines) == 2 and modal.cur == 1
+    modal.lines[1] = {"name": "Аня", "portrait": "", "text": "Два"}
+    modal._sync()
+    modal._action("up")  # меняем местами
+    assert [l["text"] for l in modal.lines] == ["Два", "Один"]
+    modal._action("done")
+    assert modal.done
+    scene._on_lines(0, modal.result)
+    assert [l["name"] for l in scene.map["triggers"][0]["lines"]] == ["Аня", "Сергей"]
+
+
+def test_dialog_empty_text_lines_are_dropped_on_done(scene):
+    modal = me._DialogModal("t", [{"name": "A", "portrait": "", "text": ""},
+                                  {"name": "B", "portrait": "", "text": "  Есть  "}], lambda r: None)
+    modal._action("done")
+    assert modal.result == [{"name": "B", "portrait": "", "text": "Есть"}]
+
+
+def test_portrait_picker_lists_only_game_portraits(app):
+    imgs = me.list_portrait_files()
+    assert 15 <= len(imgs) <= 40, "список портретов — только реальные портреты игры, не все картинки"
+    assert all((ASSETS_DIR / i).exists() for i in imgs)
+    assert any(i.startswith("navalniy/") for i in imgs)
+    assert not any(i.startswith("rpgiab") for i in imgs)
+    # портрет игрока строится из спрайтов игры, а не из файла
+    assert me.portrait_surface(app, me.BOB_PORTRAIT) is not None
+    assert me.portrait_surface(app, imgs[0]) is not None
+
+
+def test_preview_dialog_plays_lines_in_sequence(app, inp):
+    data = me.default_map(12, 12)
+    data["triggers"].append(me.make_trigger("dialog", 5, 5, 2, 2))
+    data["triggers"][0]["lines"] = [{"name": "Сергей", "portrait": "", "text": "1"},
+                                    {"name": "Аня", "portrait": "", "text": "2"}]
+    p = me.MapPreviewScene(app, data, None)
+    p.px, p.py = 5.5, 5.5
+    _step(p, inp)                       # вход в зону → диалог
+    assert p.dialog is not None and p.dialog["idx"] == 0
+    inp.press_key(pygame.K_e, pygame.KSCAN_E)
+    _step(p, inp)
+    assert p.dialog is not None and p.dialog["idx"] == 1
+    inp.press_key(pygame.K_e, pygame.KSCAN_E)
+    _step(p, inp)
+    assert p.dialog is None
+
+
+# ----------------------------------------------------------------- телепорт и HP
+def _write_map(maps_dir, name, data):
+    (maps_dir / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_teleport_keep_hp_carries_over(app, tmp_path, monkeypatch):
+    maps = tmp_path / "maps"
+    maps.mkdir()
+    monkeypatch.setattr(me, "MAPS_DIR", maps)
+    target = me.default_map(10, 10)
+    target["spawn_hp"] = {"mode": "keep", "value": PLAYER_MAX_HP}
+    _write_map(maps, "b.json", target)
+    src = me.default_map(10, 10)
+    src["triggers"].append({**me.make_trigger("teleport", 2, 2, 1, 1), "target": "b.json", "tx": 4, "ty": 4})
+    p = me.MapPreviewScene(app, src, None)
+    p.hp = 55.0
+    p.px, p.py = 2.5, 2.5
+    p.inside = set()
+    assert p._fire(0) is True
+    assert p.hp == 55.0 and (p.px, p.py) == (4.5, 4.5)
+
+
+def test_teleport_full_hp_on_keep_only_when_start(app, tmp_path, monkeypatch):
+    maps = tmp_path / "maps"
+    maps.mkdir()
+    monkeypatch.setattr(me, "MAPS_DIR", maps)
+    target = me.default_map(10, 10)
+    target["spawn_hp"] = {"mode": "full", "value": PLAYER_MAX_HP}
+    _write_map(maps, "c.json", target)
+    src = me.default_map(10, 10)
+    src["triggers"].append({**me.make_trigger("teleport", 2, 2, 1, 1), "target": "c.json", "tx": 1, "ty": 1})
+    p = me.MapPreviewScene(app, src, None)
+    p.hp = 30.0
+    p._fire(0)
+    assert p.hp == PLAYER_MAX_HP
+
+
+def test_fixed_spawn_hp_sets_value(app):
+    data = me.default_map(10, 10)
+    data["spawn_hp"] = {"mode": "fixed", "value": 40}
+    p = me.MapPreviewScene(app, data, None)
+    assert p.hp == 40.0
+
+
+def test_start_map_without_teleport_gets_full_hp(app):
+    data = me.default_map(10, 10)
+    data["spawn_hp"] = {"mode": "keep", "value": PLAYER_MAX_HP}
+    p = me.MapPreviewScene(app, data, None)
+    assert p.hp == PLAYER_MAX_HP
+
+
+# ----------------------------------------------------------------- зелья
+def test_potion_pickup_applies_effect_in_preview(app, inp):
+    data = me.default_map(10, 10)
+    data["potions"].append({"kind": "heart", "x": 3, "y": 3})
+    p = me.MapPreviewScene(app, data, None)
+    p.hp = 100.0
+    p.px, p.py = 3.5, 3.5
+    _step(p, inp)
+    assert p.hp == 120.0 and p.picked == {0}
+
+
+def test_all_seven_potion_kinds_are_known():
+    kinds = [k for k, *_ in me.POTION_KINDS]
+    assert kinds == ["potion", "heart", "poison", "rainbow", "speed", "vlad", "teleport"]
+
+
+# ----------------------------------------------------------------- навальный и спавн
+def test_navalniy_marker_and_spawn_tools(scene):
+    scene.tool = "navalniy"
+    scene._map_press((int(scene.tile_to_screen(2, 2)[0]) + 3, int(scene.tile_to_screen(2, 2)[1]) + 3), None)
+    assert scene.map["navalniy"][0]["x"] == 2
+    assert scene.map["navalniy"] and scene.map["navalniy"][0]["name"] == me.NAVALNIY_NAME
+    scene.tool = "spawn"
+    scene._map_press((int(scene.tile_to_screen(2, 2)[0]) + 3, int(scene.tile_to_screen(2, 2)[1]) + 3), None)
+    assert scene.map["spawn"] == {"x": 2, "y": 2}
+
+
+def test_navalniy_assets_present():
+    imgs = me.load_navalniy()
+    assert set(imgs) == {"1", "2", "3"}
+    assert all(v is not None for v in imgs.values())
+    assert (ASSETS_DIR / "navalniy").exists()
+
+
+# ----------------------------------------------------------------- размер и undo
+def test_resize_keeps_content_and_trims_objects(scene):
+    scene.map["layers"][0]["tiles"][5][5] = 3
+    scene.map["navalniy"].append({"x": 20, "y": 20, "asset": "1", "name": "x"})
+    scene.resize_map(10, 10)
+    assert scene.map["width"] == 10 and scene.map["height"] == 10
+    assert scene.map["layers"][0]["tiles"][5][5] == 3
+    assert scene.map["navalniy"] == []
+    scene.resize_map(30, 30)
+    assert scene.map["layers"][0]["tiles"][5][5] == 3 and len(scene.map["collision"]) == 30
+
+
+def test_undo_restores_previous_state(scene):
+    scene._snapshot()
+    scene.map["name"] = "changed"
+    scene.undo()
+    assert scene.map["name"] != "changed"
+
+
+# ----------------------------------------------------------------- интеграция: клики по UI
+def test_tool_button_and_trigger_drag_creates_trigger(scene, inp):
+    btn = next(b for b in scene.topbuttons if b.get("tool") == "trigger")
+    _click(scene, inp, btn["rect"].center)
+    assert scene.tool == "trigger"
+    x0, y0 = int(scene.tile_to_screen(2, 2)[0]) + 1, int(scene.tile_to_screen(2, 2)[1]) + 1
+    inp.mouse_pos = (x0, y0)
+    inp._mouse_pressed.add(1)
+    inp._mouse_down.add(1)
+    scene.update(1 / 60, inp)
+    inp._mouse_pressed.clear()
+    inp.mouse_pos = (x0 + 3 * 24, y0 + 2 * 24)
+    scene.update(1 / 60, inp)
+    inp._mouse_down.clear()
+    inp.mouse_pos = (x0 + 3 * 24, y0 + 2 * 24)
+    scene.update(1 / 60, inp)
+    inp.tick()
+    assert scene.map["triggers"], "триггер должен создаться после протяжки"
+    t = scene.map["triggers"][-1]
+    assert t["w"] >= 1 and t["h"] >= 1 and t["type"] == scene.trigger_type
+
+
+def test_snap_toggle_and_help_do_not_crash(scene, inp):
+    inp.press_key(0, pygame.KSCAN_F, "f")
+    inp._pressed.add(pygame.KSCAN_F)
+    scene.update(1 / 60, inp)
+    inp.tick()
+    assert scene.snap is False
+    inp._pressed.add(pygame.KSCAN_H)
+    scene.update(1 / 60, inp)
+    inp.tick()
+    assert scene.help_open is True
+
+
+def test_draw_editor_and_preview_do_not_crash(app, scene):
+    surf = pygame.Surface((me.CANVAS_W, me.CANVAS_H))
+    scene.map["layers"].append(me.default_layer(40, 23, "Над"))
+    scene.map["layers"][1]["above"] = True
+    scene.map["layers"][1]["sprites"].append({"tile": 2, "x": 4.5, "y": 4.5, "scale": 2.0, "rot": 33.0, "solid": True})
+    scene.map["triggers"].append(me.make_trigger("battle", 3, 3, 3, 3))
+    scene.map["potions"].append({"kind": "vlad", "x": 1, "y": 1})
+    scene.map["navalniy"].append({"x": 2, "y": 2, "asset": "3", "name": "Алексей Навальный"})
+    scene.draw(surf)
+    scene._draw_help(surf, me.current_theme(app.settings))
+    scene.modal = me._DialogModal("t", [], lambda r: None)
+    scene.draw(surf)
+    p = me.MapPreviewScene(app, scene.map, scene)
+    p.draw(surf)
+
+
+def test_console_opens_editor_and_help_hides_it(app):
+    c = app.console
+    c.execute("help")
+    help_text = "\n".join(str(x) for x in c.lines)
+    for word in ("mapedit", "редактор", "mapforge", "editor"):
+        assert word not in help_text
+    c.execute("mapedit")
+    assert isinstance(app.scene, me.MapEditorScene)
+
+
+def test_preview_sound_and_music_stop_rules(app, inp):
+    """Звук/музыка через pygame.mixer: «стоп при другом» обрывает помеченное, луп — по флагу."""
+    music_rel = "mainmenu/Sketchbook 2024-08-01_EXTENDED.ogg"
+    sfx_rel = "generated/audio/memes/123444.ogg"
+    assert (ASSETS_DIR / music_rel).exists() and (ASSETS_DIR / sfx_rel).exists()
+    data = me.default_map(12, 12)
+    data["start_music"] = {"file": music_rel, "loop": True, "stop_on_other": True}
+    data["triggers"] = [
+        {**me.make_trigger("sound", 2, 2, 1, 1), "file": sfx_rel, "loop": True, "stop_on_other": True},
+        {**me.make_trigger("sound", 4, 4, 1, 1), "file": sfx_rel, "loop": False, "stop_on_other": False},
+    ]
+    p = me.MapPreviewScene(app, data, None)
+    p.enter()
+    assert p.music is not None and p.music["file"] == music_rel
+    p.px, p.py = 2.5, 2.5
+    _step(p, inp)
+    assert len(p.sounds) == 1 and p.sounds[0]["src"] == 0
+    # новый звук гасит только звуки с флагом «стоп»: первый (помечен) должен уйти, второй — играть
+    p.px, p.py = 4.5, 4.5
+    _step(p, inp)
+    srcs = [s["src"] for s in p.sounds]
+    assert 0 not in srcs and 1 in srcs
+    p.leave()
+    assert p.music is None and p.sounds == []
+
+
+def test_preview_music_without_stop_flag_keeps_playing_through_sound(app, inp):
+    music_rel = "mainmenu/Sketchbook 2024-08-01_EXTENDED.ogg"
+    sfx_rel = "generated/audio/memes/123444.ogg"
+    data = me.default_map(12, 12)
+    data["start_music"] = {"file": music_rel, "loop": True, "stop_on_other": False}
+    data["triggers"] = [{**me.make_trigger("sound", 2, 2, 1, 1), "file": sfx_rel, "loop": False}]
+    p = me.MapPreviewScene(app, data, None)
+    p.enter()
+    p.px, p.py = 2.5, 2.5
+    _step(p, inp)
+    assert p.music is not None and len(p.sounds) == 1
+    p.leave()
