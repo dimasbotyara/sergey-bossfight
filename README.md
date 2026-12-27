@@ -5,17 +5,17 @@
 ![Version](https://img.shields.io/badge/version-0.1.3-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-722%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-756%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.3** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
 
 This is a game where:
 
-- 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **44 moves from the Codex**;
+- 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **45 moves from the Codex**;
 - 🍸 **Фам Суль** meets you in the **«Пандемониум»** bar to the track **DEMON'S-SHOT** (`126 BPM`, `255.28 s` ≈ `4:15`, **6 drops**, **EN/RU subtitles** and **shot roulette** in the spirit of *Drunken Goddess Reflux*), and you have a **sobriety** scale that really makes the world spin;
 - 📺 **TikTok literally invades the battle** (honestly freezing the battle and song clocks!), **Влад from the voice chat** bursts in on the `V` key with the legendary loud `z.mp4` and hits Sergey with red sound waves, and death turns into a three-act play with a resurrection to **Re:Zero**;
-- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **49 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
+- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **52 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
 - 💻 The **in-game console** (`Ё` key) with autocomplete, history search, `wipedata` (with confirmation dialog), detailed help — plus **`F12` screenshots** and an **FPS counter**.
 
 > 📚 **This README is the short version.** The full, very detailed documentation lives in topic files in [`docs/`](docs/) — see the [documentation map](#-documentation-map-full-details) below. Every topic exists in English and Russian.
@@ -35,7 +35,8 @@ This is a game where:
 - ⚖️ **Balance & hitbox fixes:** `ENEMY_DAMAGE_BASE_MULT = 0.60` (keeping `PLAYER_MAX_HP = 140` and difficulty «Честный «67»» multipliers at `1.00`), plus `laser_sweep`, `eye_lasers` and `nerd_beam` honesty fixes.
 - 💻 **Console additions:** `wipedata` / `удалить_данные` (with warning confirmation overlay). Cheats lock achievements for the current battle until retry/new battle, and `unlockall` has been removed.
 - 🪟 **No console window:** the Windows release build is now windowed — double-click and only the game window opens, no black console behind it.
-- 🖼️ **Fresh screenshots:** all 24 reachable frames re-shot in `docs/images/`; unreachable console-only menu shots (`07_museum_sounds.png`, `22_cinema_video.png`) removed from the gallery, and new frames added for the Sound tab, open dropdown, and Museums overlay.
+- 🏡🌻 **Story Mode — Day 2 («Дача димаса ботяры»):** after Day 1, dimas returns to the shed for just a bucket, waters four beds (the basin runs dry on the second fill), carries the harvest by hand (max 2 plants, never together with a tool), fills four crates — and races a pitbike through golden rings to «ГАЗЯВА» starting at 00:10.76 (Russian subtitles, traffic-light start). Strong Sergey then waits on the arena for a scripted, unwinnable fight (nightmare ×8 attacks, 20 HP/s regen, cheats and surrender disabled).
+- 🖼️ **Fresh screenshots:** all 28 reachable frames re-shot in `docs/images/`, including four new Story Day 2 frames (bucket run, harvest, the «ГАЗЯВА» pitbike race with subtitles, and strong Sergey waiting on the arena); unreachable console-only menu shots (`07_museum_sounds.png`, `22_cinema_video.png`) stay out of the gallery.
 
 ## ✨ What's new in v0.1.2
 
@@ -64,8 +65,8 @@ This is a game where:
 | ![Main menu](docs/images/01_main_menu.png)<br>**1 · Main menu** | ![Settings sound](docs/images/24_settings_sound.png)<br>**2 · Settings — Sound tab (sidebar & sliders)** |
 | ![Settings gameplay dropdown](docs/images/25_settings_gameplay_dropdown.png)<br>**3 · Settings — Gameplay & dropdown menu** | ![Settings graphics](docs/images/02_settings_graphics.png)<br>**4 · Settings — Graphics tab** |
 | ![Settings theme font](docs/images/03_settings_theme_font.png)<br>**5 · Settings — Theme & font** | ![Museums overlay](docs/images/26_museums_overlay.png)<br>**6 · Museums overlay** |
-| ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (44 moves)** |
-| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (49)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
+| ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (45 moves)** |
+| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (52)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
 | ![Tutorial](docs/images/09_tutorial.png)<br>**11 · Tutorial with Sergey (22 stages)** | ![Battle Anya](docs/images/10_battle_anya_meadow.png)<br>**12 · Battle «Сергей + Аня» — air raid under the anthem** |
 | ![Battle Famsul drop](docs/images/11_battle_famsul_drop.png)<br>**13 · Battle «Сергей + Фам Суль» — song drop** | ![Famsul lyrics](docs/images/12_famsul_lyrics.png)<br>**14 · Song subtitles & sobriety** |
 | ![Shot roulette](docs/images/13_shot_roulette.png)<br>**15 · Shot roulette of the Goddess Pandemonium** | ![TikTok invasion](docs/images/14_tiktok_invasion.png)<br>**16 · TikTok invasion mid-battle** |
@@ -73,20 +74,22 @@ This is a game where:
 | ![Death disappointed](docs/images/17_death_disappointed.png)<br>**19 · Death — disappointed Sergey** | ![Retry Re:Zero](docs/images/18_retry_rezero.png)<br>**20 · Re:Zero resurrection** |
 | ![Victory](docs/images/19_victory.png)<br>**21 · Victory!** | ![Ending choice](docs/images/20_ending_choice.png)<br>**22 · Ending choice** |
 | ![Ending bar](docs/images/21_ending_bar.png)<br>**23 · Ending — the bar closes** | ![Console](docs/images/23_console.png)<br>**24 · In-game console (Ё)** |
+| ![Story Day 2 bucket](docs/images/27_story_day2_start.png)<br>**25 · Story Day 2 — bucket from the shed** | ![Story Day 2 harvest](docs/images/28_story_day2_harvest.png)<br>**26 · Story Day 2 — harvest in hand (2 max)** |
+| ![Story Day 2 race](docs/images/29_story_day2_race.png)<br>**27 · Story Day 2 — pitbike race «ГАЗЯВА»** | ![Story Day 2 strong Sergey](docs/images/30_story_day2_arena_sergey.png)<br>**28 · Story Day 2 — strong Sergey awaits** |
 
 ---
 
 ## 🎮 The game in brief
 
 - 👹 **Boss fight on a round garden (Ø2560).** Sergey has **3 phases**, 5 difficulties scale his HP from 2400 to 21600 — every multiplier is documented honestly. → [Gameplay basics](docs/gameplay.md#sec-gameplay) · [Difficulties](docs/menus.md#sec-settings)
-- ⚔️ **44 Codex moves, honest telegraphs.** Attacks queue and clash in pairs; since v0.1.1 the painted zone *is* the hitbox — and standing close triggers Sergey's **proximity melee** over the limit. → [Sergey's attacks](docs/gameplay.md#sec-attacks)
+- ⚔️ **45 Codex moves, honest telegraphs.** Attacks queue and clash in pairs; since v0.1.1 the painted zone *is* the hitbox — and standing close triggers Sergey's **proximity melee** over the limit. → [Sergey's attacks](docs/gameplay.md#sec-attacks)
 - 🕹️ **You fight with mana.** Reflect projectiles, parry, blink to the cursor, shield — all on real scancodes (Russian layout works!). **Влад** joins on the `V` key. → [Controls & abilities](docs/gameplay.md#sec-controls)
 - 🤝 **Companions are untouchable.** Аня and Фам Суль hide behind Sergey's back; poking them makes Sergey take the hit himself — and their album is in the museum. → [Companion rules & Codex](docs/gameplay.md#sec-codex)
 - 🍸 **The «Пандемониум» bar.** Sobriety really spins the world; in shot roulette you drink the glass you picked and Famsul drinks the rest — degrees are shown honestly, trick cards included. → [Sobriety](docs/bar.md#sec-sobriety) · [Shot roulette](docs/bar.md#sec-roulette)
 - 🎤 **DEMON'S-SHOT (126 BPM).** 6 drops, 8 song-scripted attacks, EN/RU subtitles flying with the lyrics — and drop practice to rehearse any second of the track. → [Subtitles](docs/bar.md#sec-subtitles) · [Drop practice](docs/menus.md#sec-museums)
 - 📺 **TikTok invasions** freeze the battle and the song while memes play right in the arena. → [TikTok invasions](docs/gameplay.md#sec-tiktok)
 - 💀 **Death is a three-act play:** the body on the grass, VHS interference, disappointed Sergey — then **Re:Zero** and you retry. Victory leads to dialogue, stat cards and a choice of **6 endings**. → [Death & victory](docs/death-and-victory.md#sec-death)
-- 🏆 **Around the fight:** 49 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
+- 🏆 **Around the fight:** 52 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
 - 💻 **Developer console on `Ё`:** 41 commands, 25 settings, `Tab` autocomplete, `Ctrl+R` history search, RU/EN messages, `F12` screenshots and an FPS counter. → [Console](docs/console.md#sec-console)
 
 ---
@@ -112,7 +115,7 @@ python main.py
 ```
 
 - **All `main.py` flags** (`--windowed`, `--fullscreen`, `--difficulty`, `--log-file`, …) and release builds via PyInstaller (tag `v*` → Windows/Linux zips on GitHub Releases): → [Install, launch & flags](docs/development.md#sec-install)
-- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 722 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
+- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 756 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
 - **Re-shoot the gallery:** `python tools/capture_screenshots.py --out docs/images` (headless, no window needed; your saves are never touched).
 - **Where saves live** depends on the OS — data dir vs config dir are *different* folders; details and the full repo tree: → [Saves & structure](docs/development.md#sec-layout)
 

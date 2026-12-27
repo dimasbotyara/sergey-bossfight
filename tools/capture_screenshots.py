@@ -72,6 +72,8 @@ def reset_to_menu(app) -> None:
         app.scene_stack.pop()
     clean_ui_fx(app)
     app.settings.set("audio_setup_done", True)
+    app.settings.set("font_setup_done", True)
+    app.settings.set("blood_setup_done", True)
     app.settings.set("tutorial_completed", True)
     app.go_main_menu()
     app.console.is_open = False
@@ -502,6 +504,105 @@ def build_shots() -> list[tuple[str, object]]:
         snap(app, out_dir, fn, clear_fx=True)
 
     shots.append(("26_museums_overlay.png", museums_overlay))
+
+    # 27 — Сюжет, День 2: старт у сарая (цель — ведро, Сергей ещё не появлялся)
+    def story_day2_start(app, out_dir, fn):
+        random.seed(SEED + 201)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 2, "done": [], "completed": [1]}
+        app.start_story_day(2)
+        d = app.scene
+        from game.game.house import shed_rect
+
+        shed = shed_rect()
+        d.player_pos.update(shed.centerx + 150.0, shed.bottom + 190.0)
+        step_game(app, 0.35)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("27_story_day2_start.png", story_day2_start))
+
+    # 28 — Сюжет, День 2: урожай в руках (2 растения — предел), идём к ящикам у сарая
+    def story_day2_harvest(app, out_dir, fn):
+        random.seed(SEED + 202)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 2, "done": [], "completed": [1]}
+        app.start_story_day(2)
+        d = app.scene
+        from game.game.house import bed_rects, shed_rect
+
+        d.done_goals.update({"bucket", "water"})
+        d.goal_index = d.goal_order.index("harvest")
+        d.watered = set(range(len(bed_rects())))
+        d.held_tool = None
+        d.held_crops = []
+        for i in (0, 1):
+            bed = bed_rects()[i]
+            d.player_pos.update(float(bed.centerx), float(bed.centery))
+            d._interact()
+        shed = shed_rect()
+        d.player_pos.update(shed.centerx - 40.0, shed.bottom + 360.0)
+        step_game(app, 0.35)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("28_story_day2_harvest.png", story_day2_harvest))
+
+    # 29 — Сюжет, День 2: гонка на питбайке — светофор на 5-й секунде и субтитр «ГАЗЯВЫ»
+    def story_day2_race(app, out_dir, fn):
+        random.seed(SEED + 203)
+        reset_to_menu(app)
+        app.settings.set("show_subtitles", True)
+        app.profile.data["story"] = {"day": 2, "done": [], "completed": [1]}
+        app.start_story_day(2)
+        d = app.scene
+
+        class _FakeInp:
+            def scancode_down(self, sc):
+                return False
+
+            def movement_vector(self, bindings):
+                return pygame.Vector2(0, 0)
+
+        d.done_goals.update({"bucket", "water", "harvest", "crates", "bike"})
+        d.goal_index = d.goal_order.index("race")
+        d.bike_available = True
+        d.player_pos.update(float(d.bike_pos.x), float(d.bike_pos.y))
+        d._interact()  # старт гонки: песня с 00:10.76, обратный отсчёт
+        inp = _FakeInp()
+        for _ in range(int(5.0 / DT)):  # обратный отсчёт до зелёного светофора
+            d._update_race(DT, inp, d._bindings())
+        # Зелёный загорелся — катим на восток к первому кольцу: байк в кадре,
+        # светофор ещё висит (1.5 с), субтитр «ГАЗЯВЫ» идёт.
+        d.bike_vel.update(430.0, 0.0)
+        for _ in range(int(0.8 / DT)):
+            d._update_race(DT, inp, d._bindings())
+        # Прогоняем шаг через app.step: дотикает переход сцены (иначе в кадре
+        # останется снимок главного меню) и ещё чуть-чуть подвигает гонку.
+        step_game(app, 0.35)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("29_story_day2_race.png", story_day2_race))
+
+    # 30 — Сюжет, День 2: усиленный Сергей ждёт на арене после финиша гонки
+    def story_day2_arena(app, out_dir, fn):
+        random.seed(SEED + 204)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 2, "done": [], "completed": [1]}
+        app.start_story_day(2)
+        d = app.scene
+        d.done_goals.update({"bucket", "water", "harvest", "crates", "bike", "race"})
+        d.goal_index = d.goal_order.index("arena")
+        d._set_phase("arena")
+        d.sergey_present = True
+        d.mounted = False
+        d.race_active = False
+        d.player_pos.update(float(d.sergey_pos.x), float(d.sergey_pos.y) + 170.0)
+        step_game(app, 0.5)  # димас подходит — диалог с Сергеем стартует сам
+        if d.dialogue.active:
+            d.dialogue.advance()  # допечатать первую реплику целиком
+            step_game(app, 0.25)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("30_story_day2_arena_sergey.png", story_day2_arena))
 
     return shots
 
