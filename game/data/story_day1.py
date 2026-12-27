@@ -24,7 +24,7 @@ SERGEY_ARRIVAL = [
     dict(who=SPEAKER_SERGEY, text="... цены на жильё ты вообще видел!? я и на день аренду не потяну, реально, если тут не поселимся то нигде вообще [emote:cry]", mood="nervous"),
     dict(who=SPEAKER_SERGEY, text="на работу я тоже не хочу", mood="nervous"),
     dict(who=SPEAKER_PLAYER, think=True,
-         text="(так, нужно срочно придумать какую-нибудь хуйню, что у меня нет места или что-то типа того [emote:VERYscared]... несколько лет!?...",
+         text="(так, нужно срочно придумать какую-нибудь хуйню, что у меня нет места или что-то типа того [emote:very-scared]... несколько лет!?...",
          mood="scared"),
     dict(who=SPEAKER_PLAYER, think=True,
          text="он это серьезно вообще!? это какой-то рейджбейт или что!? [emote:pissedoff])",
