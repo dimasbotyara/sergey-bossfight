@@ -29,7 +29,7 @@ from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.dialogue_lines import SERGEY_CHASE_CRIES
 from game.data.story_day1 import SAINT_DIALOGUE
 from game.game.dialogue_system import DialogueController
-from game.game.story_sprites import WeakSergeySprites
+from game.game.story_sprites import WeakSergeySprites, strong_sergey_surface
 from game.scenes.common import BaseScene
 from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
 from game.ui.widgets import current_theme
@@ -97,6 +97,7 @@ TRACK_LEN = 46.472           # длина «Flow x Last Sahur.mp3» (без по
 LOSS_GRACE = 5.0             # секунд тишины после конца трека, чтобы подойти и поговорить
 
 POWER_DUR = 5.0                # усиление Сергея (Святой Сахур наделяет силой) — долго и эпично
+POWER_TRANSFORM_TAIL = 2.0     # последние 2 секунды усиления: спрайт Сергея трансформируется в СИЛЬНУЮ форму
 FADEOUT_DUR = 1.15               # затемнение в конце дня
 SAINT_ENCOUNTER_DIST = 300.0   # подошёл близко — Святой пробуждается и взлетает (+ музыка)
 INTRO_FADE_DUR = 0.9             # появление в лесу: из черноты «прошёл час» — плавно
@@ -1367,8 +1368,11 @@ class ForestChaseScene(BaseScene):
             elif kind == "player":
                 px, py = cam.world_to_screen_xy(self.pos.x, self.pos.y)
                 self._shadow(surf, px, py, int(50 * z), int(14 * z))
-                sprite = self.sergey_sprites.sprite(self.dir, self.moving, self.time)
-                surf.blit(sprite, (px - sprite.get_width() // 2, py - sprite.get_height()))
+                if self._sergey_strong_now():
+                    self._draw_sergey_strong(surf, px, py, z)
+                else:
+                    sprite = self.sergey_sprites.sprite(self.dir, self.moving, self.time)
+                    surf.blit(sprite, (px - sprite.get_width() // 2, py - sprite.get_height()))
             elif kind == "saint":
                 self._draw_saint(surf, z, bloom)
 
@@ -1381,6 +1385,29 @@ class ForestChaseScene(BaseScene):
         self._draw_shockwaves(surf)
         self._draw_particles(surf)
         self._draw_flash(surf)
+
+    def _sergey_strong_now(self) -> bool:
+        """Сергей в СИЛЬНОЙ форме — только в финале леса: Святой Сахур усилил его,
+        и в последние POWER_TRANSFORM_TAIL (2) секунды фазы power слабый спрайт
+        трансформируется в боевую форму (стикер из assets/sergey, как в бою).
+        В fadeout трансформация уже завершена — сильный остаётся до конца Дня 1.
+        Во всех остальных фазах (подход/погоня/посадка/диалог) Сергей слабый."""
+        if self.phase == "fadeout":
+            return True
+        return self.phase == "power" and self.power_t >= POWER_DUR - POWER_TRANSFORM_TAIL
+
+    def _draw_sergey_strong(self, surf: pygame.Surface, px: int, py: int, z: float) -> None:
+        """Сильная форма Сергея в лесу: обычный боевой стикер (assets/sergey)."""
+        im0 = strong_sergey_surface(self.app)
+        if im0 is None:  # стикеры не загрузились — откат на слабый лист
+            sprite = self.sergey_sprites.sprite(self.dir, self.moving, self.time)
+            surf.blit(sprite, (px - sprite.get_width() // 2, py - sprite.get_height()))
+            return
+        bob = math.sin(self.time * 5.0) * 1.5 * z
+        w = max(1, int(round(im0.get_width() * z)))
+        h = max(1, int(round(im0.get_height() * z)))
+        im = pygame.transform.smoothscale(im0, (w, h)) if (w, h) != im0.get_size() else im0
+        surf.blit(im, (int(round(px - w / 2)), int(round(py - h + bob))))
 
     def _draw_saint(self, surf: pygame.Surface, z: float, bloom: float) -> None:
         cam = self.camera

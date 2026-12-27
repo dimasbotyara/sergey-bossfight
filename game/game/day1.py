@@ -32,7 +32,7 @@ from game.game.arena import (ArenaWorld, MeadowLayer, PlotGround, build_plot_dec
 from game.game.dialogue_system import DialogueController
 from game.game.house import (basin_rect, bed_rects, draw_basement, draw_basin, draw_beds,
                              draw_fence, draw_house, draw_path, draw_shed, shed_rect)
-from game.game.story_sprites import WeakSergeySprites, strong_sergey_surface
+from game.game.story_sprites import WeakSergeySprites
 from game.scenes.common import BaseScene
 from game.ui.widgets import current_theme
 
@@ -899,7 +899,7 @@ class StoryDay1Scene(BaseScene):
         # Игрок (внутри сарая его не видно):
         if not self.player_hidden:
             items.append((self.player_pos.y, "player", None))
-        sergey_visible = self.phase in ("sergey", "arena2", "win", "black")  # black: уходит под вуаль уже сильным
+        sergey_visible = self.phase in ("sergey", "arena2", "win")
         if sergey_visible:
             items.append((self.sergey_pos.y, "sergey", None))
             for i, cp in enumerate(self.companions):
@@ -947,35 +947,11 @@ class StoryDay1Scene(BaseScene):
             iw, ih = int(im.get_width() * z), int(im.get_height() * z)
             surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
 
-    def _sergey_strong_now(self) -> bool:
-        """Финальные секунды концовки Дня 1: последняя реплика победного диалога
-        (и уходящий в чёрный экран кадр) Сергей уже в СИЛЬНОЙ форме — обычный
-        боевой стикер, как в настоящем бою. До этого момента он слабый (weak)."""
-        if self.phase == "black":
-            return True
-        if self.phase != "win":
-            return False
-        dlg = self.dialogue
-        if not dlg.active:
-            return False
-        script = getattr(dlg, "script", None) or []
-        if not script or dlg.line_index < len(script) - 1:
-            return False
-        return float(getattr(dlg, "visible_chars", 0.0)) >= float(getattr(dlg, "current_full_len", 0) or 0)
-
     def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
-        sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
-        if self._sergey_strong_now():
-            # Сильная форма концовки: боевой стикер из assets/sergey (как в бою).
-            im0 = strong_sergey_surface(self.app)
-            if im0 is not None:
-                bob = math.sin(self.time * 5.0) * 1.5 * z
-                w = max(1, int(round(im0.get_width() * z)))
-                h = max(1, int(round(im0.get_height() * z)))
-                im = pygame.transform.smoothscale(im0, (w, h)) if (w, h) != im0.get_size() else im0
-                surf.blit(im, (int(round(sx - w / 2)), int(round(sy - h + bob))))
-                return
+        # В Дне 1 Сергей ВСЕГДА слабый (weak-пиксельки): сильная форма появится
+        # только в лесу, когда Святой Сахур его усилит (см. ForestChaseScene).
         sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
+        sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
         surf.blit(sprite, (sx - sprite.get_width() // 2, sy - sprite.get_height()))
 
     def _held_item_surface(self, z: float):

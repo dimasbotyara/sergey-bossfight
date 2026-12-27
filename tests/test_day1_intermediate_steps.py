@@ -237,21 +237,33 @@ def test_arrows_above_tools_only_for_the_current_step(app):
     assert len(arrows) == 1 and abs(arrows[0][0] - bx) < 2.0, "стрелка должна стоять ровно над ведром"
 
 
-def test_day1_ending_final_line_and_blackout_use_strong_sergey(app):
-    """Концовка Дня 1: в финальные секунды (последняя реплика победного диалога
-    и уход в чёрный экран) спрайт Сергея — сильная форма (боевой стикер),
-    а не слабый weak, как до этого."""
+def test_day1_ending_keeps_weak_sergey(app, monkeypatch):
+    """После боя концовка Дня 1 — Сергей остаётся СЛАБЫМ (weak): сильная форма
+    появляется только в лесу от Святого Сахура, а не здесь."""
+    import game.game.day1 as day1_mod
+
+    def _boom(a, stem="areyouserious"):
+        raise AssertionError("День 1 не должен рисовать сильный стикер Сергея")
+
+    monkeypatch.setattr(day1_mod, "strong_sergey_surface", _boom, raising=False)
+
+    class _StubSprites:
+        calls = 0
+
+        def sprite(self, direction, moving, t):
+            self.calls += 1
+            return pygame.Surface((28, 56), pygame.SRCALPHA)
+
     d = _scene(app)
-    assert d._sergey_strong_now() is False
-    d.on_story_fight_return("win")  # фаза win + диалог SERGEY_DEFEAT
-    assert d.phase == "win"
-    assert d._sergey_strong_now() is False, "первая реплика — ещё слабый Сергей"
+    stub = _StubSprites()
+    d.sergey_sprites = stub
+    d.on_story_fight_return("win")  # концовка: победный диалог
     dlg = d.dialogue
     dlg.line_index = len(dlg.script) - 1
     dlg._enter_line()
-    dlg.visible_chars = float(dlg.current_full_len)  # последняя реплика допечатана
-    assert d._sergey_strong_now() is True, "последние секунды концовки — сильная форма"
-    d._set_phase("black")
-    assert d._sergey_strong_now() is True, "под вуалью черного экрана Сергей тоже сильный"
+    dlg.visible_chars = float(dlg.current_full_len)  # последняя реплика
     surf = pygame.Surface((1280, 720))
-    d.draw(surf)  # отрисовка финального кадра не падает
+    d._draw_sergey(surf, d.camera, 1.0)
+    d._set_phase("black")
+    d._draw_sergey(surf, d.camera, 1.0)
+    assert stub.calls == 2, "в концовке Дня 1 Сергей рисуется только weak-спрайтом"

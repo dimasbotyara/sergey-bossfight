@@ -229,3 +229,26 @@ def test_end_to_end_walk_chase_landing(make_app, monkeypatch):
     assert dist < F.SAINT_TALK_DIST, f"после посадки Сергей в {dist:.0f} px от Святого — надо бежать назад"
     # Святой сел у самого конца тропы (он реально улетел в глубь леса):
     assert F._TOTAL - scene.saint_s < 300.0
+
+
+def test_sergey_transforms_strong_in_last_two_seconds_of_power(make_app, monkeypatch):
+    """Финал леса: Святой Сахур усиливает Сергея — в последние 2 секунды фазы
+    power слабый спрайт трансформируется в сильную (боевую) форму и остаётся
+    ею в fadeout. В остальных фазах Сергей слабый."""
+    app, scene = _bot_app(make_app, monkeypatch)
+    assert scene._sergey_strong_now() is False  # подход — слабый
+    scene.phase = "power"
+    scene.power_t = 1.0
+    assert scene._sergey_strong_now() is False  # усиление только началось
+    scene.power_t = F.POWER_DUR - F.POWER_TRANSFORM_TAIL  # ровно за 2 секунды до конца
+    assert scene._sergey_strong_now() is True
+    scene.power_t = F.POWER_DUR - 0.1
+    assert scene._sergey_strong_now() is True
+    scene.phase = "chase"  # вне power трансформации нет, даже на тех же часах
+    assert scene._sergey_strong_now() is False
+    scene.phase = "fadeout"  # трансформация завершена — сильный до конца Дня 1
+    assert scene._sergey_strong_now() is True
+    # Отрисовка сцены в сильной форме не падает:
+    scene.phase = "power"
+    scene.power_t = F.POWER_DUR - 0.5
+    scene.draw(pygame.Surface((1280, 720)))

@@ -604,26 +604,23 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("30_story_day2_arena_sergey.png", story_day2_arena))
 
-    # 31 — Сюжет, День 1: концовка — в последние секунды Сергей в СИЛЬНОЙ форме
+    # 31 — Сюжет, День 1: финал леса — Святой Сахур усилил Сергея, и в последние
+    # 2 секунды спрайт трансформируется в СИЛЬНУЮ (боевую) форму.
     def story_day1_ending(app, out_dir, fn):
         random.seed(SEED + 205)
         reset_to_menu(app)
-        from game.game.day1 import StoryDay1Scene
+        from game.game.forest_chase import POWER_DUR, ForestChaseScene, trail_pos
 
-        d = StoryDay1Scene(app)
+        d = ForestChaseScene(app)
         app.set_scene(d)
-        d.player_pos.update(0.0, 60.0)
-        d.sergey_pos.update(0.0, -120.0)
-        d.sergey_dir = "down"
-        d.companions[0]["pos"] = d.sergey_pos + pygame.Vector2(-150, 15)
-        d.companions[1]["pos"] = d.sergey_pos + pygame.Vector2(150, 15)
-        d.on_story_fight_return("win")  # фаза win + победный диалог
-        d.camera.center = pygame.Vector2(d.player_pos)
-        dlg = d.dialogue
-        dlg.line_index = len(dlg.script) - 1  # последняя реплика — финальные секунды
-        dlg._enter_line()
-        dlg.visible_chars = float(dlg.current_full_len)
-        step_game(app, 0.15)
+        d.pos = trail_pos(3000.0)
+        d.saint_pos = d.pos + pygame.Vector2(70.0, -125.0)
+        d.companion_pos = [d.pos + pygame.Vector2(-165, 70), d.pos + pygame.Vector2(165, 70)]
+        d.phase = "power"
+        d.power_t = POWER_DUR - 0.9  # последние секунды: колонна гаснет, сильная форма уже видна
+        d.camera.center = pygame.Vector2(d.pos)
+        d.intro_fade_t = 0.9  # без вуали входа из черноты — кадр сразу светлый
+        step_game(app, 0.25)
         snap(app, out_dir, fn, clear_fx=True)
 
     shots.append(("31_story_day1_ending.png", story_day1_ending))
