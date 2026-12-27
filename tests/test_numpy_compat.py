@@ -46,3 +46,21 @@ def test_numpy_probe_can_be_skipped(monkeypatch):
     monkeypatch.setenv("SERGEY_SKIP_NUMPY_PROBE", "1")
     monkeypatch.delenv("SERGEY_NUMPY_DISABLED", raising=False)
     assert ensure_numpy_usable() is True
+
+
+def test_frozen_numpy_probe_relaunches_app_without_python_c(monkeypatch):
+    from game.core import numpy_compat
+
+    monkeypatch.setattr(numpy_compat.sys, "frozen", True, raising=False)
+    command, env = numpy_compat._numpy_probe_command()
+    assert command == [sys.executable]
+    assert env is not None and env["SERGEY_NUMPY_PROBE_CHILD"] == "1"
+
+
+def test_source_numpy_probe_uses_python_c(monkeypatch):
+    from game.core import numpy_compat
+
+    monkeypatch.delattr(numpy_compat.sys, "frozen", raising=False)
+    command, env = numpy_compat._numpy_probe_command()
+    assert command == [sys.executable, "-c", "import numpy"]
+    assert env is None

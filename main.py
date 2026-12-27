@@ -25,9 +25,14 @@ if str(ROOT) not in sys.path:
 
 # Проверяем NumPy ДО импорта игровых модулей: на старых CPU его импорт
 # может завершиться SIGILL, который невозможно поймать в этом процессе.
-from game.core.numpy_compat import ensure_numpy_usable
+from game.core.numpy_compat import ensure_numpy_usable, is_numpy_probe_child
 
-if not ensure_numpy_usable():
+_numpy_usable = ensure_numpy_usable()
+if is_numpy_probe_child():
+    # Дочерняя копия PyInstaller-приложения нужна только для безопасной проверки
+    # импорта NumPy на старом CPU. Не запускаем в ней вторую игру.
+    raise SystemExit(0)
+if not _numpy_usable:
     print(
         "NumPy недоступен на этом процессоре; игра запущена в режиме без NumPy.",
         file=sys.stderr,
