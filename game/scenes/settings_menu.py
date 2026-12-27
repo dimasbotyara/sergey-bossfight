@@ -1121,7 +1121,7 @@ class SettingsScene(BaseScene):
         toggles = [
             ("show_subtitles", "Субтитры песни EN/RU", "Отображаются в бою с Фам Суль под трек DEMON'S-SHOT", "dialogue"),
             ("show_damage_numbers", "Цифры урона над Сергеем", "Всплывающие значения попаданий и критов", "number"),
-            ("show_blood", "Кровь", "Спрайты димаса с ранами по мере потери HP и брызги при уроне", "sword_blood"),
+            ("show_blood", "Спрайты димаса ботяры с ранами", "Раны по мере потери HP и брызги при уроне", "sword_blood"),
             ("reduce_flashes", "Мягкий режим (меньше вспышек)", "Смягчает резкие стробоскопы и белые вспышки экрана", "light_off"),
             ("sergey_background", "Фон на спрайтах Сергея", "Оригинальные стикеры с фоном или вырезанные силуэты", "image"),
         ]
@@ -1137,7 +1137,8 @@ class SettingsScene(BaseScene):
                 radius=12, width=2 if hov else 1, shadow=False,
             )
             _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.y + 12, 42, 42), ic_name, th, accent=th["accent"] if on else th["muted"], icon_size=24)
-            draw_text(surf, fm.current(16, bold=True), title, (r.x + 70, r.y + 14), th["text"])
+            draw_text(surf, fit_font(fm, title, 16, r.right - 156 - (r.x + 70), bold=True),
+                      title, (r.x + 70, r.y + 14), th["text"])
             draw_text(surf, fit_font(fm, desc, 12, 620), desc, (r.x + 70, r.y + 39), th["muted"])
             _draw_toggle_pill(surf, pygame.Rect(r.right - 140, r.y, 122, r.h), on, th, fm, hovered=hov)
 

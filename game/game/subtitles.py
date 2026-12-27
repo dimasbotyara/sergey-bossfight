@@ -141,16 +141,18 @@ class SubtitleRenderer:
     """Хранит распарсенные строки и рисует активную на момент часов песни."""
 
     def __init__(self, font_manager=None, settings=None, lrc_path: Path | None = None,
-                 *, single_line: bool = False) -> None:
+                 *, single_line: bool = False, loop_duration: float | None = None) -> None:
         """Рендерер субтитров по LRC-файлу.
 
         По умолчанию (`lrc_path=None`) — боевой `LYRICS-DEMON'S-SHOT` с EN+RU.
         `single_line=True` — одноязычный режим (гонка Дня 2): только строка из
-        файла, без перевода второй строкой. Отсутствующий файл не падает:
-        cues просто пуст (субтитров нет, гонка едет дальше).
+        файла, без перевода второй строкой. `loop_duration` включает позицию
+        внутри лупа (нужно для «ГАЗЯВЫ» после повтора песни). Отсутствующий файл
+        не падает: cues просто пуст (субтитров нет, гонка едет дальше).
         """
         self.lrc_path = lrc_path or asset("drunk-woman", "LYRICS-DEMON'S-SHOT")
         self.single_line = bool(single_line)
+        self.loop_duration = float(loop_duration) if loop_duration and float(loop_duration) > 0 else None
         self.cues: list[SubtitleCue] = parse_lrc_entries(self.lrc_path, translate=not self.single_line)
         self.font_manager = font_manager
         self.settings = settings
@@ -168,13 +170,20 @@ class SubtitleRenderer:
                 next_non_empty = next((t2 for t2, e2 in marks[i + 1:] if not e2), 999999.0)
                 self.hidden_intervals.append((t, next_non_empty))
 
+    def cue_time(self, song_time: float) -> float:
+        """Время внутри LRC с учётом повтора песни, если задан `loop_duration`."""
+        t = float(song_time)
+        if self.loop_duration is not None:
+            t %= self.loop_duration
+        return t
+
     def active_cue(self, song_time: float) -> SubtitleCue | None:
         """Возвращает активную строку или None.
 
         ВАЖНО: во временном окне после пустой метки (`01:48.57` = 108.57 с и
         до 123.74 с, а также `04:15.22` = 255.22 с) здесь строго None.
         """
-        t = float(song_time)
+        t = self.cue_time(song_time)
         # Быстрый бинарный поиск
         lo, hi = 0, len(self.cues) - 1
         found: SubtitleCue | None = None
@@ -217,6 +226,7 @@ class SubtitleRenderer:
         cue = self.active_cue(song_time)
         if cue is None:
             return False
+        clock = self.cue_time(song_time)
 
         base_size = int(round(22 * float(settings.get("subtitle_size", 1.0) if settings else 1.0) * scale_boost))
         font = self._font_for(max(12, base_size))
@@ -254,7 +264,7 @@ class SubtitleRenderer:
             tmp.blit(img, ((box_w - img.get_width()) // 2, y))
             y += lh + line_gap
 
-        sx = cue.scale_x_at(song_time)
+        sx = cue.scale_x_at(clock)
         draw_w = min(int(surf.get_width() - 20), int(round(box_w * sx)))
         if abs(sx - 1.0) > 0.005 or draw_w != box_w:
             final = pygame.transform.smoothscale(tmp, (max(10, draw_w), box_h))

@@ -231,7 +231,7 @@ def process_memes() -> list[dict]:
 # ---------------------------------------------------------------------------
 # 2. Специальные срезы под таймлайн смерти / Retry / геймплей
 # ---------------------------------------------------------------------------
-# (ключ, исходник mp3 в assets/memes (glob-паттерн), старт_сек, длительность_сек (0=до конца),
+# (ключ, исходник mp3 в assets/memes или assets/sergey (glob-паттерн), старт_сек, длительность_сек (0=до конца),
 #  целевой RMS dBFS (None = не нормализовать), fade_out_sec, extra_kwargs)
 CLIPS_SPEC = [
     ("death_zvuk_udara", "zvuk-udara-po-metalu.mp3", 0.0, 0.92, -18.0, 0.07),
@@ -245,6 +245,8 @@ CLIPS_SPEC = [
     ("rezero", "re-zero-return-by-death_aevTUGH.mp3", 0.0, 0.0, -20.0, 0.0),  # С 0-й секунды!
     ("air_raid_hymn", "zvuki-demokratii.mp3", 0.0, 0.0, -18.0, 0.2),
     ("rocket_siren", "k-vam-letit-raketa-a-train-bez-nachalo.mp3", 0.0, 0.0, -18.0, 0.08),
+    # Голос Сергея при стане лежит отдельно от мемов: assets/sergey/stun.mp3.
+    ("sergey_stun", "stun.mp3", 0.0, 0.0, -18.0, 0.08),
 ]
 
 
@@ -252,7 +254,10 @@ def process_clips() -> dict[str, dict]:
     OUT_CLIPS.mkdir(parents=True, exist_ok=True)
     out: dict[str, dict] = {}
     for key, pat, st, dur, tdb, fo in CLIPS_SPEC:
-        found = list((ROOT / "assets" / "memes").glob(pat))
+        # Отдельные голоса боссов живут не в общем мем-паке: для stun однозначно
+        # берём assets/sergey/stun.mp3, а остальные клипы ищем как раньше.
+        source_dir = ROOT / "assets" / ("sergey" if key == "sergey_stun" else "memes")
+        found = list(source_dir.glob(pat))
         if not found:
             raise FileNotFoundError(f"Не найден исходник для клипа {key}: {pat}")
         src = found[0]

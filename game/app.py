@@ -636,12 +636,24 @@ class App:
         return scene
 
     def _story_fight_exit(self, day1, result: str) -> None:
-        """Выход из сюжетного боя обратно на участок («win» / «abort»)."""
+        """Выход из сюжетного боя обратно на участок («win» / «abort»).
+
+        Скриптованная смерть дня 2 сама завершает день и открывает выбор дня.
+        Поэтому не перезаписываем сцену, которую callback уже сменил: иначе сразу
+        после меню оказался бы снова участник дня 2.
+        """
+        battle_scene = self.scene
         if hasattr(self, "_story_real_stats"):
             self.profile, self.achievements = self._story_real_stats
             del self._story_real_stats
         day1.on_story_fight_return(result)
-        self.set_scene(day1)
+        if result == "scripted_death":
+            if self.scene is battle_scene:
+                # Callback не сменил сцену: не возвращаемся в игровой день 2,
+                # а завершаем день и открываем выбор сюжетных дней.
+                self.story_day_completed(2)
+        else:
+            self.set_scene(day1)
 
     def start_story_day(self, day: int):
         """Запуск конкретного дня сюжета. Сложность на сюжет не влияет.

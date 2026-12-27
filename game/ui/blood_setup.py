@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Первичное меню «Кровь в игре» (после выбора звука и шрифта, до вопроса об обучении).
+"""Первичное меню «Спрайты димаса ботяры с ранами» (после выбора звука и шрифта, до вопроса об обучении).
 
 По умолчанию кровь ВЫКЛЮЧЕНА: справа превью с обычным димасом ботярой. Как только игрок
 включает кровь, превью каждые 0.5 с прощёлкивает все варианты спрайта с ранами
@@ -14,7 +14,7 @@ import pygame
 
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.ui.modal_anim import draw_animated_panel
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
 # Шаги того же порядка, что и в `sprite_lib.BOB_BLOOD_STEPS` (проценты оставшегося HP).
 BLOOD_PREVIEW_STEPS: tuple[int, ...] = (90, 80, 70, 60, 50, 40, 30, 20, 10)
@@ -37,7 +37,7 @@ class _Drop:
 
 
 class BloodSetupOverlay:
-    """Окно «показывать ли кровь» с живым превью раненого димаса ботяры."""
+    """Окно выбора спрайтов с ранами с живым превью димаса ботяры."""
 
     def __init__(self, app, on_done=None) -> None:
         self.app = app
@@ -190,8 +190,9 @@ class BloodSetupOverlay:
         fm = self.app.fonts
         draw_round_panel(surface, self.panel_rect, fill=th["panel"], border=th["accent2"], radius=18, width=3, shadow=True)
 
-        draw_text(surface, fm.current(46, bold=True), "Кровь в игре",
-                  (self.panel_rect.centerx, self.panel_rect.y + 22), th["text"], anchor="midtop")
+        title = "Спрайты димаса ботяры с ранами"
+        draw_text(surface, fit_font(fm, title, 46, self.panel_rect.w - 80, bold=True),
+                  title, (self.panel_rect.centerx, self.panel_rect.y + 22), th["text"], anchor="midtop")
         draw_text(
             surface, fm.current(18),
             "Как димас ботяра выглядит, когда получает урон. Поменять можно в настройках.",
@@ -199,8 +200,8 @@ class BloodSetupOverlay:
         )
 
         cards = (
-            ("off", "Без крови", "Димас чистый, брызг нет — так игра выглядела раньше.", False),
-            ("on", "С кровью", "Раны по мере потери HP и брызги крови при уроне.", True),
+            ("off", "Без ран", "Димас без ран и брызг — обычный вид.", False),
+            ("on", "С ранами", "Спрайты димаса ботяры с ранами и брызги при уроне.", True),
         )
         for key, title, desc, value in cards:
             rect = self.card_rects[key]
