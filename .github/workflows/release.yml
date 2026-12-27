@@ -25,6 +25,9 @@ jobs:
   test:
     name: Тесты
     runs-on: ubuntu-latest
+    # `-n auto` иногда видел все ядра хоста вместо лимита контейнера, запускал
+    # слишком много тяжёлых pygame-воркеров и зависал. Два воркера стабильнее.
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,7 +45,7 @@ jobs:
           python -m pip install -r requirements.txt pytest pytest-xdist
 
       - name: Автотесты
-        run: python -m pytest -q -n auto
+        run: python -m pytest -q -n 2
 
   build:
     name: PyInstaller (${{ matrix.platform }})
