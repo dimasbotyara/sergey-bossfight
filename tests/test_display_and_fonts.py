@@ -79,7 +79,9 @@ def test_pixel_text_has_no_gray_edges_and_keeps_layout(size):
         alpha = pygame.surfarray.array_alpha(image)
         assert set(np.unique(alpha)) == {0, 255}                # никаких серых краёв
         assert font.size(TEXT) == plain.size(TEXT)              # вёрстка не поехала
-        assert image.get_size() == plain.render(TEXT, True, (255, 255, 255)).get_size()
+        # В pygame-ce/SDL_ttf на Windows `Font.render()` может добавлять снизу одну
+        # пустую строку, хотя `Font.size()` возвращает высоту самой вёрстки.
+        assert image.get_size() == font.size(TEXT)
 
 
 @pytest.mark.parametrize("requested, expected", [(8, 9), (10, 9), (11, 9), (12, 18), (13, 18), (14, 18), (16, 18), (22, 18), (23, 27), (48, 45)])
@@ -101,8 +103,15 @@ def test_native_size_matches_freetype_pixel_for_pixel():
         size = PIXEL_GRIDS[path.name] * 2
         image = load_font(path, size).render(TEXT, True, (255, 255, 255))
         reference = pygame.font.Font(str(path), size).render(TEXT, False, (255, 255, 255), (0, 0, 0))
-        assert np.array_equal(pygame.surfarray.array_alpha(image) > 127,
-                              pygame.surfarray.array3d(reference)[:, :, 0] > 127)
+        actual_mask = pygame.surfarray.array_alpha(image) > 127
+        reference_mask = pygame.surfarray.array3d(reference)[:, :, 0] > 127
+        # Некоторые сборки SDL_ttf на Windows добавляют в конец поверхности одну
+        # пустую строку. Дополняем меньшую маску только справа/снизу прозрачностью:
+        # координаты и все нарисованные пиксели по-прежнему должны совпадать точно.
+        shape = tuple(max(a, b) for a, b in zip(actual_mask.shape, reference_mask.shape))
+        actual_mask = np.pad(actual_mask, tuple((0, n - s) for s, n in zip(actual_mask.shape, shape)))
+        reference_mask = np.pad(reference_mask, tuple((0, n - s) for s, n in zip(reference_mask.shape, shape)))
+        assert np.array_equal(actual_mask, reference_mask)
 
 
 def test_rendered_surface_is_a_private_copy():
