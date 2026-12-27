@@ -604,6 +604,30 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("30_story_day2_arena_sergey.png", story_day2_arena))
 
+    # 31 — Сюжет, День 1: концовка — в последние секунды Сергей в СИЛЬНОЙ форме
+    def story_day1_ending(app, out_dir, fn):
+        random.seed(SEED + 205)
+        reset_to_menu(app)
+        from game.game.day1 import StoryDay1Scene
+
+        d = StoryDay1Scene(app)
+        app.set_scene(d)
+        d.player_pos.update(0.0, 60.0)
+        d.sergey_pos.update(0.0, -120.0)
+        d.sergey_dir = "down"
+        d.companions[0]["pos"] = d.sergey_pos + pygame.Vector2(-150, 15)
+        d.companions[1]["pos"] = d.sergey_pos + pygame.Vector2(150, 15)
+        d.on_story_fight_return("win")  # фаза win + победный диалог
+        d.camera.center = pygame.Vector2(d.player_pos)
+        dlg = d.dialogue
+        dlg.line_index = len(dlg.script) - 1  # последняя реплика — финальные секунды
+        dlg._enter_line()
+        dlg.visible_chars = float(dlg.current_full_len)
+        step_game(app, 0.15)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("31_story_day1_ending.png", story_day1_ending))
+
     return shots
 
 

@@ -235,3 +235,23 @@ def test_arrows_above_tools_only_for_the_current_step(app):
     arrows = [pos for text, pos in calls if text == "▼"]
     bx, by = d.camera.world_to_screen_xy(bucket["pos"].x, bucket["pos"].y)
     assert len(arrows) == 1 and abs(arrows[0][0] - bx) < 2.0, "стрелка должна стоять ровно над ведром"
+
+
+def test_day1_ending_final_line_and_blackout_use_strong_sergey(app):
+    """Концовка Дня 1: в финальные секунды (последняя реплика победного диалога
+    и уход в чёрный экран) спрайт Сергея — сильная форма (боевой стикер),
+    а не слабый weak, как до этого."""
+    d = _scene(app)
+    assert d._sergey_strong_now() is False
+    d.on_story_fight_return("win")  # фаза win + диалог SERGEY_DEFEAT
+    assert d.phase == "win"
+    assert d._sergey_strong_now() is False, "первая реплика — ещё слабый Сергей"
+    dlg = d.dialogue
+    dlg.line_index = len(dlg.script) - 1
+    dlg._enter_line()
+    dlg.visible_chars = float(dlg.current_full_len)  # последняя реплика допечатана
+    assert d._sergey_strong_now() is True, "последние секунды концовки — сильная форма"
+    d._set_phase("black")
+    assert d._sergey_strong_now() is True, "под вуалью черного экрана Сергей тоже сильный"
+    surf = pygame.Surface((1280, 720))
+    d.draw(surf)  # отрисовка финального кадра не падает
