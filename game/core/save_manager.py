@@ -5,12 +5,43 @@ from __future__ import annotations
 import copy
 import datetime
 import json
+import math
 from pathlib import Path
 
 from .config import get_data_dir
 from game.data.codex_data import CODEX_ID_MIGRATIONS
 
 PROFILE_FILENAME = "profile.json"
+
+# Ключи с собственной санитизацией ниже. Если в JSON у них неверный тип, нельзя
+# просто скопировать значение поверх свежих данных профиля: иначе `stats`/`achievements`/
+# `endings` превращаются в строку/список и игра падает при первом же обращении.
+_STRUCTURED_PROFILE_KEYS = frozenset({
+    "stats",
+    "achievements",
+    "endings",
+    "discovered_attacks",
+    "story",
+    "viewed_emotes",
+    "viewed_evidence",
+    "tiktok_videos_seen",
+    "tiktok_last_seen",
+    "tiktok_show_number",
+})
+
+
+def _safe_float(value, default: float = 0.0) -> float:
+    """Число из профиля без NaN/Inf и без падения всей загрузки из-за одного поля."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return number if math.isfinite(number) else float(default)
+
+
+def _safe_int(value, default: int = 0) -> int:
+    """Целое из профиля; обрезает дробную часть и защищается от Inf/NaN."""
+    return int(_safe_float(value, float(default)))
 
 
 def _default_profile() -> dict:
@@ -93,8 +124,10 @@ class ProfileData:
                     for k, v in raw.items():
                         if k == "stats" and isinstance(v, dict):
                             for sk, sv in v.items():
-                                if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                                if isinstance(sv, int) and not isinstance(sv, bool):
                                     fresh["stats"][sk] = sv
+                                elif isinstance(sv, float):
+                                    fresh["stats"][sk] = _safe_float(sv)
                                 elif sk == "museum_sound_names" and isinstance(sv, list):
                                     fresh["stats"][sk] = list(dict.fromkeys(str(x) for x in sv))
                         elif k == "achievements" and isinstance(v, dict):
@@ -102,20 +135,28 @@ class ProfileData:
                                 if isinstance(av, dict):
                                     fresh["achievements"][str(ak)] = {
                                         "unlocked": bool(av.get("unlocked", False)),
-                                        "progress": float(av.get("progress", 0.0)),
+                                        "progress": _safe_float(av.get("progress", 0.0)),
                                         "unlocked_at": str(av.get("unlocked_at", "")),
                                     }
                         elif k == "endings" and isinstance(v, dict):
                             for ek, ev in v.items():
-                                fresh["endings"][str(ek)] = int(ev) if isinstance(ev, (int, float)) else 0
+                                fresh["endings"][str(ek)] = (
+                                    max(0, _safe_int(ev)) if isinstance(ev, (int, float)) else 0
+                                )
                         elif k == "discovered_attacks" and isinstance(v, list):
                             migrated = (CODEX_ID_MIGRATIONS.get(str(x), str(x)) for x in v)
                             fresh["discovered_attacks"] = list(dict.fromkeys(migrated))
                         elif k == "story" and isinstance(v, dict):
+                            done_raw = v.get("done", [])
+                            completed_raw = v.get("completed", [])
                             fresh["story"] = {
-                                "day": max(1, int(v.get("day", 1))),
-                                "done": [str(x) for x in v.get("done", []) if x],
-                                "completed": [int(x) for x in v.get("completed", []) if isinstance(x, (int, float))],
+                                "day": max(1, _safe_int(v.get("day", 1), 1)),
+                                "done": [str(x) for x in done_raw if x] if isinstance(done_raw, list) else [],
+                                "completed": [
+                                    _safe_int(x)
+                                    for x in completed_raw
+                                    if isinstance(x, (int, float)) and not isinstance(x, bool)
+                                ] if isinstance(completed_raw, list) else [],
                             }
                         elif k == "viewed_emotes" and isinstance(v, list):
                             fresh["viewed_emotes"] = list(dict.fromkeys(str(x) for x in v))
@@ -123,15 +164,15 @@ class ProfileData:
                             fresh["viewed_evidence"] = list(dict.fromkeys(str(x) for x in v))
                         elif k in ("tiktok_videos_seen", "tiktok_last_seen") and isinstance(v, dict):
                             fresh[k] = {
-                                str(vid): max(0, int(number))
+                                str(vid): max(0, _safe_int(number))
                                 for vid, number in v.items()
                                 if isinstance(number, (int, float)) and not isinstance(number, bool)
                             }
                         elif k == "tiktok_show_number" and isinstance(v, (int, float)) and not isinstance(v, bool):
-                            fresh[k] = max(0, int(v))
-                        elif k in fresh and k != "version":
+                            fresh[k] = max(0, _safe_int(v))
+                        elif k in fresh and k != "version" and k not in _STRUCTURED_PROFILE_KEYS:
                             fresh[k] = v
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
             print(f"[профиль] профиль повреждён или недоступен ({exc}), начинаем новый")
         self.data = fresh
 

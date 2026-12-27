@@ -593,6 +593,8 @@ def draw_text_lines(
     color: Color = (240, 244, 255),
     line_height: int | None = None,
     max_lines: int | None = None,
+    anchor: str = "topleft",
+    line_gap: int = 4,
 ) -> int:
     lines = wrap_text(font, text, max_width)
     if max_lines is not None and len(lines) > max_lines:
@@ -602,9 +604,9 @@ def draw_text_lines(
             while last and font.size(last + "…")[0] > max_width:
                 last = last[:-1]
             lines[-1] = last + "…"
-    lh = line_height or (font.get_height() + 4)
+    lh = line_height if line_height is not None else font.get_height() + max(0, int(line_gap))
     for i, ln in enumerate(lines):
-        draw_text(surf, font, ln, (pos[0], pos[1] + i * lh), color)
+        draw_text(surf, font, ln, (pos[0], pos[1] + i * lh), color, anchor=anchor)
     return len(lines) * lh
 
 

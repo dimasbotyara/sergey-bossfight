@@ -429,9 +429,11 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
         draw_text_lines(
             surf,
             qf,
-            q_lines[:2],
+            q_full,
             (quote_rect.centerx, quote_rect.y + 14),
+            quote_rect.w - 24,
             (255, 224, 172),
+            max_lines=2,
             line_gap=4,
             anchor="midtop",
         )
