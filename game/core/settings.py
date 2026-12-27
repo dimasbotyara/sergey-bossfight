@@ -6,7 +6,7 @@ import copy
 import json
 from pathlib import Path
 
-from .config import FONT_OPTIONS, UI_THEMES, get_data_dir, get_config_dir
+from .config import FONT_OPTIONS, MODE_ANYA, MODE_FAMSUL, UI_THEMES, get_data_dir, get_config_dir
 from .input_state import make_default_bindings
 
 SETTINGS_FILENAME = "settings.json"
@@ -66,6 +66,9 @@ DEFAULT_SETTINGS: dict = {
     "console_language": "ru",  # пока интерфейс игры существует только на русском
     # Новичкам по умолчанию — самая первая и щадящая сложность «Прогулка».
     "difficulty": "story",
+    # Последний выбранный в главном меню компаньон («Сергей + Аня / Фам Суль»).
+    # Без этого ключа `load()` отбрасывал значение из settings.json при перезапуске.
+    "companion_choice": MODE_ANYA,
     # Управление
     "bindings": make_default_bindings(),
 }
@@ -190,6 +193,8 @@ class SettingsManager:
             merged["font_id"] = "pixeloid"
         if merged.get("ui_theme") not in UI_THEMES:
             merged["ui_theme"] = "bar"
+        if merged.get("companion_choice") not in (MODE_ANYA, MODE_FAMSUL):
+            merged["companion_choice"] = MODE_ANYA
         self.data = merged
 
     def save(self) -> bool:

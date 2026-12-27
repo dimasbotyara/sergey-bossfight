@@ -727,6 +727,10 @@ class App:
         """
         from game.game.battle import BattleScene
         mode = MODE_ANYA if mode == MODE_ANYA else MODE_FAMSUL
+        # Последний сыгранный компаньон становится выбором главного меню
+        # (сохраняется в settings.json и переживает перезапуск игры).
+        if self.settings.get("companion_choice", MODE_ANYA) != mode:
+            self.settings.set("companion_choice", mode)
         # Заход из меню («Играть») начинает счёт попыток сначала; рестарт — продолжает его.
         if retry:
             self.session.next_attempt()

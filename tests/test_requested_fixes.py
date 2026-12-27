@@ -8,9 +8,11 @@ import pytest
 from game.core.config import MODE_ANYA
 from game.data.achievements import ACHIEVEMENT_MAP
 from game.game.day2 import StoryDay2Scene
+from game.game.death_timing import DISAPPOINTED_AT
 from game.scenes.main_menu import MainMenuScene
 from game.scenes.story import StoryDaySelectScene
 from game.ui.widgets import fit_font
+from tests.helpers import capture_rendered_texts, step
 
 
 class _Input:
@@ -144,7 +146,7 @@ def test_day2_faces_sergey_throughout_dialogue(app):
     assert scene.player_aim.y < 0
 
 
-def test_day2_damage_is_five_times_and_scripted_death_skips_retry(app):
+def test_day2_damage_is_five_times_and_scripted_death_plays_vhs_then_skips_death_screen(app):
     app.settings.set("companion_choice", MODE_ANYA)
     app.settings.set("difficulty", "nightmare")
     app.profile.data["story"] = {"day": 2, "done": [], "completed": [1]}
@@ -168,10 +170,32 @@ def test_day2_damage_is_five_times_and_scripted_death_skips_retry(app):
     battle.player_hp = 1.0
     battle.invuln_timer = 0.0
     battle._hurt_player_from_attack(10.0, source="test")
+
+    # Смертельный удар больше не выходит мгновенно: сначала обычная фаза трупа/VHS.
+    assert app.scene is battle
+    assert battle.state == "dead"
+    assert battle.death_t == 0.0
+    assert battle._death_buttons == []
+    assert battle._disapp_started is False
+
+    # Под конец VHS экран смерти всё ещё не появляется: ни разочарованной фразы
+    # Сергея, ни кнопок retry/меню.
+    battle.death_t = DISAPPOINTED_AT - 0.05
+    with capture_rendered_texts() as seen_vhs:
+        step(app, 2)
+    assert app.scene is battle
+    assert battle.death_t < DISAPPOINTED_AT
+    assert battle._disapp_started is False
+    assert battle._death_buttons == []
+    assert not any("разочарован" in text.lower() or "Попробовать ещё раз" in text for text in seen_vhs)
+
+    # Как только VHS заканчивается, день завершается автоматически — без экрана смерти.
+    step(app, 10)
     assert isinstance(app.scene, StoryDaySelectScene)
     assert 2 in app.profile.data["story"]["completed"]
     assert app.profile.is_unlocked("day2_scripted_death")
     assert battle._death_buttons == []
+    assert battle._disapp_started is False
 
     selected = app.scene
     scene._complete_day()  # Повторный callback не должен завершать день ещё раз.
