@@ -484,14 +484,36 @@ def _basin_tiles() -> tuple[pygame.Surface | None, pygame.Surface | None]:
     return _BASIN_TILE_CACHE[110], _BASIN_TILE_CACHE[111]
 
 
-def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:
-    """Деревянный тазик с водой рядом с сараем (тайлы Kenney 0110+0111, ~96×48).
+# Пустой деревянный тазик (Kenney Tiny Farm 0098+0099) — День 2, когда вода закончилась.
+_EMPTY_BASIN_CACHE: dict[int, pygame.Surface | None] = {}
+
+
+def _empty_basin_tiles() -> tuple[pygame.Surface | None, pygame.Surface | None]:
+    """Тайлы ПУСТОГО деревянного тазика (0098 — левая часть, 0099 — правая)."""
+    for num in (98, 99):
+        if num not in _EMPTY_BASIN_CACHE:
+            p = asset("kenney_tiny-farm", "Tiles", f"tile_{num:04d}.png")
+            if not p.exists():
+                _EMPTY_BASIN_CACHE[num] = None
+            else:
+                try:
+                    _EMPTY_BASIN_CACHE[num] = pygame.image.load(str(p)).convert_alpha()
+                except Exception:
+                    _EMPTY_BASIN_CACHE[num] = None
+    return _EMPTY_BASIN_CACHE[98], _EMPTY_BASIN_CACHE[99]
+
+
+def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0, water: bool = True) -> None:
+    """Деревянный тазик рядом с сараем (тайлы Kenney ~96×48).
+
+    ``water=True`` — тазик с водой (0110+0111, как в Дне 1); ``water=False`` —
+    ПУСТОЙ тазик (0098+0099): в Дне 2 после второго набора воды он пустеет.
 
     Пиксель-арт масштабируется ближайшим соседом (без smoothscale-блюра),
     спрайт целиком — никаких «бегущих бликов» поверх."""
     x, y = camera.world_to_screen_xy(BASIN_X, BASIN_Y)
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
-    start, end = _basin_tiles()
+    start, end = _basin_tiles() if water else _empty_basin_tiles()
     if start is not None and end is not None:
         tw = max(1, int(round(start.get_width() * 3 * z)))
         th = max(1, int(round(start.get_height() * 3 * z)))
@@ -508,7 +530,10 @@ def draw_basin(surf: pygame.Surface, camera, *, t: float = 0.0) -> None:
     if not r.colliderect(surf.get_rect()):
         return
     pygame.draw.rect(surf, (150, 110, 70), r, border_radius=max(4, int(10 * z)))
-    pygame.draw.ellipse(surf, (86, 168, 214), r.inflate(-int(14 * z), -int(16 * z)))
+    if water:
+        pygame.draw.ellipse(surf, (86, 168, 214), r.inflate(-int(14 * z), -int(16 * z)))
+    else:
+        pygame.draw.ellipse(surf, (96, 72, 48), r.inflate(-int(14 * z), -int(16 * z)))
 
 
 def draw_beds(surf: pygame.Surface, camera, *, t: float = 0.0, dug: set[int] | None = None,

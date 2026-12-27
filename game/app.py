@@ -594,9 +594,14 @@ class App:
         return s
 
     # ------------------------------------------------------------------ сюжетный бой
-    def start_story_fight(self, day1):
-        """Настоящий бой для сюжета дня 1: тот же BattleScene (механики/урон/HUD как в
-        основной игре), но без записей в профиль/достижения и со «слабым» Сергеем."""
+    def start_story_fight(self, day1, day: int = 1):
+        """Настоящий бой для сюжета: тот же BattleScene (механики/урон/HUD как в
+        основной игре), но без записей в профиль/достижения.
+
+        День 1 — «слабый» Сергей (500 HP, только ближний удар). День 2 —
+        скриптованная смерть: настоящий бой на параметрах последней сложности
+        (21600 HP), 8 атак разом, реген 20 HP/с, читы и зона сдачи отключены.
+        """
         from game.core.config import MODE_ANYA, MODE_FAMSUL
         from game.game.battle import BattleScene
         mode = self.settings.get("companion_choice", MODE_ANYA)
@@ -616,8 +621,17 @@ class App:
         scene = BattleScene(self, mode=mode, start_song_offset=0.0, intro_info={}, auto_music=True)
         scene.story_mode = True
         scene.story_day1 = day1
-        scene.boss_max_hp = 500.0
-        scene.boss_hp = 500.0
+        scene.story_day = int(day)
+        if int(day) == 2:
+            from game.core.config import difficulty_preset
+            nightmare = difficulty_preset("nightmare")
+            scene.scripted_death = True
+            scene.boss_regen_per_sec = 20.0
+            scene.boss_max_hp = float(nightmare["boss_hp"])
+            scene.boss_hp = float(nightmare["boss_hp"])
+        else:
+            scene.boss_max_hp = 500.0
+            scene.boss_hp = 500.0
         self.set_scene(scene)
         return scene
 
@@ -630,14 +644,31 @@ class App:
         self.set_scene(day1)
 
     def start_story_day(self, day: int):
-        """Запуск конкретного дня сюжета. Сложность на сюжет не влияет."""
+        """Запуск конкретного дня сюжета. Сложность на сюжет не влияет.
+
+        Дни открываются строго по очереди: День 2 — только после Дня 1,
+        День 3 — только после Дня 2 (проверка и здесь, не только на экране выбора).
+        """
         day = max(1, min(3, int(day)))
+        if day > 1:
+            prog = self.profile.data.get("story") or {}
+            completed = set(prog.get("completed", []) if isinstance(prog, dict) else [])
+            if (day - 1) not in completed:
+                from game.scenes.story import StoryDaySelectScene
+                s = StoryDaySelectScene(self)
+                self.set_scene(s)
+                return s
         if day == 1:
             from game.game.day1 import StoryDay1Scene
             s = StoryDay1Scene(self, on_done=self.story_day_completed)
             self.set_scene(s)
             return s
-        # Дни 2 и 3 пока не написаны — возвращаемся на выбор дня.
+        if day == 2:
+            from game.game.day2 import StoryDay2Scene
+            s = StoryDay2Scene(self, on_done=self.story_day_completed)
+            self.set_scene(s)
+            return s
+        # День 3 пока не написан — возвращаемся на выбор дня.
         from game.scenes.story import StoryDaySelectScene
         s = StoryDaySelectScene(self)
         self.set_scene(s)

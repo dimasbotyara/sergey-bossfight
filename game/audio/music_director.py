@@ -46,6 +46,9 @@ class MusicDirector:
         self.forest_path = asset("music", "clutterfunk-verity-cryforme.mp3")
         self.story_calm_path = asset("music", "accelerada-x-earthbounce.mp3")
         self.story_fight_path = asset("music", "интерны-главная-тема.mp3")
+        # Гонка на питбайке (День 2 сюжета): «ГАЗЯВА» — файл может отсутствовать
+        # в сборке; тогда трек молчит, но логика гонки (часы/субтитры) живёт дальше.
+        self.gazyava_path = asset("music", "ГАЗЯВА.m4a")
 
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
@@ -78,6 +81,8 @@ class MusicDirector:
             return self.story_calm_path
         if track == "story_fight":
             return self.story_fight_path
+        if track == "gazyava":
+            return self.gazyava_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     # Индивидуальное усиление треков: файлы сведены с разной громкостью,
@@ -183,6 +188,15 @@ class MusicDirector:
         if not restart and self.current_track == "story_fight" and self.playing:
             return
         self._do_load_and_play("story_fight", start_offset=0.0, loops=-1)
+
+    # С какой секунды файла начинается гонка Дня 2 (строка на 00:10.76).
+    GAZYAVA_START_OFFSET = 10.76
+
+    def start_gazyava_music(self, start_offset: float = GAZYAVA_START_OFFSET) -> None:
+        """Трек гонки на питбайке (День 2): «ГАЗЯВА» с 00:10.76, лупится,
+
+        чтобы не оборваться посреди круга, если игрок едет долго."""
+        self._do_load_and_play("gazyava", start_offset=max(0.0, float(start_offset)), loops=-1)
 
     def start_forest_music(self, restart: bool = False) -> None:
         """Фон леса (`clutterfunk`) — лупа, пока не началась погоня за Святым.

@@ -467,6 +467,11 @@ class BattleScene:
         self._virus: dict | None = None   # {"t_left", "collected", "phase", "phase_t"} или None
         self._virus_coins: list[dict] = []  # монеты: {"x", "y", "t", "pile", "value", "r"}
         self.boss_attack_cd = 2.6
+        # Сюжет: день 1 — слабый melee-only Сергей; день 2 — скриптованная смерть
+        # (настоящий бой: параметры nightmare, 8 атак разом, реген, без читов/сдачи).
+        self.story_day = 1
+        self.scripted_death = False
+        self.boss_regen_per_sec = 0.0
         self._field_attacks: list[dict] = []   # расставленные на поле атаки: {"id", "left"}
         self._vortex_blast_t = -10.0           # `time` последнего взрыва вихря по игроку
         self.boss_phase = 1
@@ -1020,6 +1025,8 @@ class BattleScene:
         """
         if self.state != "fight" or self.paused or self.surrender_ask:
             return
+        if getattr(self, "scripted_death", False):
+            return  # День 2: зона сдачи отключена — сдаться нельзя.
         if abs(self.player_pos.x) > self.SOUTH_GAP_HALF_W + 60.0:
             return
         if self.player_pos.y < self.SURRENDER_Y:
@@ -1038,6 +1045,8 @@ class BattleScene:
         """Показать окошко «Вы уверены, что хотите сдаться?» (мир замирает)."""
         if self.surrender_ask or self.state != "fight":
             return
+        if getattr(self, "scripted_death", False):
+            return  # День 2: сдача по сценарию невозможна.
         self.surrender_ask = True
         sw, sh = self.app.canvas.get_size()
         panel = pygame.Rect(0, 0, min(720, sw - 80), 276)
@@ -1102,7 +1111,7 @@ class BattleScene:
 
     def _update_zone_hint(self, dt: float) -> None:
         """Красный полупрозрачный хитбокс зоны сдачи: подошёл — проявился, отошёл — растаял."""
-        if self.state != "fight":
+        if self.state != "fight" or getattr(self, "scripted_death", False):
             target = 0.0
         else:
             r = self._surrender_zone_rect()
@@ -1282,8 +1291,9 @@ class BattleScene:
         # ИСКЛЮЧЕНИЕ: в южной кромке вырвано 4 дерева — там есть проём к дому.
         # Через него игрок может выйти из арены: это сдача (см. `_check_surrender_zone`).
         if not self.cheat_noclip:
-            if self._in_south_gap():
+            if self._in_south_gap() and not getattr(self, "scripted_death", False):
                 # В проёме круговое ограничение не действует — можно уйти домой (сдача).
+                # День 2 (scripted_death): проём ЗАКРЫТ — зона сдачи не работает.
                 self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS, clamp_circle=False)
             else:
                 self.player_pos = self.arena.push_out(self.player_pos, PLAYER_RADIUS)
@@ -1892,7 +1902,7 @@ class BattleScene:
         # Атаки компаньонки (она держится в стороне от игрока и помогает Сергею).
         # В сюжетном бою дня 1 компаньонки НЕ атакуют: там честная дуэль с одним
         # Сергеем, а помидоры/барьеры/головы — приёмы большого боя.
-        if not self.companion_hiding and self.boss_stun <= 0.0 and not getattr(self, "story_mode", False):
+        if not self.companion_hiding and self.boss_stun <= 0.0 and not self._story_melee_only():
             self.comp_attack_cd -= dt
             if self.comp_attack_cd <= 0.0:
                 if self.mode == MODE_ANYA:
@@ -2152,7 +2162,21 @@ class BattleScene:
     def _proj_speed_mult(self) -> float:
         return float(self._preset()["projectile_speed"]) * float(getattr(self, "cheat_proj_speed_mult", 1.0))
 
+    def _story_melee_only(self) -> bool:
+        """«Слабый» сюжетный бой Дня 1: только ближний удар.
+
+        День 2 (`scripted_death`) — НАСТОЯЩИЙ бой, поэтому все сюжетные
+        ограничения обычного боя снимаются (ротация, редкие атаки, компаньонка).
+        """
+        return bool(getattr(self, "story_mode", False)
+                    and not getattr(self, "scripted_death", False))
+
     def _preset(self) -> dict:
+        if getattr(self, "scripted_death", False):
+            # День 2: все параметры последней сложности (nightmare) + 8 атак разом.
+            d = dict(difficulty_preset("nightmare"))
+            d["attacks"] = 8
+            return d
         d = difficulty_preset(self.app.settings.get("difficulty", "normal"))
         if getattr(self, "story_mode", False):
             d = dict(d)
@@ -2194,7 +2218,7 @@ class BattleScene:
     def _cast_next_attack(self) -> None:
         # Сюжетный бой дня 1: Сергей умеет ТОЛЬКО ближний удар. Никаких Дозеров,
         # шахмат, вируса и прочих редких «спецэффектов» — они не должны лезть в сюжет.
-        if getattr(self, "story_mode", False):
+        if self._story_melee_only():
             # И НЕ перезапускаем замах: на сложности с 2-3 слотами атак новая
             # `melee_smack` каждые 0.5 с вытесняла текущую (атака конфликтует сама с
             # собой), замах 0.72 с не успевал доиграть — Сергей махал и НИКОГДА не бил.
@@ -2225,7 +2249,7 @@ class BattleScene:
     def _chess_can_occur(self) -> bool:
         """Шахматы не в обычной ротации: не в обучении, не поверх Дозера, не под станом."""
         return (self.state == "fight"
-                and not getattr(self, "story_mode", False)
+                and not self._story_melee_only()
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_chess_count", 0) < CHESS_MAX_PER_LOOP
                 and self.battle_time >= 20.0
@@ -2238,7 +2262,7 @@ class BattleScene:
         """Дозер не приходит в первые секунды боя, в обучении, чаще лимита (1..2 на круг) и чаще раза в 30 с."""
         limit = int(getattr(self, "_dozer_limit", DOZER_MAX_PER_BATTLE))
         return (self.state == "fight"
-                and not getattr(self, "story_mode", False)
+                and not self._story_melee_only()
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_dozer_count", 0) < limit
                 and float(getattr(self, "_dozer_cooldown_left", 0.0)) <= 0.0
@@ -2363,7 +2387,7 @@ class BattleScene:
         """Вирус не приходит в первые секунды боя, в обучении, под станом босса,
         поверх Дозера и чаще одного раза за жизнь."""
         return (self.state == "fight"
-                and not getattr(self, "story_mode", False)
+                and not self._story_melee_only()
                 and type(self).__name__ != "TutorialScene"
                 and getattr(self, "_virus_count", 0) < VIRUS_MAX_PER_BATTLE
                 and self._virus is None
@@ -2664,6 +2688,10 @@ class BattleScene:
                 self._stun_source = source
 
     def _update_boss(self, dt: float) -> None:
+        # Регенерация Сергея (День 2, скриптованная смерть: +20 HP/с всегда в бою).
+        regen = float(getattr(self, "boss_regen_per_sec", 0.0) or 0.0)
+        if regen > 0.0 and self.boss_hp > 0.0 and self.boss_max_hp > 0.0:
+            self.boss_hp = min(self.boss_max_hp, self.boss_hp + regen * dt)
         # Фаза по HP босса:
         frac = self.boss_hp / self.boss_max_hp
         new_phase = 1 if frac > 0.66 else (2 if frac > 0.33 else 3)
@@ -2739,8 +2767,8 @@ class BattleScene:
 
     def _pick_next_attack(self, exclude=()) -> str:
         """Случайная атака из ротации, совместимая со всеми из `exclude`."""
-        if getattr(self, "story_mode", False):
-            return "melee_smack"   # в сюжетном бою Сергей использует только ближний удар
+        if self._story_melee_only():
+            return "melee_smack"   # в сюжетном бою дня 1 Сергей использует только ближний удар
         # Общие атаки + специфичные для режима:
         pool = [i for i in COMMON_CODEX_IDS if i != "chess_game"]   # шахматы — отдельный редкий бросок
         if self.mode == MODE_FAMSUL:
@@ -3341,7 +3369,7 @@ class BattleScene:
                     other is not pf and (other["id"] in MOVING_ATTACKS or other["id"] in ANCHORED_ATTACKS)
                     for other in self.perfs)
                 to_p = pygame.Vector2(p.x - b.x, p.y - b.y)
-                if getattr(self, "story_mode", False) and to_p.length_squared() > 1.0:
+                if self._story_melee_only() and to_p.length_squared() > 1.0:
                     # Сюжетный бой: Сергей ДОВОРАЧИВАЕТСЯ на игрока во время замаха.
                     # Раньше направление удара фиксировалось в момент замаха, и если
                     # игрок стоял вплотную/обходил Сергея — удар уходил в пустоту и
@@ -3362,7 +3390,7 @@ class BattleScene:
                 pb = pygame.Vector2(p.x - b.x, p.y - b.y)
                 # Сюжетный бой: удар «в упор» считается попаданием даже вне конуса —
                 # в сценке Сергей не должен мазать, стоя вплотную к димасу.
-                _point_blank = getattr(self, "story_mode", False) and pb.length() <= 110.0
+                _point_blank = self._story_melee_only() and pb.length() <= 110.0
                 if pb.length() <= pf["reach"] and (
                         _point_blank
                         or abs(self._ang_diff(math.atan2(pb.y, pb.x), math.atan2(pf["dir"].y, pf["dir"].x))) <= pf["half_cone"]):
@@ -4487,7 +4515,7 @@ class BattleScene:
         Старт боя с середины трека (практика) НЕ догоняет уже пройденные cue:
         предыдущая позиция инициализируется текущим кадром.
         """
-        if self.mode != MODE_FAMSUL or self.state != "fight" or getattr(self, "story_mode", False):
+        if self.mode != MODE_FAMSUL or self.state != "fight" or self._story_melee_only():
             return
         raw_time = max(0.0, float(self.app.music.song_time))
         loop_idx = int(raw_time // DEMONS_DURATION)
@@ -4539,7 +4567,7 @@ class BattleScene:
         и дополнительно проверены здесь); ачивка `drop_finale` выдаётся за дожитие до финального
         дропа после 218.59 с (3:38.59).
         """
-        if self.mode != MODE_FAMSUL or getattr(self, "story_mode", False):
+        if self.mode != MODE_FAMSUL or self._story_melee_only():
             return
         t_song = self._song_pos()
         dw = in_drop(t_song)
@@ -4895,6 +4923,15 @@ class BattleScene:
                 out[k] = 0.0
         return out
 
+    def _story_exit_result(self) -> str:
+        """Результат выхода из сюжетного боя на участок.
+
+        День 2 (`scripted_death`): смерть — это ФИНАЛ дня, а не «попробуй ещё»:
+        сцена участка получит "scripted_death" (ачивка + завершение дня).
+        Пауза → «На участок» по-прежнему даёт "abort" (передумал — возвращайся к маркеру).
+        """
+        return "scripted_death" if getattr(self, "scripted_death", False) else "abort"
+
     def _make_death_buttons(self) -> None:
         self._death_buttons = [
             Button(
@@ -4909,7 +4946,7 @@ class BattleScene:
             Button(
                 (726, 586, 260, 62),
                 "На участок" if getattr(self, "story_mode", False) else "В главное меню",
-                (lambda: self.app._story_fight_exit(self.story_day1, "abort")) if getattr(self, "story_mode", False) else (lambda: self.app.return_to_main_menu()),
+                (lambda: self.app._story_fight_exit(self.story_day1, self._story_exit_result())) if getattr(self, "story_mode", False) else (lambda: self.app.return_to_main_menu()),
                 font_size=20,
                 button_id="death_menu",
                 icon="arrow_left",
@@ -5044,7 +5081,7 @@ class BattleScene:
                 self.press_retry()
         if self.state == "dead" and inp.esc_pressed():
             if getattr(self, "story_mode", False) and getattr(self, "story_day1", None) is not None:
-                self.app._story_fight_exit(self.story_day1, "abort")
+                self.app._story_fight_exit(self.story_day1, self._story_exit_result())
                 return
             self.app.return_to_main_menu()
 
@@ -5454,7 +5491,7 @@ class BattleScene:
 
     def _restart_story_fight(self) -> None:
         if getattr(self, "story_day1", None) is not None:
-            self.app.start_story_fight(self.story_day1)
+            self.app.start_story_fight(self.story_day1, day=int(getattr(self, "story_day", 1) or 1))
 
     def _open_settings_from_pause(self) -> None:
         self.paused = True
@@ -6687,8 +6724,9 @@ class BattleScene:
             return
         a = self.app.assets
         cam = self.camera
-        if getattr(self, "story_mode", False):
-            # Сюжетный бой: Сергей выглядит СЛАБЫМ (как на первом дне), а не стикером.
+        if self._story_melee_only():
+            # Сюжетный бой дня 1: Сергей выглядит СЛАБЫМ (как на первом дне), а не стикером.
+            # День 2 — сильная форма: обычный большой стикер босса, как в настоящем бою.
             stem = "weak"
             im = self._story_boss_sprite()
         else:
