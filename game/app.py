@@ -164,7 +164,7 @@ class App:
         self.session = SessionState()
         self.fonts = FontManager(self.settings)
         self._draw_startup_progress(0.04, "Загрузка шрифтов…")
-        self.assets = AssetLibrary().load_all(progress_cb=self._draw_startup_progress)
+        self.assets = self._load_assets_animated()
         self._draw_startup_progress(0.90, "Подготовка фонов Сергея…")
         self.assets.set_sergey_background(bool(self.settings.get("sergey_background", True)))
         self._draw_startup_progress(0.94, "Загрузка звуков и музыки…")
@@ -543,6 +543,38 @@ class App:
                         pass
             self._moon_frames_cache = frames
         return frames
+
+    def _load_assets_animated(self):
+        """Грузит ассеты в фоновом потоке, а главный поток пока перерисовывает экран загрузки.
+
+        Так анимация Луны не замирает внутри долгих шагов загрузки (каждый шаг — синхронный
+        большой блок кода). Все вызовы pygame-отрисовки остаются в главном потоке.
+        """
+        import threading
+        from game.assets.sprite_lib import AssetLibrary
+
+        lib = AssetLibrary()
+        state = {"pct": 0.04, "stage": "Загрузка шрифтов…"}
+        err: list[BaseException] = []
+        out: list = []
+
+        def _progress(pct: float, stage: str) -> None:
+            state["pct"], state["stage"] = pct, stage
+
+        def _worker() -> None:
+            try:
+                out.append(lib.load_all(progress_cb=_progress))
+            except BaseException as exc:  # перебрасываем в главный поток
+                err.append(exc)
+
+        t = threading.Thread(target=_worker, name="asset-loader", daemon=True)
+        t.start()
+        while t.is_alive():
+            self._draw_startup_progress(state["pct"], state["stage"])
+            t.join(1.0 / 30.0)
+        if err:
+            raise err[0]
+        return out[0] if out else lib
 
     def _draw_startup_progress(self, pct: float, stage: str) -> None:
         """Рисует экран загрузки с прогресс-баром, чтобы окно не выглядело зависшим при первом запуске."""
