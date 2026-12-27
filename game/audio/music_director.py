@@ -46,9 +46,14 @@ class MusicDirector:
         self.forest_path = asset("music", "clutterfunk-verity-cryforme.mp3")
         self.story_calm_path = asset("music", "accelerada-x-earthbounce.mp3")
         self.story_fight_path = asset("music", "интерны-главная-тема.mp3")
-        # Гонка на питбайке (День 2 сюжета): «ГАЗЯВА» — файл может отсутствовать
-        # в сборке; тогда трек молчит, но логика гонки (часы/субтитры) живёт дальше.
-        self.gazyava_path = asset("music", "ГАЗЯВА.m4a")
+        # Гонка на питбайке (День 2 сюжета): «ГАЗЯВА». Играемый файл — .ogg:
+        # SDL_mixer НЕ декодирует AAC внутри .m4a (ошибка загрузки бэкенда),
+        # поэтому рядом лежит конвертированный ГАЗЯВА.ogg (тот же звук, Vorbis),
+        # а ГАЗЯВА.m4a остался в репозитории как исходник. Если ogg вдруг нет —
+        # пробуем m4a (на части систем может завестись), иначе трек просто молчит,
+        # но логика гонки (часы/субтитры) живёт дальше.
+        _gazyava_ogg = asset("music", "ГАЗЯВА.ogg")
+        self.gazyava_path = _gazyava_ogg if _gazyava_ogg.exists() else asset("music", "ГАЗЯВА.m4a")
 
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False

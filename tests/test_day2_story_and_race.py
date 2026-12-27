@@ -272,6 +272,13 @@ def test_gazyava_subtitles_single_line_and_settings(tmp_path, app):
     app.settings.set("show_subtitles", True)
 
 
+def test_gazyava_track_prefers_ogg(app):
+    # SDL_mixer не декодирует AAC в .m4a — играем конвертированный ГАЗЯВА.ogg,
+    # а исходный .m4a остаётся в репозитории только как мастер-копия.
+    assert app.music.gazyava_path.suffix == ".ogg"
+    assert app.music.gazyava_path.exists()
+
+
 def test_race_laps_rings_and_finish_shows_sergey(app):
     d = _day2(app)
     _to_bike_goal(d)
