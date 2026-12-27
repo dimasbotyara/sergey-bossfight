@@ -273,7 +273,7 @@ def test_portrait_picker_lists_only_game_portraits(app):
     assert any(i.startswith("navalniy/") for i in imgs)
     assert not any(i.startswith("rpgiab") for i in imgs)
     # портрет игрока строится из спрайтов игры, а не из файла
-    assert me.portrait_surface(app, me.BOB_PORTRAIT) is not None
+    assert me.portrait_surface(app, me.PLAYER_PORTRAIT) is not None
     assert me.portrait_surface(app, imgs[0]) is not None
 
 

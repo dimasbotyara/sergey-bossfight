@@ -210,7 +210,7 @@ def list_image_files() -> list[str]:
     return _list_under_assets(IMAGE_EXTS)
 
 
-BOB_PORTRAIT = "@bob"                    # портрет игрока: строится из спрайтов игры, файла нет
+PLAYER_PORTRAIT = "@player"                    # портрет Димаса Ботяры (игрока): строится из спрайтов игры, файла нет
 
 
 def list_portrait_files() -> list[str]:
@@ -228,7 +228,7 @@ def list_portrait_files() -> list[str]:
 
 def portrait_surface(app, rel: str) -> pygame.Surface | None:
     """Портрет для показа: файл из assets/ или портрет игрока из спрайтов игры."""
-    if rel == BOB_PORTRAIT:
+    if rel == PLAYER_PORTRAIT:
         assets = getattr(app, "assets", None)
         if assets is None:
             return None
@@ -883,7 +883,7 @@ class _DialogModal(_Modal):
             self.child = _PickModal("Собеседник из игры", [(n, n) for n in SPEAKERS], self._set_speaker,
                                     none_label="— без имени (ремарка) —")
         elif bid == "portrait":
-            opts = [(BOB_PORTRAIT, "Димас (Боб) — из спрайтов игры")] + [(f, f) for f in list_portrait_files()]
+            opts = [(PLAYER_PORTRAIT, "Димас Ботяра — спрайт игрока")] + [(f, f) for f in list_portrait_files()]
             self.child = _PickModal("Портрет из файлов игры", opts, self._set_portrait,
                                     none_label="— без портрета —")
         elif bid == "done":
@@ -925,8 +925,8 @@ class _DialogModal(_Modal):
     def _portrait_label(rel: str) -> str:
         if not rel:
             return "нет"
-        if rel == BOB_PORTRAIT:
-            return "Димас (Боб)"
+        if rel == PLAYER_PORTRAIT:
+            return "Димас Ботяра"
         return rel.rsplit("/", 1)[-1]
 
     def _list_rect(self) -> pygame.Rect:
