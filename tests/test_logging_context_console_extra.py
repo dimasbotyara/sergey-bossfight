@@ -506,7 +506,7 @@ def test_console_history_persists_across_restarts(tmp_path):
 # ======================================================================
 
 def test_documentation_covers_exactly_41_commands_5_categories_25_settings():
-    assert len(ALIASES) == 47
+    assert len(ALIASES) == 48
     assert set(ALIASES.keys()) == set(COMMANDS_DOC.keys())
     assert len(CATEGORIES) == 5
     for canon, doc in COMMANDS_DOC.items():

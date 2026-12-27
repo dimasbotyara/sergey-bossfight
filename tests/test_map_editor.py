@@ -35,6 +35,15 @@ class FakeInp:
     def mouse_pressed(self, b=1):
         return b in self._mouse_pressed
 
+    def esc_pressed(self):
+        return False
+
+    def space_pressed(self):
+        return pygame.KSCAN_SPACE in self._pressed
+
+    def enter_pressed(self):
+        return pygame.KSCAN_RETURN in self._pressed
+
     def tick(self):
         """Сбрасывает одноразовые события текущего кадра."""
         self._pressed.clear()
@@ -284,14 +293,22 @@ def test_preview_dialog_plays_lines_in_sequence(app, inp):
                                     {"name": "Аня", "portrait": "", "text": "2"}]
     p = me.MapPreviewScene(app, data, None)
     p.px, p.py = 5.5, 5.5
-    _step(p, inp)                       # вход в зону → диалог
-    assert p.dialog is not None and p.dialog["idx"] == 0
-    inp.press_key(pygame.K_e, pygame.KSCAN_E)
-    _step(p, inp)
-    assert p.dialog is not None and p.dialog["idx"] == 1
-    inp.press_key(pygame.K_e, pygame.KSCAN_E)
-    _step(p, inp)
-    assert p.dialog is None
+    _step(p, inp)                       # вход в зону → диалог (контроллер игры)
+    assert p.dialog_ctrl.active and p.dialog_ctrl.line_index == 0
+    for _ in range(4):                  # Space: сначала дописать текст, потом дальше
+        _step(p, inp, dt=2.0)
+        inp.press_key(0, pygame.KSCAN_SPACE, " ")
+        _step(p, inp, dt=0.0)
+        if p.dialog_ctrl.line_index == 1:
+            break
+    assert p.dialog_ctrl.line_index == 1
+    for _ in range(4):
+        _step(p, inp, dt=2.0)
+        inp.press_key(0, pygame.KSCAN_SPACE, " ")
+        _step(p, inp, dt=0.0)
+        if not p.dialog_ctrl.active:
+            break
+    assert not p.dialog_ctrl.active
 
 
 # ----------------------------------------------------------------- телепорт и HP
@@ -448,14 +465,95 @@ def test_draw_editor_and_preview_do_not_crash(app, scene):
     p.draw(surf)
 
 
-def test_console_opens_editor_and_help_hides_it(app):
+def test_console_help_lists_mapedit_and_it_opens_editor(app):
     c = app.console
     c.execute("help")
     help_text = "\n".join(str(x) for x in c.lines)
-    for word in ("mapedit", "редактор", "mapforge", "editor"):
-        assert word not in help_text
+    assert "mapedit" in help_text
     c.execute("mapedit")
     assert isinstance(app.scene, me.MapEditorScene)
+
+
+def test_console_russian_alias_opens_editor(app):
+    app.console.execute("редактор")
+    assert isinstance(app.scene, me.MapEditorScene)
+
+
+def test_eraser_area_square_and_circle(scene):
+    scene.layers[0]["tiles"] = [[5] * scene.map["width"] for _ in range(scene.map["height"])]
+    scene.tool = "eraser"
+    scene.area["eraser"] = {"shape": "square", "size": 3}
+    cells = scene._area_cells((10, 10), "eraser")
+    assert len(cells) == 9
+    scene.area["eraser"] = {"shape": "circle", "size": 3}
+    assert len(scene._area_cells((10, 10), "eraser")) == 5   # крестик, углы не входят
+    scene.area["eraser"] = {"shape": "square", "size": 1}
+    scene._paint_at((4, 4))
+    assert scene.layers[0]["tiles"][4][4] == -1
+    assert scene.layers[0]["tiles"][4][5] == 5
+
+
+def test_eraser_area_clears_tiles_and_sprites(scene):
+    scene.layers[0]["tiles"] = [[7] * scene.map["width"] for _ in range(scene.map["height"])]
+    scene.tool = "eraser"
+    scene.area["eraser"] = {"shape": "square", "size": 5}
+    scene._paint_at((10, 10))
+    assert all(scene.layers[0]["tiles"][y][x] == -1 for y in range(8, 13) for x in range(8, 13))
+    assert scene.layers[0]["tiles"][7][10] == 7
+    scene.snap = False
+    scene._active()["sprites"] = [{"tile": 1, "x": 10.2, "y": 10.2, "scale": 1, "rot": 0, "solid": False},
+                                  {"tile": 1, "x": 20.5, "y": 20.5, "scale": 1, "rot": 0, "solid": False}]
+    scene.area["eraser"] = {"shape": "circle", "size": 3}
+    scene._erase_sprites_at((10.5, 10.5))
+    assert len(scene._active()["sprites"]) == 1
+
+
+def test_brush_area_size_applies_to_pencil(scene):
+    scene.tool = "pencil"
+    scene.cur_tile = 3
+    scene.area["brush"] = {"shape": "square", "size": 2}
+    scene._paint_at((5, 5))
+    assert [scene.layers[0]["tiles"][y][x] for y in (5, 6) for x in (5, 6)] == [3, 3, 3, 3]
+
+
+def test_wall_tool_paints_and_erases_collision_area(scene):
+    scene.tool = "wall"
+    scene.area["wall"] = {"shape": "square", "size": 2}
+    scene.wall_mode = "paint"
+    scene._paint_at((3, 3))
+    assert scene.map["collision"][3][3] == 1 and scene.map["collision"][4][4] == 1
+    scene.wall_mode = "erase"
+    scene._paint_at((3, 3))
+    assert scene.map["collision"][3][3] == 0
+
+
+def test_collision_perimeter_and_clear(scene):
+    scene._coll_action("coll.perim")
+    m = scene.map
+    assert m["collision"][0][5] == 1 and m["collision"][m["height"] - 1][5] == 1
+    assert m["collision"][5][0] == 1 and m["collision"][5][m["width"] - 1] == 1
+    assert m["collision"][5][5] == 0
+    scene._coll_action("coll.clear")
+    assert sum(sum(r) for r in m["collision"]) == 0
+
+
+def test_tile_solid_blocks_preview_without_wall_cells(app):
+    data = me.default_map(10, 10)
+    data["tile_solid"] = {"9": True}
+    data["layers"][0]["tiles"][5][5] = 9
+    p = me.MapPreviewScene(app, data, None)
+    assert p._blocked(5.5, 5.5)            # непроходимый тайл
+    assert not p._blocked(2.5, 2.5)
+    data["tile_solid"] = {}
+    p2 = me.MapPreviewScene(app, data, None)
+    assert not p2._blocked(5.5, 5.5)
+
+
+def test_tile_solid_survives_save_load(scene, tmp_path):
+    scene.map["tile_solid"] = {"12": True, "bogus": True, "99999": True}
+    scene._do_save("solids")
+    scene._do_load("solids.json")
+    assert scene.map["tile_solid"] == {"12": True}
 
 
 def test_preview_sound_and_music_stop_rules(app, inp):
