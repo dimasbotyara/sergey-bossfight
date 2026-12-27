@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from game.core.config import MODE_ANYA, MODE_FAMSUL
 from game.core.settings import DEFAULT_SETTINGS, SettingsManager
 
 
@@ -70,6 +71,21 @@ def test_bad_binding_does_not_abort_other_keys(tmp_path):
     assert sm.data["bindings"]["up"] == [{"kind": "key", "key": 1, "scancode": 2}]
     # Ключи после bindings продолжают загружаться (раньше весь блок глотался при сбое в bindings)
     assert sm.data["master_volume"] == 0.77
+
+
+def test_last_companion_choice_survives_reload(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = SettingsManager(path=path)
+    settings.set("companion_choice", MODE_FAMSUL)
+
+    reloaded = SettingsManager(path=path, autosave=False)
+    assert reloaded.get("companion_choice") == MODE_FAMSUL
+    assert DEFAULT_SETTINGS["companion_choice"] == MODE_ANYA
+
+
+def test_invalid_companion_choice_falls_back_to_anya(tmp_path):
+    sm = _load(tmp_path, {"companion_choice": "unknown-companion"})
+    assert sm.get("companion_choice") == MODE_ANYA
 
 
 def test_nan_and_inf_fall_back_to_default(tmp_path):

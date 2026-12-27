@@ -220,6 +220,10 @@ class MainMenuScene(BaseScene):
         """Кнопка «Сергей +»: свободный бой с выбранной соперницей."""
         # Это НЕ сюжетный бой: прогресс «Дачи димаса ботяры» не двигается.
         self.app._story_battle = False
+        # Последний выбранный компаньон сохраняется (и в settings.json, и на
+        # случай, если значение поменяли без выпадающего списка).
+        self.companion_choice = MODE_ANYA if self.companion_choice == MODE_ANYA else MODE_FAMSUL
+        self.app.settings.set("companion_choice", self.companion_choice)
         self.app.start_battle(self.companion_choice)
 
     def _on_companion_choice(self, value) -> None:

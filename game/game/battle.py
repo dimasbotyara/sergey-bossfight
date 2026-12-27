@@ -4973,13 +4973,51 @@ class BattleScene:
         """
         if self.state in ("dead", "retry", "victory"):
             return
-        # День 2 — сюжетная смерть, а не обычное поражение. Не создаём экран
-        # смерти, кнопки retry и статистику смертей: сразу завершаем день и
-        # возвращаемся к выбору дня через callback сцены участка.
+        # День 2 — сюжетная смерть: труп + VHS «как обычно», но БЕЗ экрана смерти
+        # (разочарованный Сергей, его голос и кнопки retry/меню). После VHS
+        # автоматически завершаем день и возвращаемся к выбору дня через callback
+        # сцены участка (см. `_update_death`).
         if getattr(self, "scripted_death", False):
             self.state = "dead"
-            self.app.sounds.stop_battle_audio()
-            self.app._story_fight_exit(self.story_day1, "scripted_death")
+            self.surrender_ask = False
+            self._surrender_buttons = []
+            self._death_surrendered = False
+            self.app.sounds.echo_enabled = False
+            self.app.sounds.clear_echoes()
+            self._pending_saliut = None
+            self.death_t = 0.0
+            self._death_quote = None
+            self._death_snapshot = None
+            self._death_buttons = []
+            self.paused = False
+            self._clear_hostile_field()
+            self.death_variant = self.rng.randrange(3)
+            self._vhs_started = False
+            self._disapp_started = False
+            self._ustal_meme_ch = None
+            self._death_hush = True
+            self._vlad_active_t = self._vlad_blast_t = self._vlad_dmg_left = 0.0
+            self._vlad_right_active_t = self._vlad_right_blast_t = 0.0
+            # Закрываем мини-игры/видео и глушим посторонние каналы — как в обычной смерти:
+            self.check_trick_cards = 0
+            if self.roulette is not None:
+                self.roulette.close("player_died")
+                self.roulette = None
+            if self.tiktok is not None:
+                self.tiktok.close("player_died")
+                self.tiktok = None
+            self.app.sounds.stop_all_effects()
+            self.app.sounds.stop_synth_on(3)
+            self.app.sounds.stop_synth_on(4)
+            self.app.sounds.stop_synth_on(6)
+            self.app.sounds.stop_video_audio()
+            self.app.sounds.stop_rezero()
+            self.app.music.pause()
+            # Сюжетный бой живёт в изолированной копии профиля: статистику
+            # смертей и сессию не трогаем (как и при прежнем мгновенном выходе).
+            self.app.sounds.play_death_hit(self.death_variant)
+            self.fx.shake(18, 0.4)
+            self.emote_sys.clear()
             return
         self.state = "dead"
         self.surrender_ask = False
@@ -5077,6 +5115,24 @@ class BattleScene:
             self.app.sounds.stop_vhs_noise()
             self._vhs_started = False
 
+        # День 2 (scripted_death): после VHS — сразу выход, БЕЗ экрана смерти.
+        # Разочарованный Сергей, его голос и кнопки не появляются.
+        if getattr(self, "scripted_death", False):
+            if inp.esc_pressed():
+                # Esc — пропустить VHS и сразу завершить день.
+                if self._vhs_started:
+                    self.app.sounds.stop_vhs_noise()
+                    self._vhs_started = False
+                self.app._story_fight_exit(self.story_day1, "scripted_death")
+                return
+            if self.death_t >= float(DISAPPOINTED_AT):
+                if self._vhs_started:
+                    self.app.sounds.stop_vhs_noise()
+                    self._vhs_started = False
+                self.app._story_fight_exit(self.story_day1, "scripted_death")
+                return
+            return
+
         if ph == "disappointed":
             if not self._disapp_started:
                 self._disapp_started = True
@@ -5140,6 +5196,9 @@ class BattleScene:
 
     def _start_retry(self) -> None:
         if self.state == "retry":
+            return
+        if getattr(self, "scripted_death", False):
+            # День 2: экрана смерти и retry нет — после VHS автоматический выход.
             return
         if self.state != "dead":
             # Для удобства вызывать Retry можно только после смерти; но `first_retry` не фармим из живого боя:
@@ -7991,6 +8050,10 @@ class BattleScene:
 
         else:
             # >= 3.5 с: обновлённый кинематографичный экран поражения с портретом, цитатой и статистикой попытки!
+            if getattr(self, "scripted_death", False):
+                # День 2: экрана смерти нет — до автоматического выхода держим VHS.
+                self._draw_vhs_glitch(surf)
+                return
             from game.game.death_timing import DISAPPOINTED_AT
             from game.ui.death_screen import draw_disappointed_death_screen
             draw_disappointed_death_screen(surf, self, max(0.0, self.death_t - DISAPPOINTED_AT))
