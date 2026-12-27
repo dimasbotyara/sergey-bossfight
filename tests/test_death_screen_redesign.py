@@ -13,7 +13,7 @@ from game.app import App
 from game.game.battle import BattleScene
 from game.game.death_timing import DISAPPOINTED_AT
 from game.ui.death_screen import humanize_death_cause
-from tests.helpers import capture_rendered_texts
+from tests.helpers import capture_draw_calls, capture_rendered_texts
 
 
 def test_humanize_death_cause_maps_special_and_codex():
@@ -96,6 +96,45 @@ def test_death_snapshot_tracks_stats_best_progress_and_resets_on_retry():
         assert b.parry_count == 0
         assert b.reflect_count == 0
         assert b.battle_time == 0.0
+
+
+def test_long_death_quote_renders_without_crashing(app):
+    """Многострочная цитата раньше падала: `draw_text_lines` не принимал line_gap/anchor
+    и получал список строк вместо текста."""
+    b = BattleScene(app, mode="anya")
+    app.set_scene(b)
+    b._enter_death()
+    b._death_quote = (
+        "Это очень длинная цитата Сергея, которая точно должна перенестись "
+        "на несколько строк в карточке смерти и проверить отрисовку."
+    )
+    b.death_t = DISAPPOINTED_AT + 0.8
+
+    with capture_rendered_texts() as texts:
+        app.draw()
+
+    assert any("длинная цитата" in text for text in texts)
+
+
+def test_draw_text_lines_supports_anchor_and_line_gap(app):
+    from game.core.utils import draw_text_lines
+
+    surf = app.canvas
+    font = app.fonts.current(20, bold=True)
+    with capture_draw_calls() as calls:
+        draw_text_lines(
+            surf,
+            font,
+            "one two three four five six seven eight nine ten",
+            (640, 300),
+            120,
+            anchor="midtop",
+            line_gap=8,
+        )
+
+    assert len(calls) >= 2
+    assert all(pos[0] == 640 for _text, pos in calls)
+    assert calls[1][1][1] - calls[0][1][1] == font.get_height() + 8
 
 
 def test_best_progress_counts_only_the_selected_difficulty():
