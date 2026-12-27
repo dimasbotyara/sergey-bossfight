@@ -528,6 +528,22 @@ class App:
         self.set_scene(s)
         return s
 
+    def _moon_loader_frames(self) -> list:
+        """Кадры фаз Луны (assets/Moon_Phases_128x128) для экрана загрузки; грузятся один раз."""
+        frames = getattr(self, "_moon_frames_cache", None)
+        if frames is None:
+            from game.core.config import ASSETS_DIR
+            frames = []
+            for i in range(1, 9):
+                path = ASSETS_DIR / "Moon_Phases_128x128" / f"Moon_Phase_{i}.png"
+                if path.exists():
+                    try:
+                        frames.append(pygame.image.load(str(path)).convert_alpha())
+                    except Exception:
+                        pass
+            self._moon_frames_cache = frames
+        return frames
+
     def _draw_startup_progress(self, pct: float, stage: str) -> None:
         """Рисует экран загрузки с прогресс-баром, чтобы окно не выглядело зависшим при первом запуске."""
         if self.headless or getattr(self, "canvas", None) is None or getattr(self, "screen", None) is None:
@@ -537,21 +553,28 @@ class App:
             c = self.canvas
             c.fill((16, 18, 34))
             # Неоновая карточка загрузки по центру 1280×720:
-            card = pygame.Rect(300, 250, 680, 220)
+            card = pygame.Rect(300, 200, 680, 320)
             pygame.draw.rect(c, (26, 30, 56), card, border_radius=18)
             pygame.draw.rect(c, (124, 214, 255), card, width=3, border_radius=18)
+
+            # Анимация Луны: смена кадра каждые 0.25 с (по реальному времени, не по числу вызовов):
+            moon_frames = self._moon_loader_frames()
+            if moon_frames:
+                frame_idx = int(time.monotonic() / 0.25) % len(moon_frames)
+                moon = moon_frames[frame_idx]
+                c.blit(moon, moon.get_rect(center=(640, 282)))
 
             f_title = self.fonts.current(30, bold=True)
             f_sub = self.fonts.current(16)
             f_pct = self.fonts.current(16, bold=True)
 
             t_surf = f_title.render("СЕРГЕЙ БОССФАЙТ", True, (255, 224, 128))
-            c.blit(t_surf, t_surf.get_rect(center=(640, 308)))
+            c.blit(t_surf, t_surf.get_rect(center=(640, 390)))
 
             s_surf = f_sub.render(stage, True, (214, 232, 255))
-            c.blit(s_surf, s_surf.get_rect(center=(640, 356)))
+            c.blit(s_surf, s_surf.get_rect(center=(640, 430)))
 
-            bar_bg = pygame.Rect(360, 392, 560, 28)
+            bar_bg = pygame.Rect(360, 452, 560, 28)
             pygame.draw.rect(c, (14, 16, 30), bar_bg, border_radius=12)
             fill_w = max(0, int(round((bar_bg.w - 6) * p)))
             if fill_w > 0:
@@ -559,7 +582,7 @@ class App:
             pygame.draw.rect(c, (166, 228, 255), bar_bg, width=2, border_radius=12)
 
             p_surf = f_pct.render(f"{int(round(p * 100))}%", True, (255, 255, 255))
-            c.blit(p_surf, p_surf.get_rect(center=(640, 442)))
+            c.blit(p_surf, p_surf.get_rect(center=(640, 502)))
 
             self.present()
             pygame.event.pump()
