@@ -169,8 +169,11 @@ class MainMenuScene(BaseScene):
             self.grid_buttons.append(b)
 
         # Выбор сложности в правой части шапки:
+        # Pixeloid переключается между размерами сетки: узкая кнопка заставляла
+        # fit_font() опускать длинные названия до крошечного 10 px. Шире кнопка,
+        # но правый край остаётся на месте — длинные «окакъ»/«лох пузатый» читаются.
         self.difficulty_btn = Button(
-            (916, 20, 336, 44), "", self.toggle_difficulty,
+            (792, 20, 460, 44), "", self.toggle_difficulty,
             style="dark", font_size=15, button_id="quick_diff",
         )
         self.all_buttons = [self.story_btn, self.companion_btn] + self.grid_buttons + [self.difficulty_btn]

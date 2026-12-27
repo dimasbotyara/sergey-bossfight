@@ -746,6 +746,14 @@
    "rms_db": -18.11,
    "duration": 4.453,
    "bytes": 51048
+  },
+  "sergey_stun": {
+   "file": "clips/sergey_stun.ogg",
+   "source": "stun.mp3",
+   "source_start": 0.0,
+   "rms_db": -17.99,
+   "duration": 2.09,
+   "bytes": 23775
   }
  },
  "music": {

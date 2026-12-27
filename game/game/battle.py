@@ -1574,7 +1574,7 @@ class BattleScene:
         return self._hurt_player(float(amount) * ENEMY_DAMAGE_BASE_MULT, **kwargs)
 
     def _blood_enabled(self) -> bool:
-        """Кровь в игре: настройка «Кровь» в меню (по умолчанию ВЫКЛЮЧЕНА)."""
+        """Спрайты с ранами: настройка «Спрайты димаса ботяры с ранами» (по умолчанию ВЫКЛЮЧЕНА)."""
         try:
             return bool(self.app.settings.get("show_blood", False))
         except Exception:
@@ -1616,7 +1616,10 @@ class BattleScene:
         if self.invuln_timer > 0 and not pierce_dodge:
             return False
 
-        dmg = float(amount) * self._preset()["damage"] * float(getattr(self, "cheat_damage_taken_mult", 1.0))
+        preset = self._preset()
+        dmg = (float(amount) * float(preset["damage"])
+               * float(preset.get("player_damage_mult", 1.0))
+               * float(getattr(self, "cheat_damage_taken_mult", 1.0)))
 
         # Пузырь-щит поглощает урон первым:
         if self.shield_timer > 0 and self.shield_hp > 0:
@@ -2174,8 +2177,11 @@ class BattleScene:
     def _preset(self) -> dict:
         if getattr(self, "scripted_death", False):
             # День 2: все параметры последней сложности (nightmare) + 8 атак разом.
+            # Отдельный множитель именно для урона по игроку: базовый preset остаётся
+            # nightmare ×1.5, а сюжетный бой бьёт в 5 раз сильнее (×7.5 суммарно).
             d = dict(difficulty_preset("nightmare"))
             d["attacks"] = 8
+            d["player_damage_mult"] = 5.0
             return d
         d = difficulty_preset(self.app.settings.get("difficulty", "normal"))
         if getattr(self, "story_mode", False):
@@ -2682,10 +2688,15 @@ class BattleScene:
         Источник запоминается, только если новый стан не короче текущего: показывать
         надо причину того стана, который реально идёт прямо сейчас.
         """
-        if seconds >= self.boss_stun:
+        old_stun = float(self.boss_stun)
+        if seconds >= old_stun:
             self.boss_stun = float(seconds)
             if source:
                 self._stun_source = source
+            # Один выстрел стана при начале оглушения (и при явном усилении),
+            # а не на каждом кадре или при продлении того же стана.
+            if seconds > 0.0 and (old_stun <= 0.0 or seconds > old_stun + 0.05):
+                self.app.sounds.play_clip("sergey_stun", volume=0.85)
 
     def _update_boss(self, dt: float) -> None:
         # Регенерация Сергея (День 2, скриптованная смерть: +20 HP/с всегда в бою).
@@ -4961,6 +4972,14 @@ class BattleScene:
         не проигрываются (димас жив, он просто ушёл с арены).
         """
         if self.state in ("dead", "retry", "victory"):
+            return
+        # День 2 — сюжетная смерть, а не обычное поражение. Не создаём экран
+        # смерти, кнопки retry и статистику смертей: сразу завершаем день и
+        # возвращаемся к выбору дня через callback сцены участка.
+        if getattr(self, "scripted_death", False):
+            self.state = "dead"
+            self.app.sounds.stop_battle_audio()
+            self.app._story_fight_exit(self.story_day1, "scripted_death")
             return
         self.state = "dead"
         self.surrender_ask = False

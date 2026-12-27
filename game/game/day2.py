@@ -98,7 +98,7 @@ BIKE_BRAKE = 1500.0
 BIKE_REVERSE_MAX = 170.0
 BIKE_STEER_RATE = 2.9          # рад/с на полной скорости
 BIKE_GRIP = 7.0                # обычное сцепление (коеф. гашения заноса)
-BIKE_GRIP_DRIFT = 1.5          # Space — ручник: сцепление слабое, питбайк заносит
+BIKE_GRIP_DRIFT = 1.5          # Space/Shift — ручник: сцепление слабое, питбайк заносит
 BIKE_CRASH_SPEED = 250.0       # столкновение быстрее этого — димас вылетает
 BIKE_RADIUS = 30.0
 
@@ -154,6 +154,54 @@ def build_pitbike_surface() -> pygame.Surface:
     # Крылья над колёсами
     pygame.draw.arc(s, red, (18, 1, 36, 30), 0.15 * math.pi, 0.85 * math.pi, 5)
     pygame.draw.arc(s, red, (17, 76, 38, 32), 0.15 * math.pi, 0.85 * math.pi, 5)
+
+    # --- Текстура и механические детали: без них байк читался плоской иконкой. ---
+    # Протектор и ступичные болты на обоих колёсах.
+    for cy, r in ((18, 15), (94, 16)):
+        for ang in range(0, 360, 30):
+            a = math.radians(ang)
+            p1 = (36 + int(math.cos(a) * (r - 2)), cy + int(math.sin(a) * (r - 2)))
+            p2 = (36 + int(math.cos(a) * (r - 5)), cy + int(math.sin(a) * (r - 5)))
+            pygame.draw.line(s, (76, 70, 76), p1, p2, 1)
+        for ang in (30, 150, 270):
+            a = math.radians(ang)
+            bx = 36 + int(math.cos(a) * 3)
+            by = cy + int(math.sin(a) * 3)
+            pygame.draw.circle(s, (74, 78, 86), (bx, by), 1)
+        pygame.draw.circle(s, (218, 222, 226), (36, cy), 2, 1)
+    # Пружины передней вилки и блик на перьях.
+    for x0, x1 in ((29, 32), (43, 40)):
+        points = [(x0, 25), (x1, 30), (x0, 35), (x1, 40), (x0, 45), (x1, 50)]
+        pygame.draw.lines(s, (70, 74, 82), False, points, 2)
+        pygame.draw.lines(s, (190, 194, 202), False, points, 1)
+    pygame.draw.line(s, (222, 226, 232), (25, 23), (29, 37), 1)
+    pygame.draw.line(s, (222, 226, 232), (47, 23), (43, 37), 1)
+    # Ручки руля, крышка бензобака и блик на баке.
+    pygame.draw.line(s, (112, 106, 112), (15, 27), (22, 27), 2)
+    pygame.draw.line(s, (112, 106, 112), (50, 27), (57, 27), 2)
+    pygame.draw.circle(s, (102, 34, 30), (36, 39), 3)
+    pygame.draw.circle(s, (246, 142, 82), (35, 38), 1)
+    pygame.draw.line(s, (255, 164, 100), (31, 42), (35, 45), 2)
+    # Стёжка сиденья и рёбра охлаждения двигателя.
+    pygame.draw.line(s, (116, 82, 58), (31, 69), (42, 69), 1)
+    pygame.draw.line(s, (116, 82, 58), (32, 78), (40, 78), 1)
+    for yy in (63, 67, 71, 75):
+        pygame.draw.line(s, (70, 74, 82), (27, yy), (45, yy), 1)
+        pygame.draw.line(s, (196, 200, 206), (29, yy - 1), (43, yy - 1), 1)
+    # Цепь, защитный кожух и выхлопные отверстия.
+    for yy in range(79, 94, 3):
+        pygame.draw.rect(s, (60, 64, 70), (47, yy, 4, 2), 1)
+    pygame.draw.line(s, (220, 224, 228), (46, 91), (46, 103), 1)
+    for yy in (93, 98, 103):
+        pygame.draw.circle(s, (70, 74, 80), (48, yy), 1)
+    # Подножки, тормозная педаль и тонкие блики на крыльях.
+    pygame.draw.line(s, (30, 32, 36), (19, 73), (29, 73), 3)
+    pygame.draw.line(s, (30, 32, 36), (43, 73), (53, 73), 3)
+    pygame.draw.line(s, (170, 174, 180), (20, 72), (28, 72), 1)
+    pygame.draw.line(s, (170, 174, 180), (44, 72), (52, 72), 1)
+    pygame.draw.line(s, (50, 52, 58), (49, 76), (54, 82), 2)
+    pygame.draw.arc(s, (255, 112, 70), (20, 3, 32, 26), 0.2 * math.pi, 0.75 * math.pi, 1)
+    pygame.draw.arc(s, (255, 112, 70), (19, 78, 34, 28), 0.2 * math.pi, 0.75 * math.pi, 1)
     _PITBIKE_BASE = s
     return s
 
@@ -205,6 +253,7 @@ class StoryDay2Scene(BaseScene):
         super().__init__(app, title="", on_back=app.go_main_menu)
         self.esc_to_back = False
         self.on_done = on_done
+        self._day_completed = False
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None),
                                 path_open=True)
         app._shared_ground_cache = self.arena.ground_cache
@@ -308,11 +357,16 @@ class StoryDay2Scene(BaseScene):
         self.crash_phrase_t = 0.0
         self.finish_banner_t = 0.0
         self._bike_rot_cache: dict = {}
+        # Следы колёс остаются на траве до конца дня. Храним мировые отрезки,
+        # чтобы камера могла свободно двигаться, а след не «прилипал» к экрану.
+        self.bike_trails: list[dict] = []
+        self._last_trail_point: pygame.Vector2 | None = None
         self._rng = _random.Random()
         # Субтитры «ГАЗЯВЫ» — ТОЛЬКО по-русски, уважают show_subtitles/subtitle_size.
         # Файла может не быть в сборке — рендерер тогда просто пуст (без падений).
         self.race_subtitles = SubtitleRenderer(
-            app.fonts, app.settings, _asset("music", "ГАЗЯВА.txt"), single_line=True)
+            app.fonts, app.settings, _asset("music", "ГАЗЯВА.txt"), single_line=True,
+            loop_duration=getattr(app.music, "gazyava_duration", None))
 
         # --- цели ---
         self.arena_marker = pygame.Vector2(0.0, -260.0)
@@ -369,6 +423,8 @@ class StoryDay2Scene(BaseScene):
             # Пока идёт разговор, димас стоит: иначе флаг `player_moving`, оставшийся с
             # последнего кадра (например, после сюжетного боя), крутит анимацию ходьбы на месте.
             self.player_moving = False
+            if self.phase == "sergey":
+                self._face_sergey()
             self.dialogue.update(dt, inp)
             return
 
@@ -412,11 +468,10 @@ class StoryDay2Scene(BaseScene):
         self._keep_inside_plot()
         self._collide()
 
-        # Поворот к курсору... но В КАТСЦЕНЕ (Сергей подходит и говорит) димас смотрит
-        # ТОЛЬКО ВНИЗ, в землю: раньше игрок мог крутить его курсором в это время.
+        # Поворот к курсору... но В КАТСЦЕНЕ (Сергей подходит и говорит) димас
+        # смотрит именно на Сергея, а не крутится курсором или спиной к нему.
         if self.phase == "sergey":
-            self.player_aim.update(0.0, 1.0)
-            self.player_dir = "down"
+            self._face_sergey()
         else:
             wx, wy = self.camera.screen_to_world_xy(*inp.mouse_pos)
             aim = pygame.Vector2(wx - self.player_pos.x, wy - (self.player_pos.y - 28.0))
@@ -675,10 +730,16 @@ class StoryDay2Scene(BaseScene):
         door = pygame.Vector2(shed.centerx, shed.bottom)
 
         # 0) Гонка: сесть на питбайк / начать гонку / пересесть после вылета.
-        if self.phase == "race" and not self.mounted and not self.ejected:
+        # Пока димас едет или ещё летит после вылета, наземные действия
+        # (подбор ведра, грядки, сарай) заблокированы. После завершения
+        # вылета он снова на земле, и обычные взаимодействия возвращаются.
+        if self.mounted or self.phase == "race_countdown" or self.ejected:
+            return
+        if self.phase == "race":
             if self.player_pos.distance_to(self.bike_pos) < 140.0:
                 self.mounted = True
                 self.player_moving = False
+                self._last_trail_point = pygame.Vector2(self.bike_pos)
                 self.app.sounds.play_synth("ui_click", volume=0.8)
                 return
         if self.phase == "farm" and self.bike_available and goal == "race":
@@ -791,6 +852,8 @@ class StoryDay2Scene(BaseScene):
 
     def _drop_held(self) -> None:
         """G — выложить ВЕДРО на землю. Растения из рук выкинуть НЕЛЬЗЯ."""
+        if self.mounted or self.phase == "race_countdown" or self.ejected:
+            return  # во время езды и вылета руки заняты, ничего на землю не выкладываем
         if self.held_crops:
             # Урожай не выкидывается: только в ящики у сарая.
             self.app.sounds.play_synth("ui_error", volume=0.45, cooldown=0.2)
@@ -890,10 +953,10 @@ class StoryDay2Scene(BaseScene):
             if self.phase in ("race", "race_countdown"):
                 nxt = self.race_rings[self.ring_index] if self.race_rings else self.bike_pos
                 return dict(key="ring", step=1, steps=1, title=f"Гонка · круг {self.race_lap}/{RACE_LAPS}",
-                            hint="Проезжай золотые кольца по порядку. 3 круга — и финиш у сарая!",
+                            hint="Проезжай золотые кольца по порядку. 3 круга — и финиш у сарая! Space/Shift — занос",
                             pos=pygame.Vector2(nxt), label="Кольцо", reach=140.0)
             return dict(key="mount_bike", step=1, steps=1, title="На питбайк — и гонка!",
-                        hint="Подойди к питбайку и нажми E, чтобы начать гонку. W — газ, S — тормоз, A/D — руль, Space — занос",
+                        hint="Подойди к питбайку и нажми E, чтобы начать гонку. W — газ, S — тормоз, A/D — руль, Space/Shift — занос",
                         pos=pygame.Vector2(self.bike_pos), label="Питбайк", reach=140.0)
 
         if goal == "arena":
@@ -945,6 +1008,7 @@ class StoryDay2Scene(BaseScene):
         self.race_lap = 1
         self.ring_index = 0
         self.bike_vel.update(0.0, 0.0)
+        self._last_trail_point = None
         self.player_pos.update(self.bike_pos.x, self.bike_pos.y)
         self.player_moving = False
         self.app.music.start_gazyava_music()
@@ -991,7 +1055,7 @@ class StoryDay2Scene(BaseScene):
         self._collide()
 
     def _update_bike(self, dt: float, inp) -> None:
-        """Физика питбайка: газ/тормоз/руль, занос на Space, столкновения — в вылет."""
+        """Физика питбайка: газ/тормоз/руль, занос на Space/Shift, столкновения — в вылет."""
         fwd = self._bike_heading_vec()
         speed_fwd = self.bike_vel.dot(fwd)
 
@@ -1000,7 +1064,9 @@ class StoryDay2Scene(BaseScene):
         down = inp.scancode_down(pygame.KSCAN_S) or inp.scancode_down(pygame.KSCAN_DOWN)
         left = inp.scancode_down(pygame.KSCAN_A) or inp.scancode_down(pygame.KSCAN_LEFT)
         right = inp.scancode_down(pygame.KSCAN_D) or inp.scancode_down(pygame.KSCAN_RIGHT)
-        drift = inp.scancode_down(pygame.KSCAN_SPACE)
+        drift = (inp.scancode_down(pygame.KSCAN_SPACE)
+                 or inp.scancode_down(pygame.KSCAN_LSHIFT)
+                 or inp.scancode_down(pygame.KSCAN_RSHIFT))
 
         if up:
             speed_fwd = min(BIKE_MAX_SPEED, speed_fwd + BIKE_ACCEL * dt)
@@ -1038,6 +1104,7 @@ class StoryDay2Scene(BaseScene):
             hit_bounds = True
             self.bike_pos.update(cx, cy)
         hit_solid = self._collide(self.bike_pos, radius=BIKE_RADIUS)
+        self._record_bike_trail(old_pos, self.bike_pos, drift=drift, speed=speed_before)
         if (hit_bounds or hit_solid) and speed_before > BIKE_CRASH_SPEED:
             self._eject_from_bike()
             return
@@ -1054,16 +1121,44 @@ class StoryDay2Scene(BaseScene):
             self.player_dir = "down" if fwd.y > 0 else "up"
         self.player_moving = speed_before > 30.0
 
+    def _record_bike_trail(self, old_pos: pygame.Vector2, new_pos: pygame.Vector2,
+                           *, drift: bool, speed: float) -> None:
+        """Оставляет два следа заднего колеса на траве во время езды и заноса."""
+        if speed < 35.0 or old_pos.distance_to(new_pos) < 2.0:
+            return
+        # Не плодим отрезки на каждом кадре: достаточно точки каждые ~10 px.
+        if self._last_trail_point is not None \
+                and self._last_trail_point.distance_to(new_pos) < 10.0:
+            return
+        # Начинаем отрезок от предыдущей записанной точки, а не от последнего
+        # кадра: иначе на скорости между отметками остаются пропуски.
+        trail_start = self._last_trail_point if self._last_trail_point is not None else old_pos
+        self._last_trail_point = pygame.Vector2(new_pos)
+        fwd = self._bike_heading_vec()
+        side = pygame.Vector2(-fwd.y, fwd.x)
+        rear_offset = 32.0
+        for lateral in (-6.0, 6.0):
+            a = trail_start - fwd * rear_offset + side * lateral
+            b = new_pos - fwd * rear_offset + side * lateral
+            self.bike_trails.append({"a": a, "b": b, "drift": bool(drift)})
+        # Запаса хватает примерно на 60 тыс. px пути (больше трёх кругов);
+        # ограничение нужно только как защита от бесконечной езды без финиша.
+        if len(self.bike_trails) > 12000:
+            del self.bike_trails[:-12000]
+
     def _slide_bike(self, dt: float) -> None:
         """Брошенный байк катится до остановки (после вылета)."""
         if self.bike_vel.length_squared() < 25.0:
             self.bike_vel.update(0.0, 0.0)
             return
+        old_pos = pygame.Vector2(self.bike_pos)
+        speed_before = self.bike_vel.length()
         self.bike_pos += self.bike_vel * dt
         self.bike_vel *= math.exp(-2.2 * dt)
         self.bike_pos.x = max(PLOT_LEFT + 34.0, min(PLOT_RIGHT - 34.0, self.bike_pos.x))
         self.bike_pos.y = max(PLOT_TOP + 34.0, min(PLOT_BOTTOM - 34.0, self.bike_pos.y))
         self._collide(self.bike_pos, radius=BIKE_RADIUS)
+        self._record_bike_trail(old_pos, self.bike_pos, drift=False, speed=speed_before)
 
     def _eject_from_bike(self) -> None:
         """Столкновение на скорости: димас вылетает, байк остаётся, сверху — случайная фраза."""
@@ -1140,6 +1235,17 @@ class StoryDay2Scene(BaseScene):
         if phase in ("sergey", "win", "black", "shed", "race", "race_countdown"):
             self.player_moving = False
 
+    def _face_sergey(self) -> None:
+        """Во время разговора димас смотрит на Сергея, а не спиной к нему."""
+        to_sergey = self.sergey_pos - self.player_pos
+        if to_sergey.length_squared() < 1.0:
+            return
+        self.player_aim = to_sergey.normalize()
+        if abs(self.player_aim.x) > abs(self.player_aim.y) * 1.15:
+            self.player_dir = "right" if self.player_aim.x > 0 else "left"
+        else:
+            self.player_dir = "down" if self.player_aim.y > 0 else "up"
+
     def _walk_sergey_in(self, dt: float) -> None:
         """Сергей идёт снизу ВПЛОТНУЮ к игроку (экран переключён на него)."""
         d = self.player_pos - self.sergey_pos
@@ -1161,6 +1267,7 @@ class StoryDay2Scene(BaseScene):
             self.sergey_moving = False
             self.sergey_arrived = True
             self.sergey_dir = "up" if self.player_pos.y < self.sergey_pos.y else "down"
+            self._face_sergey()
             self._start_dialogue(SERGEY_DAY2_DIALOGUE)
 
     def _start_dialogue(self, script, on_done=None) -> None:
@@ -1177,6 +1284,9 @@ class StoryDay2Scene(BaseScene):
                 self._set_phase("arena2")
     def _complete_day(self) -> None:
         """День 2 завершён (смерть димаса по сценарию) — отмечаем пройденным и к выбору дня."""
+        if self._day_completed:
+            return
+        self._day_completed = True
         if self.on_done is not None:
             cb = self.on_done
             self.on_done = None
@@ -1196,13 +1306,17 @@ class StoryDay2Scene(BaseScene):
         self.player_dir = "down"
         if result == "scripted_death":
             # Смерть по сценарию: ачивка на РЕАЛЬНЫЙ профиль (сюжетный бой живёт
-            # в изолированной копии и тут уже заменён обратно настоящим) — и день закрыт.
+            # в изолированной копии и тут уже заменён обратно настоящим).
+            # Экран смерти не показываем: сразу отмечаем день пройденным и открываем
+            # выбор дня. black остаётся внутренней меткой завершения сценки.
             try:
                 self.app.achievements.grant("day2_scripted_death")
             except Exception:
                 pass
             self._set_phase("black")
             self.black_t = 0.0
+            self._complete_day()
+            return
         elif result == "win":
             # Чудесная победа (не по сценарию) — тоже закрываем день, без «смертельной» ачивки.
             self._set_phase("black")
@@ -1237,6 +1351,7 @@ class StoryDay2Scene(BaseScene):
         # Цветы и трава: сначала луг участка, затем луг арены — оба под актёрами и постройками:
         self._plot_meadow.draw(surf, cam, self.time)
         self.arena.meadow_layer.draw(surf, cam, self.time)
+        self._draw_bike_trails(surf, cam, float(getattr(cam, "zoom", 1.0)) or 1.0)
         self._draw_plot_fence(surf, edges="back")
         self.arena.draw_ring(surf, cam)
 
@@ -1573,6 +1688,25 @@ class StoryDay2Scene(BaseScene):
             self._bike_rot_cache[key] = img
         return img
 
+    def _draw_bike_trails(self, surf: pygame.Surface, cam, z: float) -> None:
+        """Тёмные следы колёс поверх травы, но под актёрами и постройками."""
+        if not self.bike_trails:
+            return
+        layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        sw, sh = surf.get_size()
+        for tr in self.bike_trails:
+            ax, ay = cam.world_to_screen_xy(tr["a"].x, tr["a"].y)
+            bx, by = cam.world_to_screen_xy(tr["b"].x, tr["b"].y)
+            if max(ax, bx) < -80 or min(ax, bx) > sw + 80 \
+                    or max(ay, by) < -80 or min(ay, by) > sh + 80:
+                continue
+            drifting = bool(tr.get("drift"))
+            # Тёмно-зелёный след заметен на траве, но не похож на дорогу.
+            color = (40, 52, 34, 135 if drifting else 82)
+            width = max(2, int((7 if drifting else 4) * z))
+            pygame.draw.line(layer, color, (ax, ay), (bx, by), width)
+        surf.blit(layer, (0, 0))
+
     def _draw_bike_actor(self, surf: pygame.Surface, cam, z: float) -> None:
         img = self._bike_surface(z)
         sx, sy = cam.world_to_screen_xy(self.bike_pos.x, self.bike_pos.y)
@@ -1672,7 +1806,7 @@ class StoryDay2Scene(BaseScene):
         draw_text(surf, fm.current(19, bold=True),
                   f"ГОНКА · круг {self.race_lap}/{RACE_LAPS}", (panel.x + 18, panel.y + 12), (255, 205, 45))
         draw_text(surf, fm.current(15),
-                  f"Кольцо: {nxt}/{len(self.race_rings)} · Место: 1/1 (ты один!)", (panel.x + 18, panel.y + 42), th["text"])
+                  f"Кольцо: {nxt}/{len(self.race_rings)} · Место: 1/1", (panel.x + 18, panel.y + 42), th["text"])
         draw_text(surf, fm.current(15), f"Время: {mins}:{secs:04.1f}",
                   (panel.x + 18, panel.y + 68), th["muted"])
         # Спидометр справа внизу.
@@ -1826,11 +1960,13 @@ class StoryDay2Scene(BaseScene):
         goal = self._current_goal()
         shed = shed_rect()
 
-        # Гонка: пересесть на байк / старт гонки.
-        if self.phase == "race" and not self.mounted and not self.ejected:
+        # Гонка: пересесть на байк / старт гонки. Во время езды и вылета
+        # подсказок о предметах нет; после вылета они снова доступны.
+        if self.mounted or self.phase == "race_countdown" or self.ejected:
+            return None
+        if self.phase == "race":
             if self.player_pos.distance_to(self.bike_pos) < 140.0:
                 return (self.bike_pos.x, self.bike_pos.y, "E — сесть на питбайк")
-            return None
         if self.phase == "farm" and self.bike_available and goal == "race":
             if self.player_pos.distance_to(self.bike_pos) < 140.0:
                 return (self.bike_pos.x, self.bike_pos.y, "E — начать гонку!")
@@ -1927,7 +2063,7 @@ class StoryDay2Scene(BaseScene):
             if not self.mounted:
                 return "Подойди к питбайку и нажми E, чтобы сесть снова"
             nxt = min(self.ring_index + 1, len(self.race_rings))
-            return f"Круг {self.race_lap}/{RACE_LAPS} · кольцо {nxt}/{len(self.race_rings)} · Space — занос"
+            return f"Круг {self.race_lap}/{RACE_LAPS} · кольцо {nxt}/{len(self.race_rings)} · Space/Shift — занос"
         if self.phase == "arena":
             return "Руки должны быть пусты: положи предмет (G)" if self.held_tool else self.ARENA_GOAL_HINT
         if self.phase == "arena2":

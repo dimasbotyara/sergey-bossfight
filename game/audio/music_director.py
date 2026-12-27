@@ -54,6 +54,9 @@ class MusicDirector:
         # но логика гонки (часы/субтитры) живёт дальше.
         _gazyava_ogg = asset("music", "ГАЗЯВА.ogg")
         self.gazyava_path = _gazyava_ogg if _gazyava_ogg.exists() else asset("music", "ГАЗЯВА.m4a")
+        # Реальная длина файла нужна для субтитров после лупа: LRC заканчивается
+        # раньше инструментального аутро, поэтому нельзя использовать последний таймкод.
+        self.gazyava_duration = self._probe_audio_duration(self.gazyava_path, fallback=148.41)
 
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
@@ -65,6 +68,17 @@ class MusicDirector:
         self._last_volume_applied: float = -1.0
         self.use_audio_clock = False
         self._audio_start_offset = 0.0
+
+    @staticmethod
+    def _probe_audio_duration(path: Path, fallback: float) -> float:
+        """Читает длину готового аудиофайла без внешних программ."""
+        if not path.exists() or not pygame.mixer.get_init():
+            return float(fallback)
+        try:
+            duration = float(pygame.mixer.Sound(str(path)).get_length())
+        except (pygame.error, OSError, ValueError):
+            return float(fallback)
+        return duration if duration > 0.0 else float(fallback)
 
     # ------------------------------------------------------------------
     def _track_path(self, track: str) -> Path:
@@ -293,6 +307,10 @@ class MusicDirector:
         return in_drop(self.song_time if t is None else t)
 
     def song_pos_in_loop(self) -> float:
+        """Позиция внутри текущего лупа (для «ГАЗЯВЫ» своя длительность)."""
+        if self.current_track == "gazyava":
+            duration = float(getattr(self, "gazyava_duration", 148.41) or 148.41)
+            return self.song_time % duration
         return self.song_time % DEMONS_DURATION
 
     def current_beat_pulse(self) -> float:
