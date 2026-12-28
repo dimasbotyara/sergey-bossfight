@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import webbrowser
+from collections.abc import Callable
 
 import pygame
 
@@ -254,6 +255,154 @@ def _make_crab_hover_animation() -> TabHoverAnimation:
     return TabHoverAnimation(sprites.get("idle"), sprites.get("walk") or [], fps=8.0, scale=4)
 
 
+# ---------------------------------------------------------------------------
+# Кодовые (процедурные) hover-анимации обычных вкладок
+# ---------------------------------------------------------------------------
+# Здесь анимация не спрайтами, а чистой математикой поверх статичной иконки:
+# эффект-функция времени возвращает (scale_x, scale_y, угол_поворота_в_градусах,
+# сдвиг_(dx, dy)_в_пикселях экрана). Так иконка вкладок «Звук/Управление/...»
+# при наведении пульсирует, прыгает, качается и расширяется — без единого
+# дополнительного PNG. Чтобы придумать новый эффект, достаточно написать такую
+# функцию и зарегистрировать её в TAB_CODE_HOVER_ANIMATIONS ниже.
+IconTransform = tuple[float, float, float, tuple[int, int]]
+
+
+def _with_alpha(surf: pygame.Surface) -> pygame.Surface:
+    """Гарантирует попиксельную альфу после поворотов/масштабов (иначе — чёрный фон)."""
+    if surf.get_flags() & pygame.SRCALPHA:
+        return surf
+    out = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+    out.blit(surf, (0, 0))
+    return out
+
+
+def _transform_icon_surface(
+    icon: pygame.Surface,
+    scale_x: float,
+    scale_y: float,
+    angle_deg: float,
+) -> pygame.Surface:
+    """Применяет к иконке масштабирование (по осям) и поворот вокруг её центра."""
+    out = icon
+    dw = max(1, int(round(icon.get_width() * float(scale_x))))
+    dh = max(1, int(round(icon.get_height() * float(scale_y))))
+    if (dw, dh) != icon.get_size():
+        out = pygame.transform.scale(out, (dw, dh))
+    if abs(float(angle_deg)) >= 0.01:
+        out = pygame.transform.rotate(out, float(angle_deg))
+    return _with_alpha(out)
+
+
+def _code_fx_sound_pulse(time_s: float) -> IconTransform:
+    """«Звук»: динамик бьётся ритмом — шире в стороны, чуть подпрыгивает."""
+    t = float(time_s)
+    beat = 0.5 + 0.5 * math.sin(t * 9.0 - math.pi / 2.0)  # 0..1, старт с нуля
+    return (
+        1.0 + 0.28 * beat,
+        1.0 + 0.12 * beat,
+        0.0,
+        (int(round(math.sin(t * 9.0))), int(round(-2.0 * beat))),
+    )
+
+
+def _code_fx_keyboard_type(time_s: float) -> IconTransform:
+    """«Управление»: клавиатура будто печатает — дёргается и слегка наклоняется."""
+    t = float(time_s)
+    phase = t * 11.0
+    return (
+        1.04 + 0.03 * math.sin(phase + 0.6),
+        1.02 + 0.08 * math.sin(phase),
+        5.0 * math.sin(phase + 0.7),
+        (int(round(2.0 * math.sin(phase))), int(round(2.0 * math.sin(phase + 1.25)))),
+    )
+
+
+def _code_fx_swords_swing(time_s: float) -> IconTransform:
+    """«Геймплей»: скрещённые мечи качаются из стороны в сторону, как перед ударом."""
+    t = float(time_s)
+    swing = math.sin(t * 7.0)
+    scale = 1.07 + 0.04 * abs(swing)
+    return (
+        scale,
+        scale,
+        15.0 * swing,
+        (int(round(2.0 * swing)), int(round(-3.0 * abs(swing)))),
+    )
+
+
+def _code_fx_fullscreen_expand(time_s: float) -> IconTransform:
+    """«Графика»: уголки полноэкранного режима «дышат» — равномерно расширяются."""
+    t = float(time_s)
+    breath = 0.5 + 0.5 * math.sin(t * 5.0 - math.pi / 2.0)  # 0..1, старт с нуля
+    scale = 1.0 + 0.26 * breath
+    return (scale, scale, 0.0, (0, 0))
+
+
+def _code_fx_palette_sway(time_s: float) -> IconTransform:
+    """«Тема»: палитра качается маятником с лёгкой «желейной» деформацией по осям."""
+    t = float(time_s)
+    sway = math.sin(t * 4.2)
+    return (
+        1.09 + 0.05 * sway,
+        1.09 - 0.05 * sway,
+        16.0 * sway,
+        (int(round(2.0 * sway)), int(round(1.5 * math.sin(t * 8.4)))),
+    )
+
+
+class CodeTabHoverAnimation:
+    """Hover-анимация обычной иконки вкладки чисто кодом (без спрайтов).
+
+    `effect` — функция времени, возвращающая `IconTransform`:
+    (scale_x, scale_y, угол_в_градусах, сдвиг_в_пикселях). Вне наведения
+    трансформ тождественный: иконка рисуется как раньше.
+    """
+
+    def __init__(self, effect: Callable[[float], IconTransform], name: str = "") -> None:
+        self.effect = effect
+        self.name = name or getattr(effect, "__name__", "code")
+
+    def transform_at(self, time_s: float, hovered: bool) -> IconTransform:
+        if not hovered:
+            return (1.0, 1.0, 0.0, (0, 0))
+        sx, sy, angle, (dx, dy) = self.effect(float(time_s))
+        # Страховка для будущих эффектов: не даём иконке улететь за бейдж.
+        return (
+            max(0.5, min(1.6, float(sx))),
+            max(0.5, min(1.6, float(sy))),
+            max(-45.0, min(45.0, float(angle))),
+            (max(-8, min(8, int(dx))), max(-8, min(8, int(dy)))),
+        )
+
+    def draw(
+        self,
+        surf: pygame.Surface,
+        rect: pygame.Rect,
+        icon: pygame.Surface | None,
+        hovered: bool,
+        time_s: float,
+    ) -> bool:
+        if icon is None:
+            return False
+        sx, sy, angle, (dx, dy) = self.transform_at(time_s, hovered)
+        transformed = _transform_icon_surface(icon, sx, sy, angle)
+        center = (rect.centerx + dx, rect.centery + dy)
+        surf.blit(transformed, transformed.get_rect(center=center))
+        return True
+
+
+# Реестр кодовых hover-анимаций обычных вкладок ("tab_0".."tab_4" — по индексам
+# TABS). Спрайтовая анимация из TAB_HOVER_ANIMATIONS ниже имеет приоритет,
+# если для ключа вкладки зарегистрированы оба вида.
+TAB_CODE_HOVER_ANIMATIONS: dict[str, CodeTabHoverAnimation] = {
+    "tab_0": CodeTabHoverAnimation(_code_fx_sound_pulse, "sound_pulse"),
+    "tab_1": CodeTabHoverAnimation(_code_fx_keyboard_type, "keyboard_type"),
+    "tab_2": CodeTabHoverAnimation(_code_fx_swords_swing, "swords_swing"),
+    "tab_3": CodeTabHoverAnimation(_code_fx_fullscreen_expand, "fullscreen_expand"),
+    "tab_4": CodeTabHoverAnimation(_code_fx_palette_sway, "palette_sway"),
+}
+
+
 # Реестр анимаций наведения: ключ — "tab_0".."tab_4" для обычных вкладок сайдбара
 # и AUTHOR_TAB_ID ("author") для плашки «dimasbotyara». Чтобы добавить анимацию
 # другой вкладке, достаточно зарегистрировать её здесь — `draw_tab_hover_animation`
@@ -267,19 +416,40 @@ def draw_tab_hover_animation(
     tab_key: str,
     hovered: bool,
     time_s: float,
+    icon: pygame.Surface | None = None,
 ) -> bool:
     """Отдельная функция анимаций наведения для вкладок/плашек сайдбара настроек.
 
-    Рисует анимированную иконку вкладки `tab_key` в прямоугольнике `rect` и
-    возвращает True. Если для ключа анимации нет (или спрайт не загрузился) —
-    возвращает False, и вызывающий код рисует обычную статичную иконку.
+    Порядок поиска анимации для ключа `tab_key`:
+    1. спрайтовая (`TAB_HOVER_ANIMATIONS`) — так анимируется краб автора;
+    2. кодовая (`TAB_CODE_HOVER_ANIMATIONS`) — так анимируются обычные вкладки:
+       их статичную иконку `icon` крутит/двигает/масштабирует эффект-функция.
+       Если `icon` не передали, а ключ вида `"tab_<i>"`, иконка сама подгрузится
+       из `TABS[i]`.
+
+    Возврашает True, если иконка нарисована. False означает: анимации для ключа
+    нет (или иконка/спрайт не загрузились) — вызывающий код рисует обычную
+    статичную иконку сам.
     """
-    if tab_key not in TAB_HOVER_ANIMATIONS:
-        if tab_key == AUTHOR_TAB_ID:
-            TAB_HOVER_ANIMATIONS[tab_key] = _make_crab_hover_animation()
-        else:
-            return False
-    return TAB_HOVER_ANIMATIONS[tab_key].draw(surf, rect, hovered, time_s)
+    if tab_key == AUTHOR_TAB_ID and tab_key not in TAB_HOVER_ANIMATIONS:
+        TAB_HOVER_ANIMATIONS[tab_key] = _make_crab_hover_animation()
+    if tab_key in TAB_HOVER_ANIMATIONS:
+        return TAB_HOVER_ANIMATIONS[tab_key].draw(surf, rect, hovered, time_s)
+
+    code_anim = TAB_CODE_HOVER_ANIMATIONS.get(tab_key)
+    if code_anim is None:
+        return False
+    icon_surf = icon
+    if icon_surf is None and tab_key.startswith("tab_"):
+        try:
+            idx = int(tab_key[4:])
+        except ValueError:
+            idx = -1
+        if 0 <= idx < len(TABS):
+            icon_surf = load_rpg_icon(TABS[idx][2], 24)
+    if icon_surf is None:
+        return False
+    return code_anim.draw(surf, rect, icon_surf, hovered, time_s)
 
 
 def _dimas_frame(filename: str, index: int) -> pygame.Surface | None:
@@ -1249,11 +1419,11 @@ class SettingsScene(BaseScene):
             ib = pygame.Rect(r.x + (15 if active else 12), r.centery - 20, 40, 40)
             badge_accent = th["accent"] if active else (th["accent2"] if hov else th["muted"])
             _draw_icon_badge_bg(surf, ib, th, accent=badge_accent)
-            # Анимация наведения вкладки (реестр TAB_HOVER_ANIMATIONS): если для
-            # вкладки она зарегистрирована — иконка оживёт на hover, иначе
-            # рисуем обычную статичную иконку из пака:
-            if not draw_tab_hover_animation(surf, ib, f"tab_{i}", hov, self.time):
-                ic_surf = load_rpg_icon(ic, 24)
+            # Анимация наведения вкладки: спрайтовая (TAB_HOVER_ANIMATIONS) или
+            # кодовая (TAB_CODE_HOVER_ANIMATIONS — поворот/сдвиг/масштаб иконки).
+            # Если анимация не нарисовалась (нет иконки) — статичная иконка из пака:
+            ic_surf = load_rpg_icon(ic, 24)
+            if not draw_tab_hover_animation(surf, ib, f"tab_{i}", hov, self.time, icon=ic_surf):
                 if ic_surf is not None:
                     surf.blit(ic_surf, ic_surf.get_rect(center=ib.center))
             tx = ib.right + 12

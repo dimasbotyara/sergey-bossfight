@@ -76,9 +76,10 @@ def test_crab_sprites_and_hover_animation():
     assert draw_tab_hover_animation(surf, rect, AUTHOR_TAB_ID, hovered=False, time_s=0.0)
     assert draw_tab_hover_animation(surf, rect, AUTHOR_TAB_ID, hovered=True, time_s=0.13)
 
-    # Для обычной вкладки анимации пока нет — функция честно возвращает False
-    # (вызывающий код рисует статичную иконку), но регистрация всё чинит:
-    assert not draw_tab_hover_animation(surf, rect, "tab_0", hovered=True, time_s=0.0)
+    # У обычной вкладки теперь своя КОДОВАЯ анимация (см. test_tab_code_hover_animations.py):
+    # без переданной иконки она сама находит её в TABS и возвращает True.
+    # А спрайтовая регистрация по-прежнему имеет приоритет над кодовой:
+    assert draw_tab_hover_animation(surf, rect, "tab_0", hovered=True, time_s=0.0)
     TAB_HOVER_ANIMATIONS["tab_0"] = anim
     try:
         assert draw_tab_hover_animation(surf, rect, "tab_0", hovered=True, time_s=0.0)
