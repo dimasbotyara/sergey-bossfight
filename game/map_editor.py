@@ -302,6 +302,10 @@ def default_map(w: int = 40, h: int = 23) -> dict:
         "navalniy": [],
         "potions": [],
         "triggers": [],
+        # Поля Дня 3 (подвал): монеты и выход. В редакторе не правятся, но
+        # проходят сквозь загрузку/сохранение карты без потерь.
+        "coins": [],
+        "exit": None,
     }
 
 
@@ -310,11 +314,19 @@ def _blank_line() -> dict:
 
 
 def _norm_line(x) -> dict:
-    """Реплика диалога: старый формат (строка) или {name, portrait, text}."""
+    """Реплика диалога: старый формат (строка) или {name, portrait, text}.
+
+    Необязательные поля `think` (мысль — подпись «(думает)») и `mood`
+    (настроение говорящего для портрета) сохраняются, если заданы."""
     if isinstance(x, dict):
-        return {"name": str(x.get("name", "") or ""),
+        line = {"name": str(x.get("name", "") or ""),
                 "portrait": str(x.get("portrait", "") or ""),
                 "text": str(x.get("text", "") or "")}
+        if x.get("think"):
+            line["think"] = True
+        if x.get("mood"):
+            line["mood"] = str(x.get("mood"))
+        return line
     return {"name": "", "portrait": "", "text": str(x)}
 
 
@@ -443,6 +455,23 @@ def normalize_map(data: dict) -> dict:
         t["w"] = int(clamp(int(t.get("w", 1)), 1, w - t["x"]))
         t["h"] = int(clamp(int(t.get("h", 1)), 1, h - t["y"]))
         m["triggers"].append(_fill_trigger_defaults(t))
+
+    # --- Поля Дня 3 (подвал больницы): монеты и прямоугольник выхода. ---
+    # Не редактируются в редакторе, но сохраняются при пересохранении карты
+    # (`_dump_map_text` пишет весь словарь), поэтому проходят сквозь normalize.
+    m["coins"] = []
+    for cn in data.get("coins") or []:
+        m["coins"].append({"x": clamp(int(cn.get("x", 0)), 0, w - 1),
+                           "y": clamp(int(cn.get("y", 0)), 0, h - 1),
+                           "value": int(clamp(int(cn.get("value", 5)), 1, 999))})
+    ex = data.get("exit")
+    if isinstance(ex, dict):
+        m["exit"] = {"x": clamp(int(ex.get("x", 0)), 0, w - 1),
+                     "y": clamp(int(ex.get("y", 0)), 0, h - 1),
+                     "w": int(clamp(int(ex.get("w", 1)), 1, w - int(ex.get("x", 0)))),
+                     "h": int(clamp(int(ex.get("h", 1)), 1, h - int(ex.get("y", 0))))}
+    else:
+        m["exit"] = None
     return m
 
 
@@ -3278,10 +3307,12 @@ class MapPreviewScene(BaseScene):
             self._start_audio("music", i, t)
         return False
 
-    def _start_dialog(self, lines: list[dict]) -> None:
-        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""), "mood": "default",
-                   "emotes": [], "think": False, "portrait": ln.get("portrait", "")} for ln in lines]
-        self.dialog_ctrl.start(script, on_complete=None, allow_skip=True)
+    def _start_dialog(self, lines: list[dict], on_complete=None) -> None:
+        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""),
+                   "mood": ln.get("mood", "default"), "emotes": [],
+                   "think": bool(ln.get("think", False)),
+                   "portrait": ln.get("portrait", "")} for ln in lines]
+        self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True)
 
     def _teleport(self, target: str, tx: int, ty: int) -> bool:
         path = MAPS_DIR / target
