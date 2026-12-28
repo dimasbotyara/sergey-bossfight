@@ -8,7 +8,7 @@ Everything around the battle: splash intro, achievements, the 19-stage tutorial,
 
 - [🎬 Nickname intro animations before the menu](menus.md#sec-splash)
 - [🏆 Achievements, practice, tutorial and museums](menus.md#sec-museums)
-- [🎨 Settings: 5 tabs, 4 themes, 3 fonts, 5 difficulties](menus.md#sec-settings)
+- [🎨 Settings: 6 tabs, 4 themes, 3 fonts, 5 difficulties](menus.md#sec-settings)
 - [🔓 Secrets and easter eggs](menus.md#sec-secrets)
 
 ---
@@ -268,12 +268,12 @@ Header №14 in data is recorded with the typo **`Вставка №14 — дл�
 ---
 
 <a id="sec-settings"></a>
-## 🎨 Settings: 5 tabs, 4 themes, 3 fonts, 5 difficulties
+## 🎨 Settings: 6 tabs, 4 themes, 3 fonts, 5 difficulties
 
 ![Settings — Theme and font tab](images/03_settings_theme_font.png)
 *🖼️ The `Тема` tab (`tab=4`, fifth of the five tab buttons on the right). Shown are exactly its controls: label `Цветовая тема меню и панелей:` and 4 theme buttons (`Неон из чата`, `Паб «Пандемониум»` — selected pink, `Огород Ани`, `Gruvbox Dark`); label `Шрифт интерфейса (у всех есть русские буквы!):` and 2 font buttons (`Pixeloid (по умолчанию)` — selected pink, `Fira Code`); below them two cursor buttons `Курсор из пака (220 шт.): ДА` and `Масштаб курсора: ×1.00`. At the bottom, a bordered font sample box with `Пример текста: Сергей сказал «А ты лох пузатый», а димас ботяра ответил «окакъ»!` and `Ёлки, мёд и цыбульки — проверка букв Ё, Щ, Ъ, Ы и всей кириллицы Pixeloid.`. Screen-shake or cursor-trail buttons are NOT on this tab (neither in the code nor on the frame).*
 
-The screen — `SettingsScene` (`game/scenes/settings_menu.py`), the window title depends on the tab (`Настройки • Звук` etc.; with the difficulty modal open — `Настройки • Выбор сложности`, while listening to a bind — `Настройки • <вкладка> • Нажмите клавишу`!). At the top there is always the `← Назад` button and **5 tabs** (`TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема"]`, `tab` 0–4). Hint in the header on the right: `Звучит Sketchbook из пака (только .ogg)` (music in the settings themselves!).
+The screen — `SettingsScene` (`game/scenes/settings_menu.py`), the window title depends on the tab (`Настройки • Звук` etc.; with the difficulty modal open — `Настройки • Выбор сложности`, while listening to a bind — `Настройки • <вкладка> • Нажмите клавишу`!). At the top there is always the `← Назад` button and **5 regular tabs** (`TAB_NAMES = ["Звук", "Управление", "Геймплей", "Графика", "Тема", "dimasbotyara"]`, `tab` 0–5) plus the author plashka `dimasbotyara / Другие мои игры` at the bottom of the sidebar (crab icon from `assets/crab/` that walks on hover via `draw_tab_hover_animation`), opening the «Другие мои игры» tab (`tab=5`, `AUTHOR_TAB_INDEX`) with link cards (Telegram `@dimasbotyaragames`, GitHub, personal site; click → Скопировать / Открыть / Отмена dialog) and an in-game sprite showcase. Hint in the header on the right: `Звучит Sketchbook из пака (только .ogg)` (music in the settings themselves!).
 
 In `DEFAULT_SETTINGS` there are in total **40 keys**; only a subset of **25** can be changed via the console (`SETTINGS`, full table — in `sec-c-set`!). Below is what really sits on each tab (verified per `_draw_*_tab` and `body_buttons` construction!):
 

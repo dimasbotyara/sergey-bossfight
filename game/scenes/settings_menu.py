@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+import webbrowser
 
 import pygame
 
 from game import __version__
-from game.core.config import FONT_OPTIONS, UI_THEMES
+from game.core.config import FONT_OPTIONS, UI_THEMES, asset
 from game.core.display import resolution_options
 from game.core.input_state import InputState
 from game.core.settings import DEFAULT_SETTINGS
@@ -16,7 +17,7 @@ from game.scenes.codex_stats import SmoothScrollbar
 from game.scenes.common import BaseScene, draw_bg
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.resolution import ResolutionOverlay
-from game.ui.widgets import Button, Dropdown, current_theme, fit_font, handle_buttons, load_rpg_icon
+from game.ui.widgets import Button, Dropdown, current_theme, draw_buttons, fit_font, handle_buttons, load_rpg_icon
 
 ACTION_LABELS = [
     ("up", "Вверх", "arrow_up"),
@@ -38,9 +39,69 @@ TABS = [
     ("Геймплей", "Сложность и HUD", "swords", "Сложность босса, субтитры и визуальные эффекты."),
     ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
     ("Тема", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
+    # Вкладка автора: открывается НЕ обычной кнопкой вкладки, а плашкой «dimasbotyara»
+    # внизу сайдбара (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
+    ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub, визитка и спрайты прямо из игры."),
 ]
 
 TAB_NAMES = [t[0] for t in TABS]
+
+# Индекс вкладки автора и её ключ в реестре анимаций наведения (см. ниже):
+AUTHOR_TAB_INDEX = 5
+AUTHOR_TAB_ID = "author"
+
+# Ссылки автора на вкладке «Другие мои игры». `copy_text` — именно то, что попадёт
+# в буфер обмена при «Скопировать» (для Telegram — голый юзернейм без @ и без ссылки!),
+# а `url` — то, что откроется в браузере при «Открыть».
+AUTHOR_LINKS = [
+    {
+        "id": "telegram",
+        "title": "Telegram-канал с новыми релизами",
+        "display": "@dimasbotyaragames",
+        "copy_text": "dimasbotyaragames",
+        "url": "https://t.me/dimasbotyaragames",
+        "icon": "message",
+        "desc": "Новые релизы и новости моих игр",
+        "accent": (64, 170, 255),
+    },
+    {
+        "id": "github",
+        "title": "GitHub",
+        "display": "github.com/dimasbotyara",
+        "copy_text": "https://github.com/dimasbotyara",
+        "url": "https://github.com/dimasbotyara",
+        "icon": "link",
+        "desc": "Исходники игр и репозитории",
+        "accent": (205, 214, 232),
+    },
+    {
+        "id": "site",
+        "title": "Моя визитка",
+        "display": "dimasbotyara.github.io",
+        "copy_text": "https://dimasbotyara.github.io",
+        "url": "https://dimasbotyara.github.io",
+        "icon": "world",
+        "desc": "Всё обо мне на одной страничке",
+        "accent": (152, 245, 178),
+    },
+]
+
+
+def copy_text_to_clipboard(text: str) -> bool:
+    """Кладёт текст в буфер обмена (как консоль: тихо, без исключений наружу)."""
+    try:
+        pygame.scrap.put_text(pygame.SCRAP_TEXT, text)
+        return True
+    except Exception:
+        return False
+
+
+def open_url_in_browser(url: str) -> bool:
+    """Открывает ссылку в системном браузере. Возвращает успех/неудачу без исключений."""
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
 
 VOL_CHANNELS = [
     ("master_volume", "Общая громкость", "Все звуки игры", "sound"),
@@ -109,6 +170,148 @@ BODY_VIEW = pygame.Rect(WORK_X - 6, 112, WORK_W + 12, 584)
 SCROLL_TRACK = pygame.Rect(1250, 118, 8, 572)
 # Ниже этой отметки контент не считается «выходящим за экран», полоска не появляется:
 BODY_BASE_BOTTOM = 686
+# Вкладка «Другие мои игры»: шапка, карточки ссылок и витрина спрайтов (всё без прокрутки):
+AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 96
+AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 256, 78, 88
+AUTHOR_SPRITES_Y, AUTHOR_SPRITES_H = 552, 132
+
+
+# ---------------------------------------------------------------------------
+# Спрайты краба и анимации наведения для вкладок сайдбара
+# ---------------------------------------------------------------------------
+# Краб из `assets/crab/`: покой — один кадр 11×9, ходьба — полоса 47×9 из 4 кадров
+# (каждый 11×9, шаг 12 px: (47 − 11) // (4 − 1) = 12).
+_CRAB_IDLE_FILE = "tide_crab_11x9.png"
+_CRAB_WALK_FILE = "tide_crab_walk_4frames_native_47x9.png"
+_CRAB_FRAME_W, _CRAB_FRAME_H = 11, 9
+_CRAB_WALK_FRAMES = 4
+_CRAB_CACHE: dict = {}
+_SPRITE_CACHE: dict = {}
+
+
+def _load_png(path) -> pygame.Surface | None:
+    try:
+        return pygame.image.load(str(path)).convert_alpha()
+    except (pygame.error, OSError):
+        return None
+
+
+def _crab_sprites() -> dict:
+    """Кэш спрайтов краба: `idle` (11×9) и `walk` — список из 4 кадров ходьбы."""
+    if "idle" in _CRAB_CACHE:
+        return _CRAB_CACHE
+    idle = _load_png(asset("crab", _CRAB_IDLE_FILE))
+    sheet = _load_png(asset("crab", _CRAB_WALK_FILE))
+    frames: list[pygame.Surface] = []
+    if sheet is not None and sheet.get_width() >= _CRAB_FRAME_W:
+        pitch = (sheet.get_width() - _CRAB_FRAME_W) // max(1, _CRAB_WALK_FRAMES - 1)
+        for i in range(_CRAB_WALK_FRAMES):
+            x = i * pitch
+            if x + _CRAB_FRAME_W > sheet.get_width():
+                break
+            frame = pygame.Surface((_CRAB_FRAME_W, _CRAB_FRAME_H), pygame.SRCALPHA)
+            frame.blit(sheet, (0, 0), pygame.Rect(x, 0, _CRAB_FRAME_W, _CRAB_FRAME_H))
+            frames.append(frame)
+    _CRAB_CACHE["idle"] = idle
+    _CRAB_CACHE["walk"] = frames
+    return _CRAB_CACHE
+
+
+class TabHoverAnimation:
+    """Анимация иконки вкладки/плашки сайдбара при наведении мыши.
+
+    `idle` — статичный кадр (когда мышь не наведена), `frames` — кадры анимации
+    (крутятся при наведении со скоростью `fps`). Спрайт рисуется пиксельно,
+    вписанный в прямоугольник иконки.
+    """
+
+    def __init__(self, idle, frames, *, fps: float = 8.0, scale: int = 4) -> None:
+        self.idle = idle
+        self.frames = list(frames)
+        self.fps = float(fps)
+        self.scale = int(scale)
+
+    def frame_at(self, time_s: float, hovered: bool):
+        if hovered and self.frames:
+            return self.frames[int(time_s * self.fps) % len(self.frames)]
+        return self.idle
+
+    def draw(self, surf: pygame.Surface, rect: pygame.Rect, hovered: bool, time_s: float) -> bool:
+        frame = self.frame_at(time_s, hovered)
+        if frame is None:
+            return False
+        fw, fh = frame.get_size()
+        k = min(float(self.scale), rect.w / max(1, fw), rect.h / max(1, fh))
+        if k <= 0:
+            return False
+        scaled = pygame.transform.scale(frame, (max(1, int(round(fw * k))), max(1, int(round(fh * k)))))
+        surf.blit(scaled, scaled.get_rect(center=rect.center))
+        return True
+
+
+def _make_crab_hover_animation() -> TabHoverAnimation:
+    sprites = _crab_sprites()
+    return TabHoverAnimation(sprites.get("idle"), sprites.get("walk") or [], fps=8.0, scale=4)
+
+
+# Реестр анимаций наведения: ключ — "tab_0".."tab_4" для обычных вкладок сайдбара
+# и AUTHOR_TAB_ID ("author") для плашки «dimasbotyara». Чтобы добавить анимацию
+# другой вкладке, достаточно зарегистрировать её здесь — `draw_tab_hover_animation`
+# подхватит её автоматически в `_draw_sidebar`, больше ничего трогать не нужно.
+TAB_HOVER_ANIMATIONS: dict[str, TabHoverAnimation] = {}
+
+
+def draw_tab_hover_animation(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    tab_key: str,
+    hovered: bool,
+    time_s: float,
+) -> bool:
+    """Отдельная функция анимаций наведения для вкладок/плашек сайдбара настроек.
+
+    Рисует анимированную иконку вкладки `tab_key` в прямоугольнике `rect` и
+    возвращает True. Если для ключа анимации нет (или спрайт не загрузился) —
+    возвращает False, и вызывающий код рисует обычную статичную иконку.
+    """
+    if tab_key not in TAB_HOVER_ANIMATIONS:
+        if tab_key == AUTHOR_TAB_ID:
+            TAB_HOVER_ANIMATIONS[tab_key] = _make_crab_hover_animation()
+        else:
+            return False
+    return TAB_HOVER_ANIMATIONS[tab_key].draw(surf, rect, hovered, time_s)
+
+
+def _dimas_frame(filename: str, index: int) -> pygame.Surface | None:
+    """Один кадр 16×32 из полосы спрайтов димаса (кэш на процесс)."""
+    key = (filename, int(index))
+    if key in _SPRITE_CACHE:
+        return _SPRITE_CACHE[key]
+    sheet = _load_png(asset("dimasbotyara", filename))
+    frame = None
+    if sheet is not None and sheet.get_width() >= 16:
+        idx = max(0, min(int(index), sheet.get_width() // 16 - 1))
+        frame = pygame.Surface((16, 32), pygame.SRCALPHA)
+        frame.blit(sheet, (0, 0), pygame.Rect(idx * 16, 0, 16, 32))
+    _SPRITE_CACHE[key] = frame
+    return frame
+
+
+def _author_showcase_sprites() -> list[tuple[str, pygame.Surface | None, int, bool]]:
+    """Витрина спрайтов вкладки автора: (подпись, спрайт, масштаб, анимировать всегда).
+
+    Последний пункт — краб ходьбы: его кадры крутятся постоянно, как живое демо.
+    """
+    sprites = _crab_sprites()
+    walk = sprites.get("walk") or []
+    return [
+        ("димас: стойка", _dimas_frame("dimas_idle.png", 3), 3, False),
+        ("димас: бег", _dimas_frame("dimas_run.png", 21), 3, False),
+        ("димас: телефон", _dimas_frame("dimas_phone.png", 4), 3, False),
+        ("димас: сидит", _dimas_frame("dimas_sit2.png", 2), 3, False),
+        ("краб: покой", sprites.get("idle"), 4, False),
+        ("краб: ходьба", walk[0] if walk else sprites.get("idle"), 4, True),
+    ]
 
 
 class _WheelGate:
@@ -130,6 +333,22 @@ def _blend(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tupl
     )
 
 
+def _draw_icon_badge_bg(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    th: dict,
+    *,
+    accent: tuple[int, int, int] | None = None,
+) -> None:
+    """Только фон-«бейдж» иконки (иконку поверх рисует вызывающий код — так можно
+    подставить анимированную иконку из `draw_tab_hover_animation` вместо статичной)."""
+    ac = accent or th["accent2"]
+    bg = _blend(th["bg"], ac, 0.14)
+    br = _blend(th["border"], ac, 0.50)
+    pygame.draw.rect(surf, bg, rect, border_radius=10)
+    pygame.draw.rect(surf, br, rect, width=1, border_radius=10)
+
+
 def _draw_icon_badge(
     surf: pygame.Surface,
     rect: pygame.Rect,
@@ -139,11 +358,7 @@ def _draw_icon_badge(
     accent: tuple[int, int, int] | None = None,
     icon_size: int | None = None,
 ) -> None:
-    ac = accent or th["accent2"]
-    bg = _blend(th["bg"], ac, 0.14)
-    br = _blend(th["border"], ac, 0.50)
-    pygame.draw.rect(surf, bg, rect, border_radius=10)
-    pygame.draw.rect(surf, br, rect, width=1, border_radius=10)
+    _draw_icon_badge_bg(surf, rect, th, accent=accent)
     sz = icon_size or min(28, rect.w - 10, rect.h - 10)
     ic = load_rpg_icon(icon_name, sz)
     if ic is not None:
@@ -199,8 +414,11 @@ class SettingsScene(BaseScene):
         self._last_tab_hover: int = -1
         self.scrollbar = SmoothScrollbar(BODY_VIEW, SCROLL_TRACK, wheel_step=90.0, key_step=80.0)
         self._vol_base: dict[str, pygame.Rect] = {}
+        # Диалог выбора действия со ссылкой («Скопировать / Открыть / Отмена»):
+        self.link_dialog: dict | None = None
 
-        for i, (nm, _sub, ic, _desc) in enumerate(TABS):
+        # Обычные вкладки — все, кроме вкладки автора (она открывается плашкой снизу):
+        for i, (nm, _sub, ic, _desc) in enumerate(TABS[:-1]):
             btn = Button(
                 (30, 114 + i * 76, 250, 66),
                 nm,
@@ -211,6 +429,18 @@ class SettingsScene(BaseScene):
                 icon=ic,
             )
             self.tab_buttons.append(btn)
+
+        # Плашка «dimasbotyara / Другие мои игры» внизу панели вкладок (между
+        # списком вкладок и кнопкой «Сбросить вкладку»). Клик открывает вкладку
+        # автора; иконка краба анимируется при наведении (см. TAB_HOVER_ANIMATIONS).
+        self.author_btn = Button(
+            (30, 494, 250, 82),
+            "dimasbotyara",
+            self._make_tab_cb(AUTHOR_TAB_INDEX),
+            style="normal",
+            font_size=15,
+            button_id="set_author",
+        )
 
         self.reset_tab_btn = Button(
             (30, 586, 250, 42),
@@ -241,12 +471,14 @@ class SettingsScene(BaseScene):
     def leave(self) -> None:
         self.listening = None
         self._dragging_vol = None
+        self.link_dialog = None
         for dd in self.dropdowns:
             dd.close()
 
     def _make_tab_cb(self, idx: int):
         def _cb():
             self.tab = idx
+            self.link_dialog = None
             self.listening = None
             self._dragging_vol = None
             for dd in self.dropdowns:
@@ -286,6 +518,10 @@ class SettingsScene(BaseScene):
             self.app.settings.reset_settings("video")
             self.app.apply_display_settings()
             self._flash("Настройки графики сброшены.")
+        elif self.tab == AUTHOR_TAB_INDEX:
+            # На вкладке автора нет настроек — сбрасывать нечего (тему не трогаем!):
+            self._flash("Здесь нет настроек для сброса — только ссылки и спрайты! 🦀")
+            return
         else:
             self.app.settings.set("ui_theme", "bar", save=False)
             self.app.settings.set("font_id", "pixeloid", save=False)
@@ -417,7 +653,7 @@ class SettingsScene(BaseScene):
                 max_visible=6,
             ))
 
-        else:
+        elif self.tab == 4:
             # 2×2 карточки цветовых тем
             for i, tid in enumerate(list(UI_THEMES.keys())):
                 col, row = i % 2, i // 2
@@ -459,6 +695,21 @@ class SettingsScene(BaseScene):
                 icon="magnifier",
                 max_visible=5,
             ))
+
+        else:
+            # Вкладка автора «Другие мои игры»: карточки ссылок (клик — диалог
+            # «Скопировать / Открыть / Отмена»). Сами карточки рисуются в
+            # `_draw_games_tab`, кнопки здесь только ловят клик по ним же.
+            for i, link in enumerate(AUTHOR_LINKS):
+                y = AUTHOR_LINKS_Y + i * AUTHOR_LINK_PITCH
+                self.body_buttons.append(Button(
+                    (WORK_X, y, WORK_W, AUTHOR_LINK_H),
+                    link["title"],
+                    self._open_link_choice_cb(link),
+                    style="normal",
+                    font_size=15,
+                    button_id=f"author_link_{link['id']}",
+                ))
 
         self._remember_body_layout()
 
@@ -718,6 +969,60 @@ class SettingsScene(BaseScene):
         self.app.settings.set("cursor_scale", v)
         self._flash(f"Масштаб курсора: ×{v:.2f}")
 
+    # --- Вкладка автора: диалог «Скопировать / Открыть / Отмена» -----------
+    @staticmethod
+    def _link_dialog_rect() -> pygame.Rect:
+        return pygame.Rect(380, 210, 520, 300)
+
+    def _open_link_choice_cb(self, link: dict):
+        def _run() -> None:
+            self._open_link_choice(link)
+        return _run
+
+    def _open_link_choice(self, link: dict) -> None:
+        panel = self._link_dialog_rect()
+        buttons = [
+            Button((panel.x + 30, panel.y + 148, panel.w - 60, 48), "Скопировать",
+                   self._copy_chosen_link, style="primary", font_size=16,
+                   button_id="link_copy", icon="clipboard"),
+            Button((panel.x + 30, panel.y + 204, panel.w - 60, 48), "Открыть в браузере",
+                   self._open_chosen_link, style="normal", font_size=16,
+                   button_id="link_open", icon="arrow_out"),
+            Button((panel.x + 30, panel.y + 260, panel.w - 60, 34), "Отмена  [Esc]",
+                   self._close_link_choice, style="dark", font_size=14,
+                   button_id="link_cancel", icon="arrow_left"),
+        ]
+        self.link_dialog = {"link": link, "rect": panel, "buttons": buttons}
+        self.app.sounds.play_synth("ui_click", volume=0.85)
+
+    def _close_link_choice(self) -> None:
+        if self.link_dialog is None:
+            return
+        self.link_dialog = None
+        self.app.sounds.play_synth("ui_back", volume=0.7)
+
+    def _copy_chosen_link(self) -> None:
+        if self.link_dialog is None:
+            return
+        link = self.link_dialog["link"]
+        copied = copy_text_to_clipboard(link["copy_text"])
+        self.link_dialog = None
+        if copied:
+            self._flash(f"Скопировано: {link['copy_text']}")
+        else:
+            self._flash("Не удалось скопировать — буфер обмена недоступен.")
+
+    def _open_chosen_link(self) -> None:
+        if self.link_dialog is None:
+            return
+        link = self.link_dialog["link"]
+        opened = open_url_in_browser(link["url"])
+        self.link_dialog = None
+        if opened:
+            self._flash(f"Открываю: {link['url']}")
+        else:
+            self._flash("Не удалось открыть браузер — проверь ссылку вручную.")
+
     # ------------------------------------------------------------------
     def update(self, dt: float, inp) -> None:
         self.time += dt
@@ -732,6 +1037,17 @@ class SettingsScene(BaseScene):
             self.resolution_overlay.update(inp, dt=dt)
             if self.resolution_overlay.closed:
                 self.resolution_overlay = None
+            return
+
+        # 0) Диалог выбора действия со ссылкой — модалка, ловит события первым!
+        if self.link_dialog is not None:
+            if inp.esc_pressed():
+                self._close_link_choice()
+                return
+            if inp.mouse_pressed(1) and not self.link_dialog["rect"].collidepoint(inp.mouse_pos):
+                self._close_link_choice()   # клик по вуали — как «Отмена»
+                return
+            handle_buttons(self.link_dialog["buttons"], self.app)
             return
 
         # 1) Если открыт выпадающий список — он ловит события первым!
@@ -783,6 +1099,8 @@ class SettingsScene(BaseScene):
                     return
 
         if handle_buttons(self.tab_buttons, self.app):
+            return
+        if handle_buttons([self.author_btn], self.app):
             return
         if self.reset_tab_btn is not None and handle_buttons([self.reset_tab_btn], self.app):
             return
@@ -853,6 +1171,8 @@ class SettingsScene(BaseScene):
             self._draw_gameplay_tab(body, th, fm)
         elif self.tab == 3:
             self._draw_graphics_tab(body, th, fm)
+        elif self.tab == AUTHOR_TAB_INDEX:
+            self._draw_games_tab(body, th, fm)
         else:
             self._draw_theme_tab(body, th, fm)
         self._apply_scroll()
@@ -871,6 +1191,8 @@ class SettingsScene(BaseScene):
             self.difficulty_overlay.draw(surf)
         if self.resolution_overlay is not None:
             self.resolution_overlay.draw(surf)
+        if self.link_dialog is not None:
+            self._draw_link_dialog(surf, th, fm)
 
     def _body_buffer(self, w: int, h: int) -> pygame.Surface:
         """Буфер тела вкладки переиспользуется между кадрами (пересоздаётся только при смене размера)."""
@@ -900,7 +1222,12 @@ class SettingsScene(BaseScene):
 
         # Вертикальные вкладки с иконками и подзаголовками
         mx, my = self.app.input.mouse_pos
-        any_modal = self.difficulty_overlay is not None or self.resolution_overlay is not None or any(d.is_open for d in self.dropdowns)
+        any_modal = (
+            self.difficulty_overlay is not None
+            or self.resolution_overlay is not None
+            or self.link_dialog is not None
+            or any(d.is_open for d in self.dropdowns)
+        )
         for i, tb in enumerate(self.tab_buttons):
             nm, sub, ic, _desc = TABS[i]
             active = i == self.tab
@@ -920,7 +1247,15 @@ class SettingsScene(BaseScene):
             if active:
                 pygame.draw.rect(surf, th["accent"], (r.x + 4, r.y + 11, 5, r.h - 22), border_radius=3)
             ib = pygame.Rect(r.x + (15 if active else 12), r.centery - 20, 40, 40)
-            _draw_icon_badge(surf, ib, ic, th, accent=th["accent"] if active else (th["accent2"] if hov else th["muted"]), icon_size=24)
+            badge_accent = th["accent"] if active else (th["accent2"] if hov else th["muted"])
+            _draw_icon_badge_bg(surf, ib, th, accent=badge_accent)
+            # Анимация наведения вкладки (реестр TAB_HOVER_ANIMATIONS): если для
+            # вкладки она зарегистрирована — иконка оживёт на hover, иначе
+            # рисуем обычную статичную иконку из пака:
+            if not draw_tab_hover_animation(surf, ib, f"tab_{i}", hov, self.time):
+                ic_surf = load_rpg_icon(ic, 24)
+                if ic_surf is not None:
+                    surf.blit(ic_surf, ic_surf.get_rect(center=ib.center))
             tx = ib.right + 12
             draw_text(
                 surf,
@@ -940,6 +1275,58 @@ class SettingsScene(BaseScene):
                 cx, cy = r.right - 14, r.centery
                 pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
+        # Плашка автора «dimasbotyara / Другие мои игры» внизу списка вкладок.
+        # Иконка — краб: в покое статичный кадр, при наведении мышкой он идёт
+        # (анимация из draw_tab_hover_animation, ключ AUTHOR_TAB_ID).
+        ab = self.author_btn
+        a_active = self.tab == AUTHOR_TAB_INDEX
+        a_hov = (not any_modal) and ab.contains((mx, my))
+        a_accent = (255, 170, 80)
+        if a_active:
+            a_fill = _blend(th["panel"], a_accent, 0.26)
+            a_border = a_accent
+        elif a_hov:
+            a_fill = th["panel_hover"]
+            a_border = a_accent
+        else:
+            a_fill = _blend(th["bg"], th["panel"], 0.42)
+            a_border = _blend(a_accent, th["border"], 0.45)
+        draw_round_panel(surf, ab.rect, fill=a_fill, border=a_border, radius=12, width=2 if (a_active or a_hov) else 1, shadow=a_active)
+        if a_active:
+            pygame.draw.rect(surf, a_accent, (ab.rect.x + 4, ab.rect.y + 11, 5, ab.rect.h - 22), border_radius=3)
+        aib = pygame.Rect(ab.rect.x + (15 if a_active else 12), ab.rect.centery - 24, 48, 48)
+        _draw_icon_badge_bg(surf, aib, th, accent=a_accent)
+        if not draw_tab_hover_animation(surf, aib, AUTHOR_TAB_ID, a_hov, self.time):
+            # Запасной вариант, если спрайты краба не загрузились: сердечко пака.
+            heart = load_rpg_icon("heart", 26)
+            if heart is not None:
+                surf.blit(heart, heart.get_rect(center=aib.center))
+        atx = aib.right + 12
+        draw_text(
+            surf,
+            fit_font(fm, "dimasbotyara", 16, ab.rect.right - atx - 26, bold=True),
+            "dimasbotyara",
+            (atx, ab.rect.y + 16),
+            th["text"] if (a_active or a_hov) else _blend(th["text"], th["muted"], 0.2),
+        )
+        draw_text(
+            surf,
+            fit_font(fm, "Другие мои игры", 12, ab.rect.right - atx - 12),
+            "Другие мои игры",
+            (atx, ab.rect.y + 42),
+            a_accent if a_active else th["muted"],
+        )
+        draw_text(
+            surf,
+            fm.current(11),
+            "ссылки и спрайты",
+            (atx, ab.rect.y + 60),
+            th["muted"],
+        )
+        if a_active:
+            cx, cy = ab.rect.right - 14, ab.rect.centery
+            pygame.draw.lines(surf, a_accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+
         if self.reset_tab_btn is not None:
             self.reset_tab_btn.draw(surf, self.app, hovered=(not any_modal) and self.reset_tab_btn.contains((mx, my)))
         self.back_btn.draw(surf, self.app, hovered=(not any_modal) and self.back_btn.contains((mx, my)))
@@ -949,7 +1336,12 @@ class SettingsScene(BaseScene):
         draw_round_panel(surf, cr, fill=th["panel"], border=th["accent"], radius=18, width=2, shadow=True)
 
         nm, _sub, ic, desc = TABS[self.tab]
-        _draw_icon_badge(surf, pygame.Rect(WORK_X, 34, 52, 52), ic, th, accent=th["accent"], icon_size=32)
+        header_icon = pygame.Rect(WORK_X, 34, 52, 52)
+        if self.tab == AUTHOR_TAB_INDEX:
+            _draw_icon_badge_bg(surf, header_icon, th, accent=(255, 170, 80))
+            draw_tab_hover_animation(surf, header_icon, AUTHOR_TAB_ID, False, self.time)
+        else:
+            _draw_icon_badge(surf, header_icon, ic, th, accent=th["accent"], icon_size=32)
         draw_text(surf, fm.current(26, bold=True), nm, (WORK_X + 66, 33), th["text"])
         draw_text(surf, fit_font(fm, desc, 13, 620), desc, (WORK_X + 66, 66), th["muted"])
 
@@ -967,6 +1359,8 @@ class SettingsScene(BaseScene):
             cap = int(self.app.settings.get("fps_limit", 0))
             gpu = "SCALED GPU" if getattr(self.app, "_scaled_active", False) else "CPU"
             pill_txt, pill_col, pill_ic = f"{gpu} · {'Без лим.' if cap == 0 else f'{cap} FPS'}", th["accent2"], "computer"
+        elif self.tab == AUTHOR_TAB_INDEX:
+            pill_txt, pill_col, pill_ic = "Автор игры", (255, 170, 80), "star"
         else:
             tid = self.app.settings.get("ui_theme", "bar")
             pill_txt, pill_col, pill_ic = UI_THEMES.get(tid, UI_THEMES["bar"])["name"], th["accent"], "palette"
@@ -999,6 +1393,117 @@ class SettingsScene(BaseScene):
             from game.core.utils import apply_alpha_safe
             panel_s = apply_alpha_safe(panel_s, int(255 * alpha_k))
         surf.blit(panel_s, nr.topleft)
+
+    # --- Вкладка автора: «Другие мои игры» ------------------------------
+    def _draw_games_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
+        mx, my = self.app.input.mouse_pos
+
+        # Шапка вкладки: приветствие и ходячий краб (анимация всегда живёт здесь):
+        hero = pygame.Rect(WORK_X, AUTHOR_HERO_Y, WORK_W, AUTHOR_HERO_H)
+        draw_round_panel(surf, hero, fill=_blend(th["bg"], (255, 170, 80), 0.12), border=(255, 170, 80), radius=14, width=2, shadow=False)
+        crab_badge = pygame.Rect(hero.x + 16, hero.y + 16, 64, 64)
+        _draw_icon_badge_bg(surf, crab_badge, th, accent=(255, 170, 80))
+        draw_tab_hover_animation(surf, crab_badge, AUTHOR_TAB_ID, True, self.time)
+        draw_text(surf, fm.current(18, bold=True), "Привет! Я — dimasbotyara, автор этой игры", (hero.x + 96, hero.y + 16), th["text"])
+        draw_text(
+            surf,
+            fit_font(fm, "Свежие релизы, исходники и моя визитка — всё в одном месте!", 12, hero.w - 120),
+            "Свежие релизы, исходники и моя визитка — всё в одном месте!",
+            (hero.x + 96, hero.y + 44), th["muted"],
+        )
+        draw_text(
+            surf,
+            fm.current(12, bold=True),
+            "Нажми на карточку ниже — можно скопировать ссылку или открыть её в браузере.",
+            (hero.x + 96, hero.y + 66), (255, 205, 140),
+        )
+
+        # Карточки ссылок (кликабельные hit-области — кнопки из _rebuild_body):
+        draw_text(surf, fm.current(13, bold=True), "МОИ ССЫЛКИ", (WORK_X + 2, AUTHOR_LINKS_Y - 26), th["accent2"])
+        for i, link in enumerate(AUTHOR_LINKS):
+            y = AUTHOR_LINKS_Y + i * AUTHOR_LINK_PITCH
+            r = pygame.Rect(WORK_X, y, WORK_W, AUTHOR_LINK_H)
+            accent = link["accent"]
+            hov = r.collidepoint((mx, my))
+            draw_round_panel(
+                surf, r,
+                fill=th["panel_hover"] if hov else _blend(th["bg"], accent, 0.10),
+                border=accent if hov else _blend(th["border"], accent, 0.45),
+                radius=12, width=2 if hov else 1, shadow=False,
+            )
+            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.centery - 23, 46, 46), link["icon"], th, accent=accent, icon_size=28)
+            draw_text(surf, fit_font(fm, link["title"], 16, r.w - 320, bold=True), link["title"], (r.x + 74, r.y + 11), th["text"])
+            draw_text(surf, fit_font(fm, link["display"], 14, r.w - 320, bold=True), link["display"], (r.x + 74, r.y + 34), accent)
+            draw_text(surf, fit_font(fm, link["desc"], 12, r.w - 320), link["desc"], (r.x + 74, r.y + 55), th["muted"])
+            # Подсказка справа: клик открывает выбор «копировать / открыть»:
+            hint = "клик → выбор"
+            hf = fm.current(12, bold=True)
+            hw = hf.size(hint)[0] + 56
+            hr = pygame.Rect(r.right - hw - 14, r.centery - 17, hw, 34)
+            pygame.draw.rect(surf, _blend(th["bg"], accent, 0.18), hr, border_radius=17)
+            pygame.draw.rect(surf, _blend(th["border"], accent, 0.5), hr, width=1, border_radius=17)
+            draw_text(surf, hf, hint, (hr.x + 14, hr.centery), accent, anchor="midleft")
+            cx, cy = hr.right - 16, hr.centery
+            pygame.draw.lines(surf, accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+
+        # Витрина внутриигровых спрайтов (то, что от меня ещё <3):
+        draw_text(surf, fm.current(13, bold=True), "СПРАЙТЫ ПРЯМО ИЗ ИГРЫ", (WORK_X + 2, AUTHOR_SPRITES_Y - 26), th["accent2"])
+        panel = pygame.Rect(WORK_X, AUTHOR_SPRITES_Y, WORK_W, AUTHOR_SPRITES_H)
+        draw_round_panel(surf, panel, fill=_blend(th["bg"], th["panel"], 0.42), border=_blend(th["border"], th["bg"], 0.42), radius=12, width=1, shadow=False)
+        items = _author_showcase_sprites()
+        walk_frames = _crab_sprites().get("walk") or []
+        cell_w = panel.w // max(1, len(items))
+        for idx, (label, sprite, scale, animated) in enumerate(items):
+            cx = panel.x + idx * cell_w
+            cell = pygame.Rect(cx + 4, panel.y + 8, cell_w - 8, panel.h - 36)
+            frame = sprite
+            if animated and walk_frames:
+                frame = walk_frames[int(self.time * 8.0) % len(walk_frames)]
+            if frame is not None:
+                fw, fh = frame.get_size()
+                tw, th_px = fw * scale, fh * scale
+                # Не вылезать за ячейку: уменьшаем ровно в делитель масштаба:
+                while (tw > cell.w or th_px > cell.h) and scale > 1:
+                    scale -= 1
+                    tw, th_px = fw * scale, fh * scale
+                scaled = pygame.transform.scale(frame, (max(1, tw), max(1, th_px)))
+                surf.blit(scaled, scaled.get_rect(center=cell.center))
+            draw_text(
+                surf,
+                fit_font(fm, label, 11, cell_w - 10, bold=True),
+                label,
+                (cx + cell_w // 2, panel.bottom - 28),
+                th["muted"], anchor="midtop",
+            )
+
+    def _draw_link_dialog(self, surf: pygame.Surface, th: dict, fm) -> None:
+        """Модалка «Скопировать / Открыть / Отмена» поверх вкладки автора."""
+        if self.link_dialog is None:
+            return
+        link = self.link_dialog["link"]
+        panel = self.link_dialog["rect"]
+        accent = link["accent"]
+
+        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        veil.fill((10, 6, 20, 185))
+        surf.blit(veil, (0, 0))
+
+        draw_round_panel(surf, panel, fill=th["panel"], border=accent, radius=16, width=2, shadow=True)
+        _draw_icon_badge(surf, pygame.Rect(panel.x + 20, panel.y + 18, 44, 44), link["icon"], th, accent=accent, icon_size=26)
+        draw_text(surf, fm.current(18, bold=True), "Что сделать со ссылкой?", (panel.x + 78, panel.y + 20), th["text"])
+        draw_text(surf, fm.current(13), link["title"], (panel.x + 78, panel.y + 46), th["muted"])
+        draw_text(
+            surf,
+            fit_font(fm, link["display"], 16, panel.w - 40, bold=True),
+            link["display"], (panel.centerx, panel.y + 82), accent, anchor="midtop",
+        )
+        hint = f"Копирование: {link['copy_text']}" if link["copy_text"] != link["display"] else "Нажми «Скопировать» — ссылка попадёт в буфер обмена."
+        draw_text_lines(
+            surf, fm.current(12), hint, (panel.x + 24, panel.y + 110), panel.w - 48,
+            color=th["muted"], line_height=16, max_lines=2,
+        )
+
+        draw_buttons(surf, self.link_dialog["buttons"], self.app)
 
     # --- Вкладка 0: Звук ------------------------------------------------
     def _draw_sound_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
