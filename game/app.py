@@ -1268,6 +1268,8 @@ class App:
             else:
                 is_battle = isinstance(self.scene, BattleScene)
                 self.scene.update(dt, self.input)
+                if not (is_battle and (getattr(self.scene, "paused", False) or getattr(self.scene, "state", "") == "paused")):
+                    self.console.update(dt)
                 # Если сцена во время `update` сама переключилась (`go_main_menu`, `start_battle`):
                 # сменившаяся меню-сцена обновит музыку на следующем кадре, а `enter()` уже поставил правильный трек.
                 if not is_battle and self.video_overlay is None and not self.scene_stack:
