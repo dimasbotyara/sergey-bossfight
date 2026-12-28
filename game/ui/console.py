@@ -174,7 +174,12 @@ class GameConsole:
         self._search_prev_text = ''
         self._search_prev_caret = 0
         self.user_aliases: dict[str, str] = {}
-        self._cmd_queue: deque[str] = deque()
+        # Очередь команд после `sleep <n>; ...` и мульти-алиасов: каждая запись —
+        # (текст команды, глубина рекурсии алиасов). Глубина ОБЯЗАТЕЛЬНО едет вместе
+        # с записью через очередь: иначе самовызов вида `alias x "x; print 1"`
+        # раскручивался бы заново с нуля на каждом проходе очереди и вешал игру
+        # в бесконечном `_drain_queue` (очередь ещё и росла призрачными `print`).
+        self._cmd_queue: deque[tuple[str, int]] = deque()
         self._sleep_timer: float = 0.0
         self._send_btn_rect: pygame.Rect | None = None
         self._stop_btn_rect: pygame.Rect | None = None
@@ -895,6 +900,12 @@ class GameConsole:
         return True
 
     def update(self, dt: float) -> None:
+        # ЗАДУМАНО (не баг): `sleep` и очередь команд тикают ТОЛЬКО отсюда, а App
+        # вызывает console.update лишь когда консоль ЗАКРЫТА (при открытой консоли
+        # App.step выходит раньше и игра стоит на паузе). Поэтому пока консоль
+        # открыта таймер `sleep` заморожен и команды после него не выполняются —
+        # после закрытия консоли ожидание идёт обычным игровым временем.
+        # См. также ранний выход в App.step и справку `help sleep`.
         if self._sleep_timer > 0.0:
             self._sleep_timer -= max(0.0, float(dt))
             if self._sleep_timer <= 0.0:
@@ -930,8 +941,8 @@ class GameConsole:
 
     def _drain_queue(self) -> None:
         while self._cmd_queue and self._sleep_timer <= 0.0:
-            next_cmd = self._cmd_queue.popleft()
-            self._execute_single(next_cmd, _alias_depth=0)
+            next_cmd, depth = self._cmd_queue.popleft()
+            self._execute_single(next_cmd, _alias_depth=depth)
 
     def execute(self, line):
         text = str(line).strip()
@@ -947,7 +958,7 @@ class GameConsole:
         if len(commands) == 1 and self._sleep_timer <= 0.0 and not self._cmd_queue:
             self._execute_single(commands[0], _alias_depth=0)
             return
-        self._cmd_queue.extend(commands)
+        self._cmd_queue.extend((cmd, 0) for cmd in commands)
         if self._sleep_timer <= 0.0:
             self._drain_queue()
 
@@ -969,8 +980,11 @@ class GameConsole:
                 if len(subcmds) == 1:
                     self._execute_single(subcmds[0], _alias_depth=_alias_depth + 1)
                 elif len(subcmds) > 1:
+                    # Глубина +1 едет в очередь вместе с каждой подкомандой:
+                    # самовызов внутри мульти-алиаса упрётся в лимит глубины выше,
+                    # а не закрутит бесконечный цикл в _drain_queue.
                     for sub in reversed(subcmds):
-                        self._cmd_queue.appendleft(sub)
+                        self._cmd_queue.appendleft((sub, _alias_depth + 1))
                 return
             cmd = ALIAS_TO_CMD.get(cmd_raw, cmd_raw)
             args = parts[1:]

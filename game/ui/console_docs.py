@@ -187,9 +187,9 @@ COMMANDS_DOC: dict[str, dict] = {
         "usage": ("version", "version"),
         "short": ("Показать версию игры и Python", "Print game version and Python version"),
         "desc": (
-            "Выводит точную версию «Сергей Боссфайт» (сейчас 0.1.1) вместе с версией интерпретатора Python. "
+            "Выводит точную версию «Сергей Боссфайт» (значение `game.__version__`) вместе с версией интерпретатора Python. "
             "Версия игры также отображается в заголовке окна, на стартовом баннере в терминале, в команде `python main.py --version` и в README.",
-            "Prints the exact Sergey Bossfight version (currently 0.1.1) together with the Python interpreter version. "
+            "Prints the exact Sergey Bossfight version (the `game.__version__` value) together with the Python interpreter version. "
             "The game version also appears in the window title, terminal startup banner, `python main.py --version` and READMEs.",
         ),
         "args": [],
@@ -769,6 +769,88 @@ COMMANDS_DOC: dict[str, dict] = {
         ),
         "args": [],
         "examples": [("wipedata", "Открыть окно подтверждения удаления данных", "Open wipe data confirmation overlay"), ("удалить_данные", "То же на русском", "Same using Russian alias")],
+    },
+    "alias": {
+        "cat": "general",
+        "usage": ("alias [<имя> [<команда...>]]", "alias [<name> [<command...>]]"),
+        "short": ("Показать, посмотреть или задать свой короткий алиас команды", "List, show or define your own short command alias"),
+        "desc": (
+            "Без аргументов показывает все пользовательские алиасы этой сессии консоли (или честно говорит, что их ещё нет). "
+            "С одним аргументом — только значение этого алиаса. С именем и командой — сохраняет алиас только до конца сессии: "
+            "при вводе имени консоль развернёт его в сохранённую команду, а аргументы после имени допишутся в её конец. "
+            "Цепочку из нескольких команд (через «;») надо писать в кавычках целиком: alias hi \"print привет; print пока\". "
+            "Рекурсивные алиасы ограничены глубиной 10 — консоль остановит цикл с ошибкой, а не зависнет. Удалить алиас: unalias.",
+            "With no arguments lists every user alias of this console session (or honestly says there are none yet). "
+            "With one argument prints only that alias's value. With a name and a command it stores the alias for this session only: "
+            "typing the name expands it to the stored command and appends any following arguments to its end. "
+            "A chain of several commands (separated by ';') must be quoted as a whole: alias hi \"print hello; print bye\". "
+            "Recursive aliases are capped at depth 10 — the console stops the loop with an error instead of hanging. Remove one with unalias.",
+        ),
+        "args": [
+            ("<имя>", "Короткое имя нового алиаса (вводится вместо целой команды)", "Short name of the new alias (typed instead of the whole command)"),
+            ("[команда...]", "Команда или цепочка команд через «;» в кавычках, в которую имя разворачивается", "Command, or a quoted ';'-separated chain, the name expands to"),
+        ],
+        "examples": [
+            ("alias", "Список всех своих алиасов", "List all your aliases"),
+            ("alias g god", "Своё короткое имя для команды god", "Short name of your own for godmode"),
+            ("alias hi \"print привет; print пока\"", "Алиас-цепочка из двух команд", "Alias chain of two commands"),
+        ],
+    },
+    "unalias": {
+        "cat": "general",
+        "usage": ("unalias <имя>", "unalias <name>"),
+        "short": ("Удалить пользовательский алиас по имени", "Remove a user alias by name"),
+        "desc": (
+            "Удаляет алиас, ранее заданный командой alias, из текущей сессии консоли. Если такого алиаса нет, "
+            "консоль честно сообщает об этом и ничего не меняет. Встроенные команды и их синонимы этой командой не удаляются.",
+            "Removes an alias previously defined with the alias command from the current console session. "
+            "If there is no such alias, the console honestly says so and changes nothing. Built-in commands and their synonyms are not affected.",
+        ),
+        "args": [("<имя>", "Имя пользовательского алиаса для удаления", "Name of the user alias to remove")],
+        "examples": [
+            ("unalias g", "Удалить свой алиас g", "Remove your alias g"),
+            ("убрать_алиас hi", "То же на русском", "Same using Russian alias"),
+        ],
+    },
+    "print": {
+        "cat": "general",
+        "usage": ("print [текст]", "print [text]"),
+        "short": ("Напечатать текст прямо в консоль (как echo)", "Print text straight into the console (like echo)"),
+        "desc": (
+            "Выводит всё, что написано после команды, отдельной строкой в лог консоли. Если весь текст взят в одни кавычки, "
+            "внешние кавычки убираются. Без аргументов печатается пустая строка. Удобно для своих алиасов-цепочек и проверки очереди команд после sleep.",
+            "Prints everything after the command as its own line in the console log. If the whole text is wrapped in one pair of quotes, "
+            "the outer quotes are stripped. With no arguments it prints an empty line. Handy for alias chains and for checking the command queue after sleep.",
+        ),
+        "args": [("[текст]", "Любой текст одной строкой (можно с пробелами, без кавычек)", "Any single-line text (spaces allowed, quotes optional)")],
+        "examples": [
+            ("print Привет из консоли!", "Напечатать строку в лог", "Print a line into the log"),
+            ("печать \"в кавычках\"", "То же на русском, кавычки снимутся", "Same in Russian, quotes are stripped"),
+        ],
+    },
+    "sleep": {
+        "cat": "general",
+        "usage": ("sleep <секунды>", "sleep <seconds>"),
+        "short": ("Подождать секунды перед следующими командами цепочки", "Wait seconds before the following chained commands"),
+        "desc": (
+            "Ставит паузу очереди команд: команды после «;» в той же строке выполнятся только после указанного ожидания. "
+            "ВАЖНО, так задумано: пока консоль открыта, игра стоит на паузе и этот таймер НЕ тикает — время ожидания идёт, "
+            "только когда консоль закрыта и игра снова обновляется (App вызывает console.update вместе со сценой). "
+            "То есть «sleep 2; print готово» при открытой консоли дождётся закрытия консоли, а не звонка через 2 секунды на экране. "
+            "Отменить ожидание и всю очередь можно клавишей Ctrl+C или кнопкой остановки в консоли. "
+            "Отрицательные и не конечные числа отклоняются, 0 — без ожидания.",
+            "Pauses the command queue: commands after ';' in the same line run only after the given wait. "
+            "IMPORTANT, by design: while the console is open the game itself is paused and this timer does NOT tick — "
+            "the wait only advances once the console is closed and the game updates again (App calls console.update together with the scene). "
+            "So 'sleep 2; print done' with the console open waits for the console to close, rather than ringing after 2 seconds on screen. "
+            "Cancel the wait and the whole queue with Ctrl+C or the console stop button. "
+            "Negative and non-finite numbers are rejected; 0 means no wait.",
+        ),
+        "args": [("<секунды>", "Конечное неотрицательное число секунд (можно с дробной частью)", "Finite non-negative number of seconds (fractions allowed)")],
+        "examples": [
+            ("sleep 2; print готово", "Подождать 2 с (после закрытия консоли) и напечатать", "Wait 2s (after closing the console) and print"),
+            ("wait 0.5", "То же на синоним wait, полсекунды", "Same via the wait synonym, half a second"),
+        ],
     },
 }
 

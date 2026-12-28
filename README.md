@@ -5,7 +5,7 @@
 ![Version](https://img.shields.io/badge/version-0.1.3-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-759%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-836%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
 **«Сергей Боссфайт» v0.1.3** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
@@ -91,7 +91,7 @@ This is a game where:
 - 📺 **TikTok invasions** freeze the battle and the song while memes play right in the arena. → [TikTok invasions](docs/gameplay.md#sec-tiktok)
 - 💀 **Death is a three-act play:** the body on the grass, VHS interference, disappointed Sergey — then **Re:Zero** and you retry. Victory leads to dialogue, stat cards and a choice of **6 endings**. → [Death & victory](docs/death-and-victory.md#sec-death)
 - 🏆 **Around the fight:** 52 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
-- 💻 **Developer console on `Ё`:** 41 commands, 25 settings, `Tab` autocomplete, `Ctrl+R` history search, RU/EN messages, `F12` screenshots and an FPS counter. → [Console](docs/console.md#sec-console)
+- 💻 **Developer console on `Ё`:** 53 commands, 25 settings, `Tab` autocomplete, `Ctrl+R` history search, RU/EN messages, `F12` screenshots and an FPS counter. → [Console](docs/console.md#sec-console)
 
 ---
 
@@ -103,7 +103,7 @@ This is a game where:
 | 🍸 Bar «Пандемониум»: sobriety, shot roulette, trick cards, subtitles | [docs/bar.md](docs/bar.md) | [docs/bar.ru.md](docs/bar.ru.md) |
 | 💀 Death & Re:Zero timeline, victory and endings choice | [docs/death-and-victory.md](docs/death-and-victory.md) | [docs/death-and-victory.ru.md](docs/death-and-victory.ru.md) |
 | 🏆 Menus, achievements, tutorial, practice, museums, settings, secrets | [docs/menus.md](docs/menus.md) | [docs/menus.ru.md](docs/menus.ru.md) |
-| 💻 In-game console: hotkeys, help, all 41 commands & 25 settings, FPS | [docs/console.md](docs/console.md) | [docs/console.ru.md](docs/console.ru.md) |
+| 💻 In-game console: hotkeys, help, all 53 commands & 25 settings, FPS | [docs/console.md](docs/console.md) | [docs/console.ru.md](docs/console.ru.md) |
 | 🛠️ Development: install & flags, tests, screenshot generator, logs, window title, saves & repo structure | [docs/development.md](docs/development.md) | [docs/development.ru.md](docs/development.ru.md) |
 
 ---
@@ -115,8 +115,8 @@ pip install -r requirements.txt
 python main.py
 ```
 
-- **All `main.py` flags** (`--windowed`, `--fullscreen`, `--difficulty`, `--log-file`, …) and release builds via PyInstaller (tag `v*` → Windows/Linux zips on GitHub Releases): → [Install, launch & flags](docs/development.md#sec-install)
-- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 759 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
+- **All `main.py` flags** (`--version`, `--mode`, `--smoke-seconds`, `--no-color`, `--force-color`; the `--windowed` flag belongs to the PyInstaller build, not `main.py`) and release builds via PyInstaller (tag `v*` → Windows/Linux zips on GitHub Releases): → [Install, launch & flags](docs/development.md#sec-install)
+- **Tests** (fast now): `pip install -r requirements-dev.txt` then `python -m pytest -q -n auto` — 836 tests in under a minute; without `-n auto` it is still much faster than before thanks to shared setup. Slowest tests are printed every run (`--durations=15`). → [Tests & screenshot generator](docs/development.md#sec-tests)
 - **Re-shoot the gallery:** `python tools/capture_screenshots.py --out docs/images` (headless, no window needed; your saves are never touched).
 - **Where saves live** depends on the OS — data dir vs config dir are *different* folders; details and the full repo tree: → [Saves & structure](docs/development.md#sec-layout)
 

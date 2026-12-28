@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Точка входа игры «Сергей Боссфайт» (v0.1.0).
+"""Точка входа игры «Сергей Боссфайт» (версия — `game.__version__`).
 
 Запуск из корня репозитория:
     python main.py
 
 Полезные флаги:
-    python main.py --version          — показать версию игры (0.1.0) и выйти
+    python main.py --version          — показать версию игры и выйти
     python main.py --no-color         — отключить цветные ANSI-логи в терминале
     python main.py --force-color      — принудительно включить цвета (даже при перенаправлении в файл/пайп)
     python main.py --mode anya        — сразу начать с боя «Сергей + Аня» (доступно: menu, anya, famsul)
