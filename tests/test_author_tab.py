@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""Вкладка автора «dimasbotyara / Другие мои игры»: плашка в сайдбаре, hover-анимация
+краба (отдельная функция для вкладок), карточки ссылок и диалог «скопировать/открыть»."""
+from __future__ import annotations
+
+import pytest
+import pygame
+
+import game.scenes.settings_menu as sm
+from game.scenes.settings_menu import (
+    AUTHOR_LINKS,
+    AUTHOR_TAB_ID,
+    AUTHOR_TAB_INDEX,
+    TAB_HOVER_ANIMATIONS,
+    TABS,
+    TAB_NAMES,
+    TabHoverAnimation,
+    _crab_sprites,
+    draw_tab_hover_animation,
+)
+
+
+def _open_author_tab(app):
+    scene = app.open_section("settings")
+    scene.author_btn.callback()
+    assert scene.tab == AUTHOR_TAB_INDEX
+    return scene
+
+
+def _click(app, scene, pos) -> None:
+    """Клик как в игре: кнопки читают состояние ввода приложения (app.input)."""
+    app.input.mouse_pos = (int(pos[0]), int(pos[1]))
+    app.input.pressed_mouse = {1}
+    app.input.held_mouse = {1}
+    scene.update(1.0 / 60.0, app.input)
+    app.input.pressed_mouse.discard(1)
+    app.input.held_mouse.discard(1)
+
+
+def test_author_tab_registered_and_opens_via_plashka(app):
+    assert TABS[AUTHOR_TAB_INDEX][:3] == ("dimasbotyara", "Другие мои игры", "crab")
+    assert TAB_NAMES[AUTHOR_TAB_INDEX] == "dimasbotyara"
+    scene = app.open_section("settings")
+    # Обычных кнопок вкладок по-прежнему пять, а шестая открывается плашкой снизу:
+    assert [b.id for b in scene.tab_buttons] == [f"set_tab_{i}" for i in range(5)]
+    assert scene.author_btn.id == "set_author"
+    assert scene.author_btn.rect.y >= 494  # под списком вкладок, над «Сбросить вкладку»
+
+    scene = _open_author_tab(app)
+    assert [b.id for b in scene.body_buttons] == [
+        "author_link_telegram", "author_link_github", "author_link_site",
+    ]
+    assert scene.scrollbar.max_scroll <= 0.5  # вкладка автора не прокручивается
+    scene.draw(app.canvas)  # рисуется без ошибок
+
+
+def test_crab_sprites_and_hover_animation():
+    sprites = _crab_sprites()
+    assert sprites["idle"] is not None and sprites["idle"].get_size() == (11, 9)
+    walk = sprites["walk"]
+    assert len(walk) == 4 and all(f.get_size() == (11, 9) for f in walk)
+
+    anim = TabHoverAnimation(sprites["idle"], walk, fps=8.0)
+    assert anim.frame_at(0.0, hovered=False) is sprites["idle"]
+    frames = [anim.frame_at(t, hovered=True) for t in (0.0, 0.13, 0.26, 0.39)]
+    assert frames == walk  # кадры ходьбы по кругу
+    # И ходьба реально отличается от покоя и между кадрами (ножки краба!):
+    data = [pygame.image.tostring(f, "RGBA") for f in walk]
+    idle_data = pygame.image.tostring(sprites["idle"], "RGBA")
+    assert any(d != idle_data for d in data)  # ходьба не сводится к статичному кадру
+    assert len(set(data)) >= 2  # и кадры между собой различаются
+
+    # Отдельная функция hover-анимаций: ключ автора рисует краба, наведение или нет:
+    surf = pygame.Surface((200, 120), pygame.SRCALPHA)
+    rect = pygame.Rect(10, 10, 48, 48)
+    assert draw_tab_hover_animation(surf, rect, AUTHOR_TAB_ID, hovered=False, time_s=0.0)
+    assert draw_tab_hover_animation(surf, rect, AUTHOR_TAB_ID, hovered=True, time_s=0.13)
+
+    # Для обычной вкладки анимации пока нет — функция честно возвращает False
+    # (вызывающий код рисует статичную иконку), но регистрация всё чинит:
+    assert not draw_tab_hover_animation(surf, rect, "tab_0", hovered=True, time_s=0.0)
+    TAB_HOVER_ANIMATIONS["tab_0"] = anim
+    try:
+        assert draw_tab_hover_animation(surf, rect, "tab_0", hovered=True, time_s=0.0)
+    finally:
+        TAB_HOVER_ANIMATIONS.pop("tab_0", None)
+
+
+def test_author_links_copy_texts():
+    by_id = {link["id"]: link for link in AUTHOR_LINKS}
+    tg = by_id["telegram"]
+    assert tg["display"] == "@dimasbotyaragames"
+    assert tg["copy_text"] == "dimasbotyaragames"  # ровно юзернейм, без @ и без ссылки!
+    assert tg["url"] == "https://t.me/dimasbotyaragames"
+    assert by_id["github"]["copy_text"] == by_id["github"]["url"] == "https://github.com/dimasbotyara"
+    assert by_id["site"]["copy_text"] == by_id["site"]["url"] == "https://dimasbotyara.github.io"
+
+
+def test_link_dialog_copy_open_cancel(app, monkeypatch):
+    copied: list[str] = []
+    opened: list[str] = []
+    monkeypatch.setattr(sm, "copy_text_to_clipboard", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(sm, "open_url_in_browser", lambda url: opened.append(url) or True)
+
+    scene = _open_author_tab(app)
+    tg_btn = next(b for b in scene.body_buttons if b.id == "author_link_telegram")
+
+    # Клик по карточке открывает диалог выбора:
+    _click(app, scene, tg_btn.rect.center)
+    assert scene.link_dialog is not None
+    assert scene.link_dialog["link"]["id"] == "telegram"
+    assert [b.id for b in scene.link_dialog["buttons"]] == ["link_copy", "link_open", "link_cancel"]
+    scene.draw(app.canvas)  # диалог рисуется без ошибок
+
+    # «Скопировать» — в буфер летит голый юзернейм:
+    _click(app, scene, next(b for b in scene.link_dialog["buttons"] if b.id == "link_copy").rect.center)
+    assert copied == ["dimasbotyaragames"]
+    assert scene.link_dialog is None
+
+    # «Открыть» — браузеру отдаётся полная ссылка:
+    tg_btn.callback()
+    _click(app, scene, next(b for b in scene.link_dialog["buttons"] if b.id == "link_open").rect.center)
+    assert opened == ["https://t.me/dimasbotyaragames"]
+    assert scene.link_dialog is None
+
+    # «Отмена» — ничего не копируется и не открывается:
+    tg_btn.callback()
+    _click(app, scene, next(b for b in scene.link_dialog["buttons"] if b.id == "link_cancel").rect.center)
+    assert scene.link_dialog is None
+    assert copied == ["dimasbotyaragames"] and opened == ["https://t.me/dimasbotyaragames"]
+
+    # Клик по вуали снаружи диалога — тоже отмена:
+    tg_btn.callback()
+    assert scene.link_dialog is not None
+    _click(app, scene, (60, 60))
+    assert scene.link_dialog is None
+
+
+def test_reset_on_author_tab_does_not_touch_theme(app):
+    scene = _open_author_tab(app)
+    before = app.settings.get("ui_theme")
+    scene.reset_tab_btn.callback()
+    assert app.settings.get("ui_theme") == before
+    assert scene.tab == AUTHOR_TAB_INDEX
