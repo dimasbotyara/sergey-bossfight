@@ -405,14 +405,14 @@
       "name": "floor-city-to-walk-on-foot-forward"
     },
     "67": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "68": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "wall-monochrome-middle"
     },
     "69": {
       "type": null,
@@ -1840,9 +1840,9 @@
       "name": ""
     },
     "354": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sink"
     },
     "355": {
       "type": null,
@@ -2545,9 +2545,9 @@
       "name": ""
     },
     "495": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "decorative-wall-door"
     },
     "496": {
       "type": null,
@@ -2562,7 +2562,7 @@
     "498": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "decorative-wall-door-open"
     },
     "499": {
       "type": null,
@@ -3255,19 +3255,19 @@
       "name": ""
     },
     "637": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "decorative-wall"
     },
     "638": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "decorative-wall-window-prison"
     },
     "639": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "decorative-wall-window"
     },
     "640": {
       "type": null,
@@ -3500,9 +3500,9 @@
       "name": ""
     },
     "686": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "coffin"
     },
     "687": {
       "type": null,
@@ -3755,9 +3755,9 @@
       "name": ""
     },
     "737": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "web"
     },
     "738": {
       "type": null,
@@ -3860,14 +3860,14 @@
       "name": ""
     },
     "758": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "on"
     },
     "759": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "off"
     },
     "760": {
       "type": null,
@@ -4285,33 +4285,33 @@
       "name": ""
     },
     "843": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "844": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "845": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "846": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "847": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "848": {
-      "type": null,
-      "solid": null,
+      "type": "wall",
+      "solid": true,
       "name": ""
     },
     "849": {
