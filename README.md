@@ -3,12 +3,12 @@
 # 👹🍸🌻 Sergey Bossfight (`sergey-bossfight`) — v0.1.4
 
 ![Version](https://img.shields.io/badge/version-0.1.4-ff4f9a?style=for-the-badge)
-![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
+![Engine](https://img.shields.io/badge/engine-pygame-ce%202.5%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/pytest-859%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
-**«Сергей Боссфайт» v0.1.4** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
+**«Сергей Боссфайт» v0.1.4** is a meme boss-rush on **pygame-ce**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
 
 This is a game where:
 
@@ -134,4 +134,4 @@ python main.py
 
 ---
 
-*«Сергей Боссфайт» v0.1.4 · Pygame / SDL2 · canvas 1280×720 · arena Ø2560 · screenshots are real frames, telegraphs are honest, and the grass is finally alive.* 🌻
+*«Сергей Боссфайт» v0.1.4 · pygame-ce / SDL2 · canvas 1280×720 · arena Ø2560 · screenshots are real frames, telegraphs are honest, and the grass is finally alive.* 🌻

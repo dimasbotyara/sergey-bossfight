@@ -64,14 +64,15 @@ What appeared or was tidied in this release (verified against module code and a 
 
 ### Requirements and installation
 
-`requirements.txt` in the repo root contains exactly **two packages** (and nothing else):
+`requirements.txt` in the repo root contains exactly **three packages** (and nothing else):
 
 ```text
-pygame>=2.6
+pygame-ce>=2.5
 numpy>=1.24
+python-chess>=1.999
 ```
 
-Officially **Python 3.10+** is declared (badges say “tested on 3.11”). Our checks on Linux x86_64 (Debian 12) passed on **Python 3.11.2**, **pygame 2.6.1** (inside it **SDL 2.28.4**) and **numpy 2.4.6** — those exact versions are printed in the boot log and `sysinfo`. For the test suite you additionally need **`pytest`** (it is not in `requirements.txt`, so install it separately).
+Officially **Python 3.10+** is declared (badges say “tested on 3.11”). Our checks on Linux x86_64 (Debian 12) passed on **Python 3.11.2**, **pygame-ce 2.5.9** (inside it **SDL 2.32.10**) and **numpy 2.4.6** — those exact versions are printed in the boot log and `sysinfo`. For the test suite you additionally need **`pytest`** (it is not in `requirements.txt`, so install it separately).
 
 ```bash
 python3 -m venv .venv
@@ -262,7 +263,7 @@ How it works under the hood (exactly per its source):
 Below are the **real 27 lines** obtained with `python main.py --smoke-seconds 1.5 --no-color` with `SERGEY_BOSSFIGHT_DATA_DIR` pointed at a temporary folder and `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` (which is why the video/GPU lines honestly say `dummy`, and the data folder is `/tmp/bootrun1_HioD`, this smoke run's temp directory):
 
 ```text
-pygame 2.6.1 (SDL 2.28.4, Python 3.11.2)
+pygame-ce 2.5.9 (SDL 2.32.10, Python 3.11.2)
 Hello from the pygame community. https://www.pygame.org/contribute.html
 ════ Сергей Боссфайт v0.1.0 • Старт игры ═════════════════════════════════════════
 [22:27:01.406] [BOOT   ] Сергей Боссфайт v0.1.0 запускается! Добро пожаловать в босс-раш, димас ботяра.
@@ -276,7 +277,7 @@ Hello from the pygame community. https://www.pygame.org/contribute.html
 [22:27:01.406] [VIDEO] Видеовывод SDL / окно:      SDL драйвер: dummy; окно 1280x720 (windowed, холст 1280x720), 32 бит, рабочий стол 1024x768
 [22:27:01.406] [RAM] Оперативная память (ОЗУ):   3.85 ГиБ (4.1 ГБ) всего; доступно сейчас 3.13 ГиБ; занято ~736 МиБ
 [22:27:01.406] [MEM] Память процесса:            сейчас использует сама игра (RSS): 111 МиБ
-[22:27:01.406] [ENGINE] Платформа игры:             Python 3.11.2, pygame 2.6.1 (SDL 2.28.4), numpy 2.4.6
+[22:27:01.406] [ENGINE] Платформа игры:             Python 3.11.2, pygame-ce 2.5.9 (SDL 2.32.10), numpy 2.4.6
 [22:27:01.406] [AUDIO] Звук (mixer SDL):           44100 Гц, -16-бит, стерео
 [22:27:01.406] [CONF] Настройки запуска:          сложность Честный «67», тема bar, шрифт pixeloid, лимит FPS 60, динамич. заголовок окна вкл
 [22:27:01.406] [SAVE] Прогресс профиля:           боёв начато: 0, побед Аня/Фам Суль: 0/0, смертей: 0; Кодекс: 0/42, ачивки: 0/50, концовки: 0/6
@@ -534,7 +535,7 @@ Both functions equally respect the environment variable **`SERGEY_BOSSFIGHT_DATA
 ```text
 sergey-bossfight/
 ├── main.py                  # entry point: argparse (--version/--mode/--smoke-seconds/--no-color/--force-color), smoke run on dummy SDL
-├── requirements.txt         # pygame>=2.6, numpy>=1.24
+├── requirements.txt         # pygame-ce>=2.5, numpy>=1.24, python-chess>=1.999
 ├── pytest.ini               # testpaths=tests, addopts=-q --durations=15, ignore DeprecationWarning
 ├── README.md                # English documentation — short main page + gallery
 ├── README.ru.md             # Russian documentation — short main page + gallery

@@ -1500,7 +1500,7 @@ class GameConsole:
             f"GPU: {gpu_summary_text(gpu)} | SDL video: {gpu.get('sdl_video_driver', '?')}",
             f"RAM: {format_bytes(ram.get('total_bytes'))} (доступно {format_bytes(ram.get('available_bytes'))})",
             os_txt,
-            f"Python {info.get('python')} | pygame {info.get('pygame')} | SDL {sdl_txt} | numpy {info.get('numpy')}",
+            f"Python {info.get('python')} | {info.get('engine') or 'pygame'} {info.get('pygame')} | SDL {sdl_txt} | numpy {info.get('numpy')}",
             f"Окно: {win_txt} | Холст: {canvas_txt} | Заголовок: {pygame.display.get_caption()[0]!r}",
             f"Папка данных: {self.app.data_dir}",
         ]
