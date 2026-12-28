@@ -176,7 +176,9 @@ def _expand(bitmap: np.ndarray, widths, heights, stroke: int) -> np.ndarray:
         r, c = row + 1, col + 1
         sides = [p for p in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)) if on[p]]
 
-        def diagonal(dr: int, dc: int) -> bool:                  # сосед только по углу
+        # r/c связываются значениями по умолчанию: замыкание не должно зависеть
+        # от того, что diagonal вызовут до следующего витка цикла (латентный B023).
+        def diagonal(dr: int, dc: int, r: int = r, c: int = c) -> bool:  # сосед только по углу
             return on[r + dr, c + dc] and not on[r + dr, c] and not on[r, c + dc]
 
         falling = diagonal(-1, -1) or diagonal(1, 1)             # «\»

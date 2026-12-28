@@ -1238,6 +1238,11 @@ class App:
         self.cursor_ctrl.update(dt, mpos)
 
         if self.console.is_open:
+            # ЗАДУМАНО (не баг): при открытой консоли намеренно НЕ вызываем
+            # console.update(dt) — игра на паузе, поэтому таймер `sleep` в консоли
+            # и очередь команд после него стоят на месте и оживляются только после
+            # закрытия консоли, когда update() снова зовётся ниже в step().
+            # Не «чинить» обратным вызовом здесь — это осознанная семантика sleep.
             self.refresh_window_context()
             if clear_input:
                 self.input.begin_frame()
