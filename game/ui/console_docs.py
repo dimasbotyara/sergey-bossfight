@@ -67,6 +67,28 @@ COMMANDS_DOC: dict[str, dict] = {
             ("редактор", "То же самое русским синонимом", "Same, via Russian alias"),
         ],
     },
+    "identify": {
+        "cat": "general",
+        "usage": ("identify", "identify"),
+        "short": ("Открыть редактор-идентификатор тайлов Дня 3: типы и коллизии для 1078 тайлов kenney", "Open the Day 3 tile identifier editor: types and collisions for 1078 Kenney tiles"),
+        "desc": (
+            "Открывает встроенный идентификатор тайлов из assets/kenney_1-bit-pack/Tilesheet/colored_packed.png (49×22, 16 px). "
+            "Каждому тайлу выдаётся обозначение: стены, декор со столкновениями, декор без столкновений, шрифт, иконки или пол; "
+            "коллизия выставляется по типу автоматически и меняется клавишей C. Управление: 1–6 — тип, Enter — следующий тайл, "
+            "стрелки — навигация, Tab — следующий неразобранный, G — карта всех тайлов, F — поиск по номеру или имени, S — сохранить. "
+            "Результат пишется в assets/kenney_1-bit-pack/tile_definitions.json и подгружается при следующем открытии, поэтому работу можно продолжать в несколько подходов.",
+            "Opens the built-in identifier for tiles from assets/kenney_1-bit-pack/Tilesheet/colored_packed.png (49×22, 16 px). "
+            "Each tile gets a designation: walls, decor (solid), decor (no collision), font, icons or floor; "
+            "collision follows the type automatically and can be toggled with C. Controls: 1–6 — type, Enter — next tile, "
+            "arrows — navigate, Tab — next unclassified, G — full tile map, F — search by number or name, S — save. "
+            "The result is written to assets/kenney_1-bit-pack/tile_definitions.json and reloaded on the next open, so the work can continue across sessions.",
+        ),
+        "args": [],
+        "examples": [
+            ("identify", "Открыть идентификатор тайлов", "Open the tile identifier"),
+            ("тайлы", "То же самое русским синонимом", "Same, via Russian alias"),
+        ],
+    },
     "close": {
         "cat": "general",
         "usage": ("close", "close"),

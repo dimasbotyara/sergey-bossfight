@@ -1,0 +1,70 @@
+{
+  "sheet": "kenney_1-bit-pack/Tilesheet/colored_packed.png",
+  "tile_size": 16,
+  "cols": 49,
+  "rows": 22,
+  "count": 1078,
+  "categories": {
+    "wall": {
+      "label_ru": "Стены",
+      "label_en": "Walls",
+      "solid": true,
+      "color": [
+        255,
+        96,
+        96
+      ]
+    },
+    "decor_solid": {
+      "label_ru": "Декор (со столкновениями)",
+      "label_en": "Decor (solid)",
+      "solid": true,
+      "color": [
+        255,
+        178,
+        84
+      ]
+    },
+    "decor": {
+      "label_ru": "Декор (без столкновений)",
+      "label_en": "Decor (no collision)",
+      "solid": false,
+      "color": [
+        122,
+        226,
+        142
+      ]
+    },
+    "font": {
+      "label_ru": "Шрифт",
+      "label_en": "Font",
+      "solid": false,
+      "color": [
+        122,
+        206,
+        255
+      ]
+    },
+    "icon": {
+      "label_ru": "Иконки",
+      "label_en": "Icons",
+      "solid": false,
+      "color": [
+        200,
+        150,
+        255
+      ]
+    },
+    "floor": {
+      "label_ru": "Пол",
+      "label_en": "Floor",
+      "solid": false,
+      "color": [
+        186,
+        186,
+        198
+      ]
+    }
+  },
+  "tiles": {}
+}
