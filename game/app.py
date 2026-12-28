@@ -735,6 +735,11 @@ class App:
             s = StoryDay2Scene(self, on_done=self.story_day_completed)
             self.set_scene(s)
             return s
+        if day == 3:
+            from game.game.day3 import StoryDay3Scene
+            s = StoryDay3Scene(self, on_done=self.story_day_completed)
+            self.set_scene(s)
+            return s
         # День 3 пока не написан — возвращаемся на выбор дня.
         from game.scenes.story import StoryDaySelectScene
         s = StoryDaySelectScene(self)

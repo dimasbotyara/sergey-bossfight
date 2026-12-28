@@ -77,8 +77,9 @@ STORY_DAYS: tuple[dict, ...] = (
     },
     {
         "day": 3,
-        "title": "День 3 · Разборки",
-        "sub": "Финальный день на участке димаса ботяры.",
+        "title": "День 3 · Подвал больницы",
+        "sub": "После смерти в Дне 2 димас очнулся в своём подвале, который вырос "
+               "в целый комплекс. Все жители замерли. Остаётся дойти до выхода.",
         "color": (255, 150, 170),
     },
 )
@@ -138,7 +139,7 @@ class StoryDaySelectScene(BaseScene):
         return min(unlocked, len(STORY_DAYS))
 
     # Дни, которые уже написаны (3 появится позже).
-    READY_DAYS = (1, 2)
+    READY_DAYS = (1, 2, 3)
 
     def _choose(self, day: int) -> None:
         if day > self._unlocked():

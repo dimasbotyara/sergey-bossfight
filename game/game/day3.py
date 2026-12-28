@@ -1,0 +1,799 @@
+# -*- coding: utf-8 -*-
+"""День 3 «Подвал больницы» — сюжетная сценка в 2D top-down.
+
+Построена копированием Дня 2 (`game/game/day2.py`) с правками под сценарий дня 3:
+
+  спавн   — димас очнулся В СВОЁМ ПОДВАЛЕ, который за много лет вырос в целый
+            комплекс больницы; все жители замерли (20 HP с самого начала)
+  ходьба  — огромная карта 200×200 тайлов: реанимация, палаты, склад, кухня,
+            катакомбы, библиотека, тюрьма, лабиринт, шахта, гараж, магазин;
+            стрелки на карте ведут к выходу, редкие зелья лежат в комнатах
+  магазин — Алексей Навальный (assets/navalniy/) продаёт зелья за монеты,
+            под свой трек «привет-с-большого-бодуна»
+  выход   — в конце карты: диалог → день 3 пройден
+
+Механика ровно как в превью карты (`game/map_editor.py::MapPreviewScene`):
+ходьба по WASD/стрелкам, коллизии по тайлам, зелья боя, триггеры `enter`/`interact`,
+телепорты между картами с переносом HP, пауза по Esc.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+
+import pygame
+
+from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, PLAYER_MANA_REGEN,
+                              PLAYER_MAX_HP, PLAYER_MAX_MANA, PLAYER_RADIUS,
+                              PLAYER_SPEED, asset)
+from game.core.utils import clamp, draw_round_panel, draw_text
+from game.data.story_day3 import DAY3_GOALS, NAVALNIY_DAY3_DIALOGUE
+from game.game.dialogue_system import DialogueController
+from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
+                             _draw_layer, _draw_nav, _draw_potion, _fit, _scaled_tiles,
+                             _solid_boxes, _tp_int, cell_blocked, clamp_cam,
+                             draw_player, load_navalniy, load_tiles, normalize_map)
+from game.scenes.common import BaseScene
+from game.ui.widgets import current_theme
+
+MAP_FILE = "Локация_Дня_3.json"
+
+# Сколько зелий/монет собрано за день (счётчики цели «Обойди подвал»).
+GOAL_EXPLORE = "explore"
+GOAL_SHOP = "shop"
+GOAL_EXIT = "exit"
+GOAL_ORDER = (GOAL_EXPLORE, GOAL_SHOP, GOAL_EXIT)
+
+QUEST_PANEL = pygame.Rect(856, 40, 408, 212)
+
+# Слой фоновой музыки подвала зависит от того, где игрок:
+# дальняя часть пути (змейка, палаты, склад, кухня, катакомбы) — L01;
+# середина (библиотека, тюрьма, лабиринт, шахта, гараж) — L02;
+# возле выхода (магазин) — L03.
+BASEMENT_L2_TILES = 34          # в скольких тайлах от выхода начинается L03
+BASEMENT_L2_START = 90          # с какой дистанции до выхода включается L02
+
+SHOP_ITEMS = (
+    ("heart", "Сердце", "+20 HP", 12),
+    ("potion", "Зелье маны", "+26 маны", 10),
+    ("speed", "Скорость", "×1.45 на 8 с", 14),
+    ("rainbow", "Радужное", "+HP и маны постепенно", 30),
+    ("teleport", "Блинк", "телепорт без КД (в бою)", 22),
+)
+
+
+def _game_consts() -> dict:
+    """Числа зелий и бафов из боя игры (те же, что в battle.py)."""
+    from game.game import battle as b
+    return {"POISON_TOTAL_DMG": b.POISON_TOTAL_DMG, "POISON_TICK_SEC": b.POISON_TICK_SEC,
+            "POISON_TICK_DMG": b.POISON_TICK_DMG, "RAINBOW_TICK_SEC": b.RAINBOW_TICK_SEC,
+            "RAINBOW_TICKS": b.RAINBOW_TICKS, "RAINBOW_HP_MIN": b.RAINBOW_HP_MIN,
+            "RAINBOW_HP_MAX": b.RAINBOW_HP_MAX, "SPEED_POTION_MULT": b.SPEED_POTION_MULT,
+            "SPEED_POTION_DURATION": b.SPEED_POTION_DURATION}
+
+
+class StoryDay3Scene(BaseScene):
+    name = "story_day3"
+    opaque_bg = True
+    esc_to_back = False
+
+    PLAYER_SPEED = 320.0        # как в Дне 2 (быстрее, чем 270 в бою — карта большая)
+    SHOP_RADIUS = 2.6           # в тайлах: дистанция до Навального, с которой открыт магазин
+
+    def __init__(self, app, on_done=None) -> None:
+        super().__init__(app, title="", on_back=app.go_main_menu)
+        self.esc_to_back = False
+        self.on_done = on_done
+        self._day_completed = False
+
+        # --- карта ---
+        self.tiles = load_tiles()
+        self.navalniy_sprites = load_navalniy()
+        self._scaled_cache: dict = {}
+        self.map: dict = {}
+        self.solid_boxes: list = []
+        self.fired: set[int] = set()
+        self.inside: set[int] = set()
+        self.picked_potions: set[int] = set()
+        self.picked_coins: set[int] = set()
+
+        # --- игрок (как в превью карты: HP/mana + таймеры зелий) ---
+        self.hp = float(PLAYER_MAX_HP)
+        self.mana = float(PLAYER_MAX_MANA)
+        self.coins = 0
+        self.speed_timer = 0.0
+        self.poison_left = 0.0
+        self.poison_tick = 0.0
+        self.rain_ticks = 0
+        self.rain_tick = 0.0
+        self.rain_hp = 0.0
+        self.rain_mana = 0.0
+        self.facing = "down"
+        self.moving = False
+        self.anim_t = 0.0
+        self.px = 0.0
+        self.py = 0.0
+        self.cam_x = 0.0
+        self.cam_y = 0.0
+        self.prompt = ""
+
+        # --- цели/прогресс ---
+        self.phase = "walk"
+        self.done_goals: set[str] = set()
+        self.goal_index = 0
+        self.shop_opened = False
+        self.exit_done = False
+        self.black_t = 0.0
+        self.toasts: list[list] = []
+        self.dialog_ctrl = DialogueController(app)
+        self.dialog_ctrl.suppress_achievements = True
+        self.rng = random.Random()
+
+        # --- музыка подвала ---
+        self.basement_layer = 1
+        self._music_started = False
+        self._shop_music_on = False
+
+        # --- пауза (Esc) ---
+        self.paused = False
+        self._pause_buttons = []
+        self._pause_anim_t = 1.0
+        self._pause_anim_dur = 0.24
+        self._pause_volume_row = None
+
+        self._load_map()
+
+    # ------------------------------------------------------------------ карта
+    def _load_map(self) -> None:
+        path = MAPS_DIR / MAP_FILE
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {"width": 40, "height": 23, "spawn": {"x": 5, "y": 5}}
+        self.map = normalize_map(data)
+        self.solid_boxes = _solid_boxes(self.map)
+        self.fired = set()
+        self.inside = set()
+        self.picked_potions = set()
+        self.picked_coins = set()
+        self.prompt = ""
+        self.speed_timer = 0.0
+        self.poison_left = self.rain_ticks = 0
+        self.facing, self.moving = "down", False
+        sp = self.map["spawn"]
+        self.px = clamp(sp["x"], 0, self.map["width"] - 1) + 0.5
+        self.py = clamp(sp["y"], 0, self.map["height"] - 1) + 0.5
+        hp_cfg = self.map["spawn_hp"]
+        if hp_cfg["mode"] == "fixed":
+            self.hp = float(hp_cfg["value"])
+        elif hp_cfg["mode"] == "keep":
+            self.hp = float(PLAYER_MAX_HP)
+        else:
+            self.hp = float(PLAYER_MAX_HP)
+        self._snap_camera()
+
+    def _snap_camera(self) -> None:
+        self.cam_x, self.cam_y = self._cam_target()
+
+    def _tp(self) -> int:
+        return _tp_int(WORLD_TILE)
+
+    def _cam_target(self) -> tuple[float, float]:
+        mw = self.map["width"] * WORLD_TILE
+        mh = self.map["height"] * WORLD_TILE
+        tx = self.px * WORLD_TILE - CANVAS_W / 2
+        ty = self.py * WORLD_TILE - CANVAS_H / 2
+        return clamp_cam(tx, mw, CANVAS_W), clamp_cam(ty, mh, CANVAS_H)
+
+    # ------------------------------------------------------------------ аудио
+    def _exit_center(self) -> tuple[float, float] | None:
+        ex = self.map.get("exit")
+        if not ex:
+            return None
+        return (ex["x"] + ex["w"] / 2.0, ex["y"] + ex["h"] / 2.0)
+
+    def _distance_to_exit(self) -> float | None:
+        c = self._exit_center()
+        if c is None:
+            return None
+        return math.hypot(self.px - c[0], self.py - c[1])
+
+    def _basement_layer_for_position(self) -> int:
+        """Слой музыки по близости к выходу: L03 возле выхода, L02 в середине, иначе L01."""
+        d = self._distance_to_exit()
+        if d is None:
+            return 1
+        if d <= BASEMENT_L2_TILES:
+            return 3
+        if d <= BASEMENT_L2_START:
+            return 2
+        return 1
+
+    def _update_basement_music(self) -> None:
+        """Песня подвала играет ОДИН раз; когда она кончилась — заново нужный слой."""
+        if self.phase != "walk" or self.paused:
+            return
+        music = self.app.music
+        if self._shop_music_on:
+            return
+        track = f"basement_l{self.basement_layer}"
+        if not self._music_started:
+            music.start_basement_music(self.basement_layer)
+            self._music_started = True
+            return
+        finished = music.current_track == track and music.playing and \
+            music.song_time >= float(music.basement_durations.get(track, 120.0))
+        if finished or not music.playing:
+            self.basement_layer = self._basement_layer_for_position()
+            music.start_basement_music(self.basement_layer)
+
+    def _start_shop_music(self) -> None:
+        if self._shop_music_on:
+            return
+        self._shop_music_on = True
+        self.app.music.start_shop_music()
+
+    def _stop_shop_music(self) -> None:
+        if not self._shop_music_on:
+            return
+        self._shop_music_on = False
+        self._music_started = False
+        self.basement_layer = self._basement_layer_for_position()
+        self.app.music.start_basement_music(self.basement_layer)
+
+    # ------------------------------------------------------------------ жизненный цикл
+    def enter(self) -> None:
+        self.app.music.stop()
+        self.basement_layer = self._basement_layer_for_position()
+        self.app.music.start_basement_music(self.basement_layer)
+        self._music_started = True
+        self.app.cursor_ctrl.mode = "menu"
+
+    def leave(self) -> None:
+        self.dialog_ctrl.stop()
+        self.app.music.stop()
+
+    def push_toast(self, msg: str, t: float = 3.0) -> None:
+        self.toasts.append([msg, t])
+        if len(self.toasts) > 4:
+            self.toasts.pop(0)
+
+    # ------------------------------------------------------------------ коллизии
+    def _blocked(self, x: float, y: float) -> bool:
+        r = PLAYER_RADIUS / WORLD_TILE
+        m = self.map
+        for cx in (x - r, x + r - 1e-4):
+            for cy in (y - r, y + r - 1e-4):
+                tx, ty = int(math.floor(cx)), int(math.floor(cy))
+                if not (0 <= tx < m["width"] and 0 <= ty < m["height"]):
+                    return True
+                if cell_blocked(m, tx, ty, visible_only=True):
+                    return True
+        for bx0, by0, bx1, by1 in self.solid_boxes:
+            if x + r > bx0 and x - r < bx1 and y + r > by0 and y - r < by1:
+                return True
+        return False
+
+    def _try_move(self, mx: float, my: float) -> None:
+        if mx and not self._blocked(self.px + mx, self.py):
+            self.px += mx
+        if my and not self._blocked(self.px, self.py + my):
+            self.py += my
+
+    def _near_navalniy(self) -> bool:
+        for nv in self.map.get("navalniy") or []:
+            if math.hypot(self.px - nv["x"], self.py - nv["y"]) <= self.SHOP_RADIUS:
+                return True
+        return False
+
+    def _has_exit_trigger(self) -> bool:
+        """Есть ли в карте триггер, завершающий день (after == "exit")."""
+        return any(t.get("after") == "exit" for t in self.map.get("triggers") or [])
+
+    # ------------------------------------------------------------------ обновление
+    def update(self, dt: float, inp) -> None:
+        self.time += dt
+        if self.paused:
+            self._update_pause(dt, inp)
+            return
+        if self.dialog_ctrl.active:
+            self.moving = False
+            self.dialog_ctrl.update(dt, inp)
+            self._tick_status(dt)
+            self._frame_tail(dt)
+            return
+
+        if self.phase == "black":
+            self.black_t += dt
+            if self.black_t > 1.6:
+                self._complete_day()
+            return
+
+        if self.phase == "shop":
+            # в магазине Esc закрывает магазин (пауза — потом, на карте)
+            self._update_shop(dt, inp)
+            self._frame_tail(dt)
+            return
+
+        if inp.esc_pressed():
+            self._open_pause()
+            return
+
+        dx = dy = 0.0
+        if inp.scancode_down(pygame.KSCAN_W) or inp.scancode_down(pygame.KSCAN_UP):
+            dy -= 1
+        if inp.scancode_down(pygame.KSCAN_S) or inp.scancode_down(pygame.KSCAN_DOWN):
+            dy += 1
+        if inp.scancode_down(pygame.KSCAN_A) or inp.scancode_down(pygame.KSCAN_LEFT):
+            dx -= 1
+        if inp.scancode_down(pygame.KSCAN_D) or inp.scancode_down(pygame.KSCAN_RIGHT):
+            dx += 1
+        self.moving = bool(dx or dy)
+        if self.moving:
+            if dx and (abs(dx) >= abs(dy)):
+                self.facing = "right" if dx > 0 else "left"
+            else:
+                self.facing = "down" if dy > 0 else "up"
+            self.anim_t += dt
+        if dx and dy:
+            dx *= 0.7071
+            dy *= 0.7071
+        mult = _game_consts()["SPEED_POTION_MULT"] if self.speed_timer > 0 else 1.0
+        step = self.PLAYER_SPEED / WORLD_TILE * mult * dt
+        if dx:
+            self._try_move(dx * step, 0.0)
+        if dy:
+            self._try_move(0.0, dy * step)
+
+        self._tick_status(dt)
+
+        ptx, pty = int(math.floor(self.px)), int(math.floor(self.py))
+        for i, p in enumerate(self.map["potions"]):
+            if i not in self.picked_potions and p["x"] == ptx and p["y"] == pty:
+                self.picked_potions.add(i)
+                self._apply_potion(p["kind"])
+        for i, c in enumerate(self.map.get("coins") or []):
+            if i not in self.picked_coins and c["x"] == ptx and c["y"] == pty:
+                self.picked_coins.add(i)
+                self.coins += int(c.get("value", 5))
+                self.push_toast(f"Монета: +{int(c.get('value', 5))} (всего {self.coins})")
+
+        self.prompt = ""
+        now_inside: set[int] = set()
+        for i, t in enumerate(self.map["triggers"]):
+            if t["x"] <= self.px < t["x"] + t["w"] and t["y"] <= self.py < t["y"] + t["h"]:
+                now_inside.add(i)
+        entered = now_inside - self.inside
+        self.inside = now_inside
+        for i in sorted(entered):
+            t = self.map["triggers"][i]
+            if t.get("activate", "enter") == "enter" and not (t.get("once") and i in self.fired):
+                if self._fire(i):
+                    return
+        interact_ids = [i for i in sorted(now_inside)
+                        if self.map["triggers"][i].get("activate") == "interact"
+                        and not (self.map["triggers"][i].get("once") and i in self.fired)]
+        if interact_ids:
+            t = self.map["triggers"][interact_ids[0]]
+            self.prompt = f"[E] {self._trigger_label(t['type'])}"
+            if inp.scancode_pressed(pygame.KSCAN_E):
+                if self._fire(interact_ids[0]):
+                    return
+
+        # цель «обойти подвал» закрывается, когда димас дошёл до гаража
+        if GOAL_EXPLORE not in self.done_goals and self.px >= 150 and self.py <= 38:
+            self._complete_goal(GOAL_EXPLORE)
+
+        # магазин: подошёл к Навальному → трек меняется на трек магазина
+        if self._near_navalniy() and not self._shop_music_on:
+            self._start_shop_music()
+
+        # выход из подвала (если в карте нет отдельного триггера «выход»)
+        ex = self.map.get("exit")
+        if ex and not self.exit_done and not self._has_exit_trigger() \
+                and ex["x"] <= self.px < ex["x"] + ex["w"] \
+                and ex["y"] <= self.py < ex["y"] + ex["h"]:
+            self.exit_done = True
+            self._start_dialog(NAVALNIY_DAY3_DIALOGUE, on_complete=self._on_exit_dialogue)
+
+        self._update_basement_music()
+        self._frame_tail(dt)
+
+    def _trigger_label(self, kind: str) -> str:
+        from game.map_editor import TRIGGER_LABELS
+        return TRIGGER_LABELS.get(kind, kind)
+
+    def _tick_status(self, dt: float) -> None:
+        """Регенерация маны и таймеры зелий — как в бою (яд тикает по 5 HP, не убивает)."""
+        c = _game_consts()
+        if self.speed_timer > 0:
+            self.speed_timer = max(0.0, self.speed_timer - dt)
+        self.mana = min(PLAYER_MAX_MANA, self.mana + PLAYER_MANA_REGEN * dt)
+        if self.poison_left > 0:
+            self.poison_tick -= dt
+            if self.poison_tick <= 0:
+                self.poison_tick += c["POISON_TICK_SEC"]
+                dmg = min(c["POISON_TICK_DMG"], self.poison_left)
+                self.poison_left = max(0.0, self.poison_left - dmg)
+                self.hp = max(1.0, self.hp - dmg)
+        if self.rain_ticks > 0:
+            self.rain_tick -= dt
+            if self.rain_tick <= 0:
+                self.rain_tick += c["RAINBOW_TICK_SEC"]
+                self.rain_ticks -= 1
+                self.hp = min(PLAYER_MAX_HP, self.hp + self.rain_hp / c["RAINBOW_TICKS"])
+                self.mana = min(PLAYER_MAX_MANA, self.mana + self.rain_mana / c["RAINBOW_TICKS"])
+
+    def _frame_tail(self, dt: float) -> None:
+        tx, ty = self._cam_target()
+        k = 1.0 - math.exp(-9.0 * max(0.0, dt))
+        self.cam_x += (tx - self.cam_x) * k
+        self.cam_y += (ty - self.cam_y) * k
+        if abs(tx - self.cam_x) < 0.5:
+            self.cam_x = tx
+        if abs(ty - self.cam_y) < 0.5:
+            self.cam_y = ty
+        mw, mh = self.map["width"] * WORLD_TILE, self.map["height"] * WORLD_TILE
+        self.cam_x = clamp_cam(self.cam_x, mw, CANVAS_W)
+        self.cam_y = clamp_cam(self.cam_y, mh, CANVAS_H)
+        self.toasts = [[t, tt - dt] for (t, tt) in self.toasts if tt - dt > 0]
+
+    # ------------------------------------------------------------------ пауза
+    def _pause_volume(self):
+        from game.ui.pause_menu import PauseVolume
+        vol = self._pause_volume_row
+        if vol is None:
+            vol = PauseVolume(self.app)
+            self._pause_volume_row = vol
+        return vol
+
+    def _open_pause(self) -> None:
+        if self.paused:
+            return
+        self.paused = True
+        self._pause_anim_t = 0.0
+        self.app.music.pause()
+        from game.ui.pause_menu import make_pause_buttons
+        self._pause_buttons = make_pause_buttons(
+            [self._close_pause, self._restart_day, self._open_settings_from_pause, self.app.go_main_menu],
+            ["Продолжить  [Esc]", "Начать день заново", "Настройки", "В главное меню"],
+            ["day3_pause_resume", "day3_pause_restart", "day3_pause_settings", "day3_pause_menu"])
+        self.app.sounds.play_synth("ui_back", volume=0.8)
+
+    def _close_pause(self) -> None:
+        self.paused = False
+        self.app.music.resume()
+
+    def _restart_day(self) -> None:
+        from game.game.day3 import StoryDay3Scene
+        self.app.set_scene(StoryDay3Scene(self.app, on_done=self.on_done))
+
+    def _open_settings_from_pause(self) -> None:
+        self.paused = True
+        self.app.open_settings_overlay(origin=self)
+
+    def _update_pause(self, dt: float, inp) -> None:
+        from game.ui.widgets import handle_buttons
+        if inp.esc_pressed():
+            self._close_pause()
+            return
+        self._pause_anim_t = min(self._pause_anim_dur + 1.0,
+                                 float(getattr(self, "_pause_anim_t", 0.0)) + dt)
+        handle_buttons(self._pause_buttons, self.app)
+        self._pause_volume().handle()
+
+    def _draw_pause(self, surf: pygame.Surface) -> None:
+        from game.ui.pause_menu import draw_pause_overlay
+        draw_pause_overlay(surf, self.app, self._pause_buttons, self._pause_volume(),
+                           title="ПАУЗА", footnote="Во время паузы время стоит.",
+                           anim_t=getattr(self, "_pause_anim_t", 1.0),
+                           anim_dur=getattr(self, "_pause_anim_dur", 0.24))
+
+    # ------------------------------------------------------------------ триггеры
+    def _fire(self, i: int) -> bool:
+        """Срабатывание триггера. True — сцена сменила карту (дальше кадр не обрабатываем)."""
+        t = self.map["triggers"][i]
+        if t.get("once"):
+            self.fired.add(i)
+        kind = t["type"]
+        if kind == "dialog":
+            lines = [l for l in t.get("lines", []) if l.get("text")]
+            if not lines:
+                self.push_toast("Диалог пуст")
+            else:
+                after = t.get("after", "")
+                on_done = None
+                if after == "shop":
+                    on_done = self._on_shop_dialogue
+                elif after == "exit":
+                    on_done = self._on_exit_dialogue
+                self._start_dialog(lines, on_complete=on_done)
+        elif kind == "teleport":
+            return self._teleport(int(t.get("tx", 0)), int(t.get("ty", 0)))
+        elif kind == "battle":
+            self.push_toast("Бой в подвале не запускается — проверьте его в самой игре")
+        elif kind == "sound":
+            self.push_toast("Звук триггера (не проигрывается в сюжете)")
+        elif kind == "music":
+            self.push_toast("Музыка триггера (в сюжете играет своя музыка подвала)")
+        return False
+
+    def _teleport(self, tx: int, ty: int) -> bool:
+        """Телепорт внутри дня 3: переносит димаса в точку (tx, ty) той же карты."""
+        self.px = clamp(tx, 0, self.map["width"] - 1) + 0.5
+        self.py = clamp(ty, 0, self.map["height"] - 1) + 0.5
+        self._snap_camera()
+        self.push_toast(f"ТЕЛЕПОРТ → ({tx}, {ty})")
+        return True
+
+    def _start_dialog(self, lines: list[dict], on_complete=None) -> None:
+        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""),
+                   "mood": ln.get("mood", "default"), "emotes": [],
+                   "think": bool(ln.get("think", False)),
+                   "portrait": ln.get("portrait", "")} for ln in lines]
+        self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True)
+
+    def _on_shop_dialogue(self, info: dict) -> None:
+        self.shop_opened = True
+        self._complete_goal(GOAL_SHOP)
+        self._start_shop_music()
+        self._open_shop()
+
+    def _on_exit_dialogue(self, info: dict) -> None:
+        self.exit_done = True
+        self._complete_goal(GOAL_EXIT)
+        self.phase = "black"
+        self.black_t = 0.0
+
+    # ------------------------------------------------------------------ магазин
+    def _update_shop(self, dt: float, inp) -> None:
+        if inp.esc_pressed():
+            self._close_shop()
+            return
+        for i, (kind, _name, _desc, _price) in enumerate(SHOP_ITEMS):
+            key = getattr(pygame, f"KSCAN_{i + 1}", 0)
+            if key and inp.scancode_pressed(key):
+                self._buy(kind)
+                return
+
+    def _buy(self, kind: str) -> None:
+        price = next((p for k, _n, _d, p in SHOP_ITEMS if k == kind), 0)
+        if self.coins < price:
+            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            self.push_toast(f"Не хватает монет: нужно {price}, есть {self.coins}")
+            return
+        self.coins -= price
+        self._apply_potion(kind)
+        self.app.sounds.play_synth("ui_click", volume=0.8)
+
+    def _close_shop(self) -> None:
+        self.phase = "walk"
+        self._stop_shop_music()
+
+    def _open_shop(self) -> None:
+        if self.phase == "shop":
+            return
+        self.phase = "shop"
+        self._start_shop_music()
+
+    # ------------------------------------------------------------------ цели
+    def _complete_goal(self, key: str) -> None:
+        if key in self.done_goals:
+            return
+        self.done_goals.add(key)
+        try:
+            idx = GOAL_ORDER.index(key)
+            if idx == self.goal_index:
+                self.goal_index += 1
+        except ValueError:
+            pass
+
+    def _current_goal(self) -> str | None:
+        for k in GOAL_ORDER:
+            if k not in self.done_goals:
+                return k
+        return None
+
+    def _complete_day(self) -> None:
+        """День 3 завершён (димас вышел из подвала) — отмечаем пройденным."""
+        if self._day_completed:
+            return
+        self._day_completed = True
+        if self.on_done is not None:
+            cb = self.on_done
+            self.on_done = None
+            cb(3)
+        else:
+            self.app.story_day_completed(3)
+
+    # ------------------------------------------------------------------ зелья
+    def _apply_potion(self, kind: str) -> None:
+        c = _game_consts()
+        if kind == "potion":
+            self.mana = min(PLAYER_MAX_MANA, self.mana + 26)
+            self.push_toast("Зелье маны: +26 маны")
+        elif kind == "heart":
+            self.hp = min(PLAYER_MAX_HP, self.hp + 20)
+            self.push_toast("Сердце: +20 HP")
+        elif kind == "poison":
+            self.poison_left = c["POISON_TOTAL_DMG"]
+            self.poison_tick = c["POISON_TICK_SEC"]
+            self.push_toast("Отравление: −5 HP каждые 0.5 с, не убивает")
+        elif kind == "rainbow":
+            total = self.rng.randint(c["RAINBOW_HP_MIN"], c["RAINBOW_HP_MAX"])
+            self.rain_hp = float(total)
+            self.rain_mana = float(max(0, total - 10))
+            self.rain_ticks = c["RAINBOW_TICKS"]
+            self.rain_tick = c["RAINBOW_TICK_SEC"]
+            self.push_toast(f"Радужное зелье: +{total} HP и маны постепенно")
+        elif kind == "speed":
+            self.speed_timer = c["SPEED_POTION_DURATION"]
+            self.push_toast("Скорость ×1.45 на 8 с")
+        elif kind == "vlad":
+            self.push_toast("Зелье Влада: призыв работает только в бою")
+        elif kind == "teleport":
+            self.push_toast("Блинк без перезарядки работает только в бою")
+
+    # ------------------------------------------------------------------ рисование
+    def draw(self, surf: pygame.Surface) -> None:
+        th = current_theme(self.app.settings)
+        tp = self._tp()
+        scaled = _scaled_tiles(self._scaled_cache, self.tiles, tp)
+        surf.fill((8, 10, 18))
+        m = self.map
+        view = pygame.Rect(0, 0, CANVAS_W, CANVAS_H)
+        ox = -self.cam_x
+        oy = -self.cam_y
+        w, h = m["width"], m["height"]
+        for L in m["layers"]:
+            if L["visible"] and not L["above"]:
+                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
+        shade = pygame.Surface((tp, tp), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 120))
+        c0 = max(0, int((-ox) // tp))
+        c1 = min(w, int((CANVAS_W - ox) // tp) + 1)
+        r0 = max(0, int((-oy) // tp))
+        r1 = min(h, int((CANVAS_H - oy) // tp) + 1)
+        for ry in range(r0, r1):
+            for cx in range(c0, c1):
+                if cell_blocked(m, cx, ry, visible_only=True):
+                    surf.blit(shade, (int(ox + cx * tp), int(oy + ry * tp)))
+        pf = self.app.fonts.current(11)
+        for i, p in enumerate(m["potions"]):
+            if i not in self.picked_potions:
+                _draw_potion(surf, pf, p["kind"], ox + p["x"] * tp + tp / 2,
+                             oy + p["y"] * tp + tp / 2, tp)
+        for i, c in enumerate(m.get("coins") or []):
+            if i not in self.picked_coins:
+                pygame.draw.circle(surf, (20, 22, 30), (int(ox + c["x"] * tp + tp / 2),
+                                                        int(oy + c["y"] * tp + tp / 2)), tp // 3 + 2)
+                pygame.draw.circle(surf, (244, 180, 27), (int(ox + c["x"] * tp + tp / 2),
+                                                          int(oy + c["y"] * tp + tp / 2)), tp // 3)
+        for n in m.get("navalniy") or []:
+            _draw_nav(surf, self.navalniy_sprites.get(n["asset"]), tp,
+                      ox + n["x"] * tp, oy + n["y"] * tp)
+            draw_text(surf, pf, n["name"][:14], (ox + n["x"] * tp + tp / 2, oy + n["y"] * tp + tp + 2),
+                      (240, 244, 255), anchor="midtop")
+        for i, t in enumerate(m["triggers"]):
+            col = {"dialog": (255, 220, 120), "teleport": (120, 200, 255)}.get(t["type"], (255, 255, 255))
+            gx, gy = ox + t["x"] * tp, oy + t["y"] * tp
+            gw, gh = t["w"] * tp, t["h"] * tp
+            dim = i in self.fired
+            pygame.draw.rect(surf, col if not dim else (90, 90, 90),
+                             (int(gx), int(gy), int(gw), int(gh)), 1)
+        draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
+                    facing=self.facing, moving=self.moving, t=self.anim_t)
+        for L in m["layers"]:
+            if L["visible"] and L["above"]:
+                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
+        if self.prompt and not self.dialog_ctrl.active:
+            draw_text(surf, self.app.fonts.current(14), self.prompt,
+                      (int(ox + self.px * tp), int(oy + self.py * tp - tp * 1.2)),
+                      (255, 240, 170), anchor="midbottom")
+        self._draw_hud(surf, th)
+        if self.phase == "shop":
+            self._draw_shop(surf, th)
+        if self.dialog_ctrl.active:
+            self.dialog_ctrl.draw(surf)
+        elif self.phase == "walk":
+            draw_text(surf, self.app.fonts.current(12),
+                      "WASD/стрелки — ходьба · E — взаимодействие · Esc — пауза",
+                      (CANVAS_W // 2, CANVAS_H - 18), th["muted"], anchor="midbottom")
+        f = self.app.fonts.current(13)
+        base = 150 if self.dialog_ctrl.active else 0
+        for i, (msg, _tt) in enumerate(self.toasts[-3:]):
+            rr = pygame.Rect(CANVAS_W // 2 - 380, 120 + i * 30 + base // 2, 760, 26)
+            draw_round_panel(surf, rr, th["panel"], th["accent2"], 8, 1)
+            draw_text(surf, f, _fit(f, msg, rr.w - 16), rr.center, th["text"], anchor="center")
+        if self.paused:
+            self._draw_pause(surf)
+
+    def _draw_hud(self, surf, th) -> None:
+        fonts = self.app.fonts
+        panel = pygame.Rect(12, 12, 360, 118)
+        draw_round_panel(surf, panel, th["panel"], th["border"], 10, 1)
+        draw_text(surf, fonts.current(16), "Димас Ботяра", (panel.x + 12, panel.y + 8), th["text"])
+        draw_text(surf, fonts.current(11), "подвал больницы", (panel.right - 12, panel.y + 12),
+                  th["muted"], anchor="topright")
+        bar_w = panel.w - 24
+        hp_frac = clamp(self.hp / PLAYER_MAX_HP, 0, 1)
+        mana_frac = clamp(self.mana / PLAYER_MAX_MANA, 0, 1)
+        pygame.draw.rect(surf, (40, 20, 24), (panel.x + 12, panel.y + 36, bar_w, 14))
+        pygame.draw.rect(surf, (235, 80, 96), (panel.x + 12, panel.y + 36, int(bar_w * hp_frac), 14))
+        draw_text(surf, fonts.current(12), f"HP {int(self.hp)}/{PLAYER_MAX_HP}",
+                  (panel.x + 16, panel.y + 37), (255, 255, 255))
+        pygame.draw.rect(surf, (20, 30, 50), (panel.x + 12, panel.y + 56, bar_w, 10))
+        pygame.draw.rect(surf, (90, 170, 255), (panel.x + 12, panel.y + 56, int(bar_w * mana_frac), 10))
+        effects = [f"монет {self.coins}"]
+        if self.speed_timer > 0:
+            effects.append(f"скорость {self.speed_timer:.0f}с")
+        if self.poison_left > 0:
+            effects.append(f"яд {int(self.poison_left)}")
+        if self.rain_ticks > 0:
+            effects.append(f"радуга ×{self.rain_ticks}")
+        ef = fonts.current(11)
+        draw_text(surf, ef, _fit(ef, "  ·  ".join(effects), bar_w), (panel.x + 12, panel.y + 74), th["muted"])
+        draw_text(surf, ef, f"Зелий собрано: {len(self.picked_potions)}/{len(self.map['potions'])}",
+                  (panel.x + 12, panel.y + 94), th["muted"])
+        self._draw_goals(surf, th)
+
+    def _draw_goals(self, surf: pygame.Surface, th: dict) -> None:
+        fm = self.app.fonts
+        keys = GOAL_ORDER
+        current = self._current_goal()
+        done_n = sum(1 for k in keys if k in self.done_goals)
+        panel = pygame.Rect(QUEST_PANEL)
+        draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16,
+                         width=3, shadow=True)
+        pad = 22
+        draw_text(surf, fm.current(21, bold=True), "ЗАДАНИЯ", (panel.x + pad, panel.y + 14), th["accent2"])
+        draw_text(surf, fm.current(15, bold=True), f"{done_n}/{len(keys)}",
+                  (panel.right - pad, panel.y + 16), th["muted"], anchor="topright")
+        pygame.draw.line(surf, th["accent2"], (panel.x + pad, panel.y + 50),
+                         (panel.right - pad, panel.y + 50), 2)
+        if current is not None:
+            idx = keys.index(current)
+            title, desc = DAY3_GOALS[idx]
+            draw_text(surf, fm.current(21, bold=True), f"▶ {title}", (panel.x + pad, panel.y + 64),
+                      (255, 232, 96))
+            y = panel.y + 102
+            draw_text(surf, fm.current(15), _fit(fm.current(15), desc, panel.w - pad * 2),
+                      (panel.x + pad, y), th["muted"])
+            d = self._distance_to_exit()
+            if d is not None:
+                draw_text(surf, fm.current(14, bold=True), f"до выхода ≈ {int(d)} тайлов",
+                          (panel.x + pad, panel.y + 148), (150, 220, 160))
+        else:
+            draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
+                      (120, 220, 140))
+
+    def _draw_shop(self, surf: pygame.Surface, th: dict) -> None:
+        fm = self.app.fonts
+        panel = pygame.Rect(CANVAS_W // 2 - 360, 150, 720, 420)
+        draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110), radius=16,
+                         width=3, shadow=True)
+        pad = 24
+        draw_text(surf, fm.current(26, bold=True), NAVALNIY_NAME, (panel.x + pad, panel.y + 18), (150, 230, 170))
+        draw_text(surf, fm.current(14), "«Привет, брат. Бери что нужно, монеты принимаю.»",
+                  (panel.x + pad, panel.y + 56), th["muted"])
+        draw_text(surf, fm.current(16, bold=True), f"Монет: {self.coins}",
+                  (panel.right - pad, panel.y + 22), (255, 232, 96), anchor="topright")
+        y = panel.y + 96
+        for i, (kind, name, desc, price) in enumerate(SHOP_ITEMS):
+            label, _letter, col = POTION_INFO.get(kind, ("Зелье", "?", (200, 200, 200)))
+            row = pygame.Rect(panel.x + pad, y, panel.w - pad * 2, 44)
+            pygame.draw.rect(surf, (24, 28, 42), row, border_radius=8)
+            pygame.draw.rect(surf, (70, 80, 110), row, 1, border_radius=8)
+            pygame.draw.circle(surf, col, (row.x + 22, row.centery), 11)
+            draw_text(surf, fm.current(11, bold=True), _letter, (row.x + 22, row.centery), (20, 22, 30),
+                      anchor="center")
+            draw_text(surf, fm.current(16, bold=True), name, (row.x + 46, row.y + 6), th["text"])
+            draw_text(surf, fm.current(12), desc, (row.x + 46, row.y + 26), th["muted"])
+            draw_text(surf, fm.current(15, bold=True), f"{price} монет",
+                      (row.right - 14, row.centery), (255, 232, 96), anchor="midright")
+            draw_text(surf, fm.current(12), f"[{i + 1}]", (row.right - 90, row.centery),
+                      th["muted"], anchor="midright")
+            y += 52
+        draw_text(surf, fm.current(13), "1–5 — купить · Esc — выйти из магазина",
+                  (panel.centerx, panel.bottom - 24), th["muted"], anchor="midbottom")

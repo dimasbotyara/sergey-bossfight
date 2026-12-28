@@ -235,3 +235,6 @@ screenshots/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Локальные диагностические скрипты (не часть игры)
+.scratch/

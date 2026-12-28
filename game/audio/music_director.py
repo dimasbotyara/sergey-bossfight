@@ -58,6 +58,23 @@ class MusicDirector:
         # раньше инструментального аутро, поэтому нельзя использовать последний таймкод.
         self.gazyava_duration = self._probe_audio_duration(self.gazyava_path, fallback=148.41)
 
+        # --- День 3 «Подвал больницы»: три слоя фоновой музыки + трек магазина ---
+        # Чем ближе игрок к выходу, тем «продвинутее» слой: L01 — дальняя часть
+        # пути, L02 — середина, L03 — возле выхода. Слой выбирается ЗАНОВО при
+        # каждом завершении песни (луп начинается с нужного слоя).
+        self.basement_paths = {
+            "basement_l1": asset("music", "basement", "Sketchbook 2024-02-14_L01.ogg"),
+            "basement_l2": asset("music", "basement", "Sketchbook 2024-02-14_L02.ogg"),
+            "basement_l3": asset("music", "basement", "Sketchbook 2024-02-14_L03.ogg"),
+        }
+        self.basement_durations: dict[str, float] = {
+            name: self._probe_audio_duration(p, fallback=120.0)
+            for name, p in self.basement_paths.items()
+        }
+        # Магазин Алексея Навального (День 3) — своя песня.
+        self.shop_path = asset("music", "привет-с-большого-бодуна.ogg")
+        self.shop_duration = self._probe_audio_duration(self.shop_path, fallback=120.0)
+
         self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
         self.playing: bool = False
         self.paused: bool = False
@@ -102,6 +119,10 @@ class MusicDirector:
             return self.story_fight_path
         if track == "gazyava":
             return self.gazyava_path
+        if track in self.basement_paths:
+            return self.basement_paths[track]
+        if track == "shop":
+            return self.shop_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     # Индивидуальное усиление треков: файлы сведены с разной громкостью,
@@ -216,6 +237,24 @@ class MusicDirector:
 
         чтобы не оборваться посреди круга, если игрок едет долго."""
         self._do_load_and_play("gazyava", start_offset=max(0.0, float(start_offset)), loops=-1)
+
+    def start_basement_music(self, layer: int = 1, restart: bool = True) -> None:
+        """Фоновая музыка подвала Дня 3 (слой 1/2/3 = L01/L02/L03).
+
+        Играет ОДИН раз (без автоматического лупа): когда песня заканчивается,
+        сцена Дня 3 сама выбирает слой по близости к выходу и запускает заново
+        (см. `StoryDay3Scene._update_basement_music`)."""
+        layer = max(1, min(3, int(layer)))
+        track = f"basement_l{layer}"
+        if not restart and self.current_track == track and self.playing:
+            return
+        self._do_load_and_play(track, start_offset=0.0, loops=0)
+
+    def start_shop_music(self) -> None:
+        """Песня магазина Алексея Навального (День 3) — луп, пока открыт магазин."""
+        if self.current_track == "shop" and self.playing and not self.paused:
+            return
+        self._do_load_and_play("shop", start_offset=0.0, loops=-1)
 
     def start_forest_music(self, restart: bool = False) -> None:
         """Фон леса (`clutterfunk`) — лупа, пока не началась погоня за Святым.
