@@ -70,339 +70,339 @@
   },
   "tiles": {
     "0": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "default-floor"
     },
     "1": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-with-leaves"
     },
     "2": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-rocks"
     },
     "3": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-round-carpet"
     },
     "4": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-square-carpet"
     },
     "5": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-grass1"
     },
     "6": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-grass2"
     },
     "7": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-grass3"
     },
     "8": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-path-vertically"
     },
     "9": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-path-turn-down-to-right"
     },
     "10": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-path-fork-vertically-and-to-right"
     },
     "11": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-path-fork-all-dir"
     },
     "12": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-path-end-vertically-from-down-to-forward"
     },
     "13": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-with-line-on-right"
     },
     "14": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-with-decorative-line-on-right"
     },
     "15": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-with-line-on-right-and-on-down"
     },
     "16": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-bricks"
     },
     "17": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-decorative"
     },
     "18": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "wall-monochrome-corner-upper-left"
     },
     "19": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "wall-monochrome-corner-upper"
     },
     "20": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "wall",
+      "solid": true,
+      "name": "wall-monochrome-corner-upper-right"
     },
     "21": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "ladder-upper"
     },
     "22": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "spikes"
     },
     "23": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "lucky-box"
     },
     "24": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-magician"
     },
     "25": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-human"
     },
     "26": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-human-with-spear"
     },
     "27": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-human-with-shield-and-sword"
     },
     "28": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-knight-with-sword"
     },
     "29": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-knight-with-spear"
     },
     "30": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-knight-empty-hands"
     },
     "31": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-knight-with-demonic-helmet-and-sword"
     },
     "32": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet1"
     },
     "33": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet2"
     },
     "34": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet3"
     },
     "35": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet4"
     },
     "36": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet5"
     },
     "37": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet6-underwater"
     },
     "38": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "helmet7-millitary"
     },
     "39": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "wings1"
     },
     "40": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "wings2"
     },
     "41": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "gloves1"
     },
     "42": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "gloves2"
     },
     "43": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "car1"
     },
     "44": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "car1-frame2"
     },
     "45": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "car1-without-roof"
     },
     "46": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "car1-vertical"
     },
     "47": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-carpet-decorational"
     },
     "48": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "wheelchair"
     },
     "49": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "tree"
     },
     "50": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "spruce-tree"
     },
     "51": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "tree-decorative"
     },
     "52": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "two-decorative-trees"
     },
     "53": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "kinda-fat-tree"
     },
     "54": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "apple-tree"
     },
     "55": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "cactus"
     },
     "56": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "two-cactuses"
     },
     "57": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "curvy-path-vertical"
     },
     "58": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "curvy-path-turn-from-down-to-right"
     },
     "59": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "curvy-path-fork-vertical-and-to-right"
     },
     "60": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "curvy-path-turn-all-dirs"
     },
     "61": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "curvy-path-dead-end-from-down-to-forward"
     },
     "62": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-city-car-road-vertical"
     },
     "63": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-city-car-road-from forward-to-right"
     },
     "64": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-city-car-road-fork-horizontal-and-forward"
     },
     "65": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-city-car-road-4dirs"
     },
     "66": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-city-to-walk-on-foot-forward"
     },
     "67": {
       "type": null,
@@ -420,9 +420,9 @@
       "name": ""
     },
     "70": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "ladder"
     },
     "71": {
       "type": null,
@@ -430,34 +430,34 @@
       "name": ""
     },
     "72": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "lucky-box2"
     },
     "73": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-magician2"
     },
     "74": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-farmer"
     },
     "75": {
-      "type": null,
-      "solid": null,
+      "type": "decor_solid",
+      "solid": true,
       "name": ""
     },
     "76": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-citizen"
     },
     "77": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-killer"
     },
     "78": {
       "type": null,
@@ -480,54 +480,54 @@
       "name": ""
     },
     "82": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chestplate1"
     },
     "83": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chestplate2"
     },
     "84": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chestplate3"
     },
     "85": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chestplate4"
     },
     "86": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "jacket"
     },
     "87": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "glimmer-cape"
     },
     "88": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "boots"
     },
     "89": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "boots2"
     },
     "90": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "gloves1-brown"
     },
     "91": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "gloves2-brown"
     },
     "92": {
       "type": null,
@@ -555,9 +555,9 @@
       "name": ""
     },
     "97": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "wheelchair-mirrored"
     },
     "98": {
       "type": null,
@@ -585,14 +585,14 @@
       "name": ""
     },
     "103": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "floor-rocks"
     },
     "104": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "floor-dead-bush"
     },
     "105": {
       "type": null,
@@ -600,29 +600,29 @@
       "name": ""
     },
     "106": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-backstreets-vertical"
     },
     "107": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-backstreets-turn-from-down-to-right"
     },
     "108": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-backstreets-fork-vertical-and-right"
     },
     "109": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-backstreets-4dirs"
     },
     "110": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "floor-backstreets-dead-end-from-down-to-forward"
     },
     "111": {
       "type": null,
@@ -720,29 +720,29 @@
       "name": ""
     },
     "130": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bat1"
     },
     "131": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bat2-with-spikes"
     },
     "132": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bit3-big"
     },
     "133": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "scythe1"
     },
     "134": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "scythe2"
     },
     "135": {
       "type": null,
@@ -765,9 +765,9 @@
       "name": ""
     },
     "139": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "nuke"
     },
     "140": {
       "type": null,
@@ -775,24 +775,24 @@
       "name": ""
     },
     "141": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "crown"
     },
     "142": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "crown-cooler"
     },
     "143": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "hat-tall"
     },
     "144": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "hat-cowboy"
     },
     "145": {
       "type": null,
@@ -805,39 +805,39 @@
       "name": ""
     },
     "147": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "wooden-fence-short"
     },
     "148": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "wooden-fence-cool"
     },
     "149": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "wooden-fence-cooler"
     },
     "150": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "wooden-fence-door"
     },
     "151": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "wooden-fence-door-open"
     },
     "152": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "iron-bars"
     },
     "153": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "iron-bars-broken"
     },
     "154": {
       "type": null,
@@ -920,9 +920,9 @@
       "name": ""
     },
     "170": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "table-with-chess-checkboard"
     },
     "171": {
       "type": null,
@@ -940,19 +940,19 @@
       "name": ""
     },
     "174": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-diver"
     },
     "175": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-king"
     },
     "176": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-queen"
     },
     "177": {
       "type": null,
@@ -990,59 +990,59 @@
       "name": ""
     },
     "184": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": true,
+      "name": "shield"
     },
     "185": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shield1-mono"
     },
     "186": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shield2-mono"
     },
     "187": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "wooden-shield"
     },
     "188": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "yellow-eye"
     },
     "189": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "torch1"
     },
     "190": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "torch2"
     },
     "191": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "torch3"
     },
     "192": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "belt"
     },
     "193": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "watering-can"
     },
     "194": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bucket"
     },
     "195": {
       "type": null,
@@ -1050,29 +1050,29 @@
       "name": ""
     },
     "196": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "iron-fence-short"
     },
     "197": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "iron-fence"
     },
     "198": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "iron-fence-broken"
     },
     "199": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "iron-fence-door"
     },
     "200": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "iron-fence-door-open"
     },
     "201": {
       "type": null,
@@ -1080,9 +1080,9 @@
       "name": ""
     },
     "202": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "small-bridge"
     },
     "203": {
       "type": null,
@@ -1090,29 +1090,29 @@
       "name": ""
     },
     "204": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-go-vertical"
     },
     "205": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-go-turn-from-down-to-right"
     },
     "206": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-go-vertical-and-fork-right"
     },
     "207": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-go-4dirs"
     },
     "208": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-go-dead-end-from-down-to-forward"
     },
     "209": {
       "type": null,
@@ -1160,14 +1160,14 @@
       "name": ""
     },
     "218": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "yellow-eye-watch-left"
     },
     "219": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "diamond"
     },
     "220": {
       "type": null,
@@ -1195,9 +1195,9 @@
       "name": ""
     },
     "225": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "entity-skeleton"
     },
     "226": {
       "type": null,
@@ -1235,39 +1235,39 @@
       "name": ""
     },
     "233": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shield-cool1"
     },
     "234": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shield-police"
     },
     "235": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shield-royal"
     },
     "236": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "shield-cool2"
     },
     "237": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "coins"
     },
     "238": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "coins-and-bag-of-money-mono"
     },
     "239": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "money"
     },
     "240": {
       "type": null,
@@ -1275,9 +1275,9 @@
       "name": ""
     },
     "241": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "vase"
     },
     "242": {
       "type": null,
@@ -1285,34 +1285,34 @@
       "name": ""
     },
     "243": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "furnace"
     },
     "244": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sign-empty"
     },
     "245": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "rails-vertical"
     },
     "246": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "rails-turn-from back-to-right"
     },
     "247": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": false,
+      "name": "rails-vertical-and-fork-right"
     },
     "248": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "rails-4dirs"
     },
     "249": {
       "type": null,
@@ -1325,34 +1325,34 @@
       "name": ""
     },
     "251": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": true,
+      "name": "bridge-small2"
     },
     "252": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bridge-long-middle-icon"
     },
     "253": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-full-tile"
     },
     "254": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-almost-full-tile-shore-from-left"
     },
     "255": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-almost-full-tile-shore-from-left-and-forw"
     },
     "256": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "floor",
+      "solid": true,
+      "name": "water-almost-full-tile-shore-from-upper-left"
     },
     "257": {
       "type": null,
@@ -1370,19 +1370,19 @@
       "name": ""
     },
     "260": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "bridge-long-starting-left-to-right"
     },
     "261": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "bridge-long-middle"
     },
     "262": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bridge-long-middle-broken"
     },
     "263": {
       "type": null,
@@ -1505,14 +1505,14 @@
       "name": ""
     },
     "287": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shovel"
     },
     "288": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "pickaxe"
     },
     "289": {
       "type": null,
@@ -1520,34 +1520,34 @@
       "name": ""
     },
     "290": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "book"
     },
     "291": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "book-old"
     },
     "292": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "briefcase"
     },
     "293": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sigh-with-zz-on-it"
     },
     "294": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "ladder-middle-too"
     },
     "295": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor",
+      "solid": false,
+      "name": "ladder-middle-broken"
     },
     "296": {
       "type": null,
@@ -1565,9 +1565,9 @@
       "name": ""
     },
     "299": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bookshelf"
     },
     "300": {
       "type": null,
@@ -1580,14 +1580,14 @@
       "name": ""
     },
     "302": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "chest-closed"
     },
     "303": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chest-opened"
     },
     "304": {
       "type": null,
@@ -1670,24 +1670,24 @@
       "name": ""
     },
     "320": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "ghost-weak-and-funny"
     },
     "321": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "ghost"
     },
     "322": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "ghost-strong-and-funny"
     },
     "323": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "strong-skeleton"
     },
     "324": {
       "type": null,
@@ -1700,29 +1700,29 @@
       "name": ""
     },
     "326": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sword1"
     },
     "327": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "sword2"
     },
     "328": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sword3"
     },
     "329": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "seord4"
     },
     "330": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sword5"
     },
     "331": {
       "type": null,
@@ -1780,9 +1780,9 @@
       "name": ""
     },
     "342": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sign-with-sword-image-on-it"
     },
     "343": {
       "type": null,
@@ -1790,9 +1790,9 @@
       "name": ""
     },
     "344": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sword-with-some-text"
     },
     "345": {
       "type": null,
@@ -1800,24 +1800,24 @@
       "name": ""
     },
     "346": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bookshelf2"
     },
     "347": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bookshelf-with-skull-on-it"
     },
     "348": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "closet-closed"
     },
     "349": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "closet-opened"
     },
     "350": {
       "type": null,
@@ -1855,9 +1855,9 @@
       "name": ""
     },
     "357": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "sign-with-bed-image-on-it"
     },
     "358": {
       "type": null,
@@ -1910,69 +1910,69 @@
       "name": ""
     },
     "368": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "duck"
     },
     "369": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chicken"
     },
     "370": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cow"
     },
     "371": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "horse"
     },
     "372": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "dog"
     },
     "373": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cat"
     },
     "374": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "dog2"
     },
     "375": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "longsword1"
     },
     "376": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "longsword2"
     },
     "377": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "longsword3"
     },
     "378": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "longsword4"
     },
     "379": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "longsword5"
     },
     "380": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "hammer"
     },
     "381": {
       "type": null,
@@ -1985,9 +1985,9 @@
       "name": ""
     },
     "383": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "berserk-axe"
     },
     "384": {
       "type": null,
@@ -2000,29 +2000,29 @@
       "name": ""
     },
     "386": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "necklace-wood"
     },
     "387": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "necklace-iron"
     },
     "388": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "necklace-gold"
     },
     "389": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "necklace-diamond"
     },
     "390": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bread"
     },
     "391": {
       "type": null,
@@ -2035,39 +2035,39 @@
       "name": ""
     },
     "393": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "stool"
     },
     "394": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "table"
     },
     "395": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "table-long-start-left-to-right"
     },
     "396": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "table-long-middle"
     },
     "397": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bed"
     },
     "398": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bed-long-start-left-to-right"
     },
     "399": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "bed-long-end"
     },
     "400": {
       "type": null,
@@ -2085,14 +2085,14 @@
       "name": ""
     },
     "403": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "kitchen-stove-2-places"
     },
     "404": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "kitchen-stove-4-places"
     },
     "405": {
       "type": null,
@@ -2155,14 +2155,14 @@
       "name": ""
     },
     "417": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "octopus"
     },
     "418": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bat"
     },
     "419": {
       "type": null,
@@ -2290,24 +2290,24 @@
       "name": ""
     },
     "444": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "door"
     },
     "445": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "door-with-window"
     },
     "446": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "glass-door"
     },
     "447": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "door-open"
     },
     "448": {
       "type": null,
@@ -2460,29 +2460,29 @@
       "name": ""
     },
     "478": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "pistol1"
     },
     "479": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "pistol2"
     },
     "480": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "shotgun-sawed-off"
     },
     "481": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "mp5"
     },
     "482": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "mp9"
     },
     "483": {
       "type": null,
@@ -2490,9 +2490,9 @@
       "name": ""
     },
     "484": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "rpg"
     },
     "485": {
       "type": null,
@@ -2500,19 +2500,19 @@
       "name": ""
     },
     "486": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bomb"
     },
     "487": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "dynomite"
     },
     "488": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "smoke-grenade"
     },
     "489": {
       "type": null,
@@ -2520,9 +2520,9 @@
       "name": ""
     },
     "490": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "diamond-lock"
     },
     "491": {
       "type": null,
@@ -2580,9 +2580,9 @@
       "name": ""
     },
     "502": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": false,
+      "name": "toilet"
     },
     "503": {
       "type": null,
@@ -2590,14 +2590,14 @@
       "name": ""
     },
     "504": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "campfire"
     },
     "505": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "fire"
     },
     "506": {
       "type": null,
@@ -2615,9 +2615,9 @@
       "name": ""
     },
     "509": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "house-huge-roof"
     },
     "510": {
       "type": null,
@@ -2695,44 +2695,44 @@
       "name": ""
     },
     "525": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cursor-arror"
     },
     "526": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cursor"
     },
     "527": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cursor-arror-outline"
     },
     "528": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cursor-win"
     },
     "529": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "heart"
     },
     "530": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "heart-outline"
     },
     "531": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "half-heart"
     },
     "532": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "full-heart"
     },
     "533": {
       "type": null,
@@ -2765,9 +2765,9 @@
       "name": ""
     },
     "539": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "lock"
     },
     "540": {
       "type": null,
@@ -2925,29 +2925,29 @@
       "name": ""
     },
     "571": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "golden-key"
     },
     "572": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "diamond-key"
     },
     "573": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "red-key"
     },
     "574": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bubbles"
     },
     "575": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "fireworks"
     },
     "576": {
       "type": null,
@@ -2955,9 +2955,9 @@
       "name": ""
     },
     "577": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "skull"
     },
     "578": {
       "type": null,
@@ -3130,9 +3130,9 @@
       "name": ""
     },
     "612": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "arrow-forward"
     },
     "613": {
       "type": null,
@@ -3170,19 +3170,19 @@
       "name": ""
     },
     "620": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bone"
     },
     "621": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "dino-skull"
     },
     "622": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "skull-turn"
     },
     "623": {
       "type": null,
@@ -3205,24 +3205,24 @@
       "name": ""
     },
     "627": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sand-timer"
     },
     "628": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sand-timer-outline"
     },
     "629": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sand-timer-half"
     },
     "630": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sand-timer-full"
     },
     "631": {
       "type": null,
@@ -3320,19 +3320,19 @@
       "name": ""
     },
     "650": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": false,
+      "name": "iron-barrel"
     },
     "651": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": false,
+      "name": "iron-barrel-on-fire"
     },
     "652": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "cart"
     },
     "653": {
       "type": null,
@@ -3430,24 +3430,24 @@
       "name": ""
     },
     "672": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "exclamation-mark"
     },
     "673": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "exclamation-mark-in-cloud"
     },
     "674": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "auestion-mark"
     },
     "675": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "question-mark-in-cloud"
     },
     "676": {
       "type": null,
@@ -3455,9 +3455,9 @@
       "name": ""
     },
     "677": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cross"
     },
     "678": {
       "type": null,
@@ -3675,24 +3675,24 @@
       "name": ""
     },
     "721": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "smile"
     },
     "722": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "angry"
     },
     "723": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "laugh"
     },
     "724": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "sad"
     },
     "725": {
       "type": null,
@@ -3710,34 +3710,34 @@
       "name": ""
     },
     "728": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "random-cube-1"
     },
     "729": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "random-cube-2"
     },
     "730": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "random-cube-3"
     },
     "731": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "random-cube-4"
     },
     "732": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "random-cube-5"
     },
     "733": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "random-cube-6"
     },
     "734": {
       "type": null,
@@ -3885,44 +3885,44 @@
       "name": ""
     },
     "763": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "mouse"
     },
     "764": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "mouse-left-click"
     },
     "765": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "mouse-right-click"
     },
     "766": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "gamepad"
     },
     "767": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "old-map"
     },
     "768": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "scroll"
     },
     "769": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "scroll2"
     },
     "770": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "heart-emote"
     },
     "771": {
       "type": null,
@@ -4155,54 +4155,54 @@
       "name": ""
     },
     "817": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "meat"
     },
     "818": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cheese"
     },
     "819": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "dollar"
     },
     "820": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "cent"
     },
     "821": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "speaker-none"
     },
     "822": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "speaker-speak"
     },
     "823": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "music"
     },
     "824": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "winner-cup"
     },
     "825": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "home-icon"
     },
     "826": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "save-icon"
     },
     "827": {
       "type": null,
@@ -4215,9 +4215,9 @@
       "name": ""
     },
     "829": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "settings"
     },
     "830": {
       "type": null,
@@ -4400,9 +4400,9 @@
       "name": ""
     },
     "866": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "fish"
     },
     "867": {
       "type": null,
@@ -4410,69 +4410,69 @@
       "name": ""
     },
     "868": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "0"
     },
     "869": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "1"
     },
     "870": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "2"
     },
     "871": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "3"
     },
     "872": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "4"
     },
     "873": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "5"
     },
     "874": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "6"
     },
     "875": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "7"
     },
     "876": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "8"
     },
     "877": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "9"
     },
     "878": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": ";"
     },
     "879": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "."
     },
     "880": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "percent"
     },
     "881": {
       "type": null,
@@ -4645,79 +4645,79 @@
       "name": ""
     },
     "915": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "apple"
     },
     "916": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "pear"
     },
     "917": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "a"
     },
     "918": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "b"
     },
     "919": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "c"
     },
     "920": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "d"
     },
     "921": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "e"
     },
     "922": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "f"
     },
     "923": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "g"
     },
     "924": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "h"
     },
     "925": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "i"
     },
     "926": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "j"
     },
     "927": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "k"
     },
     "928": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "l"
     },
     "929": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "m"
     },
     "930": {
       "type": null,
@@ -4735,48 +4735,48 @@
       "name": ""
     },
     "933": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "king-tower"
     },
     "934": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "tower"
     },
     "935": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "tower2"
     },
     "936": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "castle"
     },
     "937": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "castle2"
     },
     "938": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "home1"
     },
     "939": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "home2"
     },
     "940": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "home3"
     },
     "941": {
-      "type": null,
-      "solid": null,
+      "type": "icon",
+      "solid": false,
       "name": ""
     },
     "942": {
@@ -4785,19 +4785,19 @@
       "name": ""
     },
     "943": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "truck-long-part1"
     },
     "944": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": true,
+      "name": "trunk-long-part2"
     },
     "945": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "hat"
     },
     "946": {
       "type": null,
@@ -4900,69 +4900,69 @@
       "name": ""
     },
     "966": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "n"
     },
     "967": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "o"
     },
     "968": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "p"
     },
     "969": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "q"
     },
     "970": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "r"
     },
     "971": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "s"
     },
     "972": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "t"
     },
     "973": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "u"
     },
     "974": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "v"
     },
     "975": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "w"
     },
     "976": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "x"
     },
     "977": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "y"
     },
     "978": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "z"
     },
     "979": {
       "type": null,
@@ -5025,9 +5025,9 @@
       "name": ""
     },
     "991": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "decor_solid",
+      "solid": false,
+      "name": "tank"
     },
     "992": {
       "type": null,
@@ -5135,9 +5135,9 @@
       "name": ""
     },
     "1013": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "bamboo"
     },
     "1014": {
       "type": null,
@@ -5180,34 +5180,34 @@
       "name": ""
     },
     "1022": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-pawn"
     },
     "1023": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-rook"
     },
     "1024": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-bishop"
     },
     "1025": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-queen"
     },
     "1026": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-king"
     },
     "1027": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-knight"
     },
     "1028": {
       "type": null,
@@ -5375,24 +5375,24 @@
       "name": ""
     },
     "1061": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "rocket1"
     },
     "1062": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "rocket2"
     },
     "1063": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "rocket3"
     },
     "1064": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "warning-icon"
     },
     "1065": {
       "type": null,
@@ -5415,44 +5415,44 @@
       "name": ""
     },
     "1069": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "nuclear-warning"
     },
     "1070": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "font",
+      "solid": false,
+      "name": "copyright"
     },
     "1071": {
-      "type": null,
-      "solid": null,
-      "name": ""
+      "type": "icon",
+      "solid": false,
+      "name": "chess-pawn-highlight"
     },
     "1072": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chess-rook-highlight"
     },
     "1073": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chess-bishop-highlight"
     },
     "1074": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chess-queen-highlight"
     },
     "1075": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chess-king-highlight"
     },
     "1076": {
       "type": null,
       "solid": null,
-      "name": ""
+      "name": "chess-knight-highlight"
     },
     "1077": {
       "type": null,
