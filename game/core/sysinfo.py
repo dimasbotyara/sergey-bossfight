@@ -646,11 +646,15 @@ def collect_system_info(app=None) -> dict[str, Any]:
 
     py_ver = platform.python_version()
     pg_ver = ""
+    engine_name = "pygame"
     sdl_ver = ""
     audio_info = ""
     try:
         import pygame
 
+        # pygame-ce ставится тем же модулем `pygame`, но честно помечает себя IS_CE:
+        if getattr(pygame, "IS_CE", False):
+            engine_name = "pygame-ce"
         pg_ver = str(pygame.version.ver)
         try:
             sv = pygame.get_sdl_version()
@@ -663,7 +667,7 @@ def collect_system_info(app=None) -> dict[str, Any]:
         else:
             audio_info = "не инициализирован (headless или недоступен звук)"
     except Exception:
-        audio_info = "pygame mixer недоступен"
+        audio_info = f"{engine_name} mixer недоступен"
 
     np_ver = ""
     try:
@@ -713,6 +717,7 @@ def collect_system_info(app=None) -> dict[str, Any]:
         "os": os_info,
         "python": py_ver,
         "python_exe": sys.executable,
+        "engine": engine_name,
         "pygame": pg_ver,
         "sdl": sdl_ver,
         "numpy": np_ver,
@@ -834,7 +839,7 @@ def log_startup_report(log, app=None, info: dict[str, Any] | None = None) -> dic
     # Стек игры и звук:
     np_part = f", numpy {data['numpy']}" if data.get("numpy") else ""
     sdl_part = f" (SDL {data['sdl']})" if data.get("sdl") else ""
-    log.kv("Платформа игры", f"Python {data['python']}, pygame {data['pygame']}{sdl_part}{np_part}", tag="ENGINE")
+    log.kv("Платформа игры", f"Python {data['python']}, {data.get('engine') or 'pygame'} {data['pygame']}{sdl_part}{np_part}", tag="ENGINE")
     log.kv("Звук (mixer SDL)", data.get("audio") or "неизвестно", tag="AUDIO")
 
     if app is not None:
