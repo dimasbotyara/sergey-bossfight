@@ -74,6 +74,10 @@ ALIASES = {
     'mapedit': ['редактор', 'карта', 'editor', 'mapeditor'],
     'identify': ['идентификатор', 'тайлы', 'опознать', 'разметить', 'tiles'],
     'wipedata': ['удалить_данные', 'удалитьданные', 'стереть_данные', 'удалить_конфиги', 'удалитьконфиги', 'resetall', 'wipe'],
+    'alias': ['назначить', 'алиас'],
+    'unalias': ['удалить_алиас', 'убрать_алиас'],
+    'print': ['echo', 'вывод', 'печать'],
+    'sleep': ['ждать', 'wait'],
 }
 
 # Имена для `help <команд>` (обратно-совместимый публичный словарь для внешних вызовов/тестов):
@@ -169,6 +173,11 @@ class GameConsole:
         self.search_query = ''
         self._search_prev_text = ''
         self._search_prev_caret = 0
+        self.user_aliases: dict[str, str] = {}
+        self._cmd_queue: deque[str] = deque()
+        self._sleep_timer: float = 0.0
+        self._send_btn_rect: pygame.Rect | None = None
+        self._stop_btn_rect: pygame.Rect | None = None
         self.history_loaded = False
         self._load_history()
         self.log(self.tr(
@@ -603,6 +612,16 @@ class GameConsole:
                     else:
                         self._insert_text(clean)
             return True
+        if ev.type == pygame.MOUSEBUTTONDOWN and getattr(ev, 'button', 0) == 1:
+            pos = getattr(ev, 'pos', None)
+            if pos is not None:
+                if self.is_busy() and self._stop_btn_rect is not None and self._stop_btn_rect.collidepoint(pos):
+                    self.stop_execution()
+                    return True
+                if self._send_btn_rect is not None and self._send_btn_rect.collidepoint(pos):
+                    self.run_current_line()
+                    return True
+            return True
         if ev.type == pygame.MOUSEWHEEL:
             if self.search_mode:
                 return True
@@ -705,9 +724,12 @@ class GameConsole:
             pasted = self._get_clipboard()
             if pasted:
                 self._insert_text(' '.join(pasted.splitlines()))
-        elif key == pygame.K_c and (mod & pygame.KMOD_CTRL) and getattr(self, '_select_all', False):
-            self._set_clipboard(self.text)
-            self._select_all = False
+        elif key == pygame.K_c and (mod & pygame.KMOD_CTRL):
+            if self.is_busy():
+                self.stop_execution()
+            elif getattr(self, '_select_all', False):
+                self._set_clipboard(self.text)
+                self._select_all = False
         return True
 
     def _reset_completion(self):
@@ -857,6 +879,60 @@ class GameConsole:
             raise ConsoleError(self.tr('Поверх боя открыто другое окно — закройте его сначала.', 'Another screen is open over the battle — close it first.'))
         return b
 
+    def is_busy(self) -> bool:
+        return self._sleep_timer > 0.0 or bool(self._cmd_queue)
+
+    def stop_execution(self) -> bool:
+        if not self.is_busy():
+            return False
+        self._cmd_queue.clear()
+        self._sleep_timer = 0.0
+        self.log(self.tr(
+            '[STOP] Выполнение команд остановлено (Ctrl+C).',
+            '[STOP] Command execution stopped (Ctrl+C).',
+        ))
+        get_logger().info('[Консоль] Выполнение остановлено пользователем.', tag='CONSOLE')
+        return True
+
+    def update(self, dt: float) -> None:
+        if self._sleep_timer > 0.0:
+            self._sleep_timer -= max(0.0, float(dt))
+            if self._sleep_timer <= 0.0:
+                self._sleep_timer = 0.0
+                self._drain_queue()
+        elif self._cmd_queue:
+            self._drain_queue()
+
+    @staticmethod
+    def _split_commands(line: str) -> list[str]:
+        parts: list[str] = []
+        buf: list[str] = []
+        quote: str | None = None
+        for ch in line:
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+                buf.append(ch)
+            elif ch in ('"', "'"):
+                quote = ch
+                buf.append(ch)
+            elif ch == ';':
+                part = ''.join(buf).strip()
+                if part:
+                    parts.append(part)
+                buf.clear()
+            else:
+                buf.append(ch)
+        part = ''.join(buf).strip()
+        if part:
+            parts.append(part)
+        return parts
+
+    def _drain_queue(self) -> None:
+        while self._cmd_queue and self._sleep_timer <= 0.0:
+            next_cmd = self._cmd_queue.popleft()
+            self._execute_single(next_cmd, _alias_depth=0)
+
     def execute(self, line):
         text = str(line).strip()
         if not text:
@@ -865,9 +941,37 @@ class GameConsole:
         self.log(echo)
         self._push_history(text, save=True)
         get_logger().info(f"[Консоль] {text}", tag="CONSOLE")
+        commands = self._split_commands(text)
+        if not commands:
+            return
+        if len(commands) == 1 and self._sleep_timer <= 0.0 and not self._cmd_queue:
+            self._execute_single(commands[0], _alias_depth=0)
+            return
+        self._cmd_queue.extend(commands)
+        if self._sleep_timer <= 0.0:
+            self._drain_queue()
+
+    def _execute_single(self, line, _alias_depth=0):
+        text = str(line).strip()
+        if not text:
+            return
         try:
             parts = text.split()
             cmd_raw = parts[0].lower()
+            rest = text[len(parts[0]):].lstrip()
+            if cmd_raw in self.user_aliases:
+                if _alias_depth >= 10:
+                    raise ConsoleError(self.tr('Превышена глубина рекурсии алиасов.', 'Alias recursion depth exceeded.'))
+                expanded = self.user_aliases[cmd_raw]
+                if rest:
+                    expanded = f'{expanded} {rest}'
+                subcmds = self._split_commands(expanded)
+                if len(subcmds) == 1:
+                    self._execute_single(subcmds[0], _alias_depth=_alias_depth + 1)
+                elif len(subcmds) > 1:
+                    for sub in reversed(subcmds):
+                        self._cmd_queue.appendleft(sub)
+                return
             cmd = ALIAS_TO_CMD.get(cmd_raw, cmd_raw)
             args = parts[1:]
             argstr = text[len(parts[0]):].strip()
@@ -1066,54 +1170,52 @@ class GameConsole:
             elif cmd == 'speed':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: speed <0.1..5> — например speed 2')
+                    raise ConsoleError('Синтаксис: speed <число> — например speed 2')
                 try:
                     v = float(args[0].replace(',', '.'))
                     if math.isnan(v) or math.isinf(v):
                         raise ValueError
                 except Exception:
-                    raise ConsoleError('speed ждёт число от 0.1 до 5')
-                if not (0.1 <= v <= 5.0):
-                    raise ConsoleError('Диапазон скорости: от 0.1 до 5.0')
+                    raise ConsoleError('speed ждёт конечное число')
                 b.cheat_speed = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Множитель скорости бега: {b.cheat_speed:g}x (≈{270 * b.cheat_speed:.0f} px/s)')
             elif cmd == 'health':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: health <число 0..max>')
+                    raise ConsoleError('Синтаксис: health <число>')
                 try:
-                    v = float(args[0])
-                except ValueError:
-                    raise ConsoleError('health ждёт число')
-                if math.isnan(v) or math.isinf(v) or v < 0 or v > b.max_player_hp:
-                    raise ConsoleError(f'HP должен быть от 0 до {b.max_player_hp:.0f}')
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('health ждёт конечное число')
                 b.player_hp = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] HP игрока = {b.player_hp:.0f}/{b.max_player_hp:.0f}')
             elif cmd == 'bosshealth':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: bosshealth <число 0..max>')
+                    raise ConsoleError('Синтаксис: bosshealth <число>')
                 try:
-                    v = float(args[0])
-                except ValueError:
-                    raise ConsoleError('bosshealth ждёт число')
-                if math.isnan(v) or math.isinf(v) or v < 0 or v > b.boss_max_hp:
-                    raise ConsoleError(f'HP босса должен быть от 0 до {b.boss_max_hp:.0f}')
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('bosshealth ждёт конечное число')
                 b.boss_hp = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] HP Сергея = {b.boss_hp:.0f}/{b.boss_max_hp:.0f}')
             elif cmd == 'mana':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: mana <число 0..max>')
+                    raise ConsoleError('Синтаксис: mana <число>')
                 try:
-                    v = float(args[0])
-                except ValueError:
-                    raise ConsoleError('mana ждёт число')
-                if math.isnan(v) or math.isinf(v) or v < 0 or v > b.max_player_mana:
-                    raise ConsoleError(f'Мана должна быть от 0 до {b.max_player_mana:.0f}')
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('mana ждёт конечное число')
                 b.player_mana = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Мана игрока = {b.player_mana:.0f}/{b.max_player_mana:.0f}')
@@ -1122,13 +1224,13 @@ class GameConsole:
                 if getattr(b, 'mode', '') != 'famsul':
                     raise ConsoleError('Трезвость и хмель есть только на уровне с Фам Суль (режим famsul)! Запустите: start famsul')
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: sobriety <0..100>')
+                    raise ConsoleError('Синтаксис: sobriety <число>')
                 try:
-                    v = float(args[0])
-                except ValueError:
-                    raise ConsoleError('sobriety ждёт число 0..100')
-                if math.isnan(v) or math.isinf(v) or v < 0 or v > 100:
-                    raise ConsoleError('Трезвость должна быть от 0 до 100')
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('sobriety ждёт конечное число')
                 b.player_drunk = 100.0 - v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Трезвость Фам Суль = {b.sobriety:.0f}%')
@@ -1176,15 +1278,13 @@ class GameConsole:
             elif cmd in ('playerdmg', 'damagetaken', 'bossdmg'):
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError(f'Синтаксис: {cmd} <0..10>')
+                    raise ConsoleError(f'Синтаксис: {cmd} <число>')
                 try:
                     v = float(args[0].replace(',', '.'))
                     if math.isnan(v) or math.isinf(v):
                         raise ValueError
                 except Exception:
-                    raise ConsoleError(f'{cmd} ждёт число от 0 до 10')
-                if not (0.0 <= v <= 10.0):
-                    raise ConsoleError(f'Диапазон {cmd}: от 0 до 10')
+                    raise ConsoleError(f'{cmd} ждёт конечное число')
                 attr_map = {
                     'playerdmg': ('cheat_player_dmg_mult', 'Множитель урона игрока'),
                     'damagetaken': ('cheat_damage_taken_mult', 'Множитель урона по игроку'),
@@ -1197,15 +1297,13 @@ class GameConsole:
             elif cmd == 'projspeed':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: projspeed <0.1..5> — например projspeed 0.5')
+                    raise ConsoleError('Синтаксис: projspeed <число> — например projspeed 0.5')
                 try:
                     v = float(args[0].replace(',', '.'))
                     if math.isnan(v) or math.isinf(v):
                         raise ValueError
                 except Exception:
-                    raise ConsoleError('projspeed ждёт число от 0.1 до 5')
-                if not (0.1 <= v <= 5.0):
-                    raise ConsoleError('Диапазон projspeed: от 0.1 до 5.0')
+                    raise ConsoleError('projspeed ждёт конечное число')
                 b.cheat_proj_speed_mult = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Множитель скорости снарядов: {v:g}x')
@@ -1230,24 +1328,74 @@ class GameConsole:
                     x, y = float(args[0].replace(',', '.')), float(args[1].replace(',', '.'))
                 except Exception:
                     raise ConsoleError('Координаты teleport должны быть числами')
-                if any(math.isnan(v) or math.isinf(v) or abs(v) > 5000 for v in (x, y)):
-                    raise ConsoleError('Координаты должны быть в диапазоне -5000..5000')
+                if any(math.isnan(v) or math.isinf(v) for v in (x, y)):
+                    raise ConsoleError('Координаты должны быть конечными числами')
                 b.player_pos.update(x, y)
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Игрок перемещён в ({b.player_pos.x:.1f}, {b.player_pos.y:.1f}).')
             elif cmd == 'femboy':
                 b = self._battle()
                 if len(args) != 1:
-                    raise ConsoleError('Синтаксис: femboy <секунды 0..300>')
+                    raise ConsoleError('Синтаксис: femboy <секунды>')
                 try:
-                    v = float(args[0])
-                except ValueError:
-                    raise ConsoleError('femboy ждёт число секунд 0..300')
-                if math.isnan(v) or math.isinf(v) or v < 0 or v > 300:
-                    raise ConsoleError('femboy: секунды должны быть в диапазоне 0..300')
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError('femboy ждёт конечное число секунд')
+                if v < 0:
+                    raise ConsoleError('femboy: секунды не могут быть отрицательными')
                 b.femboy_timer = v
                 self._mark_battle_cheat_used(b)
                 self.log(f'[OK] Таймер фембой-формы установлен: {b.femboy_timer:g} с.')
+            elif cmd == 'alias':
+                if not args:
+                    if not self.user_aliases:
+                        self.log(self.tr('Алиасы не заданы. Пример: alias g god  или  назначить g god', 'No aliases defined. Example: alias g god'))
+                    else:
+                        for k, val in sorted(self.user_aliases.items()):
+                            self.log(f'  {k} = {val}')
+                elif len(args) == 1:
+                    name = args[0].lower()
+                    if name in self.user_aliases:
+                        self.log(f'{name} = {self.user_aliases[name]}')
+                    else:
+                        self.log(self.tr(f'Алиас «{name}» не найден.', f"Alias '{name}' not found."))
+                else:
+                    name = args[0].lower()
+                    value = rest[len(args[0]):].lstrip()
+                    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                        value = value[1:-1]
+                    self.user_aliases[name] = value
+                    self.log(self.tr(f'[OK] Алиас: {name} → {value}', f'[OK] Alias: {name} -> {value}'))
+            elif cmd == 'unalias':
+                if len(args) != 1:
+                    raise ConsoleError(self.tr('Синтаксис: unalias <имя>', 'Syntax: unalias <name>'))
+                name = args[0].lower()
+                if name in self.user_aliases:
+                    del self.user_aliases[name]
+                    self.log(self.tr(f'[OK] Алиас «{name}» удалён.', f"[OK] Alias '{name}' removed."))
+                else:
+                    self.log(self.tr(f'Алиас «{name}» не найден.', f"Alias '{name}' not found."))
+            elif cmd == 'print':
+                out = rest
+                if len(out) >= 2 and out[0] == out[-1] and out[0] in ('"', "'"):
+                    out = out[1:-1]
+                self.log(out)
+            elif cmd == 'sleep':
+                if len(args) != 1:
+                    raise ConsoleError(self.tr('Синтаксис: sleep <секунды>', 'Syntax: sleep <seconds>'))
+                try:
+                    v = float(args[0].replace(',', '.'))
+                    if math.isnan(v) or math.isinf(v):
+                        raise ValueError
+                except Exception:
+                    raise ConsoleError(self.tr('sleep ждёт конечное число секунд', 'sleep expects a finite number of seconds'))
+                if v < 0:
+                    raise ConsoleError(self.tr('sleep: секунды не могут быть отрицательными', 'sleep: seconds cannot be negative'))
+                if v > 0:
+                    self._sleep_timer = v
+                    self.log(self.tr(f'[...] Ожидание {v:g} с...', f'[...] Sleeping {v:g}s...'))
             else:
                 raise ConsoleError(self.tr(f'Unknown command «{cmd_raw}» / неизвестная команда. Введите help для списка или нажмите Tab.',
                                            f'Unknown command «{cmd_raw}». Type help for the list or press Tab.'))
@@ -1298,9 +1446,9 @@ class GameConsole:
             try:
                 n = int(args[0])
             except ValueError:
-                raise ConsoleError('Синтаксис: history [число от 1 до 200] или history clear')
-            if not (1 <= n <= 200):
-                raise ConsoleError('history: число должно быть в диапазоне 1..200')
+                raise ConsoleError('Синтаксис: history [положительное число] или history clear')
+            if n < 1:
+                raise ConsoleError('history: число должно быть не меньше 1')
         entries = self.history[-n:]
         self.log(f"{self.tr('История команд', 'Command history')} ({len(entries)} из {len(self.history)})  [{self.tr('файл', 'file')}: {self._history_path}]")
         if not entries:
@@ -1628,21 +1776,50 @@ class GameConsole:
             _cblit(hint_f, hint_status, (16, sug_y + 2), th.get("muted", th["text"]))
 
         pygame.draw.line(surf, th["border"], (12, height - 36), (w - 12, height - 36))
+
+        # Кнопки справа от поля ввода: "Отправить" и (только во время работы) "Стоп":
+        send_label = self.tr("Отправить", "Send")
+        send_w = max(84, hint_f.size(send_label)[0] + 18)
+        btn_h = 26
+        btn_y = height - 32
+        send_rect = pygame.Rect(w - 12 - send_w, btn_y, send_w, btn_h)
+        self._send_btn_rect = send_rect
+        right_edge = send_rect.left - 8
+
+        if self.is_busy():
+            stop_label = self.tr("Стоп", "Stop")
+            stop_w = max(62, hint_f.size(stop_label)[0] + 18)
+            stop_rect = pygame.Rect(right_edge - stop_w, btn_y, stop_w, btn_h)
+            self._stop_btn_rect = stop_rect
+            pygame.draw.rect(surf, (135, 38, 42), stop_rect, border_radius=4)
+            pygame.draw.rect(surf, (235, 110, 110), stop_rect, 1, border_radius=4)
+            st_surf = hint_f.render(stop_label, True, (255, 240, 240))
+            surf.blit(st_surf, st_surf.get_rect(center=stop_rect.center))
+            right_edge = stop_rect.left - 8
+        else:
+            self._stop_btn_rect = None
+
+        pygame.draw.rect(surf, th.get("panel", (36, 44, 58)), send_rect, border_radius=4)
+        pygame.draw.rect(surf, th["border"], send_rect, 1, border_radius=4)
+        sd_surf = hint_f.render(send_label, True, th["text"])
+        surf.blit(sd_surf, sd_surf.get_rect(center=send_rect.center))
+
+        input_max_w = max(80, right_edge - 24)
         if self.search_mode:
             before = f"(поиск: {self.search_query})> {self.text[:self.caret]}" if self.app.settings.get("console_language") != "en" else f"(reverse-i-search `{self.search_query}`): {self.text[:self.caret]}"
             after = self.text[self.caret:]
-            while before and font.size(before + after + "|")[0] > w - 40:
+            while before and font.size(before + after + "|")[0] > input_max_w:
                 before = before[1:]
             shown = before + "|" + after
-            while shown and font.size(shown)[0] > w - 30:
+            while shown and font.size(shown)[0] > input_max_w:
                 shown = shown[:-1]
             _cblit(font, shown, (16, height - 30), (255, 225, 110))
         else:
             before = self.text[:self.caret]
             after = self.text[self.caret:]
-            while before and font.size("> " + before + "|")[0] > w - 40:
+            while before and font.size("> " + before + "|")[0] > input_max_w:
                 before = before[1:]
             shown = "> " + before + "|" + after
-            while shown and font.size(shown)[0] > w - 30:
+            while shown and font.size(shown)[0] > input_max_w:
                 shown = shown[:-1]
             _cblit(font, shown, (16, height - 30), th["accent2"])

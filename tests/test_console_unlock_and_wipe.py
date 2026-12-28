@@ -48,7 +48,7 @@ def test_cheats_lock_achievements_until_retry_or_new_battle(tmp_path: Path):
         assert not app.achievements.battle_locked
 
         # Ошибочный аргумент чита НЕ должен блокировать ачивки:
-        app.console.execute("speed 999")
+        app.console.execute("speed nan")
         assert not b.cheats_used
         assert not app.achievements.battle_locked
 
