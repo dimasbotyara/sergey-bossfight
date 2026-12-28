@@ -67,6 +67,28 @@ COMMANDS_DOC: dict[str, dict] = {
             ("редактор", "То же самое русским синонимом", "Same, via Russian alias"),
         ],
     },
+    "identify": {
+        "cat": "general",
+        "usage": ("identify", "identify"),
+        "short": ("Открыть редактор-идентификатор тайлов Дня 3: типы и коллизии для 1078 тайлов kenney", "Open the Day 3 tile identifier editor: types and collisions for 1078 Kenney tiles"),
+        "desc": (
+            "Открывает встроенный идентификатор тайлов из assets/kenney_1-bit-pack/Tilesheet/colored_packed.png (49×22, 16 px). "
+            "Каждому тайлу выдаётся обозначение: стены, декор со столкновениями, декор без столкновений, шрифт, иконки или пол; "
+            "коллизия выставляется по типу автоматически и меняется клавишей C. Управление: 1–6 — тип, Enter — следующий тайл, "
+            "стрелки — навигация, Tab — следующий неразобранный, G — карта всех тайлов, F — поиск по номеру или имени, S — сохранить, Shift+1–6 — весь ряд, Ctrl+1–6 — вся колонка, X — сброс обозначения, Ctrl+Z/Y — отмена/повтор; в карте: 1–6 — кисть, ПКМ — покрасить клетку, Shift+ПКМ — стереть, U — фильтр неразобранных. "
+            "Результат пишется в assets/kenney_1-bit-pack/tile_definitions.json и подгружается при следующем открытии, поэтому работу можно продолжать в несколько подходов. Имена тайлов можно писать прямо в этом JSON (поле name у каждого номера; в файле полная таблица всех 1078 тайлов) и перечитывать файл клавишей R в редакторе.",
+            "Opens the built-in identifier for tiles from assets/kenney_1-bit-pack/Tilesheet/colored_packed.png (49×22, 16 px). "
+            "Each tile gets a designation: walls, decor (solid), decor (no collision), font, icons or floor; "
+            "collision follows the type automatically and can be toggled with C. Controls: 1–6 — type, Enter — next tile, "
+            "arrows — navigate, Tab — next unclassified, G — full tile map, F — search by number or name, S — save, Shift+1–6 — whole row, Ctrl+1–6 — whole column, X — clear designation, Ctrl+Z/Y — undo/redo; on the map: 1–6 — brush, RMB — paint a cell, Shift+RMB — erase, U — unclassified filter. "
+            "The result is written to assets/kenney_1-bit-pack/tile_definitions.json and reloaded on the next open, so the work can continue across sessions. Tile names can be written directly in this JSON (the name field of each index; the file holds a full table of all 1078 tiles) and reloaded with R in the editor.",
+        ),
+        "args": [],
+        "examples": [
+            ("identify", "Открыть идентификатор тайлов", "Open the tile identifier"),
+            ("тайлы", "То же самое русским синонимом", "Same, via Russian alias"),
+        ],
+    },
     "close": {
         "cat": "general",
         "usage": ("close", "close"),

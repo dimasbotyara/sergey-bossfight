@@ -72,6 +72,7 @@ ALIASES = {
     'title': ['заголовок'],
     'version': ['версия'],
     'mapedit': ['редактор', 'карта', 'editor', 'mapeditor'],
+    'identify': ['идентификатор', 'тайлы', 'опознать', 'разметить', 'tiles'],
     'wipedata': ['удалить_данные', 'удалитьданные', 'стереть_данные', 'удалить_конфиги', 'удалитьконфиги', 'resetall', 'wipe'],
 }
 
@@ -892,6 +893,11 @@ class GameConsole:
                 self.close()
                 self.log(self.tr('Открываю редактор карт (День 3)…', 'Opening the map editor (Day 3)…'))
                 self.app.set_scene(MapEditorScene(self.app))
+            elif cmd == 'identify':
+                from game.tile_identifier import TileIdentifierScene
+                self.close()
+                self.log(self.tr('Открываю идентификатор тайлов (День 3)…', 'Opening the tile identifier (Day 3)…'))
+                self.app.set_scene(TileIdentifierScene(self.app))
             elif cmd == 'version':
                 self.log(f"Сергей Боссфайт v{__version__} / Sergey Bossfight v{__version__} — python {__import__('platform').python_version()}")
             elif cmd == 'close':
