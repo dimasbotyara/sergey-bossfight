@@ -25,7 +25,8 @@
 
 Имена тайлов живут прямо в этом JSON: ``tiles["<номер>"].name`` — их можно писать
 руками в файле (там полная таблица на все 1078 тайлов), а клавиша R перечитает JSON
-с диска, не закрывая редактор. Работает и краткая форма: ``"300": "Дверь"``.
+с диска, не закрывая редактор (если править файл снаружи при открытом редакторе,
+он перечитается и сам). Работает и краткая форма: ``"300": "Дверь"``.
 
 Горячие клавиши (режим просмотра одного тайла):
     1–6        выбрать тип текущего тайла (сразу сохраняется)
@@ -33,6 +34,12 @@
     ← →        соседний тайл
     ↑ ↓        на ряд вверх/вниз (49 тайлов)
     C          переключить коллизию вручную
+    Shift+1–6  применить тип ко всему ряду текущего тайла
+    Ctrl+1–6   применить тип ко всей колонке
+    X          сбросить тип/коллизию текущего тайла (имя сохраняется)
+    Ctrl+Z/Y   отменить / повторить
+    Home/End/PgUp/PgDn  первый/последний тайл, ±10 рядов
+    (в карте G) 1–6 — кисть, ПКМ — покрасить, Shift+ПКМ — стереть тип, U — фильтр
     S          сохранить
     R          перечитать tile_definitions.json с диска (имена/типы из файла)
     Tab        прыгнуть к следующему НЕ разобранному
@@ -43,6 +50,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -122,6 +130,15 @@ def _mix(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[
     )
 
 
+def _fit_text(font, text: str, max_w: int) -> str:
+    """Обрезает текст под max_w пикселей, добавляя «…» в конце."""
+    if font.size(text)[0] <= max_w:
+        return text
+    while len(text) > 1 and font.size(text + "…")[0] > max_w:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
 def _hex(c: tuple[int, int, int]) -> str:
     return "#%02X%02X%02X" % c
 
@@ -167,8 +184,24 @@ class TileIdentifierScene(BaseScene):
         self.save_t = 0.0
         self.time = 0.0
 
-        # Скан-коды цифр 1..6 (работают на любой раскладке):
-        self.cat_scancodes = [getattr(pygame, f"KSCAN_{i + 1}") for i in range(len(CATEGORIES))]
+        # Кисть карты (ПКМ в режиме G), отмена/повтор, фильтр карты,
+        # автоперечитывание JSON при правке файла снаружи:
+        self.brush_cat = 0
+        self._undo_stack: list[dict] = []
+        self._redo_stack: list[dict] = []
+        self._celebrated = self._classified_count() >= self.N
+        self.grid_unclassified_only = False
+        self._painting = False
+        self._paint_last: int | None = None
+        self._paint_clear = False
+        self._file_stamp = self._file_stamp_now()
+        self._stamp_t = 0.0
+
+        # Скан-коды цифр 1..6 (работают на любой раскладке) + нампад:
+        self.cat_scancodes = [
+            (getattr(pygame, f"KSCAN_{i + 1}"), getattr(pygame, f"KSCAN_KP_{i + 1}", getattr(pygame, f"KSCAN_{i + 1}")))
+            for i in range(len(CATEGORIES))
+        ]
 
         # Прямоугольники карточек категорий (заполняются в draw, нужны для кликов):
         self.cat_rects: list[tuple[pygame.Rect, int]] = []
@@ -178,6 +211,13 @@ class TileIdentifierScene(BaseScene):
         self._build_search_buttons()
 
     # ------------------------------------------------------------------ данные
+    def _file_stamp_now(self):
+        try:
+            st = DEF_PATH.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
     def _read_tiles(self) -> tuple[dict, str | None]:
         """Читает ``tiles`` из DEF_PATH. Возвращает (tiles, None) или ({}, текст ошибки).
 
@@ -296,6 +336,7 @@ class TileIdentifierScene(BaseScene):
             tmp.replace(DEF_PATH)
             self.dirty = False
             self.save_t = 0.0
+            self._file_stamp = self._file_stamp_now()
             if not quiet:
                 self._flash(f"Сохранено: {DEF_PATH.name}")
         except Exception as exc:  # pragma: no cover — защита от недоступного диска
@@ -322,17 +363,115 @@ class TileIdentifierScene(BaseScene):
         d = self._rec(idx)
         return (d or {}).get("name", "") or ""
 
+    # ----- отмена / повтор -----
+    def _snapshot(self) -> None:
+        self._undo_stack.append(copy.deepcopy(self.defs["tiles"]))
+        if len(self._undo_stack) > 100:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+
+    def _undo(self) -> bool:
+        if not self._undo_stack:
+            self._flash("Нечего отменять (Ctrl+Z)")
+            self._sfx("ui_error", 0.5)
+            return False
+        self._redo_stack.append(copy.deepcopy(self.defs["tiles"]))
+        self.defs["tiles"] = self._undo_stack.pop()
+        self.editing_name = False
+        self._save_defs(quiet=True)
+        self._flash("Отменено (Ctrl+Y — повтор)")
+        self._sfx("ui_back", 0.6)
+        self._maybe_celebrate()
+        return True
+
+    def _redo(self) -> bool:
+        if not self._redo_stack:
+            self._flash("Нечего повторять (Ctrl+Y)")
+            self._sfx("ui_error", 0.5)
+            return False
+        self._undo_stack.append(copy.deepcopy(self.defs["tiles"]))
+        self.defs["tiles"] = self._redo_stack.pop()
+        self.editing_name = False
+        self._save_defs(quiet=True)
+        self._flash("Повторено")
+        self._sfx("ui_tab", 0.6)
+        self._maybe_celebrate()
+        return True
+
+    def _maybe_celebrate(self) -> None:
+        if self.N and self._classified_count() >= self.N:
+            if not self._celebrated:
+                self._celebrated = True
+                self._flash(f"Все {self.N} тайлов разобраны!")
+                self._sfx("ui_tab", 0.9)
+        else:
+            self._celebrated = False
+
+    # ----- установка типа (без snapshot/save: это делают вызывающие) -----
+    def _set_type(self, idx: int, cat_index: int, *, overwrite_solid: bool = False) -> None:
+        cat = CATEGORIES[cat_index]
+        d = self._ensure(idx)
+        d["type"] = cat["id"]
+        if overwrite_solid or d.get("solid") is None:
+            d["solid"] = cat["solid"]
+
     def _classify(self, cat_index: int) -> None:
         cat = CATEGORIES[cat_index]
-        d = self._ensure(self.cursor)
-        d["type"] = cat["id"]
-        if d.get("solid") is None:
-            d["solid"] = cat["solid"]
+        self._snapshot()
+        self._set_type(self.cursor, cat_index, overwrite_solid=False)
+        self.brush_cat = cat_index
         self._save_defs(quiet=True)
         self._sfx("ui_tab", 0.7)
         self._flash(f"#{self.cursor}: {cat['ru']}")
+        self._maybe_celebrate()
+
+    def _apply_to_indices(self, indices, cat_index: int, label: str) -> None:
+        indices = list(indices)
+        if not indices:
+            return
+        cat = CATEGORIES[cat_index]
+        self._snapshot()
+        for idx in indices:
+            self._set_type(idx, cat_index, overwrite_solid=True)
+        self.brush_cat = cat_index
+        self._save_defs(quiet=True)
+        self._sfx("ui_tab", 0.7)
+        self._flash(f"{label}: «{cat['ru']}» — {len(indices)} тайлов")
+        self._maybe_celebrate()
+
+    def _apply_to_row(self, cat_index: int) -> None:
+        row = self.cursor // GRID_COLS
+        start = row * GRID_COLS
+        self._apply_to_indices(range(start, min(self.N, start + GRID_COLS)), cat_index, f"Ряд {row + 1}")
+
+    def _apply_to_column(self, cat_index: int) -> None:
+        col = self.cursor % GRID_COLS
+        self._apply_to_indices(range(col, self.N, GRID_COLS), cat_index, f"Колонка {col + 1}")
+
+    def _clear_type(self, idx: int | None = None) -> None:
+        """Сбрасывает тип и коллизию (имя тайла сохраняется)."""
+        idx = self.cursor if idx is None else idx
+        self._snapshot()
+        d = self._ensure(idx)
+        d["type"] = None
+        d["solid"] = None
+        self._save_defs(quiet=True)
+        self._sfx("ui_click", 0.6)
+        if idx == self.cursor:
+            self._flash(f"#{idx}: обозначение сброшено (имя сохранено)")
+        self._maybe_celebrate()
+
+    def _paint_at(self, idx: int, *, clear: bool = False) -> None:
+        """Один мазок кисти без snapshot/save (перетаскивание в карте = одна отмена)."""
+        if clear:
+            d = self._ensure(idx)
+            d["type"] = None
+            d["solid"] = None
+        else:
+            self._set_type(idx, self.brush_cat, overwrite_solid=True)
 
     def _toggle_solid(self) -> None:
+        self._snapshot()
         d = self._ensure(self.cursor)
         if d.get("solid") is None:
             cur = CAT_BY_ID.get(d.get("type")) is not None and CAT_BY_ID[d["type"]]["solid"]
@@ -344,22 +483,47 @@ class TileIdentifierScene(BaseScene):
         self._flash("Коллизия: " + ("ДА" if d["solid"] else "НЕТ"))
 
     def _set_name(self, name: str) -> None:
+        name = name.strip()
+        if self._name_of(self.cursor) == name:
+            self._flash("Имя уже такое" if name else "Имя и так пустое")
+            return
+        self._snapshot()
         d = self._ensure(self.cursor)
         d["name"] = name
         self._save_defs(quiet=True)
         self._sfx("ui_click", 0.6)
         self._flash("Имя сохранено" if name else "Имя очищено")
 
+    # ----- модификаторы и цифры -----
+    @staticmethod
+    def _ctrl_down(inp) -> bool:
+        return inp.scancode_down(pygame.KSCAN_LCTRL) or inp.scancode_down(pygame.KSCAN_RCTRL)
+
+    @staticmethod
+    def _shift_down(inp) -> bool:
+        return inp.scancode_down(pygame.KSCAN_LSHIFT) or inp.scancode_down(pygame.KSCAN_RSHIFT)
+
+    def _digit_cat(self, inp) -> int | None:
+        for i, (main_sc, kp_sc) in enumerate(self.cat_scancodes):
+            if inp.scancode_pressed(main_sc) or inp.scancode_pressed(kp_sc):
+                return i
+        return None
+
     def _reload_defs(self) -> bool:
         """Перечитаывает JSON с диска (имена/типы, правленные вручную в файле).
 
         При битой JSON старые данные в памяти НЕ трогаем и файл не перезаписываем.
         """
+        if not DEF_PATH.exists():
+            self._flash(f"{DEF_PATH.name} не найден — старые данные сохранены")
+            self._sfx("ui_error", 0.6)
+            return False
         tiles, err = self._read_tiles()
         if err is not None:
             self._flash(f"JSON не перечитан ({err}) — старые данные сохранены")
             self._sfx("ui_error", 0.6)
             return False
+        self._snapshot()
         self.defs = {"tiles": tiles}
         self.cursor = clamp(self.cursor, 0, max(0, self.N - 1))
         self.grid_cursor = self.cursor
@@ -367,10 +531,35 @@ class TileIdentifierScene(BaseScene):
         self.name_draft = ""
         self.dirty = False
         self.save_t = 0.0
+        self._file_stamp = self._file_stamp_now()
+        self._celebrated = self._classified_count() >= self.N
         named = sum(1 for i in range(self.N) if self._name_of(i))
         self._flash(f"JSON перечитан: имён {named}, разобрано {self._classified_count()}/{self.N}")
         self._sfx("ui_tab", 0.6)
         return True
+
+    def _check_external_json(self) -> None:
+        """Автоперечитывание: файл правили снаружи (в редакторе/блокноте) при открытом редакторе."""
+        if not DEF_PATH.exists():
+            return
+        stamp = self._file_stamp_now()
+        if stamp is None or stamp == self._file_stamp:
+            return
+        tiles, err = self._read_tiles()
+        self._file_stamp = stamp  # даже битый вид не спамит тостами повторно
+        if err is not None:
+            if not self.editing_name:
+                self._flash(f"JSON снаружи сломан ({err}) — данные сохранены")
+            return
+        self._snapshot()
+        self.defs = {"tiles": tiles}
+        self.cursor = clamp(self.cursor, 0, max(0, self.N - 1))
+        self.grid_cursor = self.cursor
+        self.dirty = False
+        if self._classified_count() < self.N:
+            self._celebrated = False
+        if not self.editing_name:
+            self._flash("JSON изменён снаружи — перечитан с диска")
 
     # ----- навигация -----
     def _first_unclassified(self) -> int:
@@ -415,6 +604,11 @@ class TileIdentifierScene(BaseScene):
     def go_back(self) -> None:
         if self.dirty:
             self._save_defs(quiet=True)
+        try:
+            counts = ", ".join(f"{c['ru']}: {self._cat_count(c['id'])}" for c in CATEGORIES)
+            self.app.console.log(f"Идентификатор: разобрано {self._classified_count()}/{self.N} — {counts}")
+        except Exception:
+            pass
         self._sfx("ui_back", 0.8)
         self.app.go_main_menu()
         # Вернуться сразу в консоль, откуда пришли:
@@ -508,6 +702,10 @@ class TileIdentifierScene(BaseScene):
         self.save_t += dt
         if self.dirty and self.save_t > 4.0:
             self._save_defs(quiet=True)
+        self._stamp_t += dt
+        if self._stamp_t >= 0.5:
+            self._stamp_t = 0.0
+            self._check_external_json()
 
         if self.mode == "focus":
             self._update_focus(dt, inp)
@@ -538,13 +736,25 @@ class TileIdentifierScene(BaseScene):
             self.go_back()
             return
 
-        # Выбор категории по цифрам 1..6:
-        for i, sc in enumerate(self.cat_scancodes):
-            if inp.scancode_pressed(sc):
-                self._classify(i)
-                return
+        if self._ctrl_down(inp) and inp.scancode_pressed(pygame.KSCAN_Z):
+            self._undo()
+            return
+        if self._ctrl_down(inp) and inp.scancode_pressed(pygame.KSCAN_Y):
+            self._redo()
+            return
 
-        if inp.enter_pressed():
+        # Цифры 1..6 (+нампад): тип; Shift+цифра — весь ряд, Ctrl+цифра — вся колонка:
+        ci = self._digit_cat(inp)
+        if ci is not None:
+            if self._shift_down(inp):
+                self._apply_to_row(ci)
+            elif self._ctrl_down(inp):
+                self._apply_to_column(ci)
+            else:
+                self._classify(ci)
+            return
+
+        if inp.enter_pressed() or inp.scancode_pressed(pygame.KSCAN_KP_ENTER):
             self._move_cursor(1)
             return
         if inp.scancode_pressed(pygame.KSCAN_TAB):
@@ -563,8 +773,23 @@ class TileIdentifierScene(BaseScene):
         if inp.scancode_pressed(pygame.KSCAN_DOWN):
             self._move_cursor(GRID_COLS)
             return
+        if inp.scancode_pressed(pygame.KSCAN_HOME):
+            self._jump(0)
+            return
+        if inp.scancode_pressed(pygame.KSCAN_END):
+            self._jump(self.N - 1)
+            return
+        if inp.scancode_pressed(pygame.KSCAN_PAGEUP):
+            self._move_cursor(-10 * GRID_COLS)
+            return
+        if inp.scancode_pressed(pygame.KSCAN_PAGEDOWN):
+            self._move_cursor(10 * GRID_COLS)
+            return
         if inp.scancode_pressed(pygame.KSCAN_C):
             self._toggle_solid()
+            return
+        if inp.scancode_pressed(pygame.KSCAN_X):
+            self._clear_type()
             return
         if inp.scancode_pressed(pygame.KSCAN_S):
             self._save_defs()
@@ -594,6 +819,13 @@ class TileIdentifierScene(BaseScene):
         if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_G):
             self._close_grid()
             return
+        ci = self._digit_cat(inp)
+        if ci is not None:
+            self.brush_cat = ci
+            self._flash(f"Кисть: {CATEGORIES[ci]['ru']} (ПКМ по карте)")
+        if inp.scancode_pressed(pygame.KSCAN_U):
+            self.grid_unclassified_only = not self.grid_unclassified_only
+            self._flash("Карта: только неразобранные" if self.grid_unclassified_only else "Карта: все тайлы")
         gc = self.grid_cursor
         if inp.scancode_pressed(pygame.KSCAN_LEFT):
             gc -= 1
@@ -603,15 +835,42 @@ class TileIdentifierScene(BaseScene):
             gc -= GRID_COLS
         if inp.scancode_pressed(pygame.KSCAN_DOWN):
             gc += GRID_COLS
+        if inp.scancode_pressed(pygame.KSCAN_HOME):
+            gc = 0
+        if inp.scancode_pressed(pygame.KSCAN_END):
+            gc = self.N - 1
+        if inp.scancode_pressed(pygame.KSCAN_PAGEUP):
+            gc -= 10 * GRID_COLS
+        if inp.scancode_pressed(pygame.KSCAN_PAGEDOWN):
+            gc += 10 * GRID_COLS
         self.grid_cursor = clamp(gc, 0, self.N - 1)
-        if inp.enter_pressed():
+        if inp.enter_pressed() or inp.scancode_pressed(pygame.KSCAN_KP_ENTER):
             self._jump(self.grid_cursor)
             return
         handle_buttons(self.grid_buttons, self.app)
+        if self.mode != "grid":
+            return
         if inp.mouse_pressed(1):
             idx = self._grid_hit(inp.mouse_pos)
             if idx is not None:
                 self._jump(idx)
+                return
+        # Кисть: ПКМ (с перетаскиванием) красит выбранным типом, Shift+ПКМ стирает тип.
+        if inp.mouse_pressed(3):
+            self._snapshot()
+            self._painting = True
+            self._paint_last = None
+            self._paint_clear = self._shift_down(inp)
+        if self._painting:
+            if not inp.mouse_down(3):
+                self._painting = False
+                self._maybe_celebrate()
+            else:
+                idx = self._grid_hit(inp.mouse_pos)
+                if idx is not None and idx != self._paint_last:
+                    self._paint_at(idx, clear=self._paint_clear)
+                    self._save_defs(quiet=True)
+                    self._paint_last = idx
 
     def _update_search(self, dt: float, inp) -> None:
         for _key, _sc, uni in inp.key_presses:
@@ -754,8 +1013,8 @@ class TileIdentifierScene(BaseScene):
         self._draw_stats(surf, th, 900, 352)
 
         # Подсказки снизу:
-        hints1 = "1–6 тип · Enter след. тайл · ←→ сосед · ↑↓ ряд · C коллизия · S сохранить"
-        hints2 = "Tab — след. неразобр. · G — карта · F — поиск · R — перечитать JSON · Esc — выход"
+        hints1 = "1–6 тип · Enter след. · ←→ сосед · ↑↓ ряд · C коллизия · X сброс · S сохранить"
+        hints2 = "Shift+1–6 ряд целиком · Ctrl+1–6 колонка · Ctrl+Z отмена · Tab/G/F/R — далее/карта/поиск/JSON · Esc выход"
         draw_text(surf, fonts.current(14), hints1, (640, 666), th["muted"], anchor="midtop")
         draw_text(surf, fonts.current(14), hints2, (640, 688), th["muted"], anchor="midtop")
 
@@ -788,8 +1047,7 @@ class TileIdentifierScene(BaseScene):
             name_text, name_col, name_font = f"«{self._name_of(idx)}»", th["accent2"], fonts.current(15, bold=True)
         else:
             name_text, name_col, name_font = "имя не задано", th["muted"], fonts.current(14)
-        while name_font.size(name_text)[0] > size and len(name_text) > 1:
-            name_text = name_text[:-1] + "…"
+        name_text = _fit_text(name_font, name_text, size)
         draw_text(surf, name_font, name_text, (x, y + size + 60), name_col)
 
         rec = self._rec(idx)
@@ -886,9 +1144,11 @@ class TileIdentifierScene(BaseScene):
         draw_buttons(surf, self.grid_buttons, self.app)
         draw_text(surf, fonts.current(22, bold=True), "КАРТА ВСЕХ ТАЙЛОВ", (220, 26), th["accent2"])
         draw_text(surf, fonts.current(14),
-                  "клик — открыть тайл · ←→↑↓ — двигать курсор · Enter — открыть · G/Esc — назад",
+                  "клик — открыть · ПКМ — кисть · 1–6 — кисть · стрелки+Enter · U — фильтр · G/Esc",
                   (220, 56), th["muted"])
         gx, gy = self._grid_origin()
+        cell_dim = pygame.Surface((GRID_CELL, GRID_CELL), pygame.SRCALPHA)
+        cell_dim.fill((10, 12, 20, 155))
         for i in range(self.N):
             r = i // GRID_COLS
             c = i % GRID_COLS
@@ -896,6 +1156,8 @@ class TileIdentifierScene(BaseScene):
             y = gy + r * GRID_STEP
             surf.blit(self.mini[i], (x, y))
             rec = self._rec(i)
+            if self.grid_unclassified_only and rec and rec.get("type"):
+                surf.blit(cell_dim, (x, y))
             if rec and rec.get("type"):
                 col = CAT_BY_ID[rec["type"]]["color"]
                 pygame.draw.rect(surf, col, (x - 1, y - 1, GRID_CELL + 2, GRID_CELL + 2), 2)
@@ -909,6 +1171,27 @@ class TileIdentifierScene(BaseScene):
         cnt = self._classified_count()
         draw_text(surf, fonts.current(14), f"Курсор: #{self.grid_cursor} · Разобрано: {cnt}/{self.N}",
                   (CANVAS_W - 24, 30), th["text"], anchor="topright")
+        brush = CATEGORIES[self.brush_cat]
+        draw_text(surf, fonts.current(14, bold=True), f"Кисть: [{self.brush_cat + 1}] {brush['ru']}",
+                  (CANVAS_W - 24, 52), brush["color"], anchor="topright")
+        # Инфо о тайле под курсором/мышью:
+        hover = self._grid_hit(self.app.input.mouse_pos)
+        show = hover if hover is not None else self.grid_cursor
+        rec_s = self._rec(show)
+        cat_s = CAT_BY_ID.get((rec_s or {}).get("type")) if rec_s else None
+        info = f"#{show}"
+        nm_s = self._name_of(show)
+        if nm_s:
+            info += f" «{nm_s}»"
+        info += " — " + (cat_s["ru"] if cat_s else "не разобран")
+        solid_s = (rec_s or {}).get("solid")
+        if solid_s is not None:
+            info += " · коллизия " + ("ДА" if solid_s else "НЕТ")
+        if self.grid_unclassified_only:
+            info += " · [фильтр U]"
+        info_font = fonts.current(15, bold=True)
+        info = _fit_text(info_font, info, 700)
+        draw_text(surf, info_font, info, (24, 600), brush["color"] if cat_s else th["text"])
 
     # ----- режим поиска -----
     def _draw_search(self, surf, th) -> None:
