@@ -23,6 +23,10 @@
 Всё сохраняется в ``assets/kenney_1-bit-pack/tile_definitions.json`` (файл в репозитории,
 не в .gitignore — прогресс не теряется между запусками и коммитится вместе с игрой).
 
+Имена тайлов живут прямо в этом JSON: ``tiles["<номер>"].name`` — их можно писать
+руками в файле (там полная таблица на все 1078 тайлов), а клавиша R перечитает JSON
+с диска, не закрывая редактор. Работает и краткая форма: ``"300": "Дверь"``.
+
 Горячие клавиши (режим просмотра одного тайла):
     1–6        выбрать тип текущего тайла (сразу сохраняется)
     Enter      следующий тайл
@@ -30,6 +34,7 @@
     ↑ ↓        на ряд вверх/вниз (49 тайлов)
     C          переключить коллизию вручную
     S          сохранить
+    R          перечитать tile_definitions.json с диска (имена/типы из файла)
     Tab        прыгнуть к следующему НЕ разобранному
     G          карта всех 1078 тайлов
     F          поиск по номеру или имени
@@ -173,29 +178,93 @@ class TileIdentifierScene(BaseScene):
         self._build_search_buttons()
 
     # ------------------------------------------------------------------ данные
-    def _load_defs(self) -> dict:
-        data: dict = {"tiles": {}}
-        if DEF_PATH.exists():
+    def _read_tiles(self) -> tuple[dict, str | None]:
+        """Читает ``tiles`` из DEF_PATH. Возвращает (tiles, None) или ({}, текст ошибки).
+
+        Имена можно давать прямо в JSON вручную, поэтому загрузчик толерантный:
+        ``"300": "Дверь"``, ``{"name"/"label"/"title": ...}``, отдельный раздел
+        ``names`` и даже список по индексам — всё подхватится. Тип можно писать
+        id-шным (``wall``) или по-русски/английски (``Стены`` / ``Walls``).
+        """
+        if not DEF_PATH.exists():
+            return {}, None
+        try:
+            with open(DEF_PATH, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception as exc:
+            return {}, f"{type(exc).__name__}: {exc}"
+        if not isinstance(raw, dict):
+            return {}, "корень JSON — не объект"
+
+        total = getattr(self, "N", 0) or 1078
+        by_label: dict[str, str] = {}
+        for c in CATEGORIES:
+            by_label[c["id"]] = c["id"]
+            by_label[c["ru"].lower()] = c["id"]
+            by_label[c["en"].lower()] = c["id"]
+
+        tiles: dict = {}
+
+        def put(idx_raw, value) -> None:
             try:
-                with open(DEF_PATH, "r", encoding="utf-8") as f:
-                    raw = json.load(f)
-                norm: dict = {}
-                for k, v in (raw.get("tiles", {}) or {}).items():
-                    try:
-                        ki = int(k)
-                    except (TypeError, ValueError):
-                        continue
-                    if not isinstance(v, dict):
-                        continue
-                    norm[str(ki)] = {
-                        "type": v.get("type"),
-                        "solid": v.get("solid"),
-                        "name": str(v.get("name", "") or ""),
-                    }
-                data["tiles"] = norm
-            except Exception:
-                data["tiles"] = {}
-        return data
+                idx = int(str(idx_raw).strip().lstrip("#"))
+            except (TypeError, ValueError):
+                return
+            if not 0 <= idx < total:
+                return
+            entry = tiles.setdefault(str(idx), {"type": None, "solid": None, "name": ""})
+            if isinstance(value, str):
+                if value.strip():
+                    entry["name"] = value.strip()
+                return
+            if not isinstance(value, dict):
+                return
+            t = value.get("type")
+            if isinstance(t, str) and t.strip():
+                entry["type"] = by_label.get(t.strip().lower(), entry["type"])
+            if value.get("solid") is not None:
+                entry["solid"] = bool(value["solid"])
+            for field in ("name", "label", "title"):
+                nm = value.get(field)
+                if isinstance(nm, str) and nm.strip():
+                    entry["name"] = nm.strip()
+                    break
+
+        def feed(section) -> None:
+            if isinstance(section, dict):
+                for k, v in section.items():
+                    put(k, v)
+            elif isinstance(section, list):
+                for i, v in enumerate(section):
+                    put(i, v)
+
+        feed(raw.get("tiles", {}) or {})
+        feed(raw.get("names"))  # отдельный раздел с именами — поверх tiles
+
+        for entry in tiles.values():
+            if entry.get("solid") is None and entry.get("type") in CAT_BY_ID:
+                entry["solid"] = CAT_BY_ID[entry["type"]]["solid"]
+        return tiles, None
+
+    def _load_defs(self) -> dict:
+        tiles, _err = self._read_tiles()
+        return {"tiles": tiles}
+
+    def _tiles_table(self) -> dict:
+        """Полная таблица на все тайлы: имена можно заполнять прямо в JSON."""
+        table: dict = {}
+        for i in range(self.N):
+            rec = self.defs["tiles"].get(str(i)) or {}
+            t = rec.get("type") if rec.get("type") in CAT_BY_ID else None
+            solid = rec.get("solid")
+            if solid is None and t in CAT_BY_ID:
+                solid = CAT_BY_ID[t]["solid"]
+            table[str(i)] = {
+                "type": t,
+                "solid": solid,
+                "name": str(rec.get("name") or "").strip(),
+            }
+        return table
 
     def _save_defs(self, *, quiet: bool = False) -> None:
         out = {
@@ -204,6 +273,10 @@ class TileIdentifierScene(BaseScene):
             "cols": SHEET_COLS,
             "rows": SHEET_ROWS,
             "count": self.N,
+            "tile_name_field": 'tiles["<номер тайла>"].name',
+            "readme_ru": ("Имена и типы тайлов правятся прямо в этом файле: у каждого номера запись "
+                          "{type, solid, name}. Имя — в поле name (или кратко: \"300\": \"Дверь\"). "
+                          "В редакторе клавиша R перечитывает файл с диска."),
             "categories": {
                 c["id"]: {
                     "label_ru": c["ru"],
@@ -213,10 +286,7 @@ class TileIdentifierScene(BaseScene):
                 }
                 for c in CATEGORIES
             },
-            "tiles": {
-                k: v for k, v in sorted(self.defs["tiles"].items(), key=lambda kv: int(kv[0]))
-                if not (v.get("type") is None and v.get("solid") is None and not v.get("name"))
-            },
+            "tiles": self._tiles_table(),
         }
         try:
             DEF_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -280,6 +350,28 @@ class TileIdentifierScene(BaseScene):
         self._sfx("ui_click", 0.6)
         self._flash("Имя сохранено" if name else "Имя очищено")
 
+    def _reload_defs(self) -> bool:
+        """Перечитаывает JSON с диска (имена/типы, правленные вручную в файле).
+
+        При битой JSON старые данные в памяти НЕ трогаем и файл не перезаписываем.
+        """
+        tiles, err = self._read_tiles()
+        if err is not None:
+            self._flash(f"JSON не перечитан ({err}) — старые данные сохранены")
+            self._sfx("ui_error", 0.6)
+            return False
+        self.defs = {"tiles": tiles}
+        self.cursor = clamp(self.cursor, 0, max(0, self.N - 1))
+        self.grid_cursor = self.cursor
+        self.editing_name = False
+        self.name_draft = ""
+        self.dirty = False
+        self.save_t = 0.0
+        named = sum(1 for i in range(self.N) if self._name_of(i))
+        self._flash(f"JSON перечитан: имён {named}, разобрано {self._classified_count()}/{self.N}")
+        self._sfx("ui_tab", 0.6)
+        return True
+
     # ----- навигация -----
     def _first_unclassified(self) -> int:
         for i in range(self.N):
@@ -342,6 +434,12 @@ class TileIdentifierScene(BaseScene):
 
     # ------------------------------------------------------------------ кнопки
     def _build_focus_buttons(self) -> None:
+        name_btn = Button((24, 500, 272, 36), "Имя…", self._start_name_edit,
+                          style="dark", font_size=15, button_id="ti_name")
+        reload_btn = Button((24, 592, 272, 36), "Перечитать JSON  (R)",
+                            lambda: self._reload_defs(), style="dark", font_size=15,
+                            button_id="ti_reload")
+        self.name_btn = name_btn
         self.focus_buttons = [
             Button((900, 80, 364, 44), "Следующий неразобранный  (Tab)",
                    lambda: self._jump(self._next_unclassified(self.cursor)),
@@ -355,12 +453,12 @@ class TileIdentifierScene(BaseScene):
                    self._open_grid, style="dark", font_size=17, button_id="ti_grid"),
             Button((900, 288, 364, 44), "Назад  (Esc)",
                    self.go_back, style="dark", font_size=17, button_id="ti_back"),
-            Button((24, 540, 130, 40), "◀ Тайл", lambda: self._move_cursor(-1),
+            Button((24, 544, 130, 40), "◀ Тайл", lambda: self._move_cursor(-1),
                    style="dark", font_size=16, button_id="ti_prev"),
-            Button((162, 540, 130, 40), "Тайл ▶", lambda: self._move_cursor(1),
+            Button((162, 544, 130, 40), "Тайл ▶", lambda: self._move_cursor(1),
                    style="dark", font_size=16, button_id="ti_next"),
-            Button((24, 492, 272, 36), "Имя…", self._start_name_edit,
-                   style="dark", font_size=15, button_id="ti_name"),
+            name_btn,
+            reload_btn,
         ]
 
     def _build_grid_buttons(self) -> None:
@@ -470,6 +568,9 @@ class TileIdentifierScene(BaseScene):
             return
         if inp.scancode_pressed(pygame.KSCAN_S):
             self._save_defs()
+            return
+        if inp.scancode_pressed(pygame.KSCAN_R):
+            self._reload_defs()
             return
         if inp.scancode_pressed(pygame.KSCAN_G):
             self._open_grid()
@@ -642,7 +743,7 @@ class TileIdentifierScene(BaseScene):
 
         # Правая колонка — действия и прогресс:
         # Кнопка имени показывает имя текущего тайла (или черновик при редактировании):
-        name_btn = self.focus_buttons[-1]
+        name_btn = self.name_btn
         if self.editing_name:
             caret = "_" if (int(self.time * 2) % 2 == 0) else ""
             name_btn.text = f"Имя: {self.name_draft}{caret}"
@@ -654,7 +755,7 @@ class TileIdentifierScene(BaseScene):
 
         # Подсказки снизу:
         hints1 = "1–6 тип · Enter след. тайл · ←→ сосед · ↑↓ ряд · C коллизия · S сохранить"
-        hints2 = "Tab — след. неразобр. · G — карта всех тайлов · F — поиск по №/имени · Esc — выход"
+        hints2 = "Tab — след. неразобр. · G — карта · F — поиск · R — перечитать JSON · Esc — выход"
         draw_text(surf, fonts.current(14), hints1, (640, 666), th["muted"], anchor="midtop")
         draw_text(surf, fonts.current(14), hints2, (640, 688), th["muted"], anchor="midtop")
 
@@ -679,6 +780,18 @@ class TileIdentifierScene(BaseScene):
         draw_text(surf, fonts.current(22, bold=True), f"ТАЙЛ #{idx}", (x, y + size + 8), th["text"])
         draw_text(surf, fonts.current(14), f"колонка {col} · ряд {row}", (x, y + size + 38), th["muted"])
 
+        # Имя тайла из JSON — крупно под номером (редактируется кнопкой «Имя…» ниже):
+        if self.editing_name:
+            caret = "_" if (int(self.time * 2) % 2 == 0) else ""
+            name_text, name_col, name_font = f"Имя: {self.name_draft}{caret}", th["accent2"], fonts.current(15, bold=True)
+        elif self._name_of(idx):
+            name_text, name_col, name_font = f"«{self._name_of(idx)}»", th["accent2"], fonts.current(15, bold=True)
+        else:
+            name_text, name_col, name_font = "имя не задано", th["muted"], fonts.current(14)
+        while name_font.size(name_text)[0] > size and len(name_text) > 1:
+            name_text = name_text[:-1] + "…"
+        draw_text(surf, name_font, name_text, (x, y + size + 60), name_col)
+
         rec = self._rec(idx)
         cat = CAT_BY_ID.get((rec or {}).get("type")) if rec else None
         if cat:
@@ -687,7 +800,7 @@ class TileIdentifierScene(BaseScene):
         else:
             chip_col = th["muted"]
             label = "— не разобран —"
-        self._pill(surf, (x, y + size + 64), 272, 30, label, chip_col, th)
+        self._pill(surf, (x, y + size + 84), 272, 30, label, chip_col, th)
 
         solid = (rec or {}).get("solid")
         if solid is None:
@@ -696,8 +809,7 @@ class TileIdentifierScene(BaseScene):
             s_label, s_col = "коллизия: ДА", (255, 120, 120)
         else:
             s_label, s_col = "коллизия: НЕТ", (130, 230, 160)
-        draw_text(surf, fonts.current(16, bold=True), s_label, (x, y + size + 104), s_col)
-        # Имя тайла редактируется кнопкой «Имя…» ниже (текст выставляет _draw_focus).
+        draw_text(surf, fonts.current(16, bold=True), s_label, (x, y + size + 124), s_col)
 
     def _draw_categories(self, surf, th, x, y) -> None:
         fonts = self.app.fonts
