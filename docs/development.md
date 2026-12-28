@@ -18,7 +18,7 @@ For those who read code: installation and flags, the test suite and screenshot g
 <a id="sec-new"></a>
 ## ✨ What is new and polished in v0.1.0
 
-The version in code is **`0.1.3`** (`game/__init__.py` → `__version__ = "0.1.3"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.3`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
+The version in code is **`0.1.4`** (`game/__init__.py` → `__version__ = "0.1.4"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.4`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
 
 **v0.1.2 highlights:** releases now ship as **single-file (onefile)** executables — unzip and run one file; Sergey's stun is unmissable (whole HP bar turns yellow, name reads «Сергей (в стане)», big stars circle his head); lemon puddles telegraph before they spill; blink fires **instantly on press** towards the cursor (max-range point if the cursor is farther, half-range without mana); DEMON'S-SHOT scripted attacks now trigger **1 s before** their lyric line; the drop groove pulses harder on the beat.
 
@@ -93,10 +93,10 @@ Local build (for your current OS):
 ```bash
 pip install pyinstaller
 python tools/build_release.py --smoke-seconds 3
-# Result: dist/sergey-bossfight-0.1.3-windows-x64.zip or ...-linux-x64.zip (each holds one onefile executable)
+# Result: dist/sergey-bossfight-0.1.4-windows-x64.zip or ...-linux-x64.zip (each holds one onefile executable)
 ```
 
-To cut `v0.1.3`: `git tag v0.1.3 && git push origin v0.1.3`, or run the workflow manually from the Actions tab. The Windows build is made with `--windowed` (see `tools/build_release.py`, `win32` only): the game opens with no console window; the Linux build is unchanged.
+To cut `v0.1.4`: `git tag v0.1.4 && git push origin v0.1.4`, or run the workflow manually from the Actions tab. The Windows build is made with `--windowed` (see `tools/build_release.py`, `win32` only): the game opens with no console window; the Linux build is unchanged.
 
 On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 
@@ -225,7 +225,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
 
 ### About the reference-screenshot generator `tools/capture_screenshots.py` (and what it is not!)
 
-All **23 images `docs/images/01_main_menu.png` … `docs/images/23_console.png`** already live in the repo and are tracked by Git (`git check-ignore docs/images/01_main_menu.png` prints nothing). **`01`, `09`, `10`, `11`, `12`, `14`, `15`, `17`, `18`, `19` and `23` were re-shot** (new Sergey HP, Vlad's plate, death and victory screens without emotes, the menu line); the other frames are older. All of them are real game frames, not mockups!
+All **34 images `docs/images/01_main_menu.png` … `docs/images/36_story_day3_exit.png`** already live in the repo and are tracked by Git (`git check-ignore docs/images/01_main_menu.png` prints nothing). **The whole gallery was re-shot for v0.1.4**, including the five new Story Day 3 frames (`32`–`36`); the older v0.1.1 re-shoot (`01`, `09`, `10`, `11`, `12`, `14`, `15`, `17`, `18`, `19`, `23`) is superseded. All of them are real game frames, not mockups!
 
 But the script that originally shot those 23 references is in the repo and is fully honest — `tools/capture_screenshots.py`:
 
@@ -539,13 +539,13 @@ sergey-bossfight/
 ├── README.md                # English documentation — short main page + gallery
 ├── README.ru.md             # Russian documentation — short main page + gallery
 ├── docs/                    # full topic docs: gameplay/bar/death-and-victory/menus/console/development (.md + .ru.md)
-├── docs/images/             # 23 reference PNG 1280×720 for README (01_main_menu … 23_console)
+├── docs/images/             # 34 reference PNG 1280×720 for README (01_main_menu … 36_story_day3_exit)
 ├── tools/
 │   ├── capture_screenshots.py  # headless generator of reference frames on the real App (dummy SDL, seed 20261221)
 │   ├── create_icon.py / prepare_assets.py / prepare_sprites.py / synth_sources.py
 ├── assets/                  # image/sound/font/video packs (sergey/, emotes/, memes/, mainmenu/, videos/ .bin frames, fonts …)
 ├── game/
-│   ├── __init__.py          # __version__ = "0.1.1"
+│   ├── __init__.py          # __version__ = "0.1.4"
 │   ├── app.py               # App: window/canvas 1280×720, step/draw/present loop, titles and log transitions, F12 screenshots
 │   ├── video_player.py      # VideoStream/VideoOverlay: .bin frames 12 fps, cinema + TikTok, effective_end without loop
 │   ├── core/                # config.py (paths/constants/arena), settings.py (40 defaults, sanitization),

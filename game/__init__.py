@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Пакет игры «Сергей Боссфайт» (`sergey-bossfight`)."""
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 VERSION = __version__
 GAME_NAME = "Сергей Боссфайт"
 GAME_NAME_EN = "Sergey Bossfight"

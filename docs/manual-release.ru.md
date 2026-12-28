@@ -24,7 +24,7 @@ workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml)
   Без него всё делается через веб-интерфейс, шаг 3 ниже.
 
 > Версия игры живёт в одном месте — `game/__init__.py` (`__version__`).
-> Тег релиза обязан совпадать с ней (`v0.1.3` ↔ `0.1.3`): CI это проверяет,
+> Тег релиза обязан совпадать с ней (`v0.1.4` ↔ `0.1.4`): CI это проверяет,
 > и вручную стоит держать так же, чтобы exe внутри и страница релиза снаружи
 > не врали друг другу.
 
@@ -50,7 +50,7 @@ python tools\build_release.py --smoke-seconds 3
 
 | Файл | Что это |
 |---|---|
-| `sergey-bossfight-0.1.3-windows-x64.exe` | **один самодостаточный файл** — игра целиком (ассеты и pygame внутри), запускается двойным кликом, консольного окна нет (`--windowed`) |
+| `sergey-bossfight-0.1.4-windows-x64.exe` | **один самодостаточный файл** — игра целиком (ассеты и pygame внутри), запускается двойным кликом, консольного окна нет (`--windowed`) |
 | `build-log.txt` | лог сборки — первое место, куда смотреть при ошибках |
 
 Пара нюансов:
@@ -67,7 +67,7 @@ python tools\build_release.py --smoke-seconds 3
   только в релизе.
 
 Для Linux всё то же самое на Linux-машине (тот же скрипт даёт
-`dist/sergey-bossfight-0.1.3-linux-x64.tar.gz`).
+`dist/sergey-bossfight-0.1.4-linux-x64.tar.gz`).
 
 ## 2. (По желанию) Контрольные суммы SHA256SUMS.txt
 
@@ -95,16 +95,16 @@ Get-FileHash .\sergey-bossfight-*.exe -Algorithm SHA256 |
 
 1. Открой репозиторий на GitHub → вкладка **Releases** → **Draft a new release**
    (или «Publish a new release», если сразу публикуем).
-2. **В поле тега** (Choose a tag) набери `v0.1.3` → «Create a new tag» —
+2. **В поле тега** (Choose a tag) набери `v0.1.4` → «Create a new tag» —
    тег встанет на текущий `main`. Ещё раз: тег = `v` + `__version__` из игры.
-3. **Title**: `Сергей Боссфайт v0.1.3`
+3. **Title**: `Сергей Боссфайт v0.1.4`
    (ровно как называет релизы CI).
 4. **Описание**: коротко, что нового (можно скопировать кусок «What's new» из
    README) + строка про файл: «Windows x64, один файл, запускать двойным
    кликом; при первом запуске SmartScreen может показать предупреждение —
    «Подробнее → Выполнить в любом случае»».
 5. Перетащи в область **Attach binaries** файлы из `dist\`:
-   `sergey-bossfight-0.1.3-windows-x64.exe` (и `SHA256SUMS.txt`, если делали).
+   `sergey-bossfight-0.1.4-windows-x64.exe` (и `SHA256SUMS.txt`, если делали).
 6. **Publish release.** Готово — проверь страницу глазами: файл виден,
    размер не нулевой (exe весит десятки МБ — это нормально для onefile с
    ассетами), игра запускается после скачивания.
@@ -116,13 +116,13 @@ Get-FileHash .\sergey-bossfight-*.exe -Algorithm SHA256 |
 gh auth login
 
 # создать релиз с тегом от текущего коммита и сразу прикрепить exe:
-gh release create v0.1.3 dist\sergey-bossfight-0.1.3-windows-x64.exe dist\SHA256SUMS.txt --title "Сергей Боссфайт v0.1.3" --notes "Что нового в этом релизе..."
+gh release create v0.1.4 dist\sergey-bossfight-0.1.4-windows-x64.exe dist\SHA256SUMS.txt --title "Сергей Боссфайт v0.1.4" --notes "Что нового в этом релизе..."
 
 # или доложить файл в уже существующий релиз:
-gh release upload v0.1.3 dist\sergey-bossfight-0.1.3-windows-x64.exe
+gh release upload v0.1.4 dist\sergey-bossfight-0.1.4-windows-x64.exe
 
 # открыть релиз в браузере и проверить:
-gh release view v0.1.3 --web
+gh release view v0.1.4 --web
 ```
 
 ## 4. Важные предупреждения
@@ -137,13 +137,13 @@ gh release view v0.1.3 --web
   и убери лишнее, если что-то продублировалось.
 - **Не путать версии.** Если поднял `__version__` в `game/__init__.py`, тег
   и имя exe (скрипт сам подставит версию в имя файла) должны быть новые;
-  старый тег `v0.1.3` повторно под новым exe выпускать нельзя — релиз за
+  старый тег `v0.1.4` повторно под новым exe выпускать нельзя — релиз за
   тем же тегом перезатрётся только наполовину понимающими людьми.
 - **Сборка упала?** Смотри `dist\build-log.txt` — туда пишется весь вывод
   PyInstaller. Типовое: не активировано venv (нет pygame) или стоит
   PyInstaller другой мажорной ветки (в CI пинится `>=6,<7` — делай так же).
 - **Exe открывается и сразу закрывается?** Запусти его из терминала, чтобы
-  увидеть ошибку: `cd dist; .\sergey-bossfight-0.1.3-windows-x64.exe`.
+  увидеть ошибку: `cd dist; .\sergey-bossfight-0.1.4-windows-x64.exe`.
   Починилось после пересборки из чистого venv в 95% случаев.
 
 ## 5. Чек-лист перед публикацией

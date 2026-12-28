@@ -625,6 +625,82 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("31_story_day1_ending.png", story_day1_ending))
 
+    # 32 — Сюжет, День 3: возрождение в реанимации подвала (20 HP, вступительный диалог)
+    def story_day3_respawn(app, out_dir, fn):
+        random.seed(SEED + 206)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 3, "done": [], "completed": [1, 2]}
+        app.start_story_day(3)
+        d = app.scene
+        sp = d.map["spawn"]
+        d.px, d.py = sp["x"] + 0.5, sp["y"] + 0.5
+        step_game(app, 0.45)  # триггер входа срабатывает — начинается диалог
+        if d.dialog_ctrl.active:
+            d.dialog_ctrl.advance()  # допечатать первую реплику целиком
+            step_game(app, 0.15)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("32_story_day3_respawn.png", story_day3_respawn))
+
+    # 33 — Сюжет, День 3: длинные коридоры подвала (змейка из реанимации в палаты)
+    def story_day3_corridors(app, out_dir, fn):
+        random.seed(SEED + 207)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 3, "done": [], "completed": [1, 2]}
+        app.start_story_day(3)
+        d = app.scene
+        d.px, d.py = 30.0, 40.0
+        d._snap_camera()
+        step_game(app, 0.25)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("33_story_day3_corridors.png", story_day3_corridors))
+
+    # 34 — Сюжет, День 3: лабиринт в центре подвала
+    def story_day3_maze(app, out_dir, fn):
+        random.seed(SEED + 208)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 3, "done": [], "completed": [1, 2]}
+        app.start_story_day(3)
+        d = app.scene
+        d.px, d.py = 130.0, 98.0
+        d._snap_camera()
+        step_game(app, 0.25)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("34_story_day3_maze.png", story_day3_maze))
+
+    # 35 — Сюжет, День 3: магазин Алексея Навального в самом конце подвала
+    def story_day3_shop(app, out_dir, fn):
+        random.seed(SEED + 209)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 3, "done": [], "completed": [1, 2]}
+        app.start_story_day(3)
+        d = app.scene
+        d.coins = 60  # чтобы в магазине было видно, что покупать нечего «в ноль»
+        d.px, d.py = 176.0, 99.0
+        d.phase = "shop"
+        d.shop_opened = True
+        d._snap_camera()
+        step_game(app, 0.25)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("35_story_day3_shop.png", story_day3_shop))
+
+    # 36 — Сюжет, День 3: выход из подвала — восточная стена магазина
+    def story_day3_exit(app, out_dir, fn):
+        random.seed(SEED + 210)
+        reset_to_menu(app)
+        app.profile.data["story"] = {"day": 3, "done": [], "completed": [1, 2]}
+        app.start_story_day(3)
+        d = app.scene
+        d.px, d.py = 188.0, 91.0
+        d._snap_camera()
+        step_game(app, 0.25)
+        snap(app, out_dir, fn, clear_fx=True)
+
+    shots.append(("36_story_day3_exit.png", story_day3_exit))
+
     return shots
 
 

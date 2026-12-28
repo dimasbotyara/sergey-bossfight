@@ -1,14 +1,14 @@
 [🇷🇺 **Читать на русском — русская версия README**](README.ru.md)
 
-# 👹🍸🌻 Sergey Bossfight (`sergey-bossfight`) — v0.1.3
+# 👹🍸🌻 Sergey Bossfight (`sergey-bossfight`) — v0.1.4
 
-![Version](https://img.shields.io/badge/version-0.1.3-ff4f9a?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-0.1.4-ff4f9a?style=for-the-badge)
 ![Engine](https://img.shields.io/badge/engine-Pygame%202.6%2B%20%2F%20SDL%202-55d6be?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10%2B%20%28tests%20on%203.11%29-3776ab?style=for-the-badge)
-![Tests](https://img.shields.io/badge/pytest-836%20passed-brightgreen?style=for-the-badge)
+![Tests](https://img.shields.io/badge/pytest-859%20passed-brightgreen?style=for-the-badge)
 ![Canvas](https://img.shields.io/badge/canvas-1280%C3%97720-f2c14e?style=for-the-badge)
 
-**«Сергей Боссфайт» v0.1.3** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
+**«Сергей Боссфайт» v0.1.4** is a meme boss-rush on **Pygame**. You play as **`димас ботяра`** (140 HP, 100 mana) and fight the boss **Sergey** (2400 to 21600 HP depending on difficulty, **3 phases**) on a round vegetable garden (arena diameter **2560 px**, camera view **1280 px**), drop into the «Пандемониум» bar, watch memes right in the middle of battle and collect whole museums from the pack.
 
 This is a game where:
 
@@ -22,7 +22,17 @@ This is a game where:
 
 ---
 
-## ✨ What's new in v0.1.3 (so far)
+## ✨ What's new in v0.1.4
+
+- 🏥🗺️ **Story Mode — Day 3 («The hospital basement»):** after dying in Day 2, dimas wakes up in his own basement — and it turns out that over the years it has grown into a whole **hospital complex**. Every resident is frozen in place. The map is **200×200 tiles (6400×6400 px)** with **13 zones**: resuscitation, wards, a storage room, a kitchen, catacombs, a library, a prison, a labyrinth, a mine, a garage, a shop — plus three forced serpentine ward-blocks. The shortest route from spawn to the exit is **2928 tiles ≈ 4.9 minutes** of straight walking, and **6–9 minutes** with exploring; arrows on the map show the way.
+- ⚔️ **20 HP on respawn:** you start Day 3 exactly where Day 2's scripted death left you — with **20 HP out of 140**, the rest is up to the potions scattered through the rooms (**107 potions**, including the rare rainbow, blink and Vlad ones, and **95 coins worth 1005**).
+- 💬 **Dimas talks:** **15 dialogue triggers** across the map — the intro monologue in the resuscitation room, plus a line in every zone (wards, catacombs, the labyrinth, the mine, the garage…), all with portraits, thoughts and moods.
+- 🛒 **Aleksey Navalny's shop at the very end:** the new character from `assets/navalniy/` sells potions for coins (`1–5` to buy, `Esc` to leave), right next to the **exit from the basement** that closes the day.
+- 🎵 **Basement music in three layers:** the tracks from `assets/music/basement/` are picked **again every time a song ends**, based on how close you are to the exit — **L03** near the exit, **L02** mid-route, **L01** everywhere else. Navalny's shop has its own track (`привет-с-большого-бодуна.ogg`).
+- 🗺️ **Deterministic map builder:** `tools/build_day3_map.py` (seed `20261228`) generates the whole complex from **only** the Kenney 1-Bit pack tiles (`colored_packed.png`, `Tilesheet.txt`, `tile_definitions.json`) — the map is reproducible, not hand-placed.
+- 🖼️ **Fresh screenshots:** the whole gallery was re-shot (**34 frames**), including **five new Day 3 frames** — the respawn in resuscitation with the intro dialogue, the endless corridors, the labyrinth, Navalny's shop and the way out.
+
+## ✨ What's new in v0.1.3
 
 - 🌼 **Flowers and grass in EVERY location:** the arena, the dacha plot and the forest are no longer bare — wildflower clusters (daisies, buttercups, pink, violet, blue) and tall grass tufts are scattered across the ground and gently sway in the wind. They live on their own `MeadowLayer` (a spatial grid draws only what is visible — about 5× fewer blits than the whole meadow) and have no collisions: the layout of trees, bushes, crates and barrels is unchanged, and in battle the flowers are covered by heroes and telegraphs just like real grass.
 - 🎵 **The Saint Sahur chase is louder and longer:** the chase song (`Flow x Last Sahur`) now plays with its own boost (`MusicDirector.TRACK_GAIN["sahur"] = 1.65`), clearly louder than the other tracks at the same volume settings. And you now have to **walk through the forest for ~30 seconds** before meeting him: he waits deep in the woods (`SAINT_START_S` → ~9,000 px of trail arc), the trail got a new northern section, and he finishes his flight far away too — landing right by the trail's end (`SAINT_FLIGHT`).
@@ -76,7 +86,9 @@ This is a game where:
 | ![Ending bar](docs/images/21_ending_bar.png)<br>**23 · Ending — the bar closes** | ![Console](docs/images/23_console.png)<br>**24 · In-game console (Ё)** |
 | ![Story Day 2 bucket](docs/images/27_story_day2_start.png)<br>**25 · Story Day 2 — bucket from the shed** | ![Story Day 2 harvest](docs/images/28_story_day2_harvest.png)<br>**26 · Story Day 2 — harvest in hand (2 max)** |
 | ![Story Day 2 race](docs/images/29_story_day2_race.png)<br>**27 · Story Day 2 — pitbike race «ГАЗЯВА»** | ![Story Day 2 strong Sergey](docs/images/30_story_day2_arena_sergey.png)<br>**28 · Story Day 2 — strong Sergey awaits** |
-| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**29 · Day 1 forest — Sergey transforms strong** | |
+| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**29 · Day 1 forest — Sergey transforms strong** | ![Story Day 3 respawn](docs/images/32_story_day3_respawn.png)<br>**30 · Day 3 — respawn in the hospital basement (20 HP)** |
+| ![Story Day 3 corridors](docs/images/33_story_day3_corridors.png)<br>**31 · Day 3 — endless corridors** | ![Story Day 3 maze](docs/images/34_story_day3_maze.png)<br>**32 · Day 3 — the labyrinth** |
+| ![Story Day 3 shop](docs/images/35_story_day3_shop.png)<br>**33 · Day 3 — Aleksey Navalny's shop** | ![Story Day 3 exit](docs/images/36_story_day3_exit.png)<br>**34 · Day 3 — the way out** |
 
 ---
 
@@ -122,4 +134,4 @@ python main.py
 
 ---
 
-*«Сергей Боссфайт» v0.1.3 · Pygame / SDL2 · canvas 1280×720 · arena Ø2560 · screenshots are real frames, telegraphs are honest, and the grass is finally alive.* 🌻
+*«Сергей Боссфайт» v0.1.4 · Pygame / SDL2 · canvas 1280×720 · arena Ø2560 · screenshots are real frames, telegraphs are honest, and the grass is finally alive.* 🌻
