@@ -121,6 +121,7 @@ SPEAKER_SERGEY = "Сергей"
 SPEAKER_ANYA = "Аня"
 SPEAKER_FAMSUL = "Фам Суль"
 SPEAKER_SAINT = "Святой Тун Тун Тун Сахур"
+SPEAKER_NAVALNIY = "Алексей Навальный"
 
 # Режимы боя и сложность
 MODE_ANYA = "anya"

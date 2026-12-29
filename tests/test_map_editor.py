@@ -479,6 +479,19 @@ def test_blit_tiles_draws_cell_orientation():
     assert surf.get_at((16 + 13, 8))[:3] == (0, 0, 255)
 
 
+def test_shop_door_cells_helper(scene):
+    scene.map["navalniy"].append({"x": 20, "y": 20, "asset": "1", "name": "Алексей Навальный"})
+    L = scene.layers[0]
+    L["tiles"][22][25] = 445          # дверь у магазина (радиус 10 от Навального)
+    L["tiles"][20][31] = 445          # далеко от Навального — не дверная клетка магазина
+    L["tiles"][5][5] = 445            # двери на триггере музыки (вход в магазин)
+    L["tiles"][5][6] = 445
+    scene.map["triggers"] = [{"type": "music", "x": 5, "y": 5, "w": 2, "h": 1,
+                              "once": False, "activate": "enter"}]
+    doors = me.shop_door_cells(scene.map)
+    assert doors == {(25, 22), (5, 5), (6, 5)}
+
+
 def test_selected_sprite_rotate_and_mirror_actions(scene):
     scene.snap = False
     scene.cur_tile = 7

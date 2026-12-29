@@ -746,6 +746,18 @@ class App:
         self.set_scene(s)
         return s
 
+    def is_story_day_completed(self, day: int) -> bool:
+        """День сюжета уже пройден (отметка в профиле после финала дня)."""
+        prog = self.profile.data.get("story")
+        return isinstance(prog, dict) and day in (prog.get("completed") or [])
+
+    def start_navalniy_shop(self):
+        """Прямой вход в магазин Алексея Навального из главного меню (нужен пройденный День 3)."""
+        from game.game.day3 import StoryDay3Scene
+        s = StoryDay3Scene(self, on_done=self.story_day_completed, shop_entry=True)
+        self.set_scene(s)
+        return s
+
     def story_day_completed(self, day: int = 1) -> None:
         """День сюжета пройден: отмечаем и возвращаемся к выбору дня."""
         prog = self.profile.data.get("story")
@@ -831,6 +843,11 @@ class App:
 
     def open_section(self, key: str):
         """Открывает экран раздела главного меню по короткому ключу (`codex`, `anya`, `cursors`, `settings` и т.д.)."""
+        if key == "shop":
+            # магазин Навального: телепорт в магазин, если День 3 пройден
+            if self.is_story_day_completed(3):
+                self.start_navalniy_shop()
+            return
         from game.scenes.codex_stats import AchievementsScene, CodexScene, StatsScene
         from game.scenes.settings_menu import SettingsScene
         from game.scenes.museums import (

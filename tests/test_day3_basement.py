@@ -79,11 +79,13 @@ def test_day3_opens_after_day2(app):
 # ---------------------------------------------------------------------------
 # Старт: 20 HP, подвал, музыка L01 (дальняя часть пути)
 # ---------------------------------------------------------------------------
-def test_day3_starts_with_20_hp(app):
+def test_day3_starts_with_map_spawn_hp(app):
     d = _day3(app)
-    assert d.hp == 20.0, "после смерти в Дне 2 димас возрождается с 20 HP"
+    cfg = d.map["spawn_hp"]
+    expected = float(cfg["value"]) if cfg["mode"] == "fixed" else float(PLAYER_MAX_HP)
+    assert d.hp == expected, f"HP на старте — из настройки карты spawn_hp={cfg}"
     assert PLAYER_MAX_HP == 140
-    assert d.map["width"] >= 120 and d.map["height"] >= 120, "карта должна быть огромной"
+    assert d.map["width"] >= 100 and d.map["height"] >= 100, "карта игрока 110x130 — большой подвал"
 
 
 def test_day3_starts_basement_music(app):
@@ -104,27 +106,27 @@ def test_day3_has_no_menu_music(app):
 # Карта: зелья, монеты, диалоги, магазин, выход
 # ---------------------------------------------------------------------------
 def test_day3_map_content(app):
+    from game.map_editor import shop_door_cells
     d = _day3(app)
     m = d.map
-    assert len(m["potions"]) >= 20, "редкие зелья должны быть разбросаны по комнатам"
+    assert len(m["potions"]) >= 12, "зелья разбросаны по картам подвала"
     assert len(m["coins"]) >= 10
-    assert len(m["triggers"]) >= 6, "димас должен говорить — триггеры диалогов"
+    dialogs = [t for t in m["triggers"] if t["type"] == "dialog"]
+    assert len(dialogs) >= 4, "диалоги: вступление, середина пути, магазин, финал"
+    assert any(t.get("after") == "shop" for t in dialogs), "диалог открытия магазина"
+    assert any(t.get("after") == "exit" for t in dialogs), "финальный диалог выхода"
+    assert any(t["type"] == "music" for t in m["triggers"]), "триггер музыки — вход в магазин"
     assert m.get("navalniy"), "продавец Алексей Навальный"
     assert m["navalniy"][0]["name"] == "Алексей Навальный"
-    assert m.get("exit"), "выход из подвала в конце карты"
-    assert m["exit"]["x"] > m["spawn"]["x"], "выход — в восточной части карты"
+    assert m.get("exit") is None, "выход — диалог-триггер after=exit у двери магазина"
+    # двери #445: пара на триггере музыки (вход в магазин) + пара у полок
+    assert shop_door_cells(m) == {(86, 79), (87, 79), (97, 88), (98, 88)}
 
 
-def test_day3_player_can_walk_the_whole_route(app):
-    """Реальная коллизия игрока (радиус 12 px), а не только тайловая блокировка."""
+def _bfs(m, start, goal, extra=frozenset()):
     from collections import deque
     from game.map_editor import cell_blocked
-    d = _day3(app)
-    m = d.map
     w, h = m["width"], m["height"]
-    start = (m["spawn"]["x"], m["spawn"]["y"])
-    ex = m["exit"]
-    goal = (ex["x"] + ex["w"] // 2, ex["y"] + ex["h"] // 2)
     prev = {start: None}
     q = deque([start])
     while q:
@@ -134,50 +136,49 @@ def test_day3_player_can_walk_the_whole_route(app):
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nx, ny = x + dx, y + dy
             if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in prev \
-                    and not cell_blocked(m, nx, ny, visible_only=True):
+                    and ((nx, ny) in extra or not cell_blocked(m, nx, ny, visible_only=True)):
                 prev[(nx, ny)] = (x, y)
                 q.append((nx, ny))
+    if goal not in prev:
+        return None
+    path = []
     cur = goal
     while cur is not None:
-        assert not d._blocked(cur[0] + 0.5, cur[1] + 0.5), f"игрок застрянет в {cur}"
+        path.append(cur)
         cur = prev[cur]
+    return path[::-1]
+
+
+def test_day3_player_can_walk_the_whole_route(app):
+    """Реальная коллизия игрока (радиус 12 px), а не только тайловая блокировка."""
+    d = _day3(app)
+    m = d.map
+    start = (m["spawn"]["x"], m["spawn"]["y"])
+    mt = next(t for t in m["triggers"] if t["type"] == "music")
+    approach = (mt["x"], mt["y"] + 1)   # клетка перед дверью магазина
+    route = _bfs(m, start, approach)
+    assert route, "путь от спавна к входу в магазин должен существовать"
+    for cell in route:
+        assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет в {cell}"
+    # после триггера музыки дверь открыта — проход к Навальному свободен
+    d._reveal_shop()
+    nv = m["navalniy"][0]
+    route2 = _bfs(m, approach, (nv["x"], nv["y"]), extra=frozenset(d._door_cells))
+    assert route2, "после открытия двери магазин должен быть достижим"
+    for cell in route2:
+        assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет в {cell}"
 
 
 def test_day3_map_is_connected_and_long(app):
-    """Путь от спавна до выхода должен быть длинным (минуты ходьбы)."""
+    """Путь от спавна до входа в магазин длинный (минуты ходьбы)."""
     d = _day3(app)
     m = d.map
-    w, h = m["width"], m["height"]
-    from game.map_editor import cell_blocked
     start = (m["spawn"]["x"], m["spawn"]["y"])
-    ex = m["exit"]
-    goal = (ex["x"] + ex["w"] // 2, ex["y"] + ex["h"] // 2)
-    from collections import deque
-    seen = {start}
-    q = deque([start])
-    while q:
-        x, y = q.popleft()
-        if (x, y) == goal:
-            break
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx, ny = x + dx, y + dy
-            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in seen \
-                    and not cell_blocked(m, nx, ny, visible_only=True):
-                seen.add((nx, ny))
-                q.append((nx, ny))
-    assert goal in seen, "выход должен быть достижим пешком"
-    # Кратчайший путь: BFS-расстояние (в тайлах) — должно быть заметно больше одной комнаты.
-    dist = {start: 0}
-    q = deque([start])
-    while q:
-        x, y = q.popleft()
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx, ny = x + dx, y + dy
-            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in dist \
-                    and not cell_blocked(m, nx, ny, visible_only=True):
-                dist[(nx, ny)] = dist[(x, y)] + 1
-                q.append((nx, ny))
-    assert dist[goal] >= 400, "путь по подвалу должен занимать минуты ходьбы"
+    mt = next(t for t in m["triggers"] if t["type"] == "music")
+    goal = (mt["x"], mt["y"] + 1)
+    route = _bfs(m, start, goal)
+    assert route, "вход в магазин должен быть достижим пешком"
+    assert len(route) - 1 >= 400, "путь по подвалу должен занимать минуты ходьбы"
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +193,7 @@ def test_day3_walks_and_picks_potions(app):
     p = d.map["potions"][0]
     d.px = p["x"] + 0.5
     d.py = p["y"] + 0.5
+    d.hp = 50.0
     before = d.hp
     d.update(0.016, inp)
     assert 0 in d.picked_potions
@@ -246,18 +248,61 @@ def test_day3_dialogue_suppresses_achievements(app):
 # ---------------------------------------------------------------------------
 # Магазин Навального
 # ---------------------------------------------------------------------------
-def test_day3_shop_music_when_near_navalniy(app):
+def test_day3_navalniy_hidden_until_music_trigger(app):
     d = _day3(app)
     nv = d.map["navalniy"][0]
+    assert not d.navalniy_visible, "Навального не видно до триггера музыки"
     d.px = nv["x"] + 0.5
     d.py = nv["y"] + 0.5
     d.update(0.016, _FakeInp())
+    assert not d._shop_music_on, "без триггера музыки магазин ещё закрыт"
+    # у двери магазина: триггер музыки срабатывает по близости
+    mt = next(t for t in d.map["triggers"] if t["type"] == "music")
+    d.px = mt["x"] + 0.5
+    d.py = mt["y"] + 1.5
+    d.update(0.016, _FakeInp())
+    assert d.navalniy_visible
     assert d._shop_music_on
     assert d.app.music.current_track == "shop"
+    assert "explore" in d.done_goals
+
+
+def test_day3_music_trigger_opens_shop_doors(app):
+    d = _day3(app)
+    doors = {(86, 79), (87, 79), (97, 88), (98, 88)}
+    assert d._door_cells == doors
+    for (x, y) in doors:
+        assert d._blocked(x + 0.5, y + 0.5), "дверь #445 закрыта до триггера музыки"
+    mt = next(t for t in d.map["triggers"] if t["type"] == "music")
+    d.px = mt["x"] + 0.5
+    d.py = mt["y"] + 1.5
+    d.update(0.016, _FakeInp())
+    assert d._open_door_cells == doors
+    for (x, y) in doors:
+        assert not d._blocked(x + 0.5, y + 0.5), "после триггера музыки дверь открыта"
+
+
+def test_day3_exit_trigger_gated_until_shop(app):
+    d = _day3(app)
+    d._reveal_shop()
+    et = next(i for i, t in enumerate(d.map["triggers"]) if t.get("after") == "exit")
+    t = d.map["triggers"][et]
+    d.px = t["x"] + 0.5
+    d.py = t["y"] + 0.5
+    d.update(0.016, _FakeInp())
+    assert not d.dialog_ctrl.active and d.phase == "walk", "выход закрыт, пока не заглянул в магазин"
+    d.shop_opened = True
+    d.px = t["x"] - 2.5
+    d.update(0.016, _FakeInp())
+    d.px = t["x"] + 0.5
+    d.py = t["y"] + 0.5
+    d.update(0.016, _FakeInp())
+    assert d.dialog_ctrl.active, "после магазина дверь ведёт к финалу дня"
 
 
 def test_day3_shop_opens_after_dialog(app):
     d = _day3(app)
+    d._reveal_shop()   # магазин виден только после триггера музыки
     d.px = d.map["navalniy"][0]["x"] + 0.5
     d.py = d.map["navalniy"][0]["y"] + 0.5
     # диалог магазина: after == "shop"
@@ -317,27 +362,27 @@ def test_day3_exit_marks_day_in_profile(app):
 # ---------------------------------------------------------------------------
 def test_day3_music_layers_by_distance(app):
     d = _day3(app)
-    ex = d.map["exit"]
-    # возле выхода → L03
-    d.px = ex["x"] + 1.5
-    d.py = ex["y"] + 2.5
+    # ориентир слоёв — финальная дверь магазина (after == "exit")
+    et = next(t for t in d.map["triggers"] if t.get("after") == "exit")
+    cx, cy = et["x"] + et["w"] / 2.0, et["y"] + et["h"] / 2.0
+    # возле двери магазина → L03
+    d.px, d.py = cx, cy
     assert d._basement_layer_for_position() == 3
-    # середина → L02
-    d.px = ex["x"] - 60.5
-    d.py = ex["y"] + 2.5
+    # середина пути → L02
+    d.px, d.py = cx - 50.0, cy - 20.0
     assert d._basement_layer_for_position() == 2
-    # дальняя часть → L01
-    d.px = 10.5
-    d.py = 98.5
+    # дальняя часть (спавн) → L01
+    d.px = d.map["spawn"]["x"] + 0.5
+    d.py = d.map["spawn"]["y"] + 0.5
     assert d._basement_layer_for_position() == 1
 
 
 def test_day3_music_restarts_layer_on_song_end(app):
     d = _day3(app)
     d.enter()
-    ex = d.map["exit"]
-    d.px = ex["x"] + 1.5
-    d.py = ex["y"] + 2.5
+    et = next(t for t in d.map["triggers"] if t.get("after") == "exit")
+    d.px = et["x"] + et["w"] / 2.0
+    d.py = et["y"] + et["h"] / 2.0
     # песня L01 «дошла до конца»
     track = d.app.music.current_track
     d.app.music.song_time = float(d.app.music.basement_durations[track]) + 1.0
@@ -369,3 +414,40 @@ def test_day3_draws_without_crash(app):
     d._pause_anim_t = 1.0
     d._open_pause()
     d.draw(surf)
+
+
+# ---------------------------------------------------------------------------
+# Магазин из главного меню (нужен пройденный День 3)
+# ---------------------------------------------------------------------------
+def test_day3_shop_entry_from_menu(app):
+    from game.game.day3 import StoryDay3Scene
+    d = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(d)
+    d.enter()
+    assert d.navalniy_visible, "в магазинном входе Навальный сразу на месте"
+    assert d._shop_music_on and d.app.music.current_track == "shop"
+    nv = d.map["navalniy"][0]
+    assert math.hypot(d.px - nv["x"], d.py - nv["y"]) <= 3.0, "игрок телепортирован в магазин"
+    assert d._open_door_cells == set(), "дверь обратно в лабиринт закрыта"
+    for (x, y) in d._door_cells:
+        assert d._blocked(x + 0.5, y + 0.5)
+    # выходной диалог в магазинном режиме не запускается никогда
+    d.shop_opened = True
+    et = next(i for i, t in enumerate(d.map["triggers"]) if t.get("after") == "exit")
+    assert d._fire(et) is False
+    assert not d.dialog_ctrl.active
+
+
+def test_main_menu_button_teleports_to_shop_after_day3(app):
+    from game.game.day3 import StoryDay3Scene
+    from game.scenes.main_menu import MainMenuScene
+    menu = MainMenuScene(app)
+    app.set_scene(menu)
+    menu.open_museums()
+    assert menu.museums_overlay is not None, "до Дня 3 кнопка открывает музеи как раньше"
+    menu.museums_overlay = None
+    app.profile.data["story"] = {"day": 4, "done": [], "completed": [1, 2, 3]}
+    assert app.is_story_day_completed(3)
+    menu.open_museums()
+    assert isinstance(app.scene, StoryDay3Scene)
+    assert app.scene.shop_entry, "кнопка телепортирует сразу в магазин Навального"

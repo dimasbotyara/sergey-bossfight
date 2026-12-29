@@ -694,6 +694,34 @@ def cell_blocked(m: dict, x: int, y: int, visible_only: bool = False) -> bool:
     return t >= 0 and bool(m.get("tile_solid", {}).get(str(t)))
 
 
+def shop_door_cells(m: dict, radius: int = 10) -> set[tuple[int, int]]:
+    """Дверные клетки магазина Навального: тайл 445 рядом с меткой Навального.
+
+    Активация триггера музыки («вход в магазин») открывает эти клетки:
+    Навальный становится виден, а дверь перестаёт блокировать проход.
+    """
+    out: set[tuple[int, int]] = set()
+    # двери на месте триггера музыки — вход в магазин (проход в стене магазина)
+    for t in m.get("triggers") or []:
+        if t.get("type") != "music":
+            continue
+        for y in range(int(t["y"]), int(t["y"]) + int(t["h"])):
+            for x in range(int(t["x"]), int(t["x"]) + int(t["w"])):
+                if 0 <= x < m["width"] and 0 <= y < m["height"] \
+                        and top_tile(m, x, y, visible_only=True) == 445:
+                    out.add((x, y))
+    for nv in m.get("navalniy") or []:
+        x0 = max(0, int(nv["x"]) - radius)
+        x1 = min(m["width"] - 1, int(nv["x"]) + radius)
+        y0 = max(0, int(nv["y"]) - radius)
+        y1 = min(m["height"] - 1, int(nv["y"]) + radius)
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if top_tile(m, x, y, visible_only=True) == 445:
+                    out.add((x, y))
+    return out
+
+
 _PLAYER_SCALE_CACHE: dict = {}
 
 
@@ -780,7 +808,7 @@ def _oriented_scaled(base, rot: float, flip_x: bool, flip_y: bool):
     return img
 
 
-def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=None) -> None:
+def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=None, skip=None) -> None:
     c0 = max(0, int((view.left - ox) // tp))
     c1 = min(w, int((view.right - ox) // tp) + 1)
     r0 = max(0, int((view.top - oy) // tp))
@@ -788,6 +816,8 @@ def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=
     for ry in range(r0, r1):
         row = grid[ry]
         for cx in range(c0, c1):
+            if skip and (cx, ry) in skip:
+                continue
             idx = row[cx]
             if 0 <= idx < len(scaled):
                 ent = _parse_orient_entry(orient.get(_orient_key(cx, ry))) if orient else None
@@ -850,8 +880,8 @@ def _draw_sprite(surf, tiles, sp: dict, tp: int, ox: float, oy: float) -> None:
     surf.blit(img, img.get_rect(center=(int(cx), int(cy))))
 
 
-def _draw_layer(surf, L: dict, tiles, scaled, tp, ox, oy, view: pygame.Rect, w, h) -> None:
-    _blit_tiles(surf, L["tiles"], scaled, tp, ox, oy, view, w, h, orient=L.get("tile_orient"))
+def _draw_layer(surf, L: dict, tiles, scaled, tp, ox, oy, view: pygame.Rect, w, h, skip=None) -> None:
+    _blit_tiles(surf, L["tiles"], scaled, tp, ox, oy, view, w, h, orient=L.get("tile_orient"), skip=skip)
     for sp in L["sprites"]:
         _draw_sprite(surf, tiles, sp, tp, ox, oy)
 
@@ -3880,6 +3910,9 @@ class MapPreviewScene(BaseScene):
         self.debug_overlay = False
         self.sounds: list[dict] = []
         self.music: dict | None = None
+        self.navalniy_visible = False
+        self._open_door_cells: set = set()
+        self._door_cells: set = set()
         self.px = 0.0
         self.py = 0.0
         self.cam_x = 0.0
@@ -3894,6 +3927,9 @@ class MapPreviewScene(BaseScene):
         self.dialog_ctrl.stop()
         self.map = data
         self.solid_boxes = _solid_boxes(data)
+        self.navalniy_visible = False
+        self._open_door_cells = set()
+        self._door_cells = shop_door_cells(data)
         self.fired = set()
         self.inside = set()
         self.picked = set()
@@ -4020,6 +4056,8 @@ class MapPreviewScene(BaseScene):
                 tx, ty = int(math.floor(cx)), int(math.floor(cy))
                 if not (0 <= tx < m["width"] and 0 <= ty < m["height"]):
                     return True
+                if (tx, ty) in self._open_door_cells:
+                    continue
                 if cell_blocked(m, tx, ty, visible_only=True):
                     return True
         for bx0, by0, bx1, by1 in self.solid_boxes:
@@ -4121,7 +4159,9 @@ class MapPreviewScene(BaseScene):
         self.prompt = ""
         now_inside: set[int] = set()
         for i, t in enumerate(self.map["triggers"]):
-            if t["x"] <= self.px < t["x"] + t["w"] and t["y"] <= self.py < t["y"] + t["h"]:
+            _ex = 1.0 if t.get("type") == "music" else 0.0
+            if t["x"] - _ex <= self.px < t["x"] + t["w"] + _ex \
+                    and t["y"] - _ex <= self.py < t["y"] + t["h"] + _ex:
                 now_inside.add(i)
         entered = now_inside - self.inside
         self.inside = now_inside
@@ -4208,7 +4248,15 @@ class MapPreviewScene(BaseScene):
             if not lines:
                 self.push_toast("Диалог пуст")
             else:
-                self._start_dialog(lines)
+                after = t.get("after", "")
+                if after == "shop" and not self.navalniy_visible:
+                    return False
+                on_done = None
+                if after == "shop":
+                    on_done = lambda info: self.push_toast("В игре: после диалога откроется магазин Навального")
+                elif after == "exit":
+                    on_done = lambda info: self.push_toast("В игре: выход из подвала — День 3 пройден")
+                self._start_dialog(lines, on_complete=on_done)
         elif kind == "teleport":
             target = t.get("target", "")
             if not target:
@@ -4221,6 +4269,10 @@ class MapPreviewScene(BaseScene):
             self._start_audio("sound", i, t)
         elif kind == "music":
             self._start_audio("music", i, t)
+            if not self.navalniy_visible:
+                self.navalniy_visible = True
+                self._open_door_cells |= self._door_cells
+                self.push_toast("Дверь магазина открыта — Навальный на месте!")
         return False
 
     def _start_dialog(self, lines: list[dict], on_complete=None) -> None:
@@ -4311,7 +4363,7 @@ class MapPreviewScene(BaseScene):
         surf.fill((71, 45, 60), pygame.Rect(int(ox), int(oy), int(w * tp) + 2, int(h * tp) + 2))
         for L in m["layers"]:
             if L["visible"] and not L["above"]:
-                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h, skip=self._open_door_cells)
         if self.debug_overlay:
             shade = pygame.Surface((tp, tp), pygame.SRCALPHA)
             shade.fill((0, 0, 0, 120))
@@ -4333,9 +4385,10 @@ class MapPreviewScene(BaseScene):
             if i not in self.picked_coins:
                 _draw_coin_game(surf, self.tile_icons, ox + c["x"] * tp + tp / 2,
                                 oy + c["y"] * tp + tp / 2, tp, t=self.time)
-        # Алексей Навальный — ростом с игрока, имя подписью снизу, как в Дне 3
-        for n in m["navalniy"]:
-            self._draw_navalniy(surf, n, ox, oy, tp)
+        # Алексей Навальный — виден только после триггера музыки (вход в магазин), как в Дне 3
+        if self.navalniy_visible:
+            for n in m["navalniy"]:
+                self._draw_navalniy(surf, n, ox, oy, tp)
         # Димас Ботяра — спрайт игры, бег/стойка по направлению;
         # кровь по доле HP — как в бою (настройка show_blood).
         _blood = None
@@ -4349,7 +4402,7 @@ class MapPreviewScene(BaseScene):
                     blood_ratio=_blood)
         for L in m["layers"]:
             if L["visible"] and L["above"]:
-                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h, skip=self._open_door_cells)
         if self.debug_overlay:
             pf = self.app.fonts.current(11)
             ex = m.get("exit")
