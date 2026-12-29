@@ -63,7 +63,7 @@ DAY3_START_HP = 15.0
 # Лестница — единственный выход из подвала. Тайлы взяты из карты: upper ladder
 # и ladder; они не должны быть solid, иначе до них нельзя добраться.
 STAIR_TILES = {21, 70}
-STAIR_RADIUS = 1.35             # в тайлах от центра ближайшей клетки лестницы
+STAIR_TOUCH_EPS = 0.2           # допуск касания клетки лестницы корпусом игрока, в тайлах
 # Финал без диалога: димас сам поднимается по лестнице вверх, затем экран гаснет.
 STAIR_CLIMB_DURATION = 1.7      # секунды анимации ходьбы по лестнице
 STAIR_CLIMB_RISE = 2.0          # на сколько тайлов вверх он поднимается (ровно 2 тайла)
@@ -347,9 +347,23 @@ class StoryDay3Scene(BaseScene):
         if abs(target - self.camera_zoom) < 0.001:
             self.camera_zoom = target
 
-    def _near_stairs(self) -> bool:
-        """Близость к любой клетке лестницы, а не к старой двери магазина."""
-        return any(math.hypot(self.px - (x + 0.5), self.py - (y + 0.5)) <= STAIR_RADIUS
+    def _touching_stairs(self) -> bool:
+        """Игрок реально задевает клетку лестницы корпусом, а не просто рядом.
+
+        Раньше подъём срабатывал от центра игрока в радиусе 1.35 тайла от
+        центра любой клетки лестницы — из-за этого анимация запускалась и у
+        соседних стен слева/справа от лестницы, и Димас «поднимался» вверх
+        прямо по стене. Теперь проверяем пересечение корпуса игрока (квадрат
+        радиуса PLAYER_RADIUS вокруг центра, как в `_blocked`) с прямоугольником
+        клетки лестницы, расширенным на STAIR_TOUCH_EPS: нижняя клетка лестницы
+        (95, 69) стоит на стене нижнего слоя и непроходима, поэтому снизу игрок
+        может только упереться в неё вплотную — допуск и покрывает остаток шага
+        движения у самой стены. Стоя просто в клетке под лестницей (95, 70) или
+        рядом с верхней клеткой подъём не запускается: нужно именно задеть.
+        """
+        r = PLAYER_RADIUS / WORLD_TILE + STAIR_TOUCH_EPS
+        return any(self.px + r > x and self.px - r < x + 1
+                   and self.py + r > y and self.py - r < y + 1
                    for x, y in self._stairs_cells)
 
     def _basement_layer_for_position(self) -> int:
@@ -557,13 +571,13 @@ class StoryDay3Scene(BaseScene):
         return []
 
     def _check_stairs_exit(self) -> bool:
-        """Финал: после магазина близость к лестнице запускает подъём наверх.
+        """Финал: после магазина касание лестницы запускает подъём наверх.
 
         При входе в магазин из главного меню (shop_entry) выход по лестнице
         заблокирован до открытия магазина (разговора с Навальным): пока
         разговор не состоялся, у лестницы показываем подсказку, а не молчим.
         """
-        if self.exit_done or self.phase != "walk" or not self._near_stairs():
+        if self.exit_done or self.phase != "walk" or not self._touching_stairs():
             return False
         if not self.shop_opened:
             self.prompt = "Сначала поговори с Навальным!"
@@ -1263,8 +1277,12 @@ class StoryDay3Scene(BaseScene):
             for n in m.get("navalniy") or []:
                 if _draw_this(n["x"], n["y"]):
                     drawables.append((n["y"] + 1.0, "navalniy", n))
-        # Ноги игрока находятся у нижней границы его клетки.
-        drawables.append((self.py + 0.5, "player", None))
+        # Ноги игрока находятся у нижней границы его клетки. При анимации
+        # подъёма по лестнице игрок рисуется ПОВЕРХ неё: обычный Y-ключ
+        # (py + 0.5) меньше ключа клетки лестницы в стене (cy + 1), из-за чего
+        # тайл лестницы перекрывал тело Димаса и видна была только голова.
+        player_y = float("inf") if self.phase == "climb" else self.py + 0.5
+        drawables.append((player_y, "player", None))
         drawables.sort(key=lambda item: item[0])
 
         for _y, kind, payload in drawables:
