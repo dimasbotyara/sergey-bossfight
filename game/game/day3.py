@@ -63,7 +63,7 @@ DAY3_START_HP = 15.0
 # Лестница — единственный выход из подвала. Тайлы взяты из карты: upper ladder
 # и ladder; они не должны быть solid, иначе до них нельзя добраться.
 STAIR_TILES = {21, 70}
-STAIR_TOUCH_EPS = 0.2           # допуск касания клетки лестницы корпусом игрока, в тайлах
+STAIR_TOUCH_EPS = 0.3           # макс. зазор (тайлы) между корпусом игрока и нижней гранью клетки лестницы, когда он упёрся в неё снизу
 # Финал без диалога: димас сам поднимается по лестнице вверх, затем экран гаснет.
 STAIR_CLIMB_DURATION = 1.7      # секунды анимации ходьбы по лестнице
 STAIR_CLIMB_RISE = 2.0          # на сколько тайлов вверх он поднимается (ровно 2 тайла)
@@ -348,24 +348,34 @@ class StoryDay3Scene(BaseScene):
         if abs(target - self.camera_zoom) < 0.001:
             self.camera_zoom = target
 
-    def _touching_stairs(self) -> bool:
-        """Игрок реально задевает клетку лестницы корпусом, а не просто рядом.
+    def _touching_stairs(self) -> tuple[int, int] | None:
+        """Клетка лестницы, которую игрок реально задевает, или None.
 
-        Раньше подъём срабатывал от центра игрока в радиусе 1.35 тайла от
-        центра любой клетки лестницы — из-за этого анимация запускалась и у
-        соседних стен слева/справа от лестницы, и Димас «поднимался» вверх
-        прямо по стене. Теперь проверяем пересечение корпуса игрока (квадрат
-        радиуса PLAYER_RADIUS вокруг центра, как в `_blocked`) с прямоугольником
-        клетки лестницы, расширенным на STAIR_TOUCH_EPS: нижняя клетка лестницы
-        (95, 69) стоит на стене нижнего слоя и непроходима, поэтому снизу игрок
-        может только упереться в неё вплотную — допуск и покрывает остаток шага
-        движения у самой стены. Стоя просто в клетке под лестницей (95, 70) или
-        рядом с верхней клеткой подъём не запускается: нужно именно задеть.
+        Центр игрока обязан быть в колонке клетки лестницы — без этого подъём
+        запускался у соседних стен и Димас поднимался вверх прямо по стене:
+        сначала с радиуса 1.35 от центра клетки, а после первого фикса — ещё и
+        из-за корпуса, расширенного допуском во все стороны (при центре
+        px=94.65 спрайт лестницы даже не достаёт, а касание уже считалось).
+        Касанием считаются только два случая:
+
+        1. Центр игрока внутри клетки лестницы (верхняя клетка (95, 68)
+           проходима — игрок на неё просто зашёл).
+        2. Игрок упёрся снизу в нижнюю клетку (95, 69): её клетка стоит на
+           стене нижнего слоя и непроходима, внутрь зайти нельзя. Центр — в
+           той же колонке и в клетке прямо под лестницей, а верх корпуса не
+           дальше STAIR_TOUCH_EPS от нижней грани клетки: допуск покрывает
+           остаток шага движения у стены (при упоре зазор всегда меньше шага,
+           а стоя в центре клетки под лестницей (95.5, 70.5) зазор 0.31 —
+           ещё не касание).
         """
-        r = PLAYER_RADIUS / WORLD_TILE + STAIR_TOUCH_EPS
-        return any(self.px + r > x and self.px - r < x + 1
-                   and self.py + r > y and self.py - r < y + 1
-                   for x, y in self._stairs_cells)
+        r = PLAYER_RADIUS / WORLD_TILE
+        for x, y in self._stairs_cells:
+            if x <= self.px < x + 1 and y <= self.py < y + 1:
+                return (x, y)
+            if x <= self.px < x + 1 and y + 1 <= self.py < y + 2 \
+                    and self.py - r <= (y + 1) + STAIR_TOUCH_EPS:
+                return (x, y)
+        return None
 
     def _basement_layer_for_position(self) -> int:
         """Совместимый хелпер: в Дне 3 всегда только L03."""
@@ -580,21 +590,22 @@ class StoryDay3Scene(BaseScene):
         сразу развернуться и подняться обратно по лестнице в главное меню,
         не поговорив с Навальным. В обычный День 3 такой лазейки нет.
         """
-        if self.exit_done or self.phase != "walk" or not self._touching_stairs():
+        cell = self._touching_stairs()
+        if self.exit_done or self.phase != "walk" or cell is None:
             return False
         if not self.shop_opened and not self.shop_entry:
             self.prompt = "Сначала поговори с Навальным!"
             return False
-        self._start_stairs_climb()
+        self._start_stairs_climb(cell)
         return True
 
     # ------------------------------------------------------------------ финал
-    def _start_stairs_climb(self) -> None:
+    def _start_stairs_climb(self, cell: tuple[int, int] | None = None) -> None:
         """Димас сам поднимается по лестнице: без диалога, как и просили."""
         self.phase = "climb"
         self._climb_t = 0.0
         self._climb_from = (self.px, self.py)
-        self._climb_to = self._stairs_climb_target()
+        self._climb_to = self._stairs_climb_target(cell)
         self.camera_zoom = 1.0
         self.facing = "up"
         self.moving = True
@@ -602,14 +613,18 @@ class StoryDay3Scene(BaseScene):
         self.exit_done = True
         self._complete_goal(GOAL_EXIT)
 
-    def _stairs_climb_target(self) -> tuple[float, float]:
+    def _stairs_climb_target(self, cell: tuple[int, int] | None = None) -> tuple[float, float]:
         """Цель подъёма: ровно STAIR_CLIMB_RISE (2) тайла вверх от СТАРТА анимации.
 
         Раньше целью была «верхняя клетка лестницы минус 2 тайла», и из-за
         длинной лестницы игрок уезжал вверх заметно выше двух тайлов.
         Теперь подъём всегда ровно на 2 тайла от точки запуска — и всё.
+        По горизонтали анимация плавно ведёт игрока к центру задетой клетки
+        лестницы: стартовать касание можно у её края, но подниматься он должен
+        по самой лестнице, а не по стене рядом с ней.
         """
-        return (self.px, self.py - STAIR_CLIMB_RISE)
+        x = cell[0] + 0.5 if cell is not None else self.px
+        return (x, self.py - STAIR_CLIMB_RISE)
 
     def _update_climb(self, dt: float, inp) -> None:
         """Анимация ходьбы по лестнице вверх, затемнение и завершение дня."""
