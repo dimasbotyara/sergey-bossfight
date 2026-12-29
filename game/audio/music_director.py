@@ -250,11 +250,17 @@ class MusicDirector:
             return
         self._do_load_and_play(track, start_offset=max(0.0, float(start_offset)), loops=-1)
 
-    def start_shop_music(self) -> None:
-        """Песня магазина Алексея Навального (День 3) — луп, пока открыт магазин."""
-        if self.current_track == "shop" and self.playing and not self.paused:
+    def start_shop_music(self, start_offset: float = 0.0, restart: bool = False) -> None:
+        """Песня магазина Алексея Навального (День 3) — луп, пока открыт магазин.
+
+        `restart=False` (по умолчанию) продолжает уже играющий трек с той же
+        секунды: после диалога с Навальным музыка НЕ начинается заново.
+        """
+        if not restart and self.current_track == "shop" and self.playing:
+            if self.paused:
+                self.resume()
             return
-        self._do_load_and_play("shop", start_offset=0.0, loops=-1)
+        self._do_load_and_play("shop", start_offset=max(0.0, float(start_offset)), loops=-1)
 
     def start_forest_music(self, restart: bool = False) -> None:
         """Фон леса (`clutterfunk`) — лупа, пока не началась погоня за Святым.

@@ -97,13 +97,13 @@ class MuseumsOverlay:
             {
                 "key": "shop",
                 "title": "Магазин",
-                "badge": "Скоро",
-                "desc": "",
-                "tooltip": "",
+                "badge": "Зелья за монеты",
+                "desc": "Магазин Алексея Навального из Дня 3.",
+                "tooltip": "Вход прямо в магазин: обратно в больницу двери закрыты",
                 "icon": "coins",
                 "sticker": None,
                 "accent": (255, 214, 118),
-                "enabled": False,
+                "enabled": True,
             },
         ]
 
@@ -312,7 +312,7 @@ class MuseumsOverlay:
                 max_lines=2,
             )
 
-            # Подсказка действия внизу карточки; у магазина описание намеренно пустое.
+            # Подсказка действия внизу карточки.
             draw_text(
                 card_layer,
                 fm.current(12, bold=True),

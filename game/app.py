@@ -752,7 +752,11 @@ class App:
         return isinstance(prog, dict) and day in (prog.get("completed") or [])
 
     def start_navalniy_shop(self):
-        """Прямой вход в магазин Алексея Навального из главного меню (нужен пройденный День 3)."""
+        """Прямой вход в магазин Алексея Навального из оверлея «Музеи» главного меню.
+
+        Игрок оказывается сразу у Навального; двери больницы закрыты, поэтому
+        обратно в подвал пройти нельзя — только магазин и выход в меню.
+        """
         from game.game.day3 import StoryDay3Scene
         s = StoryDay3Scene(self, on_done=self.story_day_completed, shop_entry=True)
         self.set_scene(s)
@@ -858,6 +862,11 @@ class App:
         from game.scenes.endings import EndingsGalleryScene
         from game.scenes.tiktok_museum import TikTokMuseumScene
 
+        # Магазин из оверлея «Музеи» — это тот же магазин Алексея Навального
+        # из Дня 3 (вход сразу внутрь, обратно в больницу двери закрыты).
+        if key == "shop":
+            return self.start_navalniy_shop()
+
         mapping = {
             "codex": CodexScene,
             "achievements": AchievementsScene,
@@ -890,15 +899,24 @@ class App:
         self.set_scene(scene)
         return scene
 
+    # Сюжетные сцены с собственной паузой (`paused`) — настройки открываются
+    # ПОВЕРХ такой сцены и по «Назад» возвращают в ту же паузу, а не в меню.
+    @staticmethod
+    def _story_pause_scene_types() -> tuple:
+        from game.game.day1 import StoryDay1Scene
+        from game.game.day2 import StoryDay2Scene
+        from game.game.day3 import StoryDay3Scene
+        return (StoryDay1Scene, StoryDay2Scene, StoryDay3Scene)
+
     def open_settings_overlay(self, origin=None):
-        """Открывает настройки поверх паузы боя (`origin` — `BattleScene`) либо отдельным экраном из меню."""
+        """Открывает настройки поверх паузы боя/сюжета (`origin` — сцена) либо отдельным экраном из меню."""
         from game.game.battle import BattleScene
         from game.scenes.settings_menu import SettingsScene
 
-        from game.game.day1 import StoryDay1Scene
         from game.game.forest_chase import ForestChaseScene
+        story_types = self._story_pause_scene_types()
         b = origin if isinstance(origin, BattleScene) else (self.scene if isinstance(self.scene, BattleScene) else None)
-        story = origin if isinstance(origin, StoryDay1Scene) else (self.scene if isinstance(self.scene, StoryDay1Scene) else None)
+        story = origin if isinstance(origin, story_types) else (self.scene if isinstance(self.scene, story_types) else None)
         chase = origin if isinstance(origin, ForestChaseScene) else (self.scene if isinstance(self.scene, ForestChaseScene) else None)
         if chase is not None:
             # Как в Дне 1: погоня замирает, настройки выезжают поверх —
@@ -932,8 +950,12 @@ class App:
         return s
 
     def _close_settings_overlay_story(self) -> None:
-        """Закрывает настройки, открытые из паузы сюжета (StoryDay1Scene)."""
-        from game.game.day1 import StoryDay1Scene
+        """Закрывает настройки из паузы сюжетного дня (День 1/2/3) — возврат В ИГРУ.
+
+        Раньше это работало только для Дня 1: из Дней 2 и 3 настройки были
+        отдельным экраном без `on_back`, поэтому «Назад» выбрасывало в главное
+        меню, а прогресс дня терялся.
+        """
         from game.scenes.settings_menu import SettingsScene
         if self.scene_stack:
             top = self.scene_stack[-1]
@@ -944,7 +966,7 @@ class App:
                 top.leave()
             except Exception:
                 pass
-        if not self.scene_stack and isinstance(self.scene, StoryDay1Scene):
+        if not self.scene_stack and isinstance(self.scene, self._story_pause_scene_types()):
             self.scene.paused = True
         self.refresh_window_context()
 

@@ -79,14 +79,32 @@ def test_day3_opens_after_day2(app):
 # ---------------------------------------------------------------------------
 # Старт: 15 HP и кровь, подвал, музыка L03
 # ---------------------------------------------------------------------------
-def test_day3_starts_with_15_hp_and_blood(app):
+def test_day3_starts_with_15_hp(app):
     d = _day3(app)
     assert d.hp == 15.0
     assert d.map["spawn_hp"] == {"mode": "fixed", "value": 15}
     assert PLAYER_MAX_HP == 140
-    app.settings.set("show_blood", False, save=False)
-    assert d._blood_ratio() == pytest.approx(15.0 / PLAYER_MAX_HP)
     assert d.map["width"] >= 100 and d.map["height"] >= 100, "карта игрока 110x130 — большой подвал"
+
+
+def test_day3_blood_sprites_follow_setting_and_healing(app):
+    """Кровь выключена — чистый спрайт; включена — раны по HP, лечение их убирает."""
+    from game.map_editor import player_frame
+    d = _day3(app)
+    app.settings.set("show_blood", False, save=False)
+    assert d._blood_ratio() is None, "при выключенной крови спрайт не должен быть кровавым"
+    clean = player_frame(d.app, "down", False, 0.0, blood_ratio=d._blood_ratio())
+    app.settings.set("show_blood", True, save=False)
+    assert d._blood_ratio() == pytest.approx(15.0 / PLAYER_MAX_HP)
+    hurt = player_frame(d.app, "down", False, 0.0, blood_ratio=d._blood_ratio())
+    # Лечение: 15 HP (hp20-кадры) → 140 HP (обычные кадры без ран).
+    d.hp = 60.0
+    mid = player_frame(d.app, "down", False, 0.0, blood_ratio=d._blood_ratio())
+    d.hp = float(PLAYER_MAX_HP)
+    healed = player_frame(d.app, "down", False, 0.0, blood_ratio=d._blood_ratio())
+    assert hurt is not mid, "кадры крови должны меняться по мере лечения"
+    assert mid is not healed
+    assert healed is clean or healed.get_size() == clean.get_size()
 
 
 def test_day3_starts_basement_music(app):
@@ -133,8 +151,9 @@ def test_day3_map_content(app):
     assert m.get("navalniy"), "продавец Алексей Навальный"
     assert m["navalniy"][0]["name"] == "Алексей Навальный"
     assert m.get("exit") is None, "выход находится по близости к лестнице"
-    # двери #445: пара на триггере музыки (вход в магазин) + пара у полок
-    assert shop_door_cells(m) == {(86, 79), (87, 79), (97, 88), (98, 88)}
+    # двери #445: пара на триггере музыки (вход в магазин) + дверь в туалет.
+    # Лишней второй двери рядом с туалетом больше нет (раньше она «появлялась»).
+    assert shop_door_cells(m) == {(86, 79), (97, 88), (98, 88)}
     assert set(d._stairs_cells) == {(95, 68), (95, 69)}
     from game.map_editor import cell_blocked
     assert not cell_blocked(m, 95, 68, visible_only=True)
@@ -175,6 +194,8 @@ def _bfs(m, start, goal, extra=frozenset(), scene=None):
 def test_day3_stairs_are_reachable_with_scene_collision(app):
     d = _day3(app)
     m = d.map
+    # Лестница за дверями магазина: сначала открываем их триггером музыки.
+    d._reveal_shop()
     route = _bfs(m, (m["spawn"]["x"], m["spawn"]["y"]), (95, 69), scene=d)
     assert route, "лестница — выход должна быть достижима реальной коллизией сцены"
     for x, y in route:
@@ -192,14 +213,15 @@ def test_day3_player_can_walk_the_whole_route(app):
     assert route, "путь от спавна к входу в магазин должен существовать"
     for cell in route:
         assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет в {cell}"
-    # Скрытые двери пропускают игрока; после диалога они появляются и остаются открытыми.
+    # Двери закрыты (имеют коллизию) до триггера музыки — на подходе музыка их открывает.
+    assert d._blocked(approach[0] + 0.5, approach[1] - 0.5) is True
     d._reveal_shop()
+    assert d._blocked(approach[0] + 0.5, approach[1] - 0.5) is False
     nv = m["navalniy"][0]
-    route2 = _bfs(m, approach, (nv["x"], nv["y"]), extra=frozenset(d._door_cells))
+    route2 = _bfs(m, approach, (nv["x"], nv["y"]), scene=d)
     assert route2, "магазин должен быть достижим"
     for cell in route2:
         assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет в {cell}"
-    d._show_shop_doors()
     route3 = _bfs(m, (nv["x"], nv["y"]), (95, 69), scene=d)
     assert route3, "после магазина должен существовать путь к лестнице — выходу"
     for cell in route3:
@@ -304,40 +326,55 @@ def test_day3_navalniy_hidden_until_music_trigger(app):
     assert "explore" in d.done_goals
 
 
-def test_day3_shop_doors_appear_only_when_dialog_starts(app):
+def test_day3_shop_doors_have_collision_until_music_trigger(app):
+    """Двери на месте старого триггера музыки — настоящие закрытые двери."""
     d = _day3(app)
-    doors = {(86, 79), (87, 79), (97, 88), (98, 88)}
+    doors = {(86, 79), (97, 88), (98, 88)}
     assert d._door_cells == doors
-    assert d._hidden_door_cells == doors
-    assert not d.shop_doors_visible
+    assert d._open_door_cells == set()
     for (x, y) in doors:
-        assert not d._blocked(x + 0.5, y + 0.5), "скрытая дверь не должна быть невидимой стеной"
+        assert d._blocked(x + 0.5, y + 0.5), "закрытую дверь нельзя проходить насквозь"
     mt = next(t for t in d.map["triggers"] if t["type"] == "music")
     d.px = mt["x"] + 0.5
     d.py = mt["y"] + 1.5
     d.update(0.016, _FakeInp())
-    assert not d.shop_doors_visible, "музыкальный триггер ещё не показывает двери"
-    assert d._open_door_cells == set()
-    shop_trig = next(i for i, t in enumerate(d.map["triggers"]) if t.get("after") == "shop")
-    assert d._fire(shop_trig) is False
-    assert d.dialog_ctrl.active
-    assert d.shop_doors_visible
-    assert d._hidden_door_cells == set()
+    # Триггер музыки открывает двери магазина — дальше проход свободен.
     assert d._open_door_cells == doors
     for (x, y) in doors:
-        assert not d._blocked(x + 0.5, y + 0.5), "появившаяся дверь остаётся открытым проходом"
+        assert not d._blocked(x + 0.5, y + 0.5), "открытая дверь пропускает игрока"
+
+
+def test_day3_no_extra_door_next_to_toilet(app):
+    """Рядом с дверью в туалет раньше «появлялась» вторая дверь — теперь её нет."""
+    from game.map_editor import top_tile
+    d = _day3(app)
+    m = d.map
+    assert top_tile(m, 86, 79, visible_only=True) == 445, "дверь в туалет на месте"
+    assert top_tile(m, 87, 79, visible_only=True) != 445, "лишней двери рядом больше нет"
+    assert (87, 79) not in d._door_cells
 
 
 def test_day3_exit_requires_stairs_and_shop(app):
+    """Финал — подъём по лестнице (без диалога), и только после магазина."""
+    from game.game.day3 import STAIR_CLIMB_DURATION
     d = _day3(app)
     d.dialog_ctrl.stop()
     d.px, d.py = 95.5, 69.5
     d.update(0.016, _FakeInp())
-    assert not d.dialog_ctrl.active and d.phase == "walk", "без магазина лестница не завершает день"
+    assert not d.dialog_ctrl.active and d.phase == "walk", "без магазина лестница ничего не делает"
     d.shop_opened = True
     d.update(0.016, _FakeInp())
-    assert d.dialog_ctrl.active, "после магазина близость к лестнице запускает финал"
-    assert all(line["who"] != "Сергей" for line in d.dialog_ctrl.script), "Сергея в финальном диалоге нет"
+    assert d.phase == "climb", "после магазина близость к лестнице запускает подъём"
+    assert not d.dialog_ctrl.active, "финального диалога у лестницы больше нет"
+    start_py = d.py
+    for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
+        d.update(0.05, _FakeInp())
+    assert d.py < start_py, "димас уходит вверх по лестнице"
+    assert d.phase == "black"
+    from game.game.day3 import FADE_DURATION
+    for _ in range(int(FADE_DURATION / 0.05) + 3):
+        d.update(0.05, _FakeInp())
+    assert d._fade_alpha() == 255, "экран плавно гаснет"
 
 
 def test_day3_shop_opens_after_dialog(app):
@@ -357,6 +394,24 @@ def test_day3_shop_opens_after_dialog(app):
     assert d.phase == "shop"
     assert d.shop_opened
     assert "shop" in d.done_goals
+
+
+def test_day3_shop_music_does_not_restart_after_navalniy(app):
+    """После разговора с Навальным трек магазина продолжается, а не начинается заново."""
+    d = _day3(app)
+    d.enter()
+    d.dialog_ctrl.stop()
+    mt = next(t for t in d.map["triggers"] if t["type"] == "music")
+    d.px, d.py = mt["x"] + 0.5, mt["y"] + 1.5
+    d.update(0.016, _FakeInp())
+    assert d.app.music.current_track == "shop"
+    d.app.music.song_time = 23.5          # «доиграли» до этой секунды
+    shop_trig = next(i for i, t in enumerate(d.map["triggers"]) if t.get("after") == "shop")
+    d._fire(shop_trig)
+    assert d.app.music.song_time == pytest.approx(23.5), "музыка уже играет во время диалога"
+    d.dialog_ctrl.skip_all()
+    assert d.app.music.current_track == "shop"
+    assert d.app.music.song_time == pytest.approx(23.5), "после диалога трек не перезапускается"
 
 
 def test_day3_shop_buy_potion(app):
@@ -379,13 +434,26 @@ def test_day3_shop_buy_not_enough_coins(app):
 # ---------------------------------------------------------------------------
 # Выход из подвала → день пройден
 # ---------------------------------------------------------------------------
-def test_day3_exit_completes_day(app):
+def test_day3_exit_completes_day_after_climb_and_fade(app):
+    from game.game.day3 import DAY_END_DELAY, STAIR_CLIMB_DURATION
     done = []
     d = _day3(app, on_done=done.append)
-    d._on_exit_dialogue({})
-    assert d.phase == "black"
-    d.black_t = 2.0
+    d.shop_opened = True
+    d.px, d.py = 95.5, 69.5
     d.update(0.016, _FakeInp())
+    assert d.phase == "climb"
+    # Рисуем кадры подъёма: затемнение должно реально появляться и не падать.
+    surf = pygame.Surface((1280, 720))
+    for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
+        d.update(0.05, _FakeInp())
+        d.draw(surf)
+    assert d.phase == "black"
+    from game.game.day3 import FADE_DURATION
+    for _ in range(int(FADE_DURATION / 0.05) + 3):
+        d.update(0.05, _FakeInp())
+    assert d._fade_alpha() == 255
+    for _ in range(int(DAY_END_DELAY / 0.1) + 3):
+        d.update(0.1, _FakeInp())
     assert done == [3]
 
 
@@ -489,6 +557,13 @@ def test_day3_shop_entry_from_menu(app):
     assert d._open_door_cells == set(), "дверь обратно в лабиринт закрыта"
     for (x, y) in d._door_cells:
         assert d._blocked(x + 0.5, y + 0.5)
+    # Даже после диалога с Навальным двери не открываются — в больницу не вернуться.
+    shop_trig = next(i for i, t in enumerate(d.map["triggers"]) if t.get("after") == "shop")
+    d._fire(shop_trig)
+    d.dialog_ctrl.skip_all()
+    assert d._open_door_cells == set(), "из магазина нельзя выйти обратно в больницу"
+    for (x, y) in d._door_cells:
+        assert d._blocked(x + 0.5, y + 0.5)
     # Выход по лестнице в магазинном режиме также отключён.
     d.shop_opened = True
     d.px, d.py = 95.5, 69.5
@@ -513,7 +588,118 @@ def test_main_menu_button_opens_old_museums_overlay_after_day3(app):
     assert overlay is not None, "старый оверлей с выбором разделов должен открываться всегда"
     assert not overlay.closed, "клик по кнопке не должен проходить сквозь только что открытый оверлей"
     assert overlay.items[-1]["title"] == "Магазин"
-    assert overlay.items[-1]["badge"] == "Скоро"
-    assert overlay.items[-1]["desc"] == ""
-    assert overlay.items[-1]["enabled"] is False
-    assert overlay.buttons[-1].enabled is False
+    assert overlay.items[-1]["enabled"] is True, "магазин должен быть доступен из оверлея «Музеи»"
+    assert overlay.buttons[-1].enabled is True
+
+
+def test_museums_shop_card_opens_navalniy_shop(app):
+    """Нажатие на «Магазин» в оверлее перебрасывает прямо в магазин Навального."""
+    from game.game.day3 import StoryDay3Scene
+    from game.scenes.main_menu import MainMenuScene
+    from game.ui.museums_overlay import MuseumsOverlay
+    menu = MainMenuScene(app)
+    app.set_scene(menu)
+    menu.museums_overlay = MuseumsOverlay(app)
+    menu.museums_overlay.choose("shop")
+    assert isinstance(app.scene, StoryDay3Scene)
+    assert app.scene.shop_entry is True
+    assert app.scene.navalniy_visible, "игрок попадает сразу к Навальному"
+    for (x, y) in app.scene._door_cells:
+        assert app.scene._blocked(x + 0.5, y + 0.5), "назад в больницу двери закрыты"
+
+
+def test_open_section_shop_route(app):
+    scene = app.open_section("shop")
+    from game.game.day3 import StoryDay3Scene
+    assert isinstance(scene, StoryDay3Scene) and scene.shop_entry
+
+
+# ---------------------------------------------------------------------------
+# Настройки из паузы Дня 3 возвращают в игру, а не в главное меню
+# ---------------------------------------------------------------------------
+def test_day3_pause_settings_return_to_game(app):
+    from game.scenes.settings_menu import SettingsScene
+    d = _day3(app)
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_ESCAPE,)))
+    assert d.paused
+    d._open_settings_from_pause()
+    assert isinstance(app.scene_stack[-1], SettingsScene)
+    settings = app.scene_stack[-1]
+    assert settings.on_back is not None, "у настроек должен быть путь назад в игру"
+    settings.go_back()
+    assert not app.scene_stack, "настройки закрываются, стек пуст"
+    assert app.scene is d, "возвращаемся в тот же день 3, а не в главное меню"
+    assert d.paused, "игра ждёт в паузе"
+
+
+# ---------------------------------------------------------------------------
+# Тексты и панель заданий
+# ---------------------------------------------------------------------------
+def test_day3_intro_and_maze_dialogues_are_short(app):
+    d = _day3(app)
+    intro = d.map["triggers"][0]["lines"]
+    maze = d.map["triggers"][1]["lines"]
+    assert [l["text"] for l in intro] == ["где я?"]
+    assert [l["text"] for l in maze] == ["(лабиринт какой-то бесконечный)"]
+    assert all(l.get("name") == "димас ботяра" for l in intro + maze)
+
+
+def test_day3_quest_description_is_not_truncated(app):
+    from tests.helpers import capture_rendered_texts
+    from game.data.story_day3 import DAY3_GOALS
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    surf = pygame.Surface((1280, 720))
+    with capture_rendered_texts() as texts:
+        d.draw(surf)
+    desc = DAY3_GOALS[0][1]
+    joined = " ".join(texts)
+    assert "лестницы" in joined and "подвала" in joined, f"описание цели видно не целиком: {desc!r}"
+    assert not any(t.endswith("подв…") or t.endswith("подв") for t in texts), "текст не должен обрываться"
+
+
+# ---------------------------------------------------------------------------
+# Механика слоёв: пол, иконки и декор без коллизий в ней не участвуют
+# ---------------------------------------------------------------------------
+def test_day3_layering_skips_floor_icons_and_non_solid_decor(app):
+    from game.map_editor import _tile_types, cell_blocked
+    d = _day3(app)
+    m = d.map
+    floor_cell = next((x, y) for y in range(m["height"]) for x in range(m["width"])
+                      if not cell_blocked(m, x, y, visible_only=True)
+                      and _tile_types().get(d.map["layers"][0]["tiles"][y][x]) == "floor")
+    assert d._is_floor_tile(floor_cell[0], floor_cell[1], m["layers"][0]["tiles"][floor_cell[1]][floor_cell[0]])
+    wall_cell = next((x, y) for y in range(m["height"]) for x in range(m["width"])
+                     if cell_blocked(m, x, y, visible_only=True))
+    assert not d._is_flat_tile(m, wall_cell[0], wall_cell[1], 637), "стены остаются в Y-сортировке"
+    icon_cell = next((x, y) for y in range(m["height"]) for x in range(m["width"])
+                     if not cell_blocked(m, x, y, visible_only=True)
+                     and _tile_types().get(m["layers"][1]["tiles"][y][x]) in ("icon", "decor"))
+    idx = m["layers"][1]["tiles"][icon_cell[1]][icon_cell[0]]
+    assert d._is_flat_tile(m, icon_cell[0], icon_cell[1], idx), "иконки/декор без коллизии рисуются плоско"
+
+
+def test_day3_player_sprite_is_pixel_nearest(app):
+    """Мыла больше нет: кадр димаса масштабируется nearest-neighbor."""
+    from game.map_editor import player_frame, scaled_player
+    app.settings.set("show_blood", False, save=False)
+    img = player_frame(app, "down", False, 0.0, blood_ratio=None)
+    scaled = scaled_player(img, 64)
+    w = max(1, int(img.get_width() * 64 / max(1, img.get_height())))
+    expected = pygame.transform.scale(img, (w, 64))
+    assert pygame.image.tobytes(scaled, "RGBA") == pygame.image.tobytes(expected, "RGBA")
+
+
+def test_day2_pause_settings_also_return_to_game(app):
+    """Та же ошибка была и во Дне 2 — теперь настройки из паузы возвращают в игру."""
+    from game.game.day2 import StoryDay2Scene
+    from game.scenes.settings_menu import SettingsScene
+    d = StoryDay2Scene(app)
+    app.set_scene(d)
+    d.paused = True
+    d._open_settings_from_pause()
+    assert isinstance(app.scene_stack[-1], SettingsScene)
+    app.scene_stack[-1].go_back()
+    assert not app.scene_stack
+    assert app.scene is d, "настройки из паузы Дня 2 не должны выбрасывать в главное меню"
+    assert d.paused

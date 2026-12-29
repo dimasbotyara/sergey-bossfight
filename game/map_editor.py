@@ -751,14 +751,22 @@ def player_frame(app, facing: str = "down", moving: bool = False, t: float = 0.0
 
 
 def scaled_player(img, h: int):
-    """Кадр игрока, масштабированный по высоте (кэш)."""
+    """Кадр игрока, масштабированный по высоте (кэш).
+
+    Пиксель-арт Димаса (16×32 → рост в тайл) увеличивается ТОЛЬКО nearest-neighbor:
+    `smoothscale` размывал спрайт до «мыла». В кэше рядом с готовой поверхностью
+    хранится ссылка на исходный кадр: ключ по `id()` без ссылки мог отдать картинку
+    чужого кадра, если Python переиспользовал id (кровь «залипала» после лечения).
+    """
     key = (id(img), h)
-    if key not in _PLAYER_SCALE_CACHE:
-        if len(_PLAYER_SCALE_CACHE) > 300:
-            _PLAYER_SCALE_CACHE.clear()
-        w = max(1, int(img.get_width() * h / max(1, img.get_height())))
-        _PLAYER_SCALE_CACHE[key] = pygame.transform.smoothscale(img, (w, h))
-    return _PLAYER_SCALE_CACHE[key]
+    cached = _PLAYER_SCALE_CACHE.get(key)
+    if cached is not None and cached[0] is img:
+        return cached[1]
+    if len(_PLAYER_SCALE_CACHE) > 300:
+        _PLAYER_SCALE_CACHE.clear()
+    w = max(1, int(img.get_width() * h / max(1, img.get_height())))
+    _PLAYER_SCALE_CACHE[key] = (img, pygame.transform.scale(img, (w, h)))
+    return _PLAYER_SCALE_CACHE[key][1]
 
 
 def draw_player(surf, app, cx: float, cy: float, tp: int, facing="down", moving=False, t=0.0,

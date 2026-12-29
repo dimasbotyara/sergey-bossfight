@@ -17,7 +17,7 @@ from game.video_player import (
 from tests.helpers import capture_rendered_texts, click_pos
 
 
-def test_museums_grid_has_native_tiktok_icon_and_disabled_empty_shop(app):
+def test_museums_grid_has_native_tiktok_icon_and_working_shop(app):
     menu = app.scene
     menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
@@ -36,14 +36,18 @@ def test_museums_grid_has_native_tiktok_icon_and_disabled_empty_shop(app):
     assert icon is not None and icon.get_size() == (24, 24)
     shop = overlay.buttons[-1]
     assert shop.id == "museums_shop"
-    assert shop.enabled is False and shop.callback is None
-    assert shop.tooltip == "" and overlay.items[-1]["desc"] == ""
-
-    # Клик по магазину не открывает раздел и не закрывает оверлей.
-    click_pos(app, shop.rect.center)
-    assert menu.museums_overlay is overlay and app.scene is menu
+    # Магазин из оверлея — тот же магазин Алексея Навального (День 3).
+    assert shop.enabled is True and shop.callback is not None
+    assert "двери закрыты" in shop.tooltip
+    assert overlay.items[-1]["desc"], "у карточки магазина должно быть описание"
     overlay.open_t = overlay.open_duration + 1.0
     overlay.draw(app.canvas)
+
+    # Клик по карточке уводит прямо в магазин, а не в пустую заглушку.
+    from game.game.day3 import StoryDay3Scene
+    click_pos(app, overlay.card_rects[-1].center)
+    assert isinstance(app.scene, StoryDay3Scene), "магазин из меню открывает День 3"
+    assert app.scene.shop_entry is True and app.scene.navalniy_visible
 
 
 def test_profile_collection_survives_reload_and_recency_weights_grow(app):
