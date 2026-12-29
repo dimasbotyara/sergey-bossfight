@@ -8,7 +8,8 @@ from typing import Callable
 
 import pygame
 
-from game.core.config import SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_PLAYER, SPEAKER_SAINT, SPEAKER_SERGEY
+from game.core.config import (SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_NAVALNIY,
+                                SPEAKER_PLAYER, SPEAKER_SAINT, SPEAKER_SERGEY)
 from game.core.utils import draw_round_panel, draw_text, get_smooth_scaled
 
 # Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
@@ -284,6 +285,19 @@ class DialogueController:
                     im = None
             if im is not None:
                 return im, (255, 246, 170)
+        if who == SPEAKER_NAVALNIY:
+            im = getattr(assets, "navalny_portrait", None)
+            if im is None:
+                try:
+                    from game.core.config import asset as _asset
+                    p = _asset("navalniy", "3.png")
+                    if p.exists():
+                        im = pygame.image.load(str(p)).convert_alpha()
+                        assets.navalny_portrait = im
+                except Exception:
+                    im = None
+            if im is not None:
+                return im, (150, 230, 180)
         mood_keys = {
             "smug": "chill2", "serious": "areyouserious", "angry": "areyouserious",
             "crazy": "tryingnottolaugh", "nervous": "sybau-shutyourbitchassup",
