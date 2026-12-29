@@ -84,7 +84,9 @@ FORMAT_ID = "sergey-bossfight-map"
 FORMAT_VERSION = 3
 AUDIO_EXTS = (".ogg", ".mp3", ".wav")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg")
-MAP_MIN, MAP_MAX = 8, 200
+MAP_MIN, MAP_MAX = 8, 512
+MIN_TILE_PX, MAX_TILE_PX = 6, 64       # пределы зума редактора (колесо над картой)
+SCROLLBAR_THICK = 14                   # толщина ползунков по краям области карты
 MAX_LAYERS = 12
 MAX_DIALOG_LINES = 20
 
@@ -1287,6 +1289,8 @@ class MapEditorScene(BaseScene):
         self._last_paint: tuple | None = None
         self._last_sprite: tuple | None = None
         self.pan_last: tuple | None = None
+        self._pan_start: tuple | None = None   # ((mx,my),(cam_ox,cam_oy)) — начало панорамы
+        self._scroll_drag: dict | None = None  # {"axis": "x"|"y", "grab": int} — тянем ползунок
         self.space_down = False
         self.undo_stack: list = []
 
@@ -1491,6 +1495,93 @@ class MapEditorScene(BaseScene):
         self.cam_ox = clamp_cam(self.cam_ox, self.map["width"] * tp, MAP_W)
         self.cam_oy = clamp_cam(self.cam_oy, self.map["height"] * tp, VIEW_H)
 
+    # ----- область карты и ползунки (слайдеры) по её краям -----
+    def _map_view_rect(self) -> pygame.Rect:
+        return pygame.Rect(MAP_X, VIEW_Y, MAP_W, VIEW_H - STATUS_H)
+
+    def _scroll_max_cam(self, axis: str) -> float:
+        """Максимальное смещение камеры по оси (диапазон ползунка), как в _clamp_camera."""
+        if axis == "x":
+            return max(0.0, self.map["width"] * self.tile_px - MAP_W)
+        return max(0.0, self.map["height"] * self.tile_px - VIEW_H)
+
+    def _scrollbars(self) -> dict:
+        """{"x": (track, thumb)|None, "y": ...} — полоски внизу/справа области карты.
+
+        Ползунок есть только когда карта по этой оси шире видимой области.
+        Длина бегунка пропорциональна видимой доле карты.
+        """
+        view = self._map_view_rect()
+        mw = self.map["width"] * self.tile_px
+        mh = self.map["height"] * self.tile_px
+        need_x = mw > view.w + 0.5
+        need_y = mh > view.h + 0.5
+        out: dict = {"x": None, "y": None}
+        th, mg = SCROLLBAR_THICK, 3
+        if need_x:
+            tw = view.w - 2 * mg - (th + mg if need_y else 0)
+            track = pygame.Rect(view.x + mg, view.bottom - th - mg, max(28, tw), th)
+            tl = int(clamp(track.w * view.w / mw, 28, track.w))
+            max_cam = self._scroll_max_cam("x") or 1.0
+            ratio = clamp(self.cam_ox / max_cam, 0.0, 1.0)
+            thumb = pygame.Rect(track.x + int(round((track.w - tl) * ratio)), track.y + 2, tl, th - 4)
+            out["x"] = (track, thumb)
+        if need_y:
+            th_len = view.h - 2 * mg - (th + mg if need_x else 0)
+            track = pygame.Rect(view.right - th - mg, view.y + mg, th, max(28, th_len))
+            tl = int(clamp(track.h * view.h / mh, 28, track.h))
+            max_cam = self._scroll_max_cam("y") or 1.0
+            ratio = clamp(self.cam_oy / max_cam, 0.0, 1.0)
+            thumb = pygame.Rect(track.x + 2, track.y + int(round((track.h - tl) * ratio)), th - 4, tl)
+            out["y"] = (track, thumb)
+        return out
+
+    def _scrollbar_at(self, mpos):
+        for axis, pair in self._scrollbars().items():
+            if pair is not None and pair[0].collidepoint(mpos):
+                return axis, pair[0], pair[1]
+        return None
+
+    def _scroll_to(self, axis: str, mpos, grab: int) -> None:
+        """Поставить камеру по позиции мыши на ползунке (шаг — целый тайл)."""
+        pair = self._scrollbars().get(axis)
+        if pair is None:
+            self._scroll_drag = None
+            return
+        track, thumb = pair
+        coord = mpos[0] if axis == "x" else mpos[1]
+        start = track.x if axis == "x" else track.y
+        thumb_len = thumb.w if axis == "x" else thumb.h
+        travel = (track.w if axis == "x" else track.h) - thumb_len
+        pos = clamp(coord - grab, start, start + max(0, travel))
+        ratio = 0.0 if travel <= 0 else (pos - start) / travel
+        val = ratio * self._scroll_max_cam(axis)
+        tp = _tp_int(self.tile_px)
+        if tp > 0:
+            val = round(val / tp) * tp
+        if axis == "x":
+            self.cam_ox = float(val)
+        else:
+            self.cam_oy = float(val)
+        self._clamp_camera()
+
+    def _scrollbar_press(self, mpos) -> bool:
+        """Нажали по ползунку: начать перетаскивание (клик по дорожке — прыжок к месту)."""
+        hit = self._scrollbar_at(mpos)
+        if hit is None:
+            return False
+        axis, _track, thumb = hit
+        coord = mpos[0] if axis == "x" else mpos[1]
+        tpos = thumb.x if axis == "x" else thumb.y
+        thumb_len = thumb.w if axis == "x" else thumb.h
+        grab = (coord - tpos) if thumb.collidepoint(mpos) else thumb_len // 2
+        self._scroll_drag = {"axis": axis, "grab": int(grab)}
+        self.painting = False
+        self.drag = None
+        self._pan_start = None
+        self._scroll_to(axis, mpos, int(grab))
+        return True
+
     # ------------------------------------------------------------------ геометрия
     def screen_to_tile(self, sx, sy):
         tx = int(math.floor((sx - MAP_X + self.cam_ox) / self.tile_px))
@@ -1655,8 +1746,18 @@ class MapEditorScene(BaseScene):
         self._L("Имя карты", x, y, 11)
         self._F("map.name", "", m["name"], (x, y + 4, w, 26), maxlen=60)
         y += 44
-        self._L(f"Размер: {m['width']} × {m['height']} тайлов (кнопки ± вверху)", x, y, 12)
-        y += 26
+        self._L(f"Размер: {m['width']}×{m['height']} (макс {MAP_MAX}×{MAP_MAX})", x, y, 12)
+        y += 20
+        bw = (w - 12) // 4
+        for k, (pw, ph, plab) in enumerate(((40, 23, "40×23"), (100, 100, "100²"),
+                                            (200, 200, "200²"), (512, 512, "512²"))):
+            self._B(f"map.sz:{pw}x{ph}", (x + k * (bw + 4), y, bw, 26), plab,
+                    active=(m["width"] == pw and m["height"] == ph))
+        y += 30
+        for k, (bid, lab) in enumerate((("map.w:-10", "Ш −10"), ("map.w:+10", "Ш +10"),
+                                        ("map.h:-10", "В −10"), ("map.h:+10", "В +10"))):
+            self._B(bid, (x + k * (bw + 4), y, bw, 26), lab)
+        y += 36
         self._L("Начальная музыка карты", x, y, 12, "text")
         y += 20
         mf = m["start_music"]["file"]
@@ -1714,7 +1815,7 @@ class MapEditorScene(BaseScene):
         y += 18
         self._L(f"Монет: {len(m.get('coins') or [])}   Выход: {'есть' if m.get('exit') else 'нет'}", x, y, 12)
         y += 22
-        self._L("Колесо — зум · ПКМ / Space+ЛКМ — панорама", x, y, 10)
+        self._L("Колесо — зум · СКМ / Space+ЛКМ — панорама по тайлам · ползунки по краям карты", x, y, 10)
         y += 13
         self._L("[ ] — слой · F — привязка к сетке · Ctrl+Z — отмена", x, y, 10)
         y += 13
@@ -2174,6 +2275,17 @@ class MapEditorScene(BaseScene):
             self.push_toast("Привязка к сетке: " + ("вкл" if self.snap else "выкл — свободная расстановка"))
             self._rebuild_inspector()
             return
+        if bid.startswith("map.sz:"):
+            pw, ph = bid[7:].split("x")
+            self.resize_map(int(pw), int(ph))
+            return
+        if bid.startswith(("map.w:", "map.h:")):
+            delta = int(bid[6:])
+            if bid[4] == "w":
+                self.resize_map(m["width"] + delta, m["height"])
+            else:
+                self.resize_map(m["width"], m["height"] + delta)
+            return
         if bid.startswith("layer."):
             self._layer_action(bid)
             return
@@ -2499,6 +2611,8 @@ class MapEditorScene(BaseScene):
                 f.focused = False
             if hit_field is not None:
                 hit_field.focused = True
+            elif self._scrollbar_press(mpos):
+                pass
             elif self._click_topbar(mpos):
                 pass
             elif self._click_inspector(mpos):
@@ -2508,16 +2622,31 @@ class MapEditorScene(BaseScene):
             elif self._in_map_view(mpos) and not self.space_down:
                 self._map_press(mpos, inp)
 
-        panning_now = self._in_map_view(mpos) and (inp.mouse_down(3) or (self.space_down and inp.mouse_down(1)))
-        if panning_now:
-            if self.pan_last is None:
-                self.pan_last = mpos
+        # перетаскивание ползунка (слайдера) по краю области карты
+        if self._scroll_drag is not None:
+            if inp.mouse_down(1):
+                self._scroll_to(self._scroll_drag["axis"], mpos, self._scroll_drag["grab"])
             else:
-                self.cam_ox -= mpos[0] - self.pan_last[0]
-                self.cam_oy -= mpos[1] - self.pan_last[1]
-                self.pan_last = mpos
-                self._clamp_camera()
+                self._scroll_drag = None
+
+        # Панорама средней кнопкой мыши (СКМ; в pygame это кнопка 2, а 3 — правая),
+        # правой кнопкой или Space+ЛКМ. Камера движется по целым тайлам:
+        # сдвиг мыши округляется до клеток от точки начала тяги.
+        pan_held = (inp.mouse_down(2) or inp.mouse_down(3)
+                    or (self.space_down and inp.mouse_down(1)))
+        if pan_held and self._scroll_drag is None and (self._pan_start is not None or self._in_map_view(mpos)):
+            if self._pan_start is None:
+                self._pan_start = (tuple(mpos), (self.cam_ox, self.cam_oy))
+                self.painting = False
+            (sx, sy), (cox, coy) = self._pan_start
+            tp = _tp_int(self.tile_px)
+            if tp > 0:
+                self.cam_ox = cox - round((mpos[0] - sx) / tp) * tp
+                self.cam_oy = coy - round((mpos[1] - sy) / tp) * tp
+            self.pan_last = mpos
+            self._clamp_camera()
         else:
+            self._pan_start = None
             self.pan_last = None
 
         if self.painting:
@@ -2579,7 +2708,7 @@ class MapEditorScene(BaseScene):
     def _zoom(self, mpos, wheel) -> None:
         old = self.tile_px
         factor = 1.12 if wheel > 0 else 1 / 1.12
-        new = clamp(old * factor, 6, 64)
+        new = clamp(old * factor, MIN_TILE_PX, MAX_TILE_PX)
         if abs(new - old) < 1e-6:
             return
         wx = (mpos[0] - MAP_X + self.cam_ox) / old
@@ -3015,7 +3144,7 @@ class MapEditorScene(BaseScene):
                   (PALETTE_X + 8, CANVAS_H - 18), th["muted"])
 
     def _draw_map(self, surf, th) -> None:
-        view = pygame.Rect(MAP_X, VIEW_Y, MAP_W, VIEW_H - STATUS_H)
+        view = self._map_view_rect()
         surf.fill((10, 12, 20), view)
         surf.set_clip(view)
         m = self.map
@@ -3032,15 +3161,18 @@ class MapEditorScene(BaseScene):
         for L in self.layers:
             if L["visible"] and not L["above"]:
                 _draw_layer(surf, L, self.map_tiles, self._scaled, tp, ox, oy, view, w, h)
-        # сетка (только при привязке)
-        if self.show_grid and tp >= 10 and self.snap:
+        # сетка: видна на любом зуме (в т.ч. минимальном), пока не выключена
+        # кнопкой «Сетка»; с привязкой (snap) не связана. На мелком зуме
+        # клетка маленькая — линию делаем плотнее, иначе она сливается с тайлами.
+        if self.show_grid:
+            alpha = 52 if tp < 10 else 22
             layer = pygame.Surface((view.w, view.h), pygame.SRCALPHA)
             for cx in range(c0, c1 + 1):
                 x = int(ox + cx * tp) - MAP_X
-                pygame.draw.line(layer, (255, 255, 255, 22), (x, 0), (x, view.h))
+                pygame.draw.line(layer, (255, 255, 255, alpha), (x, 0), (x, view.h))
             for ry in range(r0, r1 + 1):
                 y = int(oy + ry * tp) - VIEW_Y
-                pygame.draw.line(layer, (255, 255, 255, 22), (0, y), (view.w, y))
+                pygame.draw.line(layer, (255, 255, 255, alpha), (0, y), (view.w, y))
             surf.blit(layer, view.topleft)
         # столкновения: стены вручную — красные, непроходимые тайлы — оранжевые
         if self.show_coll:
@@ -3142,6 +3274,28 @@ class MapEditorScene(BaseScene):
             pygame.draw.rect(surf, col, (int(ox + x * tp), int(oy + y * tp), int(rw * tp), int(rh * tp)), 2)
         surf.set_clip(None)
         pygame.draw.rect(surf, th["border"], view, 1)
+        self._draw_scrollbars(surf, th)
+
+    def _draw_scrollbars(self, surf, th) -> None:
+        """Ползунки (слайдеры) внизу и справа области карты: дорожка + бегунок."""
+        bars = self._scrollbars()
+        if bars["x"] is None and bars["y"] is None:
+            return
+        mouse = pygame.mouse.get_pos()
+        for axis, pair in bars.items():
+            if pair is None:
+                continue
+            track, thumb = pair
+            active = bool(self._scroll_drag) and self._scroll_drag.get("axis") == axis
+            hot = active or thumb.collidepoint(mouse) or track.collidepoint(mouse)
+            draw_round_panel(surf, track, (13, 15, 24, 205), th["border"], 6, 1, shadow=False)
+            fill = th["accent"] if hot else (104, 114, 144)
+            draw_round_panel(surf, thumb, fill, th["accent2"] if hot else (150, 160, 190), 6, 1, shadow=False)
+        if bars["x"] is not None and bars["y"] is not None:
+            view = self._map_view_rect()
+            corner = pygame.Rect(view.right - SCROLLBAR_THICK - 3, view.bottom - SCROLLBAR_THICK - 3,
+                                 SCROLLBAR_THICK, SCROLLBAR_THICK)
+            draw_round_panel(surf, corner, (13, 15, 24, 205), th["border"], 4, 1, shadow=False)
 
     def _draw_status(self, surf, th) -> None:
         bar = pygame.Rect(MAP_X, CANVAS_H - STATUS_H, MAP_W, STATUS_H)
@@ -3150,7 +3304,8 @@ class MapEditorScene(BaseScene):
         tool_label = next((lab for tid, lab, _k in TOOLS if tid == self.tool), self.tool)
         parts = [f"{tool_label}", f"Слой: {L['name']}" + (" [скрыт]" if not L["visible"] else "")
                  + (" [закр.]" if L["locked"] else ""),
-                 "сетка: вкл" if self.snap else "сетка: ВЫКЛ (свободно)", f"зум {int(self.tile_px)}px"]
+                 f"сетка: {'вкл' if self.show_grid else 'выкл'} · привязка: {'вкл' if self.snap else 'выкл'}",
+                 f"зум {int(self.tile_px)}px"]
         if self.hover is not None:
             hx, hy = self.hover
             idx = -1
@@ -3210,13 +3365,14 @@ class MapEditorScene(BaseScene):
             "Монеты ставятся кликом (номинал 5/10/15/25 или свой — в инспекторе).",
             "Слои: [ и ] — переключить активный слой. Вкладка «Слои» в инспекторе:",
             "   вид, замок, порядок, «над объектами», имя.",
-            "Сетка: F — привязка вкл/выкл. С привязкой тайлы ложатся по клеткам.",
-            "   Без привязки кисть ставит свободные спрайты где угодно (масштаб, поворот,",
-            "   проходимость — в инспекторе выбранного спрайта).",
+            "Сетка: кнопка «Сетка» — линии клеток на любом зуме. F — привязка вкл/выкл.",
+            "   С привязкой тайлы ложатся по клеткам. Без привязки кисть ставит свободные",
+            "   спрайты где угодно (масштаб, поворот, проходимость — в инспекторе спрайта).",
             "Диалог: кнопка в триггере. Реплики по очереди: собеседник из игры, портрет",
             "   из файлов игры (картинки в assets/), текст. Превью: E / Пробел / клик — дальше.",
             "Ctrl+Z — отмена (до 60 шагов). Ctrl+S — сохранить. Del — удалить выбранное.",
-            "Зум: колесо над картой. Панорама: ПКМ или Space+ЛКМ.",
+            "Зум: колесо над картой. Панорама по тайлам: средняя кнопка мыши (СКМ),",
+            "   правая кнопка или Space+ЛКМ. По краям области карты — ползунки (слайдеры).",
             "Превью: WASD/стрелки — ходьба, E — взаимодействие, колесо — зум, Esc — назад.",
             "",
             "Esc — снять выделение; повторно — выход в главное меню.  H — закрыть справку.",

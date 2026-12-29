@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import numpy as np
 import pygame
 import pytest
 
@@ -170,6 +171,97 @@ def test_editor_small_map_is_centered_in_view(scene):
     scene._clamp_camera()
     assert scene.cam_ox == 300 or scene.cam_ox == pytest.approx(scene.map["width"] * 24 - me.MAP_W)
     assert scene.cam_oy == pytest.approx((23 * 24 - me.VIEW_H) / 2)
+
+
+def test_map_max_is_512_and_normalize_keeps_it():
+    assert me.MAP_MAX == 512
+    m = me.normalize_map({"width": 999, "height": 513, "tiles": [[1]], "spawn": {"x": 0, "y": 0}})
+    assert (m["width"], m["height"]) == (512, 512)
+    assert len(m["layers"][0]["tiles"]) == 512 and len(m["layers"][0]["tiles"][0]) == 512
+
+
+def test_resize_map_up_to_512_and_size_buttons(scene):
+    scene._inspector_action("map.sz:512x512")
+    assert (scene.map["width"], scene.map["height"]) == (512, 512)
+    assert len(scene.layers[0]["tiles"]) == 512 and len(scene.layers[0]["tiles"][0]) == 512
+    scene._inspector_action("map.w:-10")
+    assert scene.map["width"] == 502
+    scene._inspector_action("map.h:+10")          # уже максимум — остаётся 512
+    assert scene.map["height"] == 512
+    scene.resize_map(9999, 1)                      # кламп в [MAP_MIN, MAP_MAX]
+    assert (scene.map["width"], scene.map["height"]) == (512, me.MAP_MIN)
+
+
+def test_grid_visible_at_minimum_zoom_even_without_snap(scene):
+    scene.resize_map(120, 90)
+    for row in scene.layers[0]["tiles"]:
+        for i in range(len(row)):
+            row[i] = 16
+    scene.tile_px = float(me.MIN_TILE_PX)
+    scene.cam_ox = scene.cam_oy = 0.0
+    scene._clamp_camera()
+    surf = pygame.Surface((me.CANVAS_W, me.CANVAS_H))
+    scene.snap = False                             # сетка не связана с привязкой
+    scene.show_grid = True
+    scene.draw(surf)
+    with_grid = pygame.surfarray.array3d(surf.copy())
+    scene.show_grid = False
+    scene.draw(surf)
+    without_grid = pygame.surfarray.array3d(surf.copy())
+    assert np.any(with_grid != without_grid)
+
+
+def test_middle_mouse_pan_moves_by_whole_tiles(scene, inp):
+    scene.resize_map(120, 90)
+    scene.tile_px = 24.0
+    scene.cam_ox = scene.cam_oy = 240.0
+    inp.mouse_pos = (me.MAP_X + 300, me.VIEW_Y + 200)
+    inp._mouse_down.add(2)                         # СКМ (в pygame средняя кнопка — 2)
+    _step(scene, inp)
+    assert (scene.cam_ox, scene.cam_oy) == (240.0, 240.0)
+    inp.mouse_pos = (me.MAP_X + 365, me.VIEW_Y + 210)   # +65px → 3 тайла, +10px → 0 тайлов
+    _step(scene, inp)
+    assert scene.cam_ox == pytest.approx(240 - 3 * 24)
+    assert scene.cam_oy == pytest.approx(240)
+    inp.mouse_pos = (me.MAP_X + 230, me.VIEW_Y + 80)    # −70px → −3 тайла, −120px → −5 тайлов
+    _step(scene, inp)
+    assert scene.cam_ox == pytest.approx(240 + 3 * 24)
+    assert scene.cam_oy == pytest.approx(240 + 5 * 24)
+    inp._mouse_down.discard(2)
+    _step(scene, inp)
+    assert scene._pan_start is None
+
+
+def test_scrollbars_drag_moves_camera_and_does_not_paint(scene, inp):
+    scene.resize_map(200, 150)
+    scene.tile_px = 24.0
+    scene.cam_ox = scene.cam_oy = 0.0
+    bars = scene._scrollbars()
+    assert bars["x"] is not None and bars["y"] is not None
+    track, thumb = bars["x"]
+    cell = scene.tile_at(thumb.center)
+    before = scene.layers[0]["tiles"][cell[1]][cell[0]]
+    inp.mouse_pos = thumb.center
+    inp._mouse_pressed.add(1)
+    inp._mouse_down.add(1)
+    scene.update(1 / 60, inp)
+    inp._mouse_pressed.clear()
+    assert scene._scroll_drag is not None and scene._scroll_drag["axis"] == "x"
+    assert not scene.painting
+    assert scene.layers[0]["tiles"][cell[1]][cell[0]] == before
+    inp.mouse_pos = (track.right + 100, thumb.center[1])
+    scene.update(1 / 60, inp)
+    assert scene.cam_ox == pytest.approx(200 * 24 - me.MAP_W)
+    inp._mouse_down.discard(1)
+    scene.update(1 / 60, inp)
+    inp.tick()
+    assert scene._scroll_drag is None
+
+
+def test_no_scrollbars_when_map_fits_view(scene):
+    scene.tile_px = float(me.MIN_TILE_PX)          # 40×23 целиком в окне
+    bars = scene._scrollbars()
+    assert bars["x"] is None and bars["y"] is None
 
 
 def test_preview_camera_pinned_at_corner(app):
