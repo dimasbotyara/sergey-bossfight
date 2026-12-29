@@ -347,28 +347,82 @@ def test_day3_navalniy_hidden_until_music_trigger(app):
 
 
 def test_day3_navalniy_talk_distance_only_after_music_trigger(app):
-    """Дистанция разговора увеличена (~4.5 тайла), но работает только после
-    триггера музыки (Навальный виден) и без стен на прямой до него."""
+    """Дистанция разговора — 5 тайлов, дистанция музыки магазина — 4 тайла.
+    Разговор работает только после триггера музыки (Навальный виден);
+    сквозь стену поговорить можно, пока играет музыка магазина."""
     d = _day3(app)
     d.dialog_ctrl.stop()
     nv = d.map["navalniy"][0]
-    # Южнее Навального: дальше старого радиуса 2.6, внутри нового с музыкой.
+    # Южнее Навального (~4.5 тайла): внутри радиуса разговора 5 с музыкой.
     d.px, d.py = nv["x"] + 0.5, nv["y"] + 4.5
     assert not d._near_navalniy(), "до триггера музыки Навальный скрыт — дистанции нет"
     d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
     assert not d.dialog_ctrl.active, "до триггера музыки поговорить нельзя"
     d._reveal_shop()
-    assert d._near_navalniy(), "после триггера музыки радиус разговора шире"
-    assert d._los_to_navalniy()
+    assert d._near_navalniy(), "после триггера музыки радиус разговора — 5 тайлов"
     d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
-    assert d.dialog_ctrl.active, "по E на увеличенной дистанции разговор начинается"
+    assert d.dialog_ctrl.active, "по E на дистанции 5 разговор начинается"
     d.dialog_ctrl.stop()
-    # Севернее, за стеной ряда 69: дистанция та же, но прямая перекрыта стеной.
+    # Севернее, за стеной ряда 69: музыка магазина играет (игрок «в магазине
+    # в целом») — поговорить сквозь стену разрешено.
     d.px, d.py = nv["x"] + 0.5, nv["y"] - 4.5
     assert d._near_navalniy()
-    assert not d._los_to_navalniy(), "сквозь стену говорить нельзя"
     d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
-    assert not d.dialog_ctrl.active
+    assert d.dialog_ctrl.active, "сквозь стену — можно, пока играет музыка магазина"
+    d.dialog_ctrl.stop()
+    # Музыка выключена: на 4.5 тайлах её ещё нет (дистанция музыки — 4),
+    # на ~3.5 тайлах она включается снова.
+    d._stop_shop_music()
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 4.5
+    assert not d._near_navalniy(), "без музыки радиус меньше — только дистанция музыки (4)"
+    d.update(0.016, _FakeInp())
+    assert not d._shop_music_on, "на 4.5 тайлах без музыки она не включается"
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 3.5
+    d.update(0.016, _FakeInp())
+    assert d._shop_music_on, "в пределах 4 тайлов музыка магазина включается"
+
+
+def test_day3_navalniy_dialogue_uses_all_photos(app):
+    """Разным репликам Навального — разные фото из assets/navalniy: в диалоге
+    (портрет по настроению) и спрайт в мире меняется в такт реплике."""
+    from game.game.dialogue_system import NAVALNIY_MOOD_ASSET
+    from game.map_editor import NAVALNIY_NAME, load_navalniy
+
+    sprites = load_navalniy()
+    assert all(sprites[k] is not None for k in ("1", "2", "3")), \
+        "все три фото Навального из папки загружаются"
+
+    d = _day3(app)
+    lines = d._shop_dialogue_lines()
+    nav = [ln for ln in lines if ln.get("name") == NAVALNIY_NAME]
+    assert len(nav) >= 2, "у Навального в диалоге магазина минимум две реплики"
+    moods = [ln.get("mood", "default") for ln in nav]
+    assert len(set(moods)) == len(moods), "каждой реплике Навального — своё настроение"
+    used_assets = {NAVALNIY_MOOD_ASSET.get(m, "3") for m in moods}
+    assert used_assets == {"2", "1"}, \
+        "в диалоге задействованы оба ранее неиспользуемых фото (худи и за решёткой)"
+
+    ctrl = d.dialog_ctrl
+    portraits = []
+    for mood in moods:
+        img, _col = ctrl._get_portrait(NAVALNIY_NAME, mood)
+        assert img is not None, f"портрет для настроения {mood!r} загрузился"
+        portraits.append(img)
+    assert len({id(p) for p in portraits}) == len(portraits), \
+        "портреты разных реплик — разные фото"
+
+    # Спрайт в мире: на реплике Навального рисуется фото этого настроения.
+    surf = pygame.Surface((1280, 720))
+    nv = d.map["navalniy"][0]
+    ctrl.start(
+        [{"who": ln["name"], "text": ln["text"], "mood": ln.get("mood", "default")}
+         for ln in lines],
+        on_complete=None,
+    )
+    assert ctrl.current_line is not None and ctrl.current_line.get("who") == NAVALNIY_NAME
+    d._draw_nav_real(surf, nv, 0, 0, 32)   # не падает на фото настроения реплики
+    ctrl.stop()
+    d._draw_nav_real(surf, nv, 0, 0, 32)  # и без диалога — обычный спрайт, без ошибок
 
 
 def test_day3_shop_entry_no_hud_full_hp(app):
@@ -705,8 +759,17 @@ def test_day3_shop_entry_from_menu(app):
     assert math.hypot(d.px - (top_cell[0] + 0.5), d.py - (top_cell[1] + 0.5)) < 1.0, \
         "стартовая позикция — вершина лестницы"
     # Прогнать спуск: игрок должен дойти до магазина и открыть диалог.
-    for _ in range(60):
+    # Спуск — непрерывная ходьба по пути от лестницы, БЕЗ телепорта:
+    # ни на одном кадре игрок не смещается больше чем на малый шаг.
+    positions = [(d.px, d.py)]
+    for _ in range(600):
+        if d.phase != "descend":
+            break
         d.update(0.03, _FakeInp())
+        positions.append((d.px, d.py))
+    jumps = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(positions, positions[1:])]
+    assert jumps and max(jumps) < 0.6, "по ходу спуска нет телепорта к Навальному"
+    assert d._descend_path, "спуск идёт по найденному пути от лестницы к магазину"
     assert d.phase == "dialogue", "по окончании спуска запускается диалог с Навальным"
     nv = d.map["navalniy"][0]
     assert math.hypot(d.px - nv["x"], d.py - nv["y"]) <= 4.0, "игрок спустился в магазин"
