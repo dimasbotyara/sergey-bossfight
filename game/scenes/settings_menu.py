@@ -41,7 +41,8 @@ TABS = [
     ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
     ("Тема", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
     # Вкладка автора: открывается НЕ обычной кнопкой вкладки, а плашкой «dimasbotyara»
-    # внизу сайдбара (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
+    # в сайдбаре — третьей с конца, над «Сбросить вкладку» и «Назад»
+    # (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
     ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub и визитка автора."),
 ]
 
@@ -615,20 +616,27 @@ class SettingsScene(BaseScene):
             )
             self.tab_buttons.append(btn)
 
-        # Плашка «dimasbotyara / Другие мои игры» ЗАКРЕПЛЕНА к низу сайдбара
-        # (последняя в списке). Клик открывает вкладку автора; иконка краба
-        # анимируется при наведении (см. TAB_HOVER_ANIMATIONS).
+        # Плашка «dimasbotyara / Другие мои игры» — ТРЕТЬЯ С КОНЦА в сайдбаре:
+        # под обычными вкладками, но НАД «Сбросить вкладку» и «Назад» (снизу вверх:
+        # «Назад» — последняя, «Сбросить вкладку» — вторая, плашка автора — третья).
+        # Раскладка нижнего блока без дырок и нахлёстов (зазор 10px между плашками,
+        # низ блока на прежнем месте — 696, до низа сайдбара 8px):
+        #   автор   506–588 (h=82: бейдж краба 44px + шрифты 16/12, как у вкладок)
+        #   сброс   598–640 (h=42)
+        #   назад   650–696 (h=46)
+        # Клик открывает вкладку автора; иконка краба анимируется при наведении
+        # (см. TAB_HOVER_ANIMATIONS).
         self.author_btn = Button(
-            (30, 614, 250, 82),
+            (30, 506, 250, 82),
             "dimasbotyara",
             self._make_tab_cb(AUTHOR_TAB_INDEX),
             style="normal",
-            font_size=15,
+            font_size=16,
             button_id="set_author",
         )
 
         self.reset_tab_btn = Button(
-            (30, 506, 250, 42),
+            (30, 598, 250, 42),
             "Сбросить вкладку",
             self._reset_current_tab,
             style="dark",
@@ -637,7 +645,7 @@ class SettingsScene(BaseScene):
             icon="arrow_refresh",
         )
         self.back_btn = Button(
-            (30, 558, 250, 46),
+            (30, 650, 250, 46),
             "Назад · Esc",
             self.go_back,
             style="normal",
@@ -1460,7 +1468,9 @@ class SettingsScene(BaseScene):
                 cx, cy = r.right - 14, r.centery
                 pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Плашка автора «dimasbotyara / Другие мои игры» внизу списка вкладок.
+        # Плашка автора «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре
+        # (под списком вкладок, над «Сбросить вкладку» и «Назад»; все внутренние
+        # отступы ниже относительны rect, поэтому перенос плашки их не ломает).
         # Иконка — краб: в покое статичный кадр, при наведении мышкой он идёт
         # (анимация из draw_tab_hover_animation, ключ AUTHOR_TAB_ID).
         ab = self.author_btn
@@ -1479,14 +1489,21 @@ class SettingsScene(BaseScene):
         draw_round_panel(surf, ab.rect, fill=a_fill, border=a_border, radius=12, width=2 if (a_active or a_hov) else 1, shadow=a_active)
         if a_active:
             pygame.draw.rect(surf, a_accent, (ab.rect.x + 4, ab.rect.y + 11, 5, ab.rect.h - 22), border_radius=3)
-        aib = pygame.Rect(ab.rect.x + (15 if a_active else 12), ab.rect.centery - 24, 48, 48)
+        # Бейдж краба 44x44 (спрайт 11px x4 = 44px — ровно в бейдж) и БЕЗ сдвига
+        # у активной плашки: так текст начинается на той же колонке x=94, что у
+        # обычных вкладок, и ему хватает ширины под полный размер шрифта.
+        # Со старым бейджем 48px + сдвигом оставалось 152px < 158px ника «dimasbotyara»
+        # (и 166px < 172px подзаголовка) — fit_font срывал пиксель-шрифт на половинный кэш.
+        aib = pygame.Rect(ab.rect.x + 12, ab.rect.centery - 22, 44, 44)
         _draw_icon_badge_bg(surf, aib, th, accent=a_accent)
         if not draw_tab_hover_animation(surf, aib, AUTHOR_TAB_ID, a_hov, self.time):
             # Запасной вариант, если спрайты краба не загрузились: сердечко пака.
             heart = load_rpg_icon("heart", 26)
             if heart is not None:
                 surf.blit(heart, heart.get_rect(center=aib.center))
-        atx = aib.right + 12
+        # Зазор 8px (у обычных вкладок 12px при бейдже 40px): текст начинается на той же
+        # колонке x=94, иначе ширина под заголовок/подзаголовок снова ниже порога шрифта.
+        atx = aib.right + 8
         draw_text(
             surf,
             fit_font(fm, "dimasbotyara", 16, ab.rect.right - atx - 26, bold=True),
@@ -1498,7 +1515,7 @@ class SettingsScene(BaseScene):
             surf,
             fit_font(fm, "Другие мои игры!", 12, ab.rect.right - atx - 12),
             "Другие мои игры!",
-            (atx, ab.rect.y + 42),
+            (atx, ab.rect.y + 44),
             a_accent if a_active else th["muted"],
         )
         if a_active:

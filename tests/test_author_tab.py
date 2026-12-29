@@ -44,7 +44,17 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     # Обычных кнопок вкладок по-прежнему пять, а шестая открывается плашкой снизу:
     assert [b.id for b in scene.tab_buttons] == [f"set_tab_{i}" for i in range(5)]
     assert scene.author_btn.id == "set_author"
-    assert scene.author_btn.rect.y >= 494  # под списком вкладок, над «Сбросить вкладку»
+    assert scene.author_btn.font_size == 16  # обычный размер шрифта, как у вкладок
+    # Плашка автора — третья с конца в сайдбаре: снизу вверх идут
+    # «Назад» (последняя) → «Сбросить вкладку» → «dimasbotyara».
+    sidebar_btns = [*scene.tab_buttons, scene.author_btn, scene.reset_tab_btn, scene.back_btn]
+    by_y = sorted(sidebar_btns, key=lambda b: b.rect.y)
+    assert by_y[-3:] == [scene.author_btn, scene.reset_tab_btn, scene.back_btn]
+    # Вёрстка без багов: все плашки внутри сайдбара и не налезают друг на друга.
+    for b in sidebar_btns:
+        assert sm.SIDEBAR_RECT.contains(b.rect)
+    for prev, nxt in zip(by_y, by_y[1:]):
+        assert prev.rect.bottom <= nxt.rect.y
 
     scene = _open_author_tab(app)
     assert [b.id for b in scene.body_buttons] == [
