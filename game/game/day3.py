@@ -103,13 +103,18 @@ class StoryDay3Scene(BaseScene):
     esc_to_back = False
 
     PLAYER_SPEED = 320.0        # как в Дне 2 (быстрее, чем 270 в бою — карта большая)
-    # Дистанции до Навального — в тайлах от его метки:
-    #   SHOP_RADIUS        = 4 — с этой дистанции включается музыка магазина;
+    # Дистанции до Навального — в тайлах от его метки. Это дистанции РАЗГОВОРА
+    # (по E), а НЕ музыки:
+    #   SHOP_RADIUS        = 4 — дистанция разговора, когда музыка ещё не играет;
     #   SHOP_RADIUS_MUSIC  = 5 — дистанция разговора, когда музыка уже играет.
-    # Разговор по E возможен только когда Навальный виден (сработал музыкальный
-    # триггер магазина в Дне 3, см. `_reveal_shop`/`navalny_visible`). Через
-    # стену говорить РАЗРЕШЕНО, но лишь пока играет музыка магазина — то есть
-    # пока игрок находится в магазине Навального в целом.
+    # Музыка магазина играет, пока игрок ВНУТРИ КОМНАТЫ магазина (flood-fill
+    # от лавки, см. `_shop_room_cells`/`_inside_shop_room`), а не в круге 5
+    # тайлов: лестница-выход стоит в той же комнате в ~13 тайлах от лавки, и
+    # привязывать песню к кругу значило бы глушить её посреди магазина, как
+    # только игрок пошёл к выходу. Разговор по E возможен только когда
+    # Навальный виден (сработал музыкальный триггер магазина в Дне 3, см.
+    # `_reveal_shop`/`navalny_visible`). Через стену говорить РАЗРЕШЕНО, но
+    # лишь пока играет музыка магазина — то есть пока игрок в магазине в целом.
     SHOP_RADIUS = 4.0
     SHOP_RADIUS_MUSIC = 5.0
 
@@ -198,8 +203,11 @@ class StoryDay3Scene(BaseScene):
         self.basement_layer = BASEMENT_LAYER
         self._music_started = False
         self._shop_music_on = False
-        # Игрок уже побывал рядом с Навальным при играющей музыке магазина:
-        # только после этого уход дальше радиуса возвращает L03 (иначе музыка
+        # Клетки комнаты магазина (flood-fill от лавки, считается в `_load_map`):
+        # внутри них играет песня магазина, снаружи — L03 (см. `_inside_shop_room`).
+        self._shop_room_cells: frozenset = frozenset()
+        # Игрок уже побывал ВНУТРИ комнаты магазина при играющей музыке:
+        # только после этого выход из комнаты возвращает L03 (иначе музыка
         # глохла бы сразу после триггера на подходе к магазину).
         self._shop_visited = False
         # Позиция песни магазина: после закрытия магазина/диалога трек не
@@ -250,6 +258,8 @@ class StoryDay3Scene(BaseScene):
         # в больницу из магазина нет.
         self._door_cells = shop_door_cells(self.map)
         self._open_door_cells = set()
+        # Комната магазина для музыки: считается один раз по загруженной карте.
+        self._shop_room_cells = self._compute_shop_room()
         self._climb_t = 0.0
         self._descend_path = []
         self._descend_len = 0.0
@@ -570,6 +580,60 @@ class StoryDay3Scene(BaseScene):
                 return True
         return False
 
+    def _compute_shop_room(self) -> frozenset:
+        """Клетки комнаты магазина — музыкальная зона песни магазина.
+
+        Flood-fill от лавки Навального (и клеток триггера диалога `after=shop`)
+        по проходимым клеткам. Закрытые двери #445 считаются стенами заливки —
+        иначе комната утекла бы в коридоры подвала; сами клетки дверей входят
+        в зону (стоя в дверях — ещё в магазине, шаг наружу — уже L03).
+        Пустое множество — на карте нет ни лавки, ни триггера магазина: тогда
+        музыка работает по близости к Навальному, как раньше (см.
+        `_inside_shop_room`).
+        """
+        seeds: list[tuple[int, int]] = []
+        for nv in self.map.get("navalniy") or []:
+            try:
+                seeds.append((int(nv.get("x", 0)), int(nv.get("y", 0))))
+            except (TypeError, ValueError):
+                continue
+        for t in self.map.get("triggers") or []:
+            if t.get("type") == "dialog" and t.get("after") == "shop":
+                try:
+                    tx, ty = int(t.get("x", 0)), int(t.get("y", 0))
+                    tw, th = int(t.get("w", 1)), int(t.get("h", 1))
+                except (TypeError, ValueError):
+                    continue
+                for x in range(tx, tx + max(1, tw)):
+                    for y in range(ty, ty + max(1, th)):
+                        seeds.append((x, y))
+        w, h = self.map["width"], self.map["height"]
+        doors = set(self._door_cells)
+        seen: set[tuple[int, int]] = set()
+        stack = [s for s in seeds
+                 if 0 <= s[0] < w and 0 <= s[1] < h
+                 and s not in doors and not self._cell_blocked(*s)]
+        while stack:
+            cell = stack.pop()
+            if cell in seen:
+                continue
+            seen.add(cell)
+            x, y = cell
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in seen \
+                        and (nx, ny) not in doors and not self._cell_blocked(nx, ny):
+                    stack.append((nx, ny))
+        if not seen:
+            return frozenset()
+        return frozenset(seen | doors)
+
+    def _inside_shop_room(self) -> bool:
+        """Клетка игрока — внутри комнаты магазина (там играет песня магазина)."""
+        if not self._shop_room_cells:
+            # Комната не посчиталась (карта без лавки): музыка по близости.
+            return self._near_navalniy()
+        return (int(math.floor(self.px)), int(math.floor(self.py))) in self._shop_room_cells
+
     def _shop_dialogue_lines(self) -> list[dict]:
         """Реплики диалога магазина из карты (триггер dialog c after=shop).
 
@@ -823,14 +887,18 @@ class StoryDay3Scene(BaseScene):
 
         # цель «обойти подвал» закрывается триггером музыки (вход в магазин) — см. _fire
 
-        # Музыка магазина — по близости, с гистерезисом радиусов (вкл. ≤4,
-        # выкл. >5): подошёл к Навальному — трек магазина, побывал у него и
-        # отошёл дальше 5 тайлов — обратно L03. Закрытие витрины музыку НЕ
-        # трогает (см. `_close_shop`): стоя в магазине L03 больше не стартует.
-        # Пока игрок у Навального ещё не был (`_shop_visited`), музыку от
-        # триггера на подходе не глушим. В shop_entry L03 не возвращается
-        # никогда — там только магазинная песня.
-        if self._near_navalniy():
+        # Музыка магазина — по КОМНАТЕ магазина, а не по кругу вокруг лавки:
+        # внутри комнаты (лавка, зал, лестница-выход — всё это одна комната)
+        # играет песня магазина, L03 возвращается только когда игрок ВЫШЕЛ
+        # из магазина за двери. Раньше был круг 5 тайлов вокруг Навального,
+        # и песня Дня 3 включалась посреди магазина, стоило после закрытия
+        # витрины сделать пару шагов к лестнице (она в ~13 тайлах от лавки).
+        # Закрытие витрины музыку НЕ трогает (см. `_close_shop`). Пока игрок
+        # в комнату ещё не входил (`_shop_visited`), музыку от триггера на
+        # подходе не глушим. В shop_entry L03 не возвращается никогда — там
+        # только магазинная песня. До срабатывания триггера музыки
+        # (`navalniy_visible`) песня магазина не включается даже внутри.
+        if self._inside_shop_room() and self.navalniy_visible:
             self._shop_visited = True
             if not self._shop_music_on:
                 self._start_shop_music()
@@ -1082,8 +1150,8 @@ class StoryDay3Scene(BaseScene):
         # магазине из главного меню. Раньше здесь звался `_stop_shop_music()`
         # и L03 стартовал прямо посреди магазина (а в следующем кадре подход
         # к Навальному включал магазинную обратно — музыка дёргалась туда-
-        # сюда). Теперь L03 возвращается только когда игрок сам отошёл от
-        # Навального дальше радиуса (логика в walk-update), а в shop_entry
+        # сюда). Теперь L03 возвращается только когда игрок сам ВЫШЕЛ из
+        # комнаты магазина за двери (логика в walk-update), а в shop_entry
         # не возвращается никогда.
 
     def _open_shop(self) -> None:
