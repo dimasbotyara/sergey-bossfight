@@ -120,6 +120,34 @@ def test_day2_wheel_trails_are_continuous_and_visible(app):
                for x in range(600, 681) for y in range(300, 421))
 
 
+def test_day2_trail_render_culls_offscreen_segments(app, monkeypatch):
+    """После финиша следы остаются, но за экраном не должны тратить кадр."""
+    scene = _day(app)
+    surface = pygame.Surface((1280, 720))
+    scene.camera.center.update(0, 0)
+    scene.camera.setup_surface(surface)
+    scene.bike_trails = [
+        {"a": pygame.Vector2(0, 0), "b": pygame.Vector2(20, 20), "drift": False},
+        {"a": pygame.Vector2(10000, 10000), "b": pygame.Vector2(10020, 10020), "drift": False},
+        {"a": pygame.Vector2(-10000, -10000), "b": pygame.Vector2(-10020, -10020), "drift": True},
+    ]
+    projected = []
+    original = scene.camera.world_to_screen_xy
+
+    def counted(x, y):
+        projected.append((x, y))
+        return original(x, y)
+
+    monkeypatch.setattr(scene.camera, "world_to_screen_xy", counted)
+    scene._draw_bike_trails(surface, scene.camera, 1.0)
+    assert projected == [(0, 0), (20, 20)], "offscreen trails должны отсекаться до проекции"
+
+    projected.clear()
+    scene.bike_trails = scene.bike_trails[1:]
+    scene._draw_bike_trails(surface, scene.camera, 1.0)
+    assert projected == [], "если следов в кадре нет, не нужно проецировать их координаты"
+
+
 def test_gazyava_subtitles_repeat_with_the_audio_loop(app):
     scene = _day(app)
     renderer = scene.race_subtitles

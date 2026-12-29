@@ -24,7 +24,7 @@ import pygame
 
 from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, wrap_text
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
 from game.core.config import asset as _asset
 from game.data.story_day2 import (DAY2_GOALS, RACE_CRASH_PHRASES,
                                   SERGEY_DAY2_DIALOGUE)
@@ -101,6 +101,7 @@ BIKE_GRIP = 7.0                # обычное сцепление (коеф. г
 BIKE_GRIP_DRIFT = 1.5          # Space — ручник: сцепление слабое, питбайк заносит
 BIKE_CRASH_SPEED = 250.0       # столкновение быстрее этого — димас вылетает
 BIKE_RADIUS = 30.0
+BIKE_TRAIL_MAX = 12000         # защита от бесконечной езды без финиша
 
 _PITBIKE_BASE: pygame.Surface | None = None
 
@@ -416,6 +417,8 @@ class StoryDay2Scene(BaseScene):
         # чтобы камера могла свободно двигаться, а след не «прилипал» к экрану.
         self.bike_trails: list[dict] = []
         self._last_trail_point: pygame.Vector2 | None = None
+        self._trail_layer: pygame.Surface | None = None
+        self._trail_visible: list[dict] = []
         self._rng = _random.Random()
         # Субтитры «ГАЗЯВЫ» — ТОЛЬКО по-русски, уважают show_subtitles/subtitle_size.
         # Файла может не быть в сборке — рендерер тогда просто пуст (без падений).
@@ -1198,8 +1201,8 @@ class StoryDay2Scene(BaseScene):
             self.bike_trails.append({"a": a, "b": b, "drift": bool(drift)})
         # Запаса хватает примерно на 60 тыс. px пути (больше трёх кругов);
         # ограничение нужно только как защита от бесконечной езды без финиша.
-        if len(self.bike_trails) > 12000:
-            del self.bike_trails[:-12000]
+        if len(self.bike_trails) > BIKE_TRAIL_MAX:
+            del self.bike_trails[:-BIKE_TRAIL_MAX]
 
     def _slide_bike(self, dt: float) -> None:
         """Брошенный байк катится до остановки (после вылета)."""
@@ -1482,7 +1485,7 @@ class StoryDay2Scene(BaseScene):
                 for c in range(3):
                     px = x + int((c + 0.5) * w / 3.0 - iw / 2)
                     py = y + int((r + 0.5) * h / 2.0 - ih / 2)
-                    surf.blit(pygame.transform.smoothscale(img, (iw, ih)), (px, py))
+                    surf.blit(get_smooth_scaled(img, (iw, ih)), (px, py))
 
     def _draw_ground_tools(self, surf: pygame.Surface) -> None:
         """Инструменты, лежащие на траве у сарая (появляются после похода в сарай)."""
@@ -1515,7 +1518,7 @@ class StoryDay2Scene(BaseScene):
             if w <= 0 or h <= 0:
                 continue
             bob = math.sin(self.time * 3.0 + t["pos"].x * 0.05) * 2.0 * z
-            surf.blit(pygame.transform.smoothscale(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
+            surf.blit(get_smooth_scaled(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
             near = (show and t["id"] in pick_ids
                     and self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS)
             if near:
@@ -1609,14 +1612,14 @@ class StoryDay2Scene(BaseScene):
         cp = self.companions[i]
         cx, cy = cam.world_to_screen_xy(cp["pos"].x, cp["pos"].y)
         if cp["kind"] == "anya" and self.anya_surf is not None:
-            im = pygame.transform.smoothscale(self.anya_surf,
-                                              (int(self.anya_surf.get_width() * z),
-                                               int(self.anya_surf.get_height() * z)))
+            im = get_smooth_scaled(self.anya_surf,
+                                   (int(self.anya_surf.get_width() * z),
+                                    int(self.anya_surf.get_height() * z)))
             surf.blit(im, (cx - im.get_width() // 2, cy - im.get_height()))
         else:
             im = self.app.assets.famsul_sprite_frame(self.famsul_t + i)
             iw, ih = int(im.get_width() * z), int(im.get_height() * z)
-            surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
+            surf.blit(get_smooth_scaled(im, (iw, ih)), (cx - iw // 2, cy - ih))
 
     def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
         """Сергей в СИЛЬНОЙ форме (День 2): обычный боевой стикер из `assets/sergey/`
@@ -1632,14 +1635,14 @@ class StoryDay2Scene(BaseScene):
         im0 = strong_sergey_surface(self.app)
         if im0 is None:  # стикеры не загрузились — откат на слабый лист крупнее
             sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
-            big = pygame.transform.smoothscale(
+            big = get_smooth_scaled(
                 sprite, (max(1, int(sprite.get_width() * 1.22)), max(1, int(sprite.get_height() * 1.22))))
             surf.blit(big, (sx - big.get_width() // 2, sy - big.get_height()))
             return
         bob = math.sin(self.time * 5.0) * (4.0 if self.sergey_moving else 1.5) * z
         w = max(1, int(round(im0.get_width() * z)))
         h = max(1, int(round(im0.get_height() * z)))
-        im = pygame.transform.smoothscale(im0, (w, h)) if (w, h) != im0.get_size() else im0
+        im = get_smooth_scaled(im0, (w, h))
         surf.blit(im, (int(round(sx - w / 2)), int(round(sy - h + bob))))
 
     def _held_surfaces(self, z: float) -> list[pygame.Surface]:
@@ -1651,7 +1654,7 @@ class StoryDay2Scene(BaseScene):
         for crop in self.held_crops[:MAX_HELD_CROPS]:
             img0 = self.kenney(CROP_ITEM_TILES[crop], 2)
             if img0 is not None:
-                out.append(pygame.transform.smoothscale(
+                out.append(get_smooth_scaled(
                     img0, (max(1, int(img0.get_width() * z)), max(1, int(img0.get_height() * z)))))
         return out
 
@@ -1665,8 +1668,8 @@ class StoryDay2Scene(BaseScene):
         img = self.kenney(tile, 2)   # 32px — инструмент в руке
         if img is None:
             return None
-        return pygame.transform.smoothscale(img, (max(1, int(img.get_width() * z)),
-                                                  max(1, int(img.get_height() * z))))
+        return get_smooth_scaled(img, (max(1, int(img.get_width() * z)),
+                                       max(1, int(img.get_height() * z))))
 
     def _draw_player(self, surf: pygame.Surface, cam, z: float) -> None:
         """димас ботяра + предмет(ы) в руке по правилу слоёв (как в Дне 1).
@@ -1737,7 +1740,7 @@ class StoryDay2Scene(BaseScene):
             base = build_pitbike_surface()
             w = max(1, int(base.get_width() * 1.15 * z))
             h = max(1, int(base.get_height() * 1.15 * z))
-            scaled = pygame.transform.smoothscale(base, (w, h))
+            scaled = get_smooth_scaled(base, (w, h))
             img = pygame.transform.rotate(scaled, float(bucket))
             if len(self._bike_rot_cache) > 180:
                 self._bike_rot_cache.clear()
@@ -1745,17 +1748,52 @@ class StoryDay2Scene(BaseScene):
         return img
 
     def _draw_bike_trails(self, surf: pygame.Surface, cam, z: float) -> None:
-        """Тёмные следы колёс поверх травы, но под актёрами и постройками."""
+        """Тёмные следы колёс поверх травы, но под актёрами и постройками.
+
+        Следы хранятся в мировых координатах и остаются после финиша. Раньше каждый
+        кадр преобразовывали и рисовали ВСЕ сохранённые отрезки, включая тысячи
+        отрезков за экраном. После трёх кругов это было основным источником просадки
+        FPS именно при выходе из гонки. Сначала отсекаем отрезки по мировому прямоугольнику
+        камеры: преобразование координат и ``pygame.draw.line`` нужны только для видимых.
+        """
         if not self.bike_trails:
             return
-        layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
         sw, sh = surf.get_size()
+        z = float(z) or 1.0
+        # Запас 80 экранных пикселей такой же, как у старой screen-space проверки,
+        # но считается в мировых единицах, чтобы отбросить отрезки ДО преобразования.
+        projection_z = float(getattr(cam, "zoom", z)) or z
+        margin = 80.0 / max(abs(projection_z), 0.01)
+        wx0, wy0 = cam.screen_to_world_xy(0, 0)
+        wx1, wy1 = cam.screen_to_world_xy(sw, sh)
+        x0, x1 = min(wx0, wx1) - margin, max(wx0, wx1) + margin
+        y0, y1 = min(wy0, wy1) - margin, max(wy0, wy1) + margin
+        # Переиспользуем список: при большом количестве видимых отрезков не нужно
+        # заново аллоцировать 12 тыс. ссылок каждый кадр.
+        visible = self._trail_visible
+        visible.clear()
         for tr in self.bike_trails:
-            ax, ay = cam.world_to_screen_xy(tr["a"].x, tr["a"].y)
-            bx, by = cam.world_to_screen_xy(tr["b"].x, tr["b"].y)
-            if max(ax, bx) < -80 or min(ax, bx) > sw + 80 \
-                    or max(ay, by) < -80 or min(ay, by) > sh + 80:
+            a, b = tr["a"], tr["b"]
+            if max(a.x, b.x) < x0 or min(a.x, b.x) > x1 \
+                    or max(a.y, b.y) < y0 or min(a.y, b.y) > y1:
                 continue
+            visible.append(tr)
+        if not visible:
+            return
+
+        # Полноэкранный SRCALPHA-буфер нужен для корректного alpha-blend следов.
+        # Переиспользуем его: создание и очистка полноэкранной поверхности каждый кадр
+        # заметны на слабом железе, особенно после долгого заезда.
+        layer = self._trail_layer
+        if layer is None or layer.get_size() != (sw, sh) or not (layer.get_flags() & pygame.SRCALPHA):
+            layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            self._trail_layer = layer
+        else:
+            layer.fill((0, 0, 0, 0))
+        for tr in visible:
+            a, b = tr["a"], tr["b"]
+            ax, ay = cam.world_to_screen_xy(a.x, a.y)
+            bx, by = cam.world_to_screen_xy(b.x, b.y)
             drifting = bool(tr.get("drift"))
             # Тёмно-зелёный след заметен на траве, но не похож на дорогу.
             color = (40, 52, 34, 135 if drifting else 82)
@@ -1796,7 +1834,7 @@ class StoryDay2Scene(BaseScene):
             x, y = self.camera.world_to_screen_xy(base_x + i * 56.0, base_y)
             if x + w < 0 or x - w > surf.get_width() or y + h < 0 or y - h > surf.get_height():
                 continue
-            draw_img = pygame.transform.smoothscale(img, (max(1, w), max(1, h)))
+            draw_img = get_smooth_scaled(img, (max(1, w), max(1, h)))
             if i >= len(self.deposited_crops):
                 draw_img = draw_img.copy()
                 draw_img.set_alpha(110)

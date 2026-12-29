@@ -15,6 +15,7 @@ import math
 import pygame
 
 from game.core.config import ARENA_RADIUS, asset
+from game.core.utils import get_smooth_scaled
 
 # Дом и сарай подобраны под рост игрока «димас ботяра» (~56 мировых пикселей,
 # спрайт 16×32 в ×3.5): дверь чуть выше и шире него, чтобы было видно, что в неё
@@ -338,6 +339,17 @@ def _fence_tile() -> pygame.Surface:
     return s
 
 
+_FENCE_SIDE_CACHE: pygame.Surface | None = None
+
+
+def _fence_side_tile() -> pygame.Surface:
+    """Повёрнутый тайл забора кэшируется отдельно от обычного."""
+    global _FENCE_SIDE_CACHE
+    if _FENCE_SIDE_CACHE is None:
+        _FENCE_SIDE_CACHE = pygame.transform.rotate(_fence_tile(), 90)
+    return _FENCE_SIDE_CACHE
+
+
 def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None, *,
                edges: str = "all") -> None:
     """Железный забор по периметру участка.
@@ -358,18 +370,18 @@ def draw_fence(surf: pygame.Surface, camera, rect: pygame.Rect | None = None, *,
             sx, sy = camera.world_to_screen_xy(x, y_world)
             tw, th = int(round(tile.get_width() * z)), int(round(tile.get_height() * z))
             if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
-                surf.blit(pygame.transform.smoothscale(tile, (tw, th)), (sx, sy))
+                surf.blit(get_smooth_scaled(tile, (tw, th)), (sx, sy))
             x += step
 
     def _sides(y0: float, y1: float, x0: float, x1: float, step: int = 64) -> None:
-        side = pygame.transform.rotate(tile, 90)
+        side = _fence_side_tile()
         y = y0
         while y < y1:
             for xx in (x0, x1 - FENCE_H):
                 sx, sy = camera.world_to_screen_xy(xx, y)
                 tw, th = int(round(side.get_width() * z)), int(round(side.get_height() * z))
                 if sx + tw > 0 and sx < sw and sy + th > 0 and sy < sh:
-                    surf.blit(pygame.transform.smoothscale(side, (tw, th)), (sx, sy))
+                    surf.blit(get_smooth_scaled(side, (tw, th)), (sx, sy))
             y += step
 
     if rect is None:
