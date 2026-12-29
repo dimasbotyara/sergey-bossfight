@@ -8,7 +8,8 @@
   * Слои: несколько слоёв тайлов, у каждого видимость, замок, порядок и флаг «над объектами».
   * Сетка и свободная расстановка: с привязкой (F) тайлы ставятся по клеткам; без неё —
     свободные спрайты где угодно (масштаб, поворот, проходимость).
-  * Палитра из assets/kenney_1-bit-pack/Tilesheet/colored-transparent_packed.png (49×22 по 16 px), обозначения тайлов.
+  * Палитра и тайлы карты — из colored_packed.png (49×22 по 16 px); прозрачный
+    colored-transparent_packed.png — ТОЛЬКО для иконок/объектов на карте (load_tile_icons).
   * Проходимость каждой клетки (стена) и solid-спрайты.
   * Спавн, здоровье при появлении (полное / как было / фиксированное), начальная музыка карты.
   * Маркер Алексея Навального (assets/navalniy), зелья (7 видов как в бою).
@@ -65,7 +66,14 @@ WORLD_TILE = 64.0                        # мировых пикселей в т
 BRUSH_SIZES = [1, 2, 3, 4, 5, 7]
 BRUSH_SHAPES = [("square", "Квадрат"), ("circle", "Круг")]
 
-# Тайлы (colored-transparent_packed.png — плотная упаковка, фон прозрачный)
+# Тайлы: основной лист непрозрачный (colored_packed.png). Прозрачный лист
+# (colored-transparent_packed.png) нужен ТОЛЬКО для иконок/объектов (тайлы
+# категорий icon/decor/decor_solid/font), чтобы они лежали поверх пола без
+# тёмного квадрата. В палитре, инспекторе и идентификаторе тайлов — всегда
+# непрозрачная версия, иначе пол/стены не разобрать.
+TILE_SHEET = "colored_packed.png"
+TILE_SHEET_TRANSPARENT = "colored-transparent_packed.png"
+GLYPH_TILE_TYPES = {"icon", "decor", "decor_solid", "font"}
 TILE_SRC = 16
 TILE_GAP = 0
 SHEET_COLS, SHEET_ROWS = 49, 22
@@ -92,13 +100,18 @@ TOOLS = [
     ("trigger", "Триггер", "T"),
     ("wall", "Стены", "C"),
     ("potion", "Зелье", "O"),
+    ("coin", "Монета", "U"),
+    ("exit", "Выход", "X"),
 ]
 TOOL_KEYS = {
     pygame.KSCAN_B: "pencil", pygame.KSCAN_E: "eraser", pygame.KSCAN_G: "fill",
     pygame.KSCAN_R: "rect", pygame.KSCAN_I: "picker", pygame.KSCAN_V: "select",
     pygame.KSCAN_P: "spawn", pygame.KSCAN_N: "navalniy", pygame.KSCAN_T: "trigger",
     pygame.KSCAN_C: "wall", pygame.KSCAN_O: "potion",
+    pygame.KSCAN_U: "coin", pygame.KSCAN_X: "exit",
 }
+COIN_VALUES = [5, 10, 15, 25]
+COIN_TILE = 237                    # тайл «coins» — иконка монеты (прозрачный лист)
 
 TRIGGER_TYPES = ["dialog", "teleport", "battle", "sound", "music"]
 TRIGGER_LABELS = {"dialog": "Диалог", "teleport": "Телепорт", "battle": "Бой",
@@ -111,7 +124,7 @@ ACTIVATE_MODES = ["enter", "interact"]
 SPAWN_HP_MODES = [("full", "Полное"), ("keep", "Как было"), ("fixed", "Фикс.")]
 POTION_KINDS = [
     ("potion", "Мана +26", "M", (80, 170, 255)),
-    ("heart", "Сердце: HP +20", "H", (240, 70, 90)),
+    ("heart", "Здоровье: HP +20", "H", (240, 70, 90)),
     ("poison", "Отравление", "P", (110, 230, 110)),
     ("rainbow", "Радужное", "R", (255, 200, 110)),
     ("speed", "Скорость ×1.45", "S", (70, 150, 255)),
@@ -137,17 +150,17 @@ NAME_COLORS = {
 # Ассеты (ленивая загрузка с кэшем на уровне модуля)
 # ----------------------------------------------------------------------------
 _TILES_CACHE: list[pygame.Surface] | None = None
+_ICON_TILES_CACHE: list[pygame.Surface] | None = None
+_MAP_TILES_CACHE: list[pygame.Surface] | None = None
+_TILE_TYPES_CACHE: dict[int, str] | None = None
 _NAVALNIY_CACHE: dict[str, pygame.Surface | None] | None = None
 _IMG_CACHE: dict[str, pygame.Surface | None] = {}
 _SPRITE_CACHE: dict = {}
 
 
-def load_tiles() -> list[pygame.Surface]:
-    global _TILES_CACHE
-    if _TILES_CACHE is not None:
-        return _TILES_CACHE
+def _load_sheet_tiles(filename: str) -> list[pygame.Surface]:
     tiles: list[pygame.Surface] = []
-    path = ASSETS_DIR / "kenney_1-bit-pack" / "Tilesheet" / "colored-transparent_packed.png"
+    path = ASSETS_DIR / "kenney_1-bit-pack" / "Tilesheet" / filename
     try:
         sheet = pygame.image.load(str(path)).convert_alpha()
     except (pygame.error, FileNotFoundError):
@@ -163,8 +176,70 @@ def load_tiles() -> list[pygame.Surface]:
                 except pygame.error:
                     pass
             tiles.append(sub)
-    _TILES_CACHE = tiles
     return tiles
+
+
+def load_tiles() -> list[pygame.Surface]:
+    """Непрозрачные тайлы (colored_packed.png): палитра, инспектор, идентификатор.
+
+    Пол и стены здесь — настоящие плотные квадраты; именно этот список
+    показывает «идентификатор тайлов» из консоли.
+    """
+    global _TILES_CACHE
+    if _TILES_CACHE is None:
+        _TILES_CACHE = _load_sheet_tiles(TILE_SHEET)
+    return _TILES_CACHE
+
+
+def load_tile_icons() -> list[pygame.Surface]:
+    """Прозрачные тайлы (colored-transparent_packed.png) — ТОЛЬКО для иконок.
+
+    Этим листом рисуются иконки/объекты поверх пола (монета №237 в HUD,
+    свободные спрайты-объекты), а НЕ карта целиком.
+    """
+    global _ICON_TILES_CACHE
+    if _ICON_TILES_CACHE is None:
+        _ICON_TILES_CACHE = _load_sheet_tiles(TILE_SHEET_TRANSPARENT)
+    return _ICON_TILES_CACHE
+
+
+def _tile_types() -> dict[int, str]:
+    """Категории тайлов из tile_definitions.json: {номер: type} (кэш на процесс)."""
+    global _TILE_TYPES_CACHE
+    if _TILE_TYPES_CACHE is not None:
+        return _TILE_TYPES_CACHE
+    out: dict[int, str] = {}
+    path = ASSETS_DIR / "kenney_1-bit-pack" / "tile_definitions.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        for k, v in (raw.get("tiles") or {}).items():
+            if isinstance(v, dict) and v.get("type"):
+                try:
+                    out[int(k)] = str(v["type"])
+                except (TypeError, ValueError):
+                    pass
+    except (OSError, ValueError):
+        out = {}
+    _TILE_TYPES_CACHE = out
+    return out
+
+
+def load_map_tiles() -> list[pygame.Surface]:
+    """Тайлы для отрисовки карты: пол/стены — непрозрачные, иконки/объекты — прозрачные.
+
+    Один в один правило «colored-transparent только для иконок»: тайлы
+    категорий icon/decor/decor_solid/font берутся прозрачной версией, всё
+    остальное (floor/wall/неразабранные) — из colored_packed.png.
+    """
+    global _MAP_TILES_CACHE
+    if _MAP_TILES_CACHE is None:
+        types = _tile_types()
+        icons = load_tile_icons()
+        _MAP_TILES_CACHE = [
+            icons[i] if types.get(i) in GLYPH_TILE_TYPES else t
+            for i, t in enumerate(load_tiles())
+        ]
+    return _MAP_TILES_CACHE
 
 
 def load_navalniy() -> dict[str, pygame.Surface | None]:
@@ -558,11 +633,22 @@ def cell_blocked(m: dict, x: int, y: int, visible_only: bool = False) -> bool:
 _PLAYER_SCALE_CACHE: dict = {}
 
 
-def player_frame(app, facing: str = "down", moving: bool = False, t: float = 0.0):
-    """Кадр спрайта игрока (Димас Ботяра) из ассетов игры: бег или стойка."""
+def player_frame(app, facing: str = "down", moving: bool = False, t: float = 0.0,
+                 blood_ratio: float | None = None):
+    """Кадр спрайта игрока (Димас Ботяра) из ассетов игры: бег или стойка.
+
+    blood_ratio (0..1, доля оставшегося HP) — как в бою: кадры с ранами
+    по мере потери здоровья (настройка show_blood — у вызывающего)."""
     assets = getattr(app, "assets", None)
     if assets is None:
         return None
+    if blood_ratio is not None:
+        bob_sprite = getattr(assets, "bob_sprite", None)
+        if bob_sprite is not None:
+            try:
+                return bob_sprite(facing, moving, t, blood_ratio=blood_ratio)
+            except Exception:
+                pass
     if moving:
         frames = (getattr(assets, "bob_run", None) or {}).get(facing) or []
         if frames:
@@ -582,9 +668,12 @@ def scaled_player(img, h: int):
     return _PLAYER_SCALE_CACHE[key]
 
 
-def draw_player(surf, app, cx: float, cy: float, tp: int, facing="down", moving=False, t=0.0) -> None:
-    """Димас Ботяра стоит ногами у низа клетки; рост — ровно 1 тайл (64 px при WORLD_TILE=64)."""
-    img = player_frame(app, facing, moving, t)
+def draw_player(surf, app, cx: float, cy: float, tp: int, facing="down", moving=False, t=0.0,
+                blood_ratio: float | None = None) -> None:
+    """Димас Ботяра стоит ногами у низа клетки; рост — ровно 1 тайл (64 px при WORLD_TILE=64).
+
+    blood_ratio — доля HP для кровавых кадров как в бою (None — без крови)."""
+    img = player_frame(app, facing, moving, t, blood_ratio=blood_ratio)
     if img is None:
         pygame.draw.circle(surf, (255, 205, 90), (int(cx), int(cy)), max(4, tp // 3))
         return
@@ -691,6 +780,17 @@ def _draw_potion(surf, font, kind: str, cx: float, cy: float, tp: int) -> None:
     pygame.draw.circle(surf, (255, 255, 255), (int(cx), int(cy)), r, 1)
     if tp >= 16:
         draw_text(surf, font, letter, (int(cx), int(cy)), (20, 22, 30), anchor="center")
+
+
+def _draw_coin_tile(surf, cx: float, cy: float, size: int) -> None:
+    """Иконка монеты — тайл №237 из ПРОЗРАЧНОГО листа (только для иконок)."""
+    icons = load_tile_icons()
+    icon = icons[COIN_TILE] if 0 <= COIN_TILE < len(icons) else None
+    if icon is not None:
+        im = pygame.transform.smoothscale(icon, (max(2, size), max(2, size)))
+        surf.blit(im, im.get_rect(center=(int(cx), int(cy))))
+    else:
+        pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy)), max(2, size // 2))
 
 
 def _draw_nav(surf, img, tp, sx, sy) -> None:
@@ -1152,13 +1252,15 @@ class MapEditorScene(BaseScene):
     def __init__(self, app) -> None:
         super().__init__(app, title="")
         self.app = app
-        self.tiles = load_tiles()
+        self.tiles = load_tiles()          # непрозрачные: палитра/инспектор
+        self.map_tiles = load_map_tiles()  # карта: иконки/объекты — прозрачные
         self.navalniy = load_navalniy()
         self.map = default_map()
         self.tool = "pencil"
         self.cur_tile = 0
         self.trigger_type = "dialog"
         self.potion_kind = "heart"
+        self.coin_value = 10
         self.active_layer = 0
         self.snap = True                      # привязка к сетке (F)
         self.new_scale = 1.0                  # масштаб новых свободных спрайтов
@@ -1251,6 +1353,14 @@ class MapEditorScene(BaseScene):
         m["spawn"]["y"] = clamp(m["spawn"]["y"], 0, nh - 1)
         m["navalniy"] = [n for n in m["navalniy"] if n["x"] < nw and n["y"] < nh]
         m["potions"] = [p for p in m["potions"] if p["x"] < nw and p["y"] < nh]
+        m["coins"] = [c for c in (m.get("coins") or []) if c["x"] < nw and c["y"] < nh]
+        if m.get("exit"):
+            ex = m["exit"]
+            if ex["x"] >= nw or ex["y"] >= nh:
+                m["exit"] = None
+            else:
+                ex["w"] = min(ex["w"], nw - ex["x"])
+                ex["h"] = min(ex["h"], nh - ex["y"])
         for t in m["triggers"]:
             t["x"] = min(t["x"], nw - 1)
             t["y"] = min(t["y"], nh - 1)
@@ -1291,9 +1401,13 @@ class MapEditorScene(BaseScene):
             btns.append({"id": bid, "rect": pygame.Rect(rx, y, w, h), "label": lab, "accent": accent})
             rx -= 6
         self._title_max_w = rx - 262 - 12
-        # ---- левая панель инструментов
+        # ---- левая панель инструментов (высота делится на все инструменты,
+        #      чтобы Монета/Выход не уезжали за экран)
+        _n = len(TOOLS)
+        _step = max(34, (CANVAS_H - HEADER_H - 12) // _n)
         for i, (tid, lab, key) in enumerate(TOOLS):
-            btns.append({"id": "tool:" + tid, "rect": pygame.Rect(6, HEADER_H + 8 + i * 58, RAIL_W - 12, 52),
+            btns.append({"id": "tool:" + tid,
+                         "rect": pygame.Rect(6, HEADER_H + 6 + i * _step, RAIL_W - 12, _step - 6),
                          "label": lab, "tool": tid, "key": key})
         # ---- панель опций (меняется от инструмента)
         ox, oy, oh = RAIL_W + 10, HEADER_H + 6, 28
@@ -1329,6 +1443,8 @@ class MapEditorScene(BaseScene):
                     "select": "Выбор: перетаскивайте объекты, угол триггера — размер",
                     "spawn": "Спавн: клик ставит точку появления игрока",
                     "navalniy": "Навальный: клик ставит метку", "trigger": "Триггер: протяните прямоугольник",
+                    "coin": "Монета: клик ставит монету выбранного номинала",
+                    "exit": "Выход: протяните прямоугольник (клик — 3×3)",
                     "potion": "Зелье: клик ставит выбранный вид"}.get(self.tool, "")
             labels.append((hint, (ox, oy + 7), 12, "muted"))
         # ---- переключатели справа
@@ -1471,6 +1587,10 @@ class MapEditorScene(BaseScene):
             self._build_nav_props(sel[1], x, y, w)
         elif sel[0] == "potion":
             self._build_potion_props(sel[1], x, y, w)
+        elif sel[0] == "coin":
+            self._build_coin_props(sel[1], x, y, w)
+        elif sel[0] == "exit":
+            self._build_exit_props(x, y, w)
         elif sel[0] == "trig":
             self._build_trig_props(sel[1], x, y, w)
         elif sel[0] == "sprite":
@@ -1518,6 +1638,10 @@ class MapEditorScene(BaseScene):
             return sel[1] < len(m["navalniy"])
         if sel[0] == "potion":
             return sel[1] < len(m["potions"])
+        if sel[0] == "coin":
+            return sel[1] < len(m.get("coins") or [])
+        if sel[0] == "exit":
+            return m.get("exit") is not None
         if sel[0] == "trig":
             return sel[1] < len(m["triggers"])
         if sel[0] == "sprite":
@@ -1563,11 +1687,32 @@ class MapEditorScene(BaseScene):
                 self._B("potion.new:" + kid, (x, y, w, 24), f"[{letter}] {klab}", active=(self.potion_kind == kid))
                 y += 27
             y += 4
+        if self.tool == "coin":
+            self._L("Номинал новой монеты (клик по карте ставит):", x, y, 12, "text")
+            y += 20
+            bw = (w - 3 * 4) // 4
+            for k, v in enumerate(COIN_VALUES):
+                self._B(f"coin.new:{v}", (x + k * (bw + 4), y, bw, 26), str(v),
+                        active=(self.coin_value == v))
+            y += 34
+        if self.tool == "exit":
+            ex = m.get("exit")
+            self._L("Выход из подвала (инструмент X):", x, y, 12, "text")
+            y += 18
+            self._L("Протяните ЛКМ по карте — получится прямоугольник.", x, y, 10)
+            y += 14
+            self._L("Обычный клик поставит выход 3×3.", x, y, 10)
+            y += 14
+            _ex_label = "нет" if ex is None else f"({ex['x']}, {ex['y']}) {ex['w']}×{ex['h']}"
+            self._L(f"Сейчас: {_ex_label}", x, y, 11, "text")
+            y += 20
         walls = sum(sum(r) for r in m["collision"])
         sprites = sum(len(L["sprites"]) for L in self.layers)
         self._L(f"Слоёв: {len(self.layers)}   Стен: {walls}   Спрайтов: {sprites}", x, y, 12)
         y += 18
         self._L(f"Триггеров: {len(m['triggers'])}   Зелий: {len(m['potions'])}   Навальный: {len(m['navalniy'])}", x, y, 12)
+        y += 18
+        self._L(f"Монет: {len(m.get('coins') or [])}   Выход: {'есть' if m.get('exit') else 'нет'}", x, y, 12)
         y += 22
         self._L("Колесо — зум · ПКМ / Space+ЛКМ — панорама", x, y, 10)
         y += 13
@@ -1641,6 +1786,48 @@ class MapEditorScene(BaseScene):
             y += 27
         y += 8
         self._B("potion.delete", (x, y, w, 26), "Удалить зелье", danger=True)
+
+    def _build_coin_props(self, i: int, x, y, w) -> None:
+        c = self.map["coins"][i]
+        self._L("Монета", x, y, 17, "text")
+        y += 30
+        self._L(f"Клетка: ({c['x']}, {c['y']})", x, y, 12)
+        y += 22
+        self._L("Номинал (клик — сменить):", x, y, 12, "text")
+        y += 20
+        bw = (w - 3 * 4) // 4
+        for k, v in enumerate(COIN_VALUES):
+            self._B(f"coin.val:{v}", (x + k * (bw + 4), y, bw, 26), str(v),
+                    active=(int(c.get("value", 10)) == v))
+        y += 34
+        self._F("coin.value", "Свой номинал", int(c.get("value", 10)), (x, y + 14, 140, 26),
+                numeric=True, int_=True)
+        y += 56
+        self._B("coin.delete", (x, y, w, 26), "Удалить монету", danger=True)
+
+    def _build_exit_props(self, x, y, w) -> None:
+        ex = self.map.get("exit")
+        self._L("Выход из подвала", x, y, 17, "text")
+        y += 30
+        if ex is None:
+            self._L("Выход не поставлен.", x, y, 12)
+            return
+        self._F("exit.x", "X (клетка)", ex["x"], (x, y + 14, 120, 26), numeric=True, int_=True)
+        self._F("exit.y", "Y (клетка)", ex["y"], (x + w - 120, y + 14, 120, 26), numeric=True, int_=True)
+        y += 56
+        for dim, dlab in (("w", "Ширина"), ("h", "Высота")):
+            self._L(f"{dlab}: {ex[dim]}", x, y, 12, "text")
+            y += 18
+            fw = w - 4 * 42 - 8
+            self._B(f"exit.dim:{dim}:-5", (x, y, 38, 26), "-5")
+            self._B(f"exit.dim:{dim}:-1", (x + 42, y, 38, 26), "-1")
+            self._F(f"exit.{dim}", "", ex[dim], (x + 84, y, fw, 26), numeric=True, int_=True)
+            self._B(f"exit.dim:{dim}:+1", (x + 84 + fw + 4, y, 38, 26), "+1")
+            self._B(f"exit.dim:{dim}:+5", (x + 84 + fw + 46, y, 38, 26), "+5")
+            y += 34
+        self._L("Размер тянется также инструментом «Выход» (X).", x, y, 10)
+        y += 16
+        self._B("exit.delete", (x, y, w, 26), "Убрать выход", danger=True)
 
     def _build_trig_props(self, i: int, x, y, w) -> None:
         t = self.map["triggers"][i]
@@ -1790,6 +1977,18 @@ class MapEditorScene(BaseScene):
                 return i
         return None
 
+    def _coin_at(self, tx, ty):
+        for i, c in enumerate(self.map.get("coins") or []):
+            if c["x"] == tx and c["y"] == ty:
+                return i
+        return None
+
+    def _exit_at(self, tx, ty):
+        ex = self.map.get("exit")
+        if ex and ex["x"] <= tx < ex["x"] + ex["w"] and ex["y"] <= ty < ex["y"] + ex["h"]:
+            return ex
+        return None
+
     def _sprite_at(self, fx: float, fy: float):
         """Самый верхний видимый спрайт под точкой (тайлы). → (li, si) или None."""
         for li in range(len(self.layers) - 1, -1, -1):
@@ -1815,6 +2014,15 @@ class MapEditorScene(BaseScene):
         elif sel[0] == "potion":
             target = m["potions"]
             idx = sel[1]
+        elif sel[0] == "coin":
+            target = m["coins"]
+            idx = sel[1]
+        elif sel[0] == "exit":
+            self._snapshot()
+            m["exit"] = None
+            self.push_toast("Выход убран")
+            self._select(None)
+            return
         elif sel[0] == "sprite":
             if self.layers[sel[1]]["locked"]:
                 self.push_toast("Слой закрыт — спрайт не удалить")
@@ -1874,6 +2082,21 @@ class MapEditorScene(BaseScene):
                 t[key] = int(clamp(fld.number(t[key]), 1, mx))
             elif key in ("tx", "ty"):
                 t[key] = int(clamp(fld.number(t[key]), 0, (m["width"] if key == "tx" else m["height"]) - 1))
+        elif name == "coin.value" and self.selected and self.selected[0] == "coin" \
+                and self.selected[1] < len(m.get("coins") or []):
+            c = m["coins"][self.selected[1]]
+            c["value"] = int(clamp(fld.number(c.get("value", 10)), 1, 9999))
+        elif name.startswith("exit.") and m.get("exit"):
+            ex = m["exit"]
+            key = name[5:]
+            if key in ("x", "y"):
+                ex[key] = int(clamp(fld.number(ex[key]), 0,
+                                    (m["width"] if key == "x" else m["height"]) - 1))
+                ex["w"] = min(ex["w"], m["width"] - ex["x"])
+                ex["h"] = min(ex["h"], m["height"] - ex["y"])
+            elif key in ("w", "h"):
+                mx = m["width"] - ex["x"] if key == "w" else m["height"] - ex["y"]
+                ex[key] = int(clamp(fld.number(ex[key]), 1, mx))
         elif name.startswith("spr.") and self.selected and self.selected[0] == "sprite":
             L = self.layers[self.selected[1]]
             if self.selected[2] >= len(L["sprites"]):
@@ -1909,6 +2132,7 @@ class MapEditorScene(BaseScene):
             return
         if bid.startswith("tool:"):
             self.tool = bid[5:]
+            self._rebuild_inspector()
             return
         if bid.startswith("shape:"):
             self.area[self._area_key()]["shape"] = bid[6:]
@@ -1973,6 +2197,22 @@ class MapEditorScene(BaseScene):
             m["potions"][self.selected[1]]["kind"] = bid.split(":", 1)[1]
             self._rebuild_inspector()
         elif bid == "potion.delete":
+            self._delete_selected()
+        elif bid.startswith("coin.new:"):
+            self.coin_value = int(bid.split(":", 1)[1])
+            self._rebuild_inspector()
+        elif bid.startswith("coin.val:") and self.selected and self.selected[0] == "coin":
+            self._snapshot()
+            m["coins"][self.selected[1]]["value"] = int(bid.split(":", 1)[1])
+            self._rebuild_inspector()
+        elif bid == "coin.delete":
+            self._delete_selected()
+        elif bid.startswith("exit.dim:") and m.get("exit"):
+            _p, dim, delta = bid.split(":")
+            mx = m["width"] - m["exit"]["x"] if dim == "w" else m["height"] - m["exit"]["y"]
+            m["exit"][dim] = int(clamp(m["exit"][dim] + int(delta), 1, mx))
+            self._rebuild_inspector()
+        elif bid == "exit.delete":
             self._delete_selected()
         elif bid.startswith("nav.asset:") and self.selected and self.selected[0] == "nav":
             m["navalniy"][self.selected[1]]["asset"] = bid.split(":", 1)[1]
@@ -2215,8 +2455,9 @@ class MapEditorScene(BaseScene):
 
         if not focus:
             for sc, tool in TOOL_KEYS.items():
-                if inp.scancode_pressed(sc) and not ctrl:
+                if inp.scancode_pressed(sc) and not ctrl and self.tool != tool:
                     self.tool = tool
+                    self._rebuild_inspector()
             if inp.scancode_pressed(pygame.KSCAN_H):
                 self.help_open = not self.help_open
             if inp.scancode_pressed(pygame.KSCAN_F) and not ctrl:
@@ -2430,6 +2671,20 @@ class MapEditorScene(BaseScene):
                 self._select(("potion", len(m["potions"]) - 1))
             return
 
+        if tool == "coin":
+            ci = self._coin_at(tx, ty)
+            if ci is not None:
+                self._select(("coin", ci))
+            else:
+                self._snapshot()
+                m["coins"].append({"x": tx, "y": ty, "value": int(self.coin_value)})
+                self._select(("coin", len(m["coins"]) - 1))
+            return
+
+        if tool == "exit":
+            self.drag = {"kind": "exit_new", "start": (tx, ty), "cur": (tx, ty)}
+            return
+
         if tool == "trigger":
             self.drag = {"kind": "trig_new", "start": (tx, ty), "cur": (tx, ty)}
             return
@@ -2551,6 +2806,17 @@ class MapEditorScene(BaseScene):
             self._select(("potion", pi))
             self.drag = {"kind": "obj_move", "obj": "potion", "i": pi, "off": (0, 0)}
             return
+        ci = self._coin_at(tx, ty)
+        if ci is not None:
+            self._select(("coin", ci))
+            self.drag = {"kind": "obj_move", "obj": "coin", "i": ci, "off": (0, 0)}
+            return
+        ex = self._exit_at(tx, ty)
+        if ex is not None:
+            self._select(("exit",))
+            self.drag = {"kind": "obj_move", "obj": "exit", "i": None,
+                         "off": (tx - ex["x"], ty - ex["y"])}
+            return
         if (m["spawn"]["x"], m["spawn"]["y"]) == (tx, ty):
             self._select(("spawn",))
             self.drag = {"kind": "obj_move", "obj": "spawn", "i": None, "off": (0, 0)}
@@ -2568,7 +2834,7 @@ class MapEditorScene(BaseScene):
 
     def _drag_update(self, mpos) -> None:
         d = self.drag
-        if d["kind"] in ("rect", "trig_new"):
+        if d["kind"] in ("rect", "trig_new", "exit_new"):
             tile = self.tile_at(mpos)
             if tile is not None:
                 d["cur"] = tile
@@ -2609,6 +2875,13 @@ class MapEditorScene(BaseScene):
                 m["navalniy"][d["i"]]["x"], m["navalniy"][d["i"]]["y"] = tx, ty
             elif d["obj"] == "potion":
                 m["potions"][d["i"]]["x"], m["potions"][d["i"]]["y"] = tx, ty
+            elif d["obj"] == "coin":
+                m["coins"][d["i"]]["x"], m["coins"][d["i"]]["y"] = tx, ty
+            elif d["obj"] == "exit":
+                ex = m.get("exit")
+                if ex is not None:
+                    ex["x"] = int(clamp(tx - ox, 0, m["width"] - ex["w"]))
+                    ex["y"] = int(clamp(ty - oy, 0, m["height"] - ex["h"]))
             elif d["obj"] == "spawn":
                 m["spawn"] = {"x": tx, "y": ty}
 
@@ -2631,6 +2904,16 @@ class MapEditorScene(BaseScene):
             self.map["triggers"].append(make_trigger(self.trigger_type, x, y, w, h))
             self._select(("trig", len(self.map["triggers"]) - 1))
             self.push_toast(f"Триггер «{TRIGGER_LABELS[self.trigger_type]}» добавлен")
+        elif d["kind"] == "exit_new":
+            x, y, w, h = self._norm_rect(d["start"], d["cur"])
+            if w == 1 and h == 1:
+                w, h = 3, 3
+                x = min(x, max(0, self.map["width"] - w))
+                y = min(y, max(0, self.map["height"] - h))
+            self._snapshot()
+            self.map["exit"] = {"x": x, "y": y, "w": w, "h": h}
+            self._select(("exit",))
+            self.push_toast("Выход из подвала поставлен")
         elif d["kind"] in ("trig_resize", "obj_move"):
             self._rebuild_inspector()
 
@@ -2643,7 +2926,7 @@ class MapEditorScene(BaseScene):
     def draw(self, surf) -> None:
         th = current_theme(self.app.settings)
         tp = _tp_int(self.tile_px)
-        self._scaled = _scaled_tiles(self._scaled_cache, self.tiles, tp)
+        self._scaled = _scaled_tiles(self._scaled_cache, self.map_tiles, tp)
         surf.fill(th["bg"])
         self._draw_topbar(surf, th)
         self._draw_palette(surf, th)
@@ -2748,7 +3031,7 @@ class MapEditorScene(BaseScene):
         # слои под объектами
         for L in self.layers:
             if L["visible"] and not L["above"]:
-                _draw_layer(surf, L, self.tiles, self._scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, self._scaled, tp, ox, oy, view, w, h)
         # сетка (только при привязке)
         if self.show_grid and tp >= 10 and self.snap:
             layer = pygame.Surface((view.w, view.h), pygame.SRCALPHA)
@@ -2782,6 +3065,24 @@ class MapEditorScene(BaseScene):
         # зелья
         for p in m["potions"]:
             _draw_potion(surf, pf, p["kind"], ox + p["x"] * tp + tp / 2, oy + p["y"] * tp + tp / 2, tp)
+        # монеты (иконка тайла №237) и выход из подвала
+        for c in m.get("coins") or []:
+            cx_, cy_ = ox + c["x"] * tp + tp / 2, oy + c["y"] * tp + tp / 2
+            _draw_coin_tile(surf, cx_, cy_, max(10, int(tp * 0.6)))
+            if tp >= 30:
+                draw_text(surf, pf, str(int(c.get("value", 10))), (cx_, cy_ + tp * 0.32),
+                          (255, 220, 110), anchor="midtop")
+        ex = m.get("exit")
+        if ex:
+            gx, gy = ox + ex["x"] * tp, oy + ex["y"] * tp
+            gw, gh = ex["w"] * tp, ex["h"] * tp
+            fill = pygame.Surface((max(1, int(gw)), max(1, int(gh))), pygame.SRCALPHA)
+            fill.fill((255, 210, 90, 55))
+            surf.blit(fill, (int(gx), int(gy)))
+            pygame.draw.rect(surf, (255, 210, 90), (int(gx), int(gy), int(gw), int(gh)), 2)
+            if gw >= 44 and gh >= 20:
+                draw_text(surf, pf, "ВЫХОД", (int(gx) + int(gw) // 2, int(gy) + 3),
+                          (255, 220, 120), anchor="midtop")
         # Навальный
         for n in m["navalniy"]:
             _draw_nav(surf, self.navalniy.get(n["asset"]), tp, ox + n["x"] * tp, oy + n["y"] * tp)
@@ -2807,7 +3108,7 @@ class MapEditorScene(BaseScene):
         # слои над объектами
         for L in self.layers:
             if L["visible"] and L["above"]:
-                _draw_layer(surf, L, self.tiles, self._scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, self._scaled, tp, ox, oy, view, w, h)
         # контуры спрайтов: solid — красным, выбранный — жёлтым
         for li, L in enumerate(self.layers):
             if not L["visible"]:
@@ -2829,13 +3130,15 @@ class MapEditorScene(BaseScene):
             gf = self.screen_to_tile_f(*pygame.mouse.get_pos())
             ghost = {"tile": self.cur_tile, "x": gf[0], "y": gf[1], "scale": self.new_scale, "rot": 0.0}
             ghost_surf = pygame.Surface((view.w, view.h), pygame.SRCALPHA)
-            _draw_sprite(ghost_surf, self.tiles, ghost, tp, ox - MAP_X, oy - VIEW_Y)
+            _draw_sprite(ghost_surf, self.map_tiles, ghost, tp, ox - MAP_X, oy - VIEW_Y)
             ghost_surf.set_alpha(150)
             surf.blit(ghost_surf, view.topleft)
         # предпросмотр прямоугольника
-        if self.drag is not None and self.drag["kind"] in ("rect", "trig_new"):
+        if self.drag is not None and self.drag["kind"] in ("rect", "trig_new", "exit_new"):
             x, y, rw, rh = self._norm_rect(self.drag["start"], self.drag["cur"])
-            col = (255, 255, 255) if self.drag["kind"] == "rect" else TRIGGER_COLORS[self.trigger_type]
+            col = ((255, 255, 255) if self.drag["kind"] == "rect"
+                   else (255, 210, 90) if self.drag["kind"] == "exit_new"
+                   else TRIGGER_COLORS[self.trigger_type])
             pygame.draw.rect(surf, col, (int(ox + x * tp), int(oy + y * tp), int(rw * tp), int(rh * tp)), 2)
         surf.set_clip(None)
         pygame.draw.rect(surf, th["border"], view, 1)
@@ -2903,7 +3206,8 @@ class MapEditorScene(BaseScene):
             "",
             "Инструменты: B Кисть · E Ластик · G Заливка · R Прямоугольник · I Пипетка",
             "   V Выбор (перенос, угол — размер) · P Спавн · N Навальный · T Триггер",
-            "   C Стена (проходимость клетки) · O Зелье",
+            "   C Стена (проходимость клетки) · O Зелье · U Монета · X Выход (протянуть)",
+            "Монеты ставятся кликом (номинал 5/10/15/25 или свой — в инспекторе).",
             "Слои: [ и ] — переключить активный слой. Вкладка «Слои» в инспекторе:",
             "   вид, замок, порядок, «над объектами», имя.",
             "Сетка: F — привязка вкл/выкл. С привязкой тайлы ложатся по клеткам.",
@@ -2989,6 +3293,7 @@ class MapPreviewScene(BaseScene):
         self.app = app
         self.editor = editor
         self.tiles = load_tiles()
+        self.map_tiles = load_map_tiles()
         self.navalniy = load_navalniy()
         self.tile_px = 32.0
         self._scaled_cache: dict = {}
@@ -3013,6 +3318,8 @@ class MapPreviewScene(BaseScene):
         self.fired: set[int] = set()
         self.inside: set[int] = set()
         self.picked: set[int] = set()
+        self.picked_coins: set[int] = set()
+        self.coins = 0
         self.sounds: list[dict] = []
         self.music: dict | None = None
         self.px = 0.0
@@ -3032,6 +3339,8 @@ class MapPreviewScene(BaseScene):
         self.fired = set()
         self.inside = set()
         self.picked = set()
+        self.picked_coins = set()
+        self.coins = 0
         self.prompt = ""
         self.speed_timer = 0.0
         self.poison_left = self.rain_ticks = 0
@@ -3214,6 +3523,11 @@ class MapPreviewScene(BaseScene):
             if i not in self.picked and p["x"] == ptx and p["y"] == pty:
                 self.picked.add(i)
                 self._apply_potion(p["kind"])
+        for i, c in enumerate(self.map.get("coins") or []):
+            if i not in self.picked_coins and c["x"] == ptx and c["y"] == pty:
+                self.picked_coins.add(i)
+                self.coins += int(c.get("value", 5))
+                self.push_toast(f"+{int(c.get('value', 5))} монет (в превью всего {self.coins})")
 
         self.prompt = ""
         now_inside: set[int] = set()
@@ -3334,10 +3648,10 @@ class MapPreviewScene(BaseScene):
         c = _game_consts()
         if kind == "potion":
             self.mana = min(PLAYER_MAX_MANA, self.mana + 26)
-            self.push_toast("Зелье маны: +26 маны")
+            self.push_toast("+26 маны")
         elif kind == "heart":
             self.hp = min(PLAYER_MAX_HP, self.hp + 20)
-            self.push_toast("Сердце: +20 HP")
+            self.push_toast("+20 HP")
         elif kind == "poison":
             self.poison_left = c["POISON_TOTAL_DMG"]
             self.poison_tick = c["POISON_TICK_SEC"]
@@ -3361,7 +3675,7 @@ class MapPreviewScene(BaseScene):
     def draw(self, surf) -> None:
         th = current_theme(self.app.settings)
         tp = self._tp()
-        scaled = _scaled_tiles(self._scaled_cache, self.tiles, tp)
+        scaled = _scaled_tiles(self._scaled_cache, self.map_tiles, tp)
         surf.fill((8, 10, 18))
         m = self.map
         view = pygame.Rect(0, 0, CANVAS_W, CANVAS_H)
@@ -3370,7 +3684,7 @@ class MapPreviewScene(BaseScene):
         w, h = m["width"], m["height"]
         for L in m["layers"]:
             if L["visible"] and not L["above"]:
-                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h)
         # непроходимое — затемнено, чтобы было видно границы
         shade = pygame.Surface((tp, tp), pygame.SRCALPHA)
         shade.fill((0, 0, 0, 120))
@@ -3386,6 +3700,17 @@ class MapPreviewScene(BaseScene):
         for i, p in enumerate(m["potions"]):
             if i not in self.picked:
                 _draw_potion(surf, pf, p["kind"], ox + p["x"] * tp + tp / 2, oy + p["y"] * tp + tp / 2, tp)
+        for i, c in enumerate(m.get("coins") or []):
+            if i not in self.picked_coins:
+                _draw_coin_tile(surf, ox + c["x"] * tp + tp / 2, oy + c["y"] * tp + tp / 2,
+                                max(10, int(tp * 0.6)))
+        ex = m.get("exit")
+        if ex:
+            gx, gy = ox + ex["x"] * tp, oy + ex["y"] * tp
+            pygame.draw.rect(surf, (255, 210, 90),
+                             (int(gx), int(gy), int(ex["w"] * tp), int(ex["h"] * tp)), 2)
+            draw_text(surf, pf, "ВЫХОД", (int(gx) + int(ex["w"] * tp) // 2, int(gy) + 3),
+                      (255, 220, 120), anchor="midtop")
         for n in m["navalniy"]:
             _draw_nav(surf, self.navalniy.get(n["asset"]), tp, ox + n["x"] * tp, oy + n["y"] * tp)
             draw_text(surf, pf, n["name"][:10], (ox + n["x"] * tp + tp / 2, oy + n["y"] * tp + tp + 2),
@@ -3396,12 +3721,20 @@ class MapPreviewScene(BaseScene):
             gw, gh = t["w"] * tp, t["h"] * tp
             dim = i in self.fired
             pygame.draw.rect(surf, col if not dim else (90, 90, 90), (int(gx), int(gy), int(gw), int(gh)), 1)
-        # Димас Ботяра — спрайт игры, бег/стойка по направлению
+        # Димас Ботяра — спрайт игры, бег/стойка по направлению;
+        # кровь по доле HP — как в бою (настройка show_blood).
+        _blood = None
+        try:
+            if bool(self.app.settings.get("show_blood", False)):
+                _blood = clamp(self.hp / PLAYER_MAX_HP, 0.0, 1.0)
+        except Exception:
+            _blood = None
         draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
-                    facing=self.facing, moving=self.moving, t=self.anim_t)
+                    facing=self.facing, moving=self.moving, t=self.anim_t,
+                    blood_ratio=_blood)
         for L in m["layers"]:
             if L["visible"] and L["above"]:
-                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
+                _draw_layer(surf, L, self.map_tiles, scaled, tp, ox, oy, view, w, h)
         if self.prompt and not self.dialog_ctrl.active:
             draw_text(surf, self.app.fonts.current(14), self.prompt,
                       (int(ox + self.px * tp), int(oy + self.py * tp - tp * 1.2)), (255, 240, 170), anchor="midbottom")
@@ -3435,6 +3768,8 @@ class MapPreviewScene(BaseScene):
         pygame.draw.rect(surf, (20, 30, 50), (panel.x + 12, panel.y + 56, bar_w, 10))
         pygame.draw.rect(surf, (90, 170, 255), (panel.x + 12, panel.y + 56, int(bar_w * mana_frac), 10))
         effects = []
+        if self.coins:
+            effects.append(f"монет {self.coins}")
         if self.speed_timer > 0:
             effects.append(f"скорость {self.speed_timer:.0f}с")
         if self.poison_left > 0:
