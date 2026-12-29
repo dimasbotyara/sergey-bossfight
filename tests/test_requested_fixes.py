@@ -43,7 +43,7 @@ def _reset_bike(scene, *, pos=(0, 0), vel=(100, -100)):
     scene.bike_trails.clear()
 
 
-def test_mounted_day2_blocks_pickup_and_accepts_space_and_both_shifts(app, monkeypatch):
+def test_mounted_day2_blocks_pickup_and_accepts_space_only_for_drift(app, monkeypatch):
     scene = _day(app)
     _reset_bike(scene)
     tool = scene.ground_tools[0]
@@ -68,8 +68,10 @@ def test_mounted_day2_blocks_pickup_and_accepts_space_and_both_shifts(app, monke
 
     normal = lateral_with()
     assert normal < 100.0
-    for scan in (pygame.KSCAN_SPACE, pygame.KSCAN_LSHIFT, pygame.KSCAN_RSHIFT):
-        assert lateral_with(scan) > normal, scan
+    assert lateral_with(pygame.KSCAN_SPACE) > normal
+    # Shift теперь отдаёт камеру, а не включает занос питбайка.
+    for scan in (pygame.KSCAN_LSHIFT, pygame.KSCAN_RSHIFT):
+        assert lateral_with(scan) == pytest.approx(normal), scan
 
 
 def test_day2_ground_interactions_return_after_ejection(app):

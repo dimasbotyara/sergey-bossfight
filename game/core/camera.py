@@ -10,11 +10,32 @@ import pygame
 from game.core.config import CAMERA_VIEW_RADIUS
 
 
+# Shift отдаляет мир в два раза, не затрагивая интерфейс. Значение — множитель
+# к обычному масштабу камеры; тот же контролор используется в бою и сюжетных днях.
+ZOOM_OUT = 0.5
+ZOOM_SPEED = 7.0
+
+
+def smooth_shift_zoom(current: float, dt: float, inp) -> float:
+    """Плавно менять масштаб камеры, пока удерживается левый или правый Shift."""
+    shift = inp.scancode_down(pygame.KSCAN_LSHIFT) or inp.scancode_down(pygame.KSCAN_RSHIFT)
+    target = ZOOM_OUT if shift else 1.0
+    k = 1.0 - math.exp(-ZOOM_SPEED * max(0.0, dt))
+    value = float(current) + (target - float(current)) * k
+    if abs(target - value) < 0.001:
+        value = target
+    return value
+
+
 class Camera:
     def __init__(self, view_radius: float = CAMERA_VIEW_RADIUS) -> None:
         self.view_radius = float(view_radius)
         self.center = pygame.Vector2(0.0, 0.0)
         self.zoom = 1.0
+        self.base_zoom = 1.0
+        # Множитель отдаления относительно обычного обзора. setup_surface()
+        # не должен сбрасывать его при каждом кадре или изменении разрешения.
+        self.zoom_factor = 1.0
         self.offset = pygame.Vector2(0.0, 0.0)      # тряска камеры (мировые единицы -> px)
         self.shake_amp = 0.0
         self.shake_time = 0.0
@@ -27,7 +48,13 @@ class Camera:
     def setup_surface(self, surf: pygame.Surface) -> None:
         self.sw, self.sh = surf.get_size()
         # Видимый горизонтальный размер мира = ровно 2 * view_radius (1280 мировых единиц = Ø1280!)
-        self.zoom = self.sw / (self.view_radius * 2.0)
+        self.base_zoom = self.sw / (self.view_radius * 2.0)
+        self.zoom = self.base_zoom * self.zoom_factor
+
+    def update_zoom(self, dt: float, inp) -> None:
+        """Shift плавно отдаляет камеру в два раза; отпускание возвращает её."""
+        self.zoom_factor = smooth_shift_zoom(self.zoom_factor, dt, inp)
+        self.zoom = self.base_zoom * self.zoom_factor
 
     def follow(self, target: pygame.Vector2, dt: float, stiffness: float = 5.5) -> None:
         k = 1.0 - math.exp(-stiffness * max(0.0, dt))

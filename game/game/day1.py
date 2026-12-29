@@ -218,6 +218,7 @@ class StoryDay1Scene(BaseScene):
     def update(self, dt: float, inp) -> None:
         self.time += dt
         self.phase_t += dt
+        self.camera.update_zoom(dt, inp)
         if self.paused:
             self._update_pause(dt, inp)
             return
