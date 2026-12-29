@@ -24,6 +24,8 @@ import random
 
 import pygame
 
+# Общие настройки зума также реэкспортируются здесь для старых вызовов Дня 3.
+from game.core.camera import ZOOM_OUT, ZOOM_SPEED, smooth_shift_zoom
 from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
@@ -75,9 +77,6 @@ DESCEND_SPEED = 8.0             # тайлов/сек: скорость непр
 FADE_DURATION = 0.9             # затемнение перед переходом к следующему дню
 CLIMB_FADE_MAX = 0.85           # насколько экран темнеет к концу подъёма по лестнице
 DAY_END_DELAY = 1.6             # полностью чёрный экран держится столько секунд
-ZOOM_OUT = 0.5                  # Shift: вид в два раза шире/выше
-ZOOM_SPEED = 7.0
-
 SHOP_ITEMS = (
     ("heart", "Зелье здоровья", "+20 HP", 12),
     ("potion", "Зелье маны", "+26 маны", 10),
@@ -362,12 +361,7 @@ class StoryDay3Scene(BaseScene):
 
     def _update_zoom(self, dt: float, inp) -> None:
         """Shift плавно отдаляет камеру в два раза; отпускание возвращает её."""
-        shift = inp.scancode_down(pygame.KSCAN_LSHIFT) or inp.scancode_down(pygame.KSCAN_RSHIFT)
-        target = ZOOM_OUT if shift else 1.0
-        k = 1.0 - math.exp(-ZOOM_SPEED * max(0.0, dt))
-        self.camera_zoom += (target - self.camera_zoom) * k
-        if abs(target - self.camera_zoom) < 0.001:
-            self.camera_zoom = target
+        self.camera_zoom = smooth_shift_zoom(self.camera_zoom, dt, inp)
 
     def _touching_stairs(self) -> tuple[int, int] | None:
         """Клетка лестницы, которую игрок реально задевает, или None.

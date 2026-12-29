@@ -742,6 +742,7 @@ class BattleScene:
         dt = max(0.0, float(dt))
         self.time += dt
         self.camera.setup_surface(self.app.canvas)
+        self.camera.update_zoom(dt, inp)
         self._sync_difficulty()
 
         # Обновление звуковой плавности в сцене боя:

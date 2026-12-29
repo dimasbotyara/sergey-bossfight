@@ -98,7 +98,7 @@ BIKE_BRAKE = 1500.0
 BIKE_REVERSE_MAX = 170.0
 BIKE_STEER_RATE = 2.9          # рад/с на полной скорости
 BIKE_GRIP = 7.0                # обычное сцепление (коеф. гашения заноса)
-BIKE_GRIP_DRIFT = 1.5          # Space/Shift — ручник: сцепление слабое, питбайк заносит
+BIKE_GRIP_DRIFT = 1.5          # Space — ручник: сцепление слабое, питбайк заносит
 BIKE_CRASH_SPEED = 250.0       # столкновение быстрее этого — димас вылетает
 BIKE_RADIUS = 30.0
 
@@ -416,6 +416,7 @@ class StoryDay2Scene(BaseScene):
     def update(self, dt: float, inp) -> None:
         self.time += dt
         self.phase_t += dt
+        self.camera.update_zoom(dt, inp)
         if self.paused:
             self._update_pause(dt, inp)
             return
@@ -953,10 +954,10 @@ class StoryDay2Scene(BaseScene):
             if self.phase in ("race", "race_countdown"):
                 nxt = self.race_rings[self.ring_index] if self.race_rings else self.bike_pos
                 return dict(key="ring", step=1, steps=1, title=f"Гонка · круг {self.race_lap}/{RACE_LAPS}",
-                            hint="Проезжай золотые кольца по порядку. 3 круга — и финиш у сарая! Space/Shift — занос",
+                            hint="Проезжай золотые кольца по порядку. 3 круга — и финиш у сарая! Space — занос",
                             pos=pygame.Vector2(nxt), label="Кольцо", reach=140.0)
             return dict(key="mount_bike", step=1, steps=1, title="На питбайк — и гонка!",
-                        hint="Подойди к питбайку и нажми E, чтобы начать гонку. W — газ, S — тормоз, A/D — руль, Space/Shift — занос",
+                        hint="Подойди к питбайку и нажми E, чтобы начать гонку. W — газ, S — тормоз, A/D — руль, Space — занос",
                         pos=pygame.Vector2(self.bike_pos), label="Питбайк", reach=140.0)
 
         if goal == "arena":
@@ -1055,7 +1056,7 @@ class StoryDay2Scene(BaseScene):
         self._collide()
 
     def _update_bike(self, dt: float, inp) -> None:
-        """Физика питбайка: газ/тормоз/руль, занос на Space/Shift, столкновения — в вылет."""
+        """Физика питбайка: газ/тормоз/руль, занос на Space, столкновения — в вылет."""
         fwd = self._bike_heading_vec()
         speed_fwd = self.bike_vel.dot(fwd)
 
@@ -1064,9 +1065,8 @@ class StoryDay2Scene(BaseScene):
         down = inp.scancode_down(pygame.KSCAN_S) or inp.scancode_down(pygame.KSCAN_DOWN)
         left = inp.scancode_down(pygame.KSCAN_A) or inp.scancode_down(pygame.KSCAN_LEFT)
         right = inp.scancode_down(pygame.KSCAN_D) or inp.scancode_down(pygame.KSCAN_RIGHT)
-        drift = (inp.scancode_down(pygame.KSCAN_SPACE)
-                 or inp.scancode_down(pygame.KSCAN_LSHIFT)
-                 or inp.scancode_down(pygame.KSCAN_RSHIFT))
+        # Shift здесь зарезервирован для отдаления камеры; занос — только Space.
+        drift = inp.scancode_down(pygame.KSCAN_SPACE)
 
         if up:
             speed_fwd = min(BIKE_MAX_SPEED, speed_fwd + BIKE_ACCEL * dt)
@@ -2064,7 +2064,7 @@ class StoryDay2Scene(BaseScene):
             if not self.mounted:
                 return "Подойди к питбайку и нажми E, чтобы сесть снова"
             nxt = min(self.ring_index + 1, len(self.race_rings))
-            return f"Круг {self.race_lap}/{RACE_LAPS} · кольцо {nxt}/{len(self.race_rings)} · Space/Shift — занос"
+            return f"Круг {self.race_lap}/{RACE_LAPS} · кольцо {nxt}/{len(self.race_rings)} · Space — занос"
         if self.phase == "arena":
             return "Руки должны быть пусты: положи предмет (G)" if self.held_tool else self.ARENA_GOAL_HINT
         if self.phase == "arena2":
