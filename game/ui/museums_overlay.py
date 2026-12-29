@@ -106,7 +106,9 @@ class MuseumsOverlay:
                 "tooltip": "Вход прямо в магазин: обратно в больницу двери закрыты",
                 "icon": "coins",
                 "sticker": None,
-                "accent": (255, 214, 118),
+                # Обводка карточки и надпись плашки «Зелья за монеты» —
+                # обязательный COIN_RED #e6482e, как все монеты (core/config.py).
+                "accent": COIN_RED,
                 "enabled": True,
             },
         ]
@@ -231,7 +233,9 @@ class MuseumsOverlay:
             lr = pygame.Rect(8, 8, r.w, r.h)
             accent = item["accent"] if enabled else th["muted"]
             card_fill = th["panel_hover"] if hov else (th["bg"] if enabled else th["panel"])
-            card_border = accent if hov else th["border"]
+            # Обводка карточки «Магазин» — всегда красная COIN_RED (#e6482e),
+            # у остальных карточек рамка подсвечивается только при наведении.
+            card_border = accent if hov or item["key"] == "shop" else th["border"]
             draw_round_panel(card_layer, lr, fill=card_fill, border=card_border, radius=14, width=2 if hov else 1, shadow=hov)
 
             # Компактное превью-рамка справа — место для всех шести карточек без перегруза.
