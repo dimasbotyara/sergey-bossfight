@@ -98,7 +98,7 @@ class MuseumsOverlay:
                 "key": "shop",
                 "title": "Магазин",
                 "badge": "Зелья за монеты",
-                "desc": "Магазин Алексея Навального из Дня 3.",
+                "desc": "Магазин Алексея Навального",
                 "tooltip": "Вход прямо в магазин: обратно в больницу двери закрыты",
                 "icon": "coins",
                 "sticker": None,
@@ -293,31 +293,32 @@ class MuseumsOverlay:
                 accent if hov else (th["text"] if enabled else th["muted"]),
             )
 
-            # Бейдж прогресса / количества
+            # Бейдж прогресса / количества: ровно по центру между заголовком
+            # (низ ~lr.y+44) и описанием (верх lr.y+76) — центр плашки на +60.
             bf = fm.current(12, bold=True)
             bw = bf.size(item["badge"])[0] + 20
-            badge_r = pygame.Rect(tx, lr.y + 58, bw, 24)
+            badge_r = pygame.Rect(tx, lr.y + 49, bw, 22)
             draw_round_panel(card_layer, badge_r, fill=th["panel"], border=accent, radius=8, width=1, shadow=False)
             draw_text(card_layer, bf, item["badge"], badge_r.center, accent, anchor="center")
 
-            # Короткое описание
+            # Короткое описание — приподнято и компактнее (меньше свободного места).
             draw_text_lines(
                 card_layer,
                 fm.current(13),
                 item["desc"],
-                (tx, lr.y + 82),
+                (tx, lr.y + 76),
                 prev.x - tx - 14,
                 color=th["muted"],
-                line_height=15,
+                line_height=14,
                 max_lines=2,
             )
 
-            # Подсказка действия внизу карточки.
+            # Подсказка действия — тоже приподнята ближе к описанию.
             draw_text(
                 card_layer,
                 fm.current(12, bold=True),
                 ("Открыть ›" if hov else "Выбрать") if enabled else "Недоступно",
-                (tx, lr.bottom - 24),
+                (tx, lr.bottom - 30),
                 accent if hov else th["muted"],
             )
 
