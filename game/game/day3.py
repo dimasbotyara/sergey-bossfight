@@ -4,13 +4,13 @@
 Построена копированием Дня 2 (`game/game/day2.py`) с правками под сценарий дня 3:
 
   спавн   — димас очнулся В СВОЁМ ПОДВАЛЕ, который за много лет вырос в целый
-            комплекс больницы; все жители замерли (20 HP с самого начала)
-  ходьба  — огромная карта 200×200 тайлов: реанимация, палаты, склад, кухня,
+            комплекс больницы; все жители замерли (15 HP с самого начала)
+  ходьба  — огромная карта 110×130 тайлов: реанимация, палаты, склад, кухня,
             катакомбы, библиотека, тюрьма, лабиринт, шахта, гараж, магазин;
             стрелки на карте ведут к выходу, редкие зелья лежат в комнатах
   магазин — Алексей Навальный (assets/navalniy/) продаёт зелья за монеты,
             под свой трек «привет-с-большого-бодуна»
-  выход   — в конце карты: диалог → день 3 пройден
+  выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
 
 Механика ровно как в превью карты (`game/map_editor.py::MapPreviewScene`):
 ходьба по WASD/стрелкам, коллизии по тайлам, зелья боя, триггеры `enter`/`interact`,
@@ -31,16 +31,16 @@ from game.core.utils import clamp, draw_bar, draw_round_panel, draw_text
 from game.data.story_day3 import DAY3_GOALS, NAVALNIY_DAY3_DIALOGUE
 from game.game.dialogue_system import DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
-                             _draw_layer, _fit, _scaled_tiles,
-                             _solid_boxes, _tp_int, cell_blocked, clamp_cam, shop_door_cells,
-                             draw_player, load_map_tiles, load_navalniy,
-                             load_tile_icons, normalize_map)
+                             _blit_tiles, _draw_layer, _draw_sprite, _draw_tile, _fit,
+                             _scaled_tiles, _solid_boxes, _tile_types, _tp_int, cell_blocked,
+                             clamp_cam, shop_door_cells, draw_player, load_map_tiles,
+                             load_navalniy, load_tile_icons, normalize_map)
 from game.scenes.common import BaseScene
 from game.ui.widgets import current_theme
 
 MAP_FILE = "Локация_Дня_3.json"
 
-# Сколько зелий/монет собрано за день (счётчики цели «Обойди подвал»).
+# Счётчики прогресса остаются внутренними: панель показывает только текущую цель.
 GOAL_EXPLORE = "explore"
 GOAL_SHOP = "shop"
 GOAL_EXIT = "exit"
@@ -48,12 +48,17 @@ GOAL_ORDER = (GOAL_EXPLORE, GOAL_SHOP, GOAL_EXIT)
 
 QUEST_PANEL = pygame.Rect(856, 40, 408, 212)
 
-# Слой фоновой музыки подвала зависит от того, где игрок:
-# дальняя часть пути (змейка, палаты, склад, кухня, катакомбы) — L01;
-# середина (библиотека, тюрьма, лабиринт, шахта, гараж) — L02;
-# возле выхода (магазин) — L03.
-BASEMENT_L2_TILES = 34          # в скольких тайлах от выхода начинается L03
-BASEMENT_L2_START = 90          # с какой дистанции до выхода включается L02
+# В Дне 3 всегда играет L03, зацикленным треком. Старые слои остаются в
+# MusicDirector только как ассеты, но сцена не переключает их по расстоянию.
+BASEMENT_LAYER = 3
+DAY3_START_HP = 15.0
+
+# Лестница — единственный выход из подвала. Тайлы взяты из карты: upper ladder
+# и ladder; они не должны быть solid, иначе до них нельзя добраться.
+STAIR_TILES = {21, 70}
+STAIR_RADIUS = 1.35             # в тайлах от центра ближайшей клетки лестницы
+ZOOM_OUT = 0.5                  # Shift: вид в два раза шире/выше
+ZOOM_SPEED = 7.0
 
 SHOP_ITEMS = (
     ("heart", "Зелье здоровья", "+20 HP", 12),
@@ -105,7 +110,8 @@ class StoryDay3Scene(BaseScene):
         self.picked_coins: set[int] = set()
 
         # --- игрок (как в превью карты: HP/mana + таймеры зелий) ---
-        self.hp = float(PLAYER_MAX_HP)
+        # В подвале Димас начинает раненым: 15 HP и кровавые кадры сразу.
+        self.hp = DAY3_START_HP
         self.mana = float(PLAYER_MAX_MANA)
         self.coins = 0
         self.speed_timer = 0.0
@@ -122,6 +128,7 @@ class StoryDay3Scene(BaseScene):
         self.py = 0.0
         self.cam_x = 0.0
         self.cam_y = 0.0
+        self.camera_zoom = 1.0
         self.prompt = ""
 
         # --- цели/прогресс ---
@@ -130,11 +137,14 @@ class StoryDay3Scene(BaseScene):
         self.goal_index = 0
         self.shop_opened = False
         self.exit_done = False
+        self._exit_dialogue_started = False
         # Навальный виден только после триггера музыки («вход в магазин»);
         # в shop_entry-режиме виден сразу, но дверь #445 закрыта
         self.navalniy_visible = False
+        self.shop_doors_visible = bool(shop_entry)
         self._door_cells: set = set()
         self._open_door_cells: set = set()
+        self._hidden_door_cells: set = set()
         self._shop_bounds: tuple | None = None
         self.black_t = 0.0
         self.toasts: list[list] = []
@@ -146,9 +156,12 @@ class StoryDay3Scene(BaseScene):
         self.rng = random.Random()
 
         # --- музыка подвала ---
-        self.basement_layer = 1
+        self.basement_layer = BASEMENT_LAYER
         self._music_started = False
         self._shop_music_on = False
+        # Позиция L03 сохраняется при переключении на музыку магазина и
+        # восстанавливается после закрытия магазина, без перезапуска с нуля.
+        self._basement_offset = 0.0
 
         # --- пауза (Esc) ---
         self.paused = False
@@ -181,13 +194,18 @@ class StoryDay3Scene(BaseScene):
         self.px = clamp(sp["x"], 0, self.map["width"] - 1) + 0.5
         self.py = clamp(sp["y"], 0, self.map["height"] - 1) + 0.5
         hp_cfg = self.map["spawn_hp"]
-        if hp_cfg["mode"] == "fixed":
-            self.hp = float(hp_cfg["value"])
-        elif hp_cfg["mode"] == "keep":
-            self.hp = float(PLAYER_MAX_HP)
-        else:
-            self.hp = float(PLAYER_MAX_HP)
+        # fixed в карте позволяет редактору показать тот же старт; для остальных
+        # режимов Дня 3 начинаем с 15 HP, а не с полного боевого запаса.
+        self.hp = float(hp_cfg["value"]) if hp_cfg["mode"] == "fixed" else DAY3_START_HP
+        self.camera_zoom = 1.0
         self._door_cells = shop_door_cells(self.map)
+        self._open_door_cells = set()
+        self.shop_doors_visible = bool(self.shop_entry)
+        # До диалога с Навальным двери магазина не нарисованы и не создают
+        # невидимую стену. В shop_entry они остаются закрытыми, как раньше.
+        self._hidden_door_cells = set() if self.shop_entry else set(self._door_cells)
+        self._exit_dialogue_started = False
+        self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
             # телепорт из главного меню сразу в магазин: Навальный на месте,
             # дверь #445 закрыта (обратно в лабиринт пешком не выйти)
@@ -208,6 +226,18 @@ class StoryDay3Scene(BaseScene):
                 self._shop_bounds = (min(c[0] for c in _pts) - 6, min(c[1] for c in _pts) - 10,
                                      max(c[0] for c in _pts) + 6, max(c[1] for c in _pts) + 1)
         self._snap_camera()
+
+    def _find_stairs_cells(self) -> list[tuple[int, int]]:
+        """Клетки лестницы на видимых слоях карты."""
+        cells: list[tuple[int, int]] = []
+        for layer in self.map.get("layers") or []:
+            if not layer.get("visible", True):
+                continue
+            for y, row in enumerate(layer["tiles"]):
+                for x, idx in enumerate(row):
+                    if idx in STAIR_TILES:
+                        cells.append((x, y))
+        return cells
 
     def _shop_entry_spot(self):
         """Ближайшая свободная клетка рядом с Навальным — точка входа в магазин."""
@@ -231,84 +261,87 @@ class StoryDay3Scene(BaseScene):
     def _tp(self) -> int:
         return _tp_int(WORLD_TILE)
 
+    def _view_size(self) -> tuple[float, float]:
+        """Размер видимой области в базовых мировых пикселях."""
+        z = max(0.05, float(self.camera_zoom))
+        return CANVAS_W / z, CANVAS_H / z
+
     def _cam_target(self) -> tuple[float, float]:
         mw = self.map["width"] * WORLD_TILE
         mh = self.map["height"] * WORLD_TILE
-        tx = self.px * WORLD_TILE - CANVAS_W / 2
-        ty = self.py * WORLD_TILE - CANVAS_H / 2
-        return clamp_cam(tx, mw, CANVAS_W), clamp_cam(ty, mh, CANVAS_H)
+        vw, vh = self._view_size()
+        tx = self.px * WORLD_TILE - vw / 2
+        ty = self.py * WORLD_TILE - vh / 2
+        return clamp_cam(tx, mw, vw), clamp_cam(ty, mh, vh)
 
-    # ------------------------------------------------------------------ аудио
-    def _exit_center(self) -> tuple[float, float] | None:
-        ex = self.map.get("exit")
-        if not ex:
-            # выхода-прямоугольника нет: ориентир финала — триггер after == "exit"
-            for t in self.map.get("triggers") or []:
-                if t.get("after") == "exit":
-                    return (t["x"] + t["w"] / 2.0, t["y"] + t["h"] / 2.0)
-            return None
-        return (ex["x"] + ex["w"] / 2.0, ex["y"] + ex["h"] / 2.0)
+    def _update_zoom(self, dt: float, inp) -> None:
+        """Shift плавно отдаляет камеру в два раза; отпускание возвращает её."""
+        shift = inp.scancode_down(pygame.KSCAN_LSHIFT) or inp.scancode_down(pygame.KSCAN_RSHIFT)
+        target = ZOOM_OUT if shift else 1.0
+        k = 1.0 - math.exp(-ZOOM_SPEED * max(0.0, dt))
+        self.camera_zoom += (target - self.camera_zoom) * k
+        if abs(target - self.camera_zoom) < 0.001:
+            self.camera_zoom = target
 
-    def _distance_to_exit(self) -> float | None:
-        c = self._exit_center()
-        if c is None:
-            return None
-        return math.hypot(self.px - c[0], self.py - c[1])
+    def _near_stairs(self) -> bool:
+        """Близость к любой клетке лестницы, а не к старой двери магазина."""
+        return any(math.hypot(self.px - (x + 0.5), self.py - (y + 0.5)) <= STAIR_RADIUS
+                   for x, y in self._stairs_cells)
 
     def _basement_layer_for_position(self) -> int:
-        """Слой музыки по близости к выходу: L03 возле выхода, L02 в середине, иначе L01."""
-        d = self._distance_to_exit()
-        if d is None:
-            return 1
-        if d <= BASEMENT_L2_TILES:
-            return 3
-        if d <= BASEMENT_L2_START:
-            return 2
-        return 1
+        """Совместимый хелпер: в Дне 3 всегда только L03."""
+        return BASEMENT_LAYER
+
+    # ------------------------------------------------------------------ аудио
 
     def _update_basement_music(self) -> None:
-        """Песня подвала играет ОДИН раз; когда она кончилась — заново нужный слой."""
-        if self.phase != "walk" or self.paused:
+        """L03 играет как луп; сцене не нужно перезапускать её по окончании."""
+        if self.phase != "walk" or self.paused or self._shop_music_on:
             return
-        music = self.app.music
-        if self._shop_music_on:
-            return
-        track = f"basement_l{self.basement_layer}"
         if not self._music_started:
-            music.start_basement_music(self.basement_layer)
             self._music_started = True
-            return
-        finished = music.current_track == track and music.playing and \
-            music.song_time >= float(music.basement_durations.get(track, 120.0))
-        if finished or not music.playing:
-            self.basement_layer = self._basement_layer_for_position()
-            music.start_basement_music(self.basement_layer)
+            self.app.music.start_basement_music(
+                BASEMENT_LAYER, restart=False, start_offset=self._basement_offset)
 
     def _start_shop_music(self) -> None:
         if self._shop_music_on:
             return
+        music = self.app.music
+        track = f"basement_l{BASEMENT_LAYER}"
+        if music.current_track == track:
+            offset = max(0.0, float(music.song_time))
+            duration = float(music.basement_durations.get(track, 0.0))
+            # song_time может превышать длину файла после уже произошедшего лупа.
+            self._basement_offset = offset % duration if duration > 0.0 else offset
         self._shop_music_on = True
-        self.app.music.start_shop_music()
+        music.start_shop_music()
 
     def _stop_shop_music(self) -> None:
         if not self._shop_music_on:
             return
         self._shop_music_on = False
-        self._music_started = False
-        self.basement_layer = self._basement_layer_for_position()
-        self.app.music.start_basement_music(self.basement_layer)
+        self._music_started = True
+        self.basement_layer = BASEMENT_LAYER
+        # Возвращаем ту же позицию L03, а не начинаем песню заново после диалога.
+        self.app.music.start_basement_music(
+            BASEMENT_LAYER, restart=False, start_offset=self._basement_offset)
 
     # ------------------------------------------------------------------ жизненный цикл
     def enter(self) -> None:
         self.app.music.stop()
+        # Сцена может быть повторно входной после ухода в меню: не наследуем
+        # флаг магазинной музыки и не блокируем возврат к L03.
+        self._shop_music_on = False
+        self._music_started = False
         if self.shop_entry:
             # сразу в магазине: трек магазина, Навальный на месте
             self._music_started = True
             self._shop_music_on = False
             self._start_shop_music()
         else:
-            self.basement_layer = self._basement_layer_for_position()
-            self.app.music.start_basement_music(self.basement_layer)
+            self.basement_layer = BASEMENT_LAYER
+            self._basement_offset = 0.0
+            self.app.music.start_basement_music(BASEMENT_LAYER)
             self._music_started = True
         self.app.cursor_ctrl.mode = "menu"
 
@@ -332,6 +365,13 @@ class StoryDay3Scene(BaseScene):
                     return True
                 if (tx, ty) in self._open_door_cells:
                     continue
+                if (tx, ty) in self._door_cells:
+                    if not self.shop_doors_visible:
+                        # Дверь ещё не появилась: она ни видна, ни блокирует путь.
+                        continue
+                    # Видимая, но ещё не открытая дверь остаётся преградой
+                    # (это важно для shop_entry из главного меню).
+                    return True
                 if self._shop_bounds is not None:
                     _b = self._shop_bounds
                     if not (_b[0] <= tx <= _b[2] and _b[1] <= ty <= _b[3]):
@@ -364,8 +404,9 @@ class StoryDay3Scene(BaseScene):
         mx, my = float(mpos[0]), float(mpos[1])
         # Мировая цель камеры (куда она едет) — курсор в клетках карты:
         tx, ty = self._cam_target()
-        wx = (tx + mx) / WORLD_TILE
-        wy = (ty + my) / WORLD_TILE
+        z = max(0.05, float(self.camera_zoom))
+        wx = (tx + mx / z) / WORLD_TILE
+        wy = (ty + my / z) / WORLD_TILE
         ax, ay = wx - self.px, wy - self.py
         if ax * ax + ay * ay <= 0.003:      # курсор почти на игроке — не дёргаем спрайт
             return
@@ -375,13 +416,7 @@ class StoryDay3Scene(BaseScene):
             self.facing = "down" if ay > 0 else "up"
 
     def _blood_ratio(self) -> float | None:
-        """Доля HP для кровавых спрайтов — ровно как в бою: только при включённой
-        настройке show_blood («Спрайты димаса ботяры с ранами»)."""
-        try:
-            if not bool(self.app.settings.get("show_blood", False)):
-                return None
-        except Exception:
-            return None
+        """В подвале кровь показывается всегда, независимо от настройки."""
         return clamp(self.hp / PLAYER_MAX_HP, 0.0, 1.0)
 
     def _near_navalniy(self) -> bool:
@@ -392,9 +427,14 @@ class StoryDay3Scene(BaseScene):
                 return True
         return False
 
-    def _has_exit_trigger(self) -> bool:
-        """Есть ли в карте триггер, завершающий день (after == "exit")."""
-        return any(t.get("after") == "exit" for t in self.map.get("triggers") or [])
+    def _check_stairs_exit(self) -> bool:
+        """Запустить финал только при приближении к лестнице после магазина."""
+        if self.shop_entry or self.exit_done or self._exit_dialogue_started \
+                or not self.shop_opened or not self._near_stairs():
+            return False
+        self._exit_dialogue_started = True
+        self._start_dialog(NAVALNIY_DAY3_DIALOGUE, on_complete=self._on_exit_dialogue)
+        return True
 
     # ------------------------------------------------------------------ обновление
     def update(self, dt: float, inp) -> None:
@@ -402,6 +442,7 @@ class StoryDay3Scene(BaseScene):
         if self.paused:
             self._update_pause(dt, inp)
             return
+        self._update_zoom(dt, inp)
         if self.dialog_ctrl.active:
             self.moving = False
             self.dialog_ctrl.update(dt, inp)
@@ -470,6 +511,12 @@ class StoryDay3Scene(BaseScene):
                 except Exception:
                     pass
 
+        # Скрытые двери пропускают игрока, поэтому вход в любую из них также
+        # считается подходом к магазинной музыке: обойти встречу с Навальным
+        # через другую дверь не получится.
+        if not self.navalniy_visible and (ptx, pty) in self._door_cells:
+            self._reveal_shop()
+
         self.prompt = ""
         now_inside: set[int] = set()
         for i, t in enumerate(self.map["triggers"]):
@@ -500,15 +547,9 @@ class StoryDay3Scene(BaseScene):
         if self._near_navalniy() and not self._shop_music_on:
             self._start_shop_music()
 
-        # выход из подвала (если в карте нет отдельного триггера «выход»)
-        ex = self.map.get("exit")
-        if ex and not self.exit_done and not self.shop_entry and not self._has_exit_trigger() \
-                and ex["x"] <= self.px < ex["x"] + ex["w"] \
-                and ex["y"] <= self.py < ex["y"] + ex["h"]:
-            self.exit_done = True
-            self._start_dialog(NAVALNIY_DAY3_DIALOGUE, on_complete=self._on_exit_dialogue)
-
         self._update_basement_music()
+        if self._check_stairs_exit():
+            return
         self._frame_tail(dt)
 
     def _trigger_label(self, kind: str) -> str:
@@ -546,8 +587,9 @@ class StoryDay3Scene(BaseScene):
         if abs(ty - self.cam_y) < 0.5:
             self.cam_y = ty
         mw, mh = self.map["width"] * WORLD_TILE, self.map["height"] * WORLD_TILE
-        self.cam_x = clamp_cam(self.cam_x, mw, CANVAS_W)
-        self.cam_y = clamp_cam(self.cam_y, mh, CANVAS_H)
+        vw, vh = self._view_size()
+        self.cam_x = clamp_cam(self.cam_x, mw, vw)
+        self.cam_y = clamp_cam(self.cam_y, mh, vh)
         self.toasts = [[t, tt - dt] for (t, tt) in self.toasts if tt - dt > 0]
         # Всплывающие надписи подборов поднимаются и гаснут (как damage_text в бою):
         alive = []
@@ -617,14 +659,21 @@ class StoryDay3Scene(BaseScene):
 
     # ------------------------------------------------------------------ триггеры
     def _reveal_shop(self) -> None:
-        """Вход в магазин по триггеру музыки: Навальный появляется, дверь #445 открывается."""
+        """Музыка открывает встречу с Навальным, но не саму дверь магазина."""
         first = not self.navalniy_visible
         self.navalniy_visible = True
-        self._open_door_cells |= self._door_cells
         self._complete_goal(GOAL_EXPLORE)
         self._start_shop_music()
         if first:
-            self.push_toast("Где-то рядом играет музыка... Дверь магазина открыта, Алексей Навальный на месте!", 4.0)
+            self.push_toast("Где-то рядом играет музыка... Алексей Навальный на месте!", 4.0)
+
+    def _show_shop_doors(self) -> None:
+        """Двери появляются именно при начале диалога с Навальным."""
+        self.shop_doors_visible = True
+        self._hidden_door_cells.clear()
+        # Они уже пропускали игрока как скрытые; после появления остаются
+        # открытыми, чтобы не запереть его внутри магазина.
+        self._open_door_cells |= self._door_cells
 
     def _fire(self, i: int) -> bool:
         """Срабатывание триггера. True — сцена сменила карту (дальше кадр не обрабатываем)."""
@@ -640,14 +689,13 @@ class StoryDay3Scene(BaseScene):
                 after = t.get("after", "")
                 if after == "shop" and not self.navalniy_visible:
                     return False
-                if after == "exit" and (self.shop_entry or not self.shop_opened):
-                    # выход из подвала — только после магазина; в магазинном входе выхода нет
+                if after == "exit":
+                    # Старый выход у двери отключён: финал запускается у лестницы.
                     return False
                 on_done = None
                 if after == "shop":
+                    self._show_shop_doors()
                     on_done = self._on_shop_dialogue
-                elif after == "exit":
-                    on_done = self._on_exit_dialogue
                 self._start_dialog(lines, on_complete=on_done)
         elif kind == "teleport":
             return self._teleport(int(t.get("tx", 0)), int(t.get("ty", 0)))
@@ -656,8 +704,7 @@ class StoryDay3Scene(BaseScene):
         elif kind == "sound":
             self.push_toast("Звук триггера (не проигрывается в сюжете)")
         elif kind == "music":
-            # триггер музыки — вход в магазин: Навальный виден, дверь #445 открыта;
-            # в магазинном входе из меню дверь остаётся закрытой
+            # Музыка показывает Навального; двери появятся только в его диалоге.
             if not self.shop_entry:
                 self._reveal_shop()
         return False
@@ -678,6 +725,7 @@ class StoryDay3Scene(BaseScene):
         self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True)
 
     def _on_shop_dialogue(self, info: dict) -> None:
+        self._show_shop_doors()
         self.shop_opened = True
         self._complete_goal(GOAL_SHOP)
         self._start_shop_music()
@@ -801,53 +849,112 @@ class StoryDay3Scene(BaseScene):
     FLOOR_COLOR = (71, 45, 60)
     COIN_TILE = 237              # тайл «coins» (иконка) из tile_definitions.json
 
-    def draw(self, surf: pygame.Surface) -> None:
-        th = current_theme(self.app.settings)
+    @staticmethod
+    def _is_floor_tile(_cx: int, _cy: int, idx: int) -> bool:
+        """Пол рисуется базовым слоем; стены и декор — в общей Y-сортировке."""
+        return _tile_types().get(idx) == "floor"
+
+    def _draw_world(self, surf: pygame.Surface, th: dict) -> None:
+        """Отрисовать мир в увеличенном вьюпорте, затем плавно масштабировать его.
+
+        При camera_zoom=0.5 источник вьюпорта в два раза больше экрана. Так
+        зум плавный, а HUD, диалоги и магазин остаются обычного размера.
+        """
         tp = self._tp()
         scaled = _scaled_tiles(self._scaled_cache, self.tiles, tp)
         m = self.map
-        view = pygame.Rect(0, 0, CANVAS_W, CANVAS_H)
+        vw, vh = self._view_size()
+        world_size = (max(1, math.ceil(vw)), max(1, math.ceil(vh)))
+        world = pygame.Surface(world_size)
+        view = pygame.Rect((0, 0), world_size)
         ox = -self.cam_x
         oy = -self.cam_y
         w, h = m["width"], m["height"]
-        # фон вне карты + непрозрачное основание под прозрачными тайлами пола
-        surf.fill((8, 10, 18))
-        surf.fill(self.FLOOR_COLOR, pygame.Rect(int(ox), int(oy),
+        world.fill((8, 10, 18))
+        world.fill(self.FLOOR_COLOR, pygame.Rect(int(ox), int(oy),
                                                 int(w * tp) + 2, int(h * tp) + 2))
+
+        # Сначала только пол. Все остальные тайлы и спрайты попадут в один
+        # Y-sorted проход вместе с игроком, зельями, монетами и Навальным.
         for L in m["layers"]:
             if L["visible"] and not L["above"]:
-                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h, skip=self._open_door_cells)
-        # зелья — как в бою: тень-эллипс на земле + пружинка, спрайт зелья
+                _blit_tiles(world, L["tiles"], scaled, tp, ox, oy, view, w, h,
+                            orient=L.get("tile_orient"), skip=self._hidden_door_cells,
+                            predicate=self._is_floor_tile)
+
+        drawables: list[tuple[float, str, object]] = []
+        c0 = max(0, int((view.left - ox) // tp))
+        c1 = min(w, int((view.right - ox) // tp) + 1)
+        r0 = max(0, int((view.top - oy) // tp))
+        r1 = min(h, int((view.bottom - oy) // tp) + 1)
+        for L in m["layers"]:
+            if not L["visible"] or L["above"]:
+                continue
+            for cy in range(r0, r1):
+                for cx in range(c0, c1):
+                    if (cx, cy) in self._hidden_door_cells:
+                        continue
+                    idx = L["tiles"][cy][cx]
+                    if 0 <= idx < len(scaled) and not self._is_floor_tile(cx, cy, idx):
+                        drawables.append((float(cy + 1), "tile", (L, cx, cy, idx)))
+            for sp in L.get("sprites") or []:
+                drawables.append((float(sp["y"] + sp["scale"] / 2.0), "sprite", sp))
+
         for i, p in enumerate(m["potions"]):
             if i not in self.picked_potions:
-                self._draw_potion(surf, p["kind"], ox + p["x"] * tp + tp / 2,
-                                  oy + p["y"] * tp + tp / 2, tp)
-        # монеты — как в бою: тень + бликующий кружок
+                drawables.append((p["y"] + 0.5, "potion", p))
         for i, c in enumerate(m.get("coins") or []):
             if i not in self.picked_coins:
-                self._draw_coin(surf, ox + c["x"] * tp + tp / 2,
-                                oy + c["y"] * tp + tp / 2, tp)
-        # Алексей Навальный — виден только после триггера музыки (вход в магазин)
+                drawables.append((c["y"] + 0.5, "coin", c))
         if self.navalniy_visible:
             for n in m.get("navalniy") or []:
-                self._draw_nav_real(surf, n, ox, oy, tp)
-        draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
-                    facing=self.facing, moving=self.moving, t=self.anim_t,
-                    blood_ratio=self._blood_ratio())
+                drawables.append((n["y"] + 1.0, "navalniy", n))
+        # Ноги игрока находятся у нижней границы его клетки.
+        drawables.append((self.py + 0.5, "player", None))
+        drawables.sort(key=lambda item: item[0])
+
+        for _y, kind, payload in drawables:
+            if kind == "tile":
+                L, cx, cy, idx = payload
+                _draw_tile(world, scaled, tp, ox, oy, cx, cy, idx, L.get("tile_orient"))
+            elif kind == "sprite":
+                _draw_sprite(world, self.tiles, payload, tp, ox, oy)
+            elif kind == "potion":
+                p = payload
+                self._draw_potion(world, p["kind"], ox + p["x"] * tp + tp / 2,
+                                  oy + p["y"] * tp + tp / 2, tp)
+            elif kind == "coin":
+                c = payload
+                self._draw_coin(world, ox + c["x"] * tp + tp / 2,
+                                oy + c["y"] * tp + tp / 2, tp)
+            elif kind == "navalniy":
+                self._draw_nav_real(world, payload, ox, oy, tp)
+            elif kind == "player":
+                draw_player(world, self.app, ox + self.px * tp, oy + self.py * tp, tp,
+                            facing=self.facing, moving=self.moving, t=self.anim_t,
+                            blood_ratio=self._blood_ratio())
+
+        # Слои с above=True по-прежнему рисуются поверх мира.
         for L in m["layers"]:
             if L["visible"] and L["above"]:
-                _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h, skip=self._open_door_cells)
-        self._draw_floaters(surf, ox, oy, tp)
+                _draw_layer(world, L, self.tiles, scaled, tp, ox, oy, view, w, h,
+                            skip=self._hidden_door_cells)
+        self._draw_floaters(world, ox, oy, tp)
         if self.prompt and not self.dialog_ctrl.active:
-            self._draw_prompt(surf, th)
+            self._draw_prompt(world, th)
+        if world.get_size() != surf.get_size():
+            world = pygame.transform.scale(world, surf.get_size())
+        surf.blit(world, (0, 0))
+
+    def draw(self, surf: pygame.Surface) -> None:
+        th = current_theme(self.app.settings)
+        self._draw_world(surf, th)
         self._draw_hud(surf, th)
         self._draw_coin_counter(surf, th)
         if self.phase == "shop":
             self._draw_shop(surf, th)
         if self.dialog_ctrl.active:
             self.dialog_ctrl.draw(surf)
-        elif self.phase == "walk":
-            self._draw_hint_bar(surf, th)
         self._draw_toasts(surf, th)
         if self.paused:
             self._draw_pause(surf)
@@ -892,7 +999,8 @@ class StoryDay3Scene(BaseScene):
         icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
         if icon is not None:
             size = max(12, int(tp * 0.52))
-            im = pygame.transform.smoothscale(icon, (size, size))
+            # Nearest-neighbor: монета остаётся пиксельной, без «мыльного» сглаживания.
+            im = pygame.transform.scale(icon, (size, size))
             surf.blit(im, im.get_rect(center=(int(cx), int(cy - bob))))
         else:
             pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy - bob)), r)
@@ -941,30 +1049,6 @@ class StoryDay3Scene(BaseScene):
         cx = -self.cam_x + self.px * self._tp()
         cy = -self.cam_y + self.py * self._tp()
         self._prompt_panel(surf, int(cx), int(cy - self._tp() * 1.15), self.prompt)
-
-    def _draw_hint_bar(self, surf, th) -> None:
-        """Нижняя строка-подсказка управления — между боевым HUD слева
-        (x=14..318) и счётчиком монет справа, низ вровень с ними (sh-14)."""
-        fm = self.app.fonts
-        font = fm.current(14)
-        sw, sh = surf.get_size()
-        x0 = 332                       # справа от плашки HP/маны (14+304+14)
-        right_limit = sw - 216         # слева от счётчика монет справа внизу
-        avail = max(240, right_limit - x0)
-        text = "WASD / стрелки — ходьба · E — действие · Esc — пауза"
-        text = _fit(font, text, avail - 32)
-        img = font.render(text, True, (232, 238, 252))
-        pad_x, pad_y = 18, 8
-        w = max(avail, img.get_width() + pad_x * 2)
-        h = img.get_height() + pad_y * 2
-        x = x0 + (avail - min(w, avail)) // 2 if w <= avail else x0
-        w = min(w, avail)
-        y = sh - h - 14
-        panel = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.rect(panel, (16, 20, 34, 200), panel.get_rect(), border_radius=10)
-        pygame.draw.rect(panel, (90, 100, 130), panel.get_rect(), 1, border_radius=10)
-        panel.blit(img, ((w - img.get_width()) // 2, pad_y))
-        surf.blit(panel, (x, y))
 
     def _draw_toasts(self, surf, th) -> None:
         f = self.app.fonts.current(13)
@@ -1024,7 +1108,7 @@ class StoryDay3Scene(BaseScene):
         icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
         ix = panel.x + 12 + icon_h // 2
         if icon is not None:
-            im = pygame.transform.smoothscale(icon, (icon_h, icon_h))
+            im = pygame.transform.scale(icon, (icon_h, icon_h))
             surf.blit(im, im.get_rect(center=(ix, panel.centery)))
         else:
             pygame.draw.circle(surf, (244, 180, 27), (ix, panel.centery), 12)
@@ -1035,14 +1119,11 @@ class StoryDay3Scene(BaseScene):
         fm = self.app.fonts
         keys = GOAL_ORDER
         current = self._current_goal()
-        done_n = sum(1 for k in keys if k in self.done_goals)
         panel = pygame.Rect(QUEST_PANEL)
         draw_round_panel(surf, panel, fill=th["panel"], border=th["accent2"], radius=16,
                          width=3, shadow=True)
         pad = 22
         draw_text(surf, fm.current(21, bold=True), "ЗАДАНИЯ", (panel.x + pad, panel.y + 14), th["accent2"])
-        draw_text(surf, fm.current(15, bold=True), f"{done_n}/{len(keys)}",
-                  (panel.right - pad, panel.y + 16), th["muted"], anchor="topright")
         pygame.draw.line(surf, th["accent2"], (panel.x + pad, panel.y + 50),
                          (panel.right - pad, panel.y + 50), 2)
         if current is not None:
@@ -1053,10 +1134,6 @@ class StoryDay3Scene(BaseScene):
             y = panel.y + 102
             draw_text(surf, fm.current(15), _fit(fm.current(15), desc, panel.w - pad * 2),
                       (panel.x + pad, y), th["muted"])
-            d = self._distance_to_exit()
-            if d is not None:
-                draw_text(surf, fm.current(14, bold=True), f"до выхода ≈ {int(d)} тайлов",
-                          (panel.x + pad, panel.y + 148), (150, 220, 160))
         else:
             draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
                       (120, 220, 140))

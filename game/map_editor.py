@@ -697,8 +697,9 @@ def cell_blocked(m: dict, x: int, y: int, visible_only: bool = False) -> bool:
 def shop_door_cells(m: dict, radius: int = 10) -> set[tuple[int, int]]:
     """Дверные клетки магазина Навального: тайл 445 рядом с меткой Навального.
 
-    Активация триггера музыки («вход в магазин») открывает эти клетки:
-    Навальный становится виден, а дверь перестаёт блокировать проход.
+    Это только геометрия дверей. Сцена Дня 3 сама скрывает их до диалога
+    с Навальным и управляет проходимостью; превью редактора может использовать
+    те же клетки для своей отладочной логики.
     """
     out: set[tuple[int, int]] = set()
     # двери на месте триггера музыки — вход в магазин (проход в стене магазина)
@@ -808,7 +809,24 @@ def _oriented_scaled(base, rot: float, flip_x: bool, flip_y: bool):
     return img
 
 
-def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=None, skip=None) -> None:
+def _draw_tile(surf, scaled, tp: int, ox: float, oy: float, cx: int, cy: int,
+               idx: int, orient=None) -> None:
+    """Отрисовать одну клетку карты с её ориентацией.
+
+    Отдельная функция нужна сценам, которые сортируют объекты по Y вместе с
+    актёрами: нельзя просто отрисовать весь слой до или после игрока.
+    """
+    ent = _parse_orient_entry(orient.get(_orient_key(cx, cy))) if orient else None
+    if ent is None:
+        surf.blit(scaled[idx], (int(ox + cx * tp), int(oy + cy * tp)))
+    else:
+        img = _oriented_scaled(scaled[idx], ent[0], ent[1], ent[2])
+        surf.blit(img, img.get_rect(center=(int(ox + cx * tp + tp / 2),
+                                            int(oy + cy * tp + tp / 2))))
+
+
+def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=None, skip=None,
+                predicate=None) -> None:
     c0 = max(0, int((view.left - ox) // tp))
     c1 = min(w, int((view.right - ox) // tp) + 1)
     r0 = max(0, int((view.top - oy) // tp))
@@ -819,13 +837,8 @@ def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=
             if skip and (cx, ry) in skip:
                 continue
             idx = row[cx]
-            if 0 <= idx < len(scaled):
-                ent = _parse_orient_entry(orient.get(_orient_key(cx, ry))) if orient else None
-                if ent is None:
-                    surf.blit(scaled[idx], (int(ox + cx * tp), int(oy + ry * tp)))
-                else:
-                    img = _oriented_scaled(scaled[idx], ent[0], ent[1], ent[2])
-                    surf.blit(img, img.get_rect(center=(int(ox + cx * tp + tp / 2), int(oy + ry * tp + tp / 2))))
+            if 0 <= idx < len(scaled) and (predicate is None or predicate(cx, ry, idx)):
+                _draw_tile(surf, scaled, tp, ox, oy, cx, ry, idx, orient)
 
 
 def _sprite_corners(sp: dict) -> list[tuple[float, float]]:
@@ -4058,6 +4071,10 @@ class MapPreviewScene(BaseScene):
                     return True
                 if (tx, ty) in self._open_door_cells:
                     continue
+                if (tx, ty) in self._door_cells:
+                    # В превью двери магазина тоже управляются динамически:
+                    # до триггера музыки они закрыты, после — открыты.
+                    return True
                 if cell_blocked(m, tx, ty, visible_only=True):
                     return True
         for bx0, by0, bx1, by1 in self.solid_boxes:
