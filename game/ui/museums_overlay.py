@@ -6,8 +6,9 @@ import math
 
 import pygame
 
-from game.core.config import asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
+from game.core.config import COIN_RED, asset
+from game.core.utils import (colorize_surface, draw_round_panel, draw_text,
+                             draw_text_lines, get_smooth_scaled)
 from game.data.codex_data import CODEX_LIST
 from game.ui.widgets import Button, current_theme, draw_buttons, fit_font, handle_buttons
 
@@ -40,6 +41,9 @@ class MuseumsOverlay:
         self._card_anim_dur: float = 0.24
         self._card_hover_t: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         self._panel_buf: pygame.Surface | None = None
+        # Красная монетка для превью карточки «Магазин» (COIN_RED #e6482e —
+        # обязательный цвет монет, см. core/config.py); строится лениво.
+        self._shop_coin_red: pygame.Surface | None = None
 
         from game.video_player import TIKTOK_VIDEO_IDS
 
@@ -259,7 +263,12 @@ class MuseumsOverlay:
             elif item["key"] == "shop":
                 coins = self._get_icon("coins")
                 if coins is not None:
-                    card_layer.blit(coins, coins.get_rect(center=(prev.centerx, prev.centery)))
+                    # Монетка превью — обязательно красная COIN_RED (#e6482e),
+                    # как и все монеты в Дне 3 и магазине.
+                    if self._shop_coin_red is None:
+                        self._shop_coin_red = colorize_surface(coins, COIN_RED)
+                    card_layer.blit(self._shop_coin_red,
+                                    self._shop_coin_red.get_rect(center=(prev.centerx, prev.centery)))
             else:
                 # Превью курсоров из пака Kenney (несколько иконок в аккуратной сетке)
                 ids = (26, 122, 15, 72)
@@ -278,6 +287,11 @@ class MuseumsOverlay:
             # Иконка раздела и заголовок слева: единый размер 24×24 для всего ряда.
             tx = lr.x + 20
             icon = self._get_icon(item["icon"])
+            if icon is not None and item["key"] == "shop":
+                # Иконка монет у заголовка «Магазин» — тоже обязательно красная.
+                if self._shop_coin_red is None:
+                    self._shop_coin_red = colorize_surface(icon, COIN_RED)
+                icon = self._shop_coin_red
             if icon is not None:
                 card_layer.blit(icon, (tx, lr.y + 20))
                 title_x = tx + 34

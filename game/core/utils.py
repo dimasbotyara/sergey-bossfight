@@ -190,6 +190,43 @@ def tint_surface(surface: pygame.Surface, color: tuple[int, int, int], factor: f
     return out
 
 
+def colorize_surface(surface: pygame.Surface, color: tuple[int, int, int]) -> pygame.Surface:
+    """Перекрасить поверхность в один цвет, сохранив альфу и shading.
+
+    Яркость пикселя нормируется на самую яркую точку исходника: самый светлый
+    пиксель становится ровно `color`, тени — тем же цветом темнее. Прозрачные
+    пиксели остаются прозрачными. Используется для красных монеток Дня 3
+    (`COIN_RED`): золотая иконка монет перекрашивается полностью в #e6482e.
+    Поверхность должна быть невелика (иконки), работа попиксельная.
+    """
+    src = surface.convert_alpha()
+    w, h = src.get_size()
+    rows: list[list[tuple[int, int, int, int]]] = []
+    max_lum = 0.0
+    for y in range(h):
+        row = []
+        for x in range(w):
+            r, g, b, a = src.get_at((x, y))
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            if a > 0 and lum > max_lum:
+                max_lum = lum
+            row.append((r, g, b, a))
+        rows.append(row)
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    if max_lum <= 0.0:
+        return out
+    for y, row in enumerate(rows):
+        for x, (_r, _g, _b, a) in enumerate(row):
+            if a == 0:
+                continue
+            lum = 0.299 * _r + 0.587 * _g + 0.114 * _b
+            k = lum / max_lum
+            out.set_at((x, y), (int(round(color[0] * k)),
+                                int(round(color[1] * k)),
+                                int(round(color[2] * k)), a))
+    return out
+
+
 def add_white_flash(surface: pygame.Surface, alpha: int) -> pygame.Surface:
     alpha = int(clamp(alpha, 0, 255))
     if alpha <= 0:
