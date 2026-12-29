@@ -44,13 +44,39 @@ def test_all_regular_tabs_have_code_hover_animation():
 
 
 def test_transforms_idle_when_not_hovered():
+    """Свежие экземпляры (ни разу не наводились) — статичная иконка, identity."""
     for anim in TAB_CODE_HOVER_ANIMATIONS.values():
+        anim.reset()
         for t in (0.0, 0.37, 1.23, 4.5):
             assert anim.transform_at(t, hovered=False) == (1.0, 1.0, 0.0, (0, 0))
 
 
+def test_transforms_smooth_return_to_identity_after_unhover():
+    """После наведения и ухода мышки иконка ПЛАВНО возвращается к identity."""
+    for anim in TAB_CODE_HOVER_ANIMATIONS.values():
+        anim.reset()
+        # Наводимся и «держим» — трансформ уходит от identity.
+        for t in (0.0, 0.1, 0.2, 0.4, 0.8):
+            anim.transform_at(t, hovered=True)
+        cur = anim.transform_at(0.8, hovered=True)
+        assert cur != (1.0, 1.0, 0.0, (0, 0)), "наведение должно менять трансформ"
+        # Убираем мышку — плавно стремимся к identity, но не скачком.
+        prev = cur
+        for i, t in enumerate((0.85, 0.95, 1.1, 1.4, 2.0, 4.0, 8.0)):
+            nxt = anim.transform_at(t, hovered=False)
+            # Не скачок: расстояние к identity уменьшается (или равно нулю).
+            def _dist(tr):
+                sx, sy, a, (dx, dy) = tr
+                return abs(sx - 1) + abs(sy - 1) + abs(a) + abs(dx) + abs(dy)
+            assert _dist(nxt) <= _dist(prev) + 1e-6, "возврат должен быть плавным (не скачком вверх)"
+            prev = nxt
+        # Должны сойти к identity.
+        assert prev == (1.0, 1.0, 0.0, (0, 0))
+
+
 def test_transforms_stay_bounded_and_keep_moving():
     for anim in TAB_CODE_HOVER_ANIMATIONS.values():
+        anim.reset()
         transforms = [anim.transform_at(t, hovered=True) for t in SAMPLE_TIMES]
         for sx, sy, angle, (dx, dy) in transforms:
             assert 0.9 <= sx <= 1.35 and 0.9 <= sy <= 1.35
@@ -95,7 +121,9 @@ def test_code_animation_draws_and_moves_pixels():
     plain_bytes = pygame.image.tostring(plain, "RGBA")
 
     for key in TAB_CODE_HOVER_ANIMATIONS:
-        # Вне наведения — ровно статичная иконка, в любой момент времени:
+        anim = TAB_CODE_HOVER_ANIMATIONS[key]
+        anim.reset()
+        # Вне наведения (ни разу не наводились) — ровно статичная иконка:
         assert render(key, hovered=False, t=1.234) == plain_bytes
         # При наведении картинка живая и меняется во времени:
         frames = {render(key, hovered=True, t=t) for t in (0.2, 0.55, 0.9, 1.4)}
@@ -120,5 +148,9 @@ def test_custom_code_effect_can_be_registered():
 
     anim = CodeTabHoverAnimation(spin, "spin_test")
     assert anim.transform_at(0.0, hovered=False) == (1.0, 1.0, 0.0, (0, 0))
-    sx, sy, angle, offset = anim.transform_at(0.5, hovered=True)
-    assert (sx, sy) == (1.1, 1.1) and abs(angle) > 10.0 and offset == (2, -1)
+    # Наведение: плавно идёт к цели эффекта (не скачком, но стремится к 1.1).
+    for t in (0.05, 0.15, 0.35, 0.6):
+        sx, sy, angle, offset = anim.transform_at(t, hovered=True)
+    assert sx > 1.05 and sy > 1.05, "масштаб должен плавно вырасти к цели"
+    assert abs(angle) > 10.0, "поворот должен плавно вырасти к цели"
+    assert abs(offset[0] - 2) < 0.5 and abs(offset[1] + 1) < 0.5, "сдвиг стремится к цели (2, -1)"

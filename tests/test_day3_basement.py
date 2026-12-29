@@ -196,10 +196,15 @@ def test_day3_stairs_are_reachable_with_scene_collision(app):
     m = d.map
     # Лестница за дверями магазина: сначала открываем их триггером музыки.
     d._reveal_shop()
-    route = _bfs(m, (m["spawn"]["x"], m["spawn"]["y"]), (95, 69), scene=d)
+    # Выход срабатывает по близости к лестнице: клетка (95,70) — под лестницей,
+    # откуда игрок запускает подъём (стенка под лестницей (95,69) блокирует проход).
+    route = _bfs(m, (m["spawn"]["x"], m["spawn"]["y"]), (95, 70), scene=d)
     assert route, "лестница — выход должна быть достижима реальной коллизией сцены"
     for x, y in route:
         assert not d._blocked(x + 0.5, y + 0.5)
+    # Стена под лестницей теперь блокирует проход «сквозь стену».
+    assert d._cell_blocked(95, 69), "стена под лестницей должна блокировать проход"
+    assert d._blocked(95.5, 69.5)
 
 
 def test_day3_player_can_walk_the_whole_route(app):
@@ -222,10 +227,12 @@ def test_day3_player_can_walk_the_whole_route(app):
     assert route2, "магазин должен быть достижим"
     for cell in route2:
         assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет в {cell}"
-    route3 = _bfs(m, (nv["x"], nv["y"]), (95, 69), scene=d)
+    route3 = _bfs(m, (nv["x"], nv["y"]), (95, 70), scene=d)
     assert route3, "после магазина должен существовать путь к лестнице — выходу"
     for cell in route3:
         assert not d._blocked(cell[0] + 0.5, cell[1] + 0.5), f"игрок застрянет на пути к лестнице в {cell}"
+    # Стена под лестницей блокирует проход «сквозь стену».
+    assert d._blocked(95.5, 69.5)
 
 
 def test_day3_map_is_connected_and_long(app):
@@ -436,8 +443,8 @@ def test_day3_shop_buy_not_enough_coins(app):
 # ---------------------------------------------------------------------------
 def test_day3_exit_completes_day_after_climb_and_fade(app):
     from game.game.day3 import DAY_END_DELAY, STAIR_CLIMB_DURATION
-    done = []
-    d = _day3(app, on_done=done.append)
+    from game.scenes.main_menu import MainMenuScene
+    d = _day3(app)
     d.shop_opened = True
     d.px, d.py = 95.5, 69.5
     d.update(0.016, _FakeInp())
@@ -454,7 +461,9 @@ def test_day3_exit_completes_day_after_climb_and_fade(app):
     assert d._fade_alpha() == 255
     for _ in range(int(DAY_END_DELAY / 0.1) + 3):
         d.update(0.1, _FakeInp())
-    assert done == [3]
+    # День 3 пройден в профиле, и fade ведёт в главное меню (не на выбор дня).
+    assert 3 in app.profile.data["story"]["completed"]
+    assert isinstance(app.scene, MainMenuScene)
 
 
 def test_day3_exit_marks_day_in_profile(app):
@@ -552,8 +561,17 @@ def test_day3_shop_entry_from_menu(app):
     d.enter()
     assert d.navalniy_visible, "в магазинном входе Навальный сразу на месте"
     assert d._shop_music_on and d.app.music.current_track == "shop"
+    # Стартуем с верхней клетки лестницы и спускаемся к магазину.
+    assert d.phase == "descend"
+    top_cell = min(d._stairs_cells, key=lambda c: c[1])
+    assert math.hypot(d.px - (top_cell[0] + 0.5), d.py - (top_cell[1] + 0.5)) < 1.0, \
+        "стартовая позикция — вершина лестницы"
+    # Прогнать спуск: игрок должен дойти до магазина и открыть диалог.
+    for _ in range(60):
+        d.update(0.03, _FakeInp())
+    assert d.phase == "dialogue", "по окончании спуска запускается диалог с Навальным"
     nv = d.map["navalniy"][0]
-    assert math.hypot(d.px - nv["x"], d.py - nv["y"]) <= 3.0, "игрок телепортирован в магазин"
+    assert math.hypot(d.px - nv["x"], d.py - nv["y"]) <= 4.0, "игрок спустился в магазин"
     assert d._open_door_cells == set(), "дверь обратно в лабиринт закрыта"
     for (x, y) in d._door_cells:
         assert d._blocked(x + 0.5, y + 0.5)

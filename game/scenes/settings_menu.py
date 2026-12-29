@@ -42,7 +42,7 @@ TABS = [
     ("Тема", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
     # Вкладка автора: открывается НЕ обычной кнопкой вкладки, а плашкой «dimasbotyara»
     # внизу сайдбара (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
-    ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub, визитка и спрайты прямо из игры."),
+    ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub и визитка автора."),
 ]
 
 TAB_NAMES = [t[0] for t in TABS]
@@ -171,10 +171,9 @@ BODY_VIEW = pygame.Rect(WORK_X - 6, 112, WORK_W + 12, 584)
 SCROLL_TRACK = pygame.Rect(1250, 118, 8, 572)
 # Ниже этой отметки контент не считается «выходящим за экран», полоска не появляется:
 BODY_BASE_BOTTOM = 686
-# Вкладка «Другие мои игры»: шапка, карточки ссылок и витрина спрайтов (всё без прокрутки):
+# Вкладка «Другие мои игры»: шапка и карточки ссылок (всё без прокрутки):
 AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 96
 AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 256, 78, 88
-AUTHOR_SPRITES_Y, AUTHOR_SPRITES_H = 552, 132
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +186,6 @@ _CRAB_WALK_FILE = "tide_crab_walk_4frames_native_47x9.png"
 _CRAB_FRAME_W, _CRAB_FRAME_H = 11, 9
 _CRAB_WALK_FRAMES = 4
 _CRAB_CACHE: dict = {}
-_SPRITE_CACHE: dict = {}
 
 
 def _load_png(path) -> pygame.Surface | None:
@@ -294,59 +292,59 @@ def _transform_icon_surface(
 
 
 def _code_fx_sound_pulse(time_s: float) -> IconTransform:
-    """«Звук»: динамик бьётся ритмом — шире в стороны, чуть подпрыгивает."""
+    """«Звук»: динамик плавно бьётся ритмом — шире в стороны, чуть подпрыгивает."""
     t = float(time_s)
-    beat = 0.5 + 0.5 * math.sin(t * 9.0 - math.pi / 2.0)  # 0..1, старт с нуля
+    beat = 0.5 + 0.5 * math.sin(t * 5.0 - math.pi / 2.0)  # 0..1, старт с нуля
     return (
-        1.0 + 0.28 * beat,
-        1.0 + 0.12 * beat,
+        1.0 + 0.24 * beat,
+        1.0 + 0.11 * beat,
         0.0,
-        (int(round(math.sin(t * 9.0))), int(round(-2.0 * beat))),
+        (int(round(1.5 * math.sin(t * 5.0))), int(round(-1.5 * beat))),
     )
 
 
 def _code_fx_keyboard_type(time_s: float) -> IconTransform:
-    """«Управление»: клавиатура будто печатает — дёргается и слегка наклоняется."""
+    """«Управление»: клавиатура будто печатает — плавно покачивается и слегка наклоняется."""
     t = float(time_s)
-    phase = t * 11.0
+    phase = t * 6.0
     return (
-        1.04 + 0.03 * math.sin(phase + 0.6),
-        1.02 + 0.08 * math.sin(phase),
+        1.03 + 0.02 * math.sin(phase + 0.6),
+        1.015 + 0.05 * math.sin(phase),
         5.0 * math.sin(phase + 0.7),
-        (int(round(2.0 * math.sin(phase))), int(round(2.0 * math.sin(phase + 1.25)))),
+        (int(round(1.5 * math.sin(phase))), int(round(1.5 * math.sin(phase + 1.25)))),
     )
 
 
 def _code_fx_swords_swing(time_s: float) -> IconTransform:
-    """«Геймплей»: скрещённые мечи качаются из стороны в сторону, как перед ударом."""
+    """«Геймплей»: скрещённые мечи плавно качаются из стороны в сторону."""
     t = float(time_s)
-    swing = math.sin(t * 7.0)
-    scale = 1.07 + 0.04 * abs(swing)
+    swing = math.sin(t * 4.0)
+    scale = 1.05 + 0.03 * abs(swing)
     return (
         scale,
         scale,
-        15.0 * swing,
-        (int(round(2.0 * swing)), int(round(-3.0 * abs(swing)))),
+        16.0 * swing,
+        (int(round(1.5 * swing)), int(round(-2.0 * abs(swing)))),
     )
 
 
 def _code_fx_fullscreen_expand(time_s: float) -> IconTransform:
-    """«Графика»: уголки полноэкранного режима «дышат» — равномерно расширяются."""
+    """«Графика»: уголки полноэкранного режима плавно «дышат» — расширяются."""
     t = float(time_s)
-    breath = 0.5 + 0.5 * math.sin(t * 5.0 - math.pi / 2.0)  # 0..1, старт с нуля
-    scale = 1.0 + 0.26 * breath
+    breath = 0.5 + 0.5 * math.sin(t * 3.0 - math.pi / 2.0)  # 0..1, старт с нуля
+    scale = 1.0 + 0.24 * breath
     return (scale, scale, 0.0, (0, 0))
 
 
 def _code_fx_palette_sway(time_s: float) -> IconTransform:
-    """«Тема»: палитра качается маятником с лёгкой «желейной» деформацией по осям."""
+    """«Тема»: палитра плавно качается маятником с лёгкой деформацией по осям."""
     t = float(time_s)
-    sway = math.sin(t * 4.2)
+    sway = math.sin(t * 3.0)
     return (
-        1.09 + 0.05 * sway,
-        1.09 - 0.05 * sway,
-        16.0 * sway,
-        (int(round(2.0 * sway)), int(round(1.5 * math.sin(t * 8.4)))),
+        1.07 + 0.04 * sway,
+        1.07 - 0.04 * sway,
+        18.0 * sway,
+        (int(round(1.5 * sway)), int(round(1.0 * math.sin(t * 6.0)))),
     )
 
 
@@ -354,25 +352,74 @@ class CodeTabHoverAnimation:
     """Hover-анимация обычной иконки вкладки чисто кодом (без спрайтов).
 
     `effect` — функция времени, возвращающая `IconTransform`:
-    (scale_x, scale_y, угол_в_градусах, сдвиг_в_пикселях). Вне наведения
-    трансформ тождественный: иконка рисуется как раньше.
+    (scale_x, scale_y, угол_в_градусах, сдвиг_в_пикселях).
+
+    Анимация ПЛАВНАЯ и НЕДРЫГАЯ: текущая трансформация плавно интерполируется
+    к цели (анимация при наведении) или к тождественной (возврат на место при
+    уходе мышки) с easing. Вне наведения иконка не «прыгает» — плавно
+    возвращается в исходное положение.
     """
+
+    # Коэффициент плавного сближения к цели за секунду (exponential smoothing).
+    # ~14 даёт плавный, но отзывчивый переход (без дёргания).
+    SMOOTH_K = 14.0
 
     def __init__(self, effect: Callable[[float], IconTransform], name: str = "") -> None:
         self.effect = effect
         self.name = name or getattr(effect, "__name__", "code")
+        # Текущая (прошлый кадр) трансформация — стартует с тождественной.
+        self._cur = (1.0, 1.0, 0.0, (0, 0))
+        self._last_t = 0.0
+        # Было ли наведение хотя бы раз — чтобы «свежие» экземпляры вели себя
+        # как статичная иконка до первого наведения (см. тесты и плавный возврат).
+        self._ever_hovered = False
 
-    def transform_at(self, time_s: float, hovered: bool) -> IconTransform:
-        if not hovered:
-            return (1.0, 1.0, 0.0, (0, 0))
-        sx, sy, angle, (dx, dy) = self.effect(float(time_s))
-        # Страховка для будущих эффектов: не даём иконке улететь за бейдж.
+    def reset(self) -> None:
+        """Сбросить состояние анимации к тождественной трансформации."""
+        self._cur = (1.0, 1.0, 0.0, (0, 0))
+        self._last_t = 0.0
+        self._ever_hovered = False
+
+    def _clamp_target(self, t: IconTransform) -> IconTransform:
+        """Страховка: не даём иконке улететь за бейдж."""
+        sx, sy, angle, (dx, dy) = t
         return (
             max(0.5, min(1.6, float(sx))),
             max(0.5, min(1.6, float(sy))),
             max(-45.0, min(45.0, float(angle))),
             (max(-8, min(8, int(dx))), max(-8, min(8, int(dy)))),
         )
+
+    def transform_at(self, time_s: float, hovered: bool) -> IconTransform:
+        """Плавно сдвигает текущую трансформацию к цели (hover или identity).
+
+        Возвращает обновлённую трансформацию; состояние сохраняется между
+        кадрами, поэтому возврат на место тоже плавный. Если наведения ещё
+        не было, не-наведение возвращает тождественную трансформацию сразу
+        (статичная иконка, как раньше).
+        """
+        if not hovered:
+            if not self._ever_hovered:
+                # Ни разу не наводились — иконка статична, как раньше.
+                self._last_t = float(time_s)
+                return (1.0, 1.0, 0.0, (0, 0))
+            target = (1.0, 1.0, 0.0, (0, 0))
+        else:
+            self._ever_hovered = True
+            target = self._clamp_target(self.effect(float(time_s)))
+        sx, sy, angle, (dx, dy) = self._cur
+        tsx, tsy, tangle, (tdx, tdy) = target
+        dt = max(0.0, float(time_s) - self._last_t)
+        self._last_t = float(time_s)
+        # Экспоненциальное сглаживание — плавно, без скачков.
+        k = 1.0 - math.exp(-self.SMOOTH_K * max(0.0, dt))
+        nsx = sx + (tsx - sx) * k
+        nsy = sy + (tsy - sy) * k
+        nangle = angle + (tangle - angle) * k
+        ndx = dx + (tdx - dx) * k
+        ndy = dy + (tdy - dy) * k
+        self._cur = (nsx, nsy, nangle, (ndx, ndy))
+        return self._cur
 
     def draw(
         self,
@@ -447,41 +494,9 @@ def draw_tab_hover_animation(
             idx = -1
         if 0 <= idx < len(TABS):
             icon_surf = load_rpg_icon(TABS[idx][2], 24)
-    if icon_surf is None:
-        return False
+        if icon_surf is None:
+            return False
     return code_anim.draw(surf, rect, icon_surf, hovered, time_s)
-
-
-def _dimas_frame(filename: str, index: int) -> pygame.Surface | None:
-    """Один кадр 16×32 из полосы спрайтов димаса (кэш на процесс)."""
-    key = (filename, int(index))
-    if key in _SPRITE_CACHE:
-        return _SPRITE_CACHE[key]
-    sheet = _load_png(asset("dimasbotyara", filename))
-    frame = None
-    if sheet is not None and sheet.get_width() >= 16:
-        idx = max(0, min(int(index), sheet.get_width() // 16 - 1))
-        frame = pygame.Surface((16, 32), pygame.SRCALPHA)
-        frame.blit(sheet, (0, 0), pygame.Rect(idx * 16, 0, 16, 32))
-    _SPRITE_CACHE[key] = frame
-    return frame
-
-
-def _author_showcase_sprites() -> list[tuple[str, pygame.Surface | None, int, bool]]:
-    """Витрина спрайтов вкладки автора: (подпись, спрайт, масштаб, анимировать всегда).
-
-    Последний пункт — краб ходьбы: его кадры крутятся постоянно, как живое демо.
-    """
-    sprites = _crab_sprites()
-    walk = sprites.get("walk") or []
-    return [
-        ("димас: стойка", _dimas_frame("dimas_idle.png", 3), 3, False),
-        ("димас: бег", _dimas_frame("dimas_run.png", 21), 3, False),
-        ("димас: телефон", _dimas_frame("dimas_phone.png", 4), 3, False),
-        ("димас: сидит", _dimas_frame("dimas_sit2.png", 2), 3, False),
-        ("краб: покой", sprites.get("idle"), 4, False),
-        ("краб: ходьба", walk[0] if walk else sprites.get("idle"), 4, True),
-    ]
 
 
 class _WheelGate:
@@ -600,11 +615,11 @@ class SettingsScene(BaseScene):
             )
             self.tab_buttons.append(btn)
 
-        # Плашка «dimasbotyara / Другие мои игры» внизу панели вкладок (между
-        # списком вкладок и кнопкой «Сбросить вкладку»). Клик открывает вкладку
-        # автора; иконка краба анимируется при наведении (см. TAB_HOVER_ANIMATIONS).
+        # Плашка «dimasbotyara / Другие мои игры» ЗАКРЕПЛЕНА к низу сайдбара
+        # (последняя в списке). Клик открывает вкладку автора; иконка краба
+        # анимируется при наведении (см. TAB_HOVER_ANIMATIONS).
         self.author_btn = Button(
-            (30, 494, 250, 82),
+            (30, 614, 250, 82),
             "dimasbotyara",
             self._make_tab_cb(AUTHOR_TAB_INDEX),
             style="normal",
@@ -613,7 +628,7 @@ class SettingsScene(BaseScene):
         )
 
         self.reset_tab_btn = Button(
-            (30, 586, 250, 42),
+            (30, 506, 250, 42),
             "Сбросить вкладку",
             self._reset_current_tab,
             style="dark",
@@ -622,7 +637,7 @@ class SettingsScene(BaseScene):
             icon="arrow_refresh",
         )
         self.back_btn = Button(
-            (30, 638, 250, 46),
+            (30, 558, 250, 46),
             "Назад · Esc",
             self.go_back,
             style="normal",
@@ -1481,17 +1496,10 @@ class SettingsScene(BaseScene):
         )
         draw_text(
             surf,
-            fit_font(fm, "Другие мои игры", 12, ab.rect.right - atx - 12),
-            "Другие мои игры",
+            fit_font(fm, "Другие мои игры!", 12, ab.rect.right - atx - 12),
+            "Другие мои игры!",
             (atx, ab.rect.y + 42),
             a_accent if a_active else th["muted"],
-        )
-        draw_text(
-            surf,
-            fm.current(11),
-            "ссылки и спрайты",
-            (atx, ab.rect.y + 60),
-            th["muted"],
         )
         if a_active:
             cx, cy = ab.rect.right - 14, ab.rect.centery
@@ -1584,7 +1592,7 @@ class SettingsScene(BaseScene):
         draw_text(
             surf,
             fm.current(12, bold=True),
-            "Нажми на карточку ниже — можно скопировать ссылку или открыть её в браузере.",
+            "Нажимай на карточки ниже!",
             (hero.x + 96, hero.y + 66), (255, 205, 140),
         )
 
@@ -1615,36 +1623,6 @@ class SettingsScene(BaseScene):
             draw_text(surf, hf, hint, (hr.x + 14, hr.centery), accent, anchor="midleft")
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
-
-        # Витрина внутриигровых спрайтов (то, что от меня ещё <3):
-        draw_text(surf, fm.current(13, bold=True), "СПРАЙТЫ ПРЯМО ИЗ ИГРЫ", (WORK_X + 2, AUTHOR_SPRITES_Y - 26), th["accent2"])
-        panel = pygame.Rect(WORK_X, AUTHOR_SPRITES_Y, WORK_W, AUTHOR_SPRITES_H)
-        draw_round_panel(surf, panel, fill=_blend(th["bg"], th["panel"], 0.42), border=_blend(th["border"], th["bg"], 0.42), radius=12, width=1, shadow=False)
-        items = _author_showcase_sprites()
-        walk_frames = _crab_sprites().get("walk") or []
-        cell_w = panel.w // max(1, len(items))
-        for idx, (label, sprite, scale, animated) in enumerate(items):
-            cx = panel.x + idx * cell_w
-            cell = pygame.Rect(cx + 4, panel.y + 8, cell_w - 8, panel.h - 36)
-            frame = sprite
-            if animated and walk_frames:
-                frame = walk_frames[int(self.time * 8.0) % len(walk_frames)]
-            if frame is not None:
-                fw, fh = frame.get_size()
-                tw, th_px = fw * scale, fh * scale
-                # Не вылезать за ячейку: уменьшаем ровно в делитель масштаба:
-                while (tw > cell.w or th_px > cell.h) and scale > 1:
-                    scale -= 1
-                    tw, th_px = fw * scale, fh * scale
-                scaled = pygame.transform.scale(frame, (max(1, tw), max(1, th_px)))
-                surf.blit(scaled, scaled.get_rect(center=cell.center))
-            draw_text(
-                surf,
-                fit_font(fm, label, 11, cell_w - 10, bold=True),
-                label,
-                (cx + cell_w // 2, panel.bottom - 28),
-                th["muted"], anchor="midtop",
-            )
 
     def _draw_link_dialog(self, surf: pygame.Surface, th: dict, fm) -> None:
         """Модалка «Скопировать / Открыть / Отмена» поверх вкладки автора."""
