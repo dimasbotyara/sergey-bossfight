@@ -156,8 +156,10 @@ def test_day3_map_content(app):
     assert shop_door_cells(m) == {(86, 79), (97, 88), (98, 88)}
     assert set(d._stairs_cells) == {(95, 68), (95, 69)}
     from game.map_editor import cell_blocked
-    assert not cell_blocked(m, 95, 68, visible_only=True)
-    assert not cell_blocked(m, 95, 69, visible_only=True)
+    assert not cell_blocked(m, 95, 68, visible_only=True), "верхняя клетка лестницы проходима"
+    # Столкновение считается по ВСЕМ слоям: под нижней клеткой лестницы (95,69)
+    # на нижнем слое стоит стена — сквозь неё проход запрещён.
+    assert cell_blocked(m, 95, 69, visible_only=True), "стена под лестницей блокирует клетку"
 
 
 def _bfs(m, start, goal, extra=frozenset(), scene=None):
@@ -205,6 +207,17 @@ def test_day3_stairs_are_reachable_with_scene_collision(app):
     # Стена под лестницей теперь блокирует проход «сквозь стену».
     assert d._cell_blocked(95, 69), "стена под лестницей должна блокировать проход"
     assert d._blocked(95.5, 69.5)
+
+
+def test_map_cell_blocked_checks_all_layers(app):
+    """Общий cell_blocked (превью/редактор): столкновение считается не только по
+    верхнему слою. Клетка (95,69): сверху лестница без столкновений, снизу —
+    стена; проходить сквозь неё нельзя ни в сцене, ни по общему хелперу."""
+    from game.map_editor import cell_blocked
+    d = _day3(app)
+    assert cell_blocked(d.map, 95, 69, visible_only=True), \
+        "стена на нижнем слое под лестницей блокирует клетку"
+    assert d._cell_blocked(95, 69)
 
 
 def test_day3_player_can_walk_the_whole_route(app):
@@ -333,6 +346,88 @@ def test_day3_navalniy_hidden_until_music_trigger(app):
     assert "explore" in d.done_goals
 
 
+def test_day3_navalniy_talk_distance_only_after_music_trigger(app):
+    """Дистанция разговора увеличена (~4.5 тайла), но работает только после
+    триггера музыки (Навальный виден) и без стен на прямой до него."""
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    nv = d.map["navalniy"][0]
+    # Южнее Навального: дальше старого радиуса 2.6, внутри нового с музыкой.
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 4.5
+    assert not d._near_navalniy(), "до триггера музыки Навальный скрыт — дистанции нет"
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert not d.dialog_ctrl.active, "до триггера музыки поговорить нельзя"
+    d._reveal_shop()
+    assert d._near_navalniy(), "после триггера музыки радиус разговора шире"
+    assert d._los_to_navalniy()
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert d.dialog_ctrl.active, "по E на увеличенной дистанции разговор начинается"
+    d.dialog_ctrl.stop()
+    # Севернее, за стеной ряда 69: дистанция та же, но прямая перекрыта стеной.
+    d.px, d.py = nv["x"] + 0.5, nv["y"] - 4.5
+    assert d._near_navalniy()
+    assert not d._los_to_navalniy(), "сквозь стену говорить нельзя"
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert not d.dialog_ctrl.active
+
+
+def test_day3_shop_entry_no_hud_full_hp(app):
+    """Прямой вход в магазин из главного меню: полное HP (без крови) и никакого
+    HUD дня 3 — ни плашки здоровья, ни «ЗАДАНИЙ», ни счётчика монет."""
+    from game.game.day3 import StoryDay3Scene
+    d = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(d)
+    d.enter()
+    assert d.hp == float(PLAYER_MAX_HP), "магазин из меню — полное здоровье"
+    app.settings.set("show_blood", True, save=False)
+    assert d._blood_ratio() == pytest.approx(1.0), "крови нет при полном HP"
+    drawn: list[str] = []
+    d._draw_hud = lambda *a: drawn.append("hud")
+    d._draw_coin_counter = lambda *a: drawn.append("coins")
+    d.draw(pygame.Surface((1280, 720)))
+    assert drawn == [], "при shop_entry HUD дня 3 не рисуется"
+
+
+def test_day3_shop_entry_stairs_exit_does_not_complete_day(app):
+    """Выход по лестнице после прямого входа в магазин ведёт в главное меню,
+    но НЕ помечает день 3 пройденным (магазин доступен без дня 3)."""
+    from game.game.day3 import DAY_END_DELAY, STAIR_CLIMB_DURATION, StoryDay3Scene
+    from game.scenes.main_menu import MainMenuScene
+    d = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(d)
+    d.enter()
+    d.shop_opened = True   # с Навальным уже поговорили — магазин открыт
+    d._close_shop()
+    d.px, d.py = 95.5, 70.5
+    d.update(0.016, _FakeInp())
+    assert d.phase == "climb"
+    for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
+        d.update(0.05, _FakeInp())
+    for _ in range(int(DAY_END_DELAY / 0.1) + 3):
+        d.update(0.1, _FakeInp())
+    assert isinstance(app.scene, MainMenuScene), "fade ведёт в главное меню"
+    completed = (app.profile.data.get("story") or {}).get("completed") or []
+    assert 3 not in completed, "прямой магазин не засчитывает прохождение дня 3"
+
+
+def test_main_menu_shop_card_without_day3(app):
+    """Магазин из оверлея «Музеи» доступен сразу, без прохождения дня 3."""
+    from game.game.day3 import StoryDay3Scene
+    from game.scenes.main_menu import MainMenuScene
+    from game.ui.museums_overlay import MuseumsOverlay
+    menu = MainMenuScene(app)
+    app.set_scene(menu)
+    menu.dismiss_audio_setup()
+    menu.dismiss_tutorial()
+    completed = (app.profile.data.get("story") or {}).get("completed") or []
+    assert 3 not in completed, "предусловие: день 3 не пройден"
+    overlay = MuseumsOverlay(app)
+    assert overlay.items[-1]["enabled"] is True, "магазин не заперт днём 3"
+    menu.museums_overlay = overlay
+    overlay.choose("shop")
+    assert isinstance(app.scene, StoryDay3Scene) and app.scene.shop_entry
+
+
 def test_day3_shop_doors_have_collision_until_music_trigger(app):
     """Двери на месте старого триггера музыки — настоящие закрытые двери."""
     d = _day3(app)
@@ -382,6 +477,32 @@ def test_day3_exit_requires_stairs_and_shop(app):
     for _ in range(int(FADE_DURATION / 0.05) + 3):
         d.update(0.05, _FakeInp())
     assert d._fade_alpha() == 255, "экран плавно гаснет"
+
+
+def test_day3_climb_rises_exactly_two_tiles(app):
+    """Подъём по лестнице — ровно на 2 тайла вверх от точки запуска анимации,
+    а не до «верха лестницы минус 2 тайла» (раньше получалось ~4 тайла)."""
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    d.shop_opened = True
+    d.px, d.py = 95.5, 70.5
+    d.update(0.016, _FakeInp())
+    assert d.phase == "climb"
+    assert d._climb_from == (95.5, 70.5)
+    assert d._climb_to == (95.5, 68.5), "подъём ровно на 2 тайла от старта"
+
+
+def test_day3_stairs_before_talk_shows_prompt(app):
+    """У лестницы до разговора с Навальным выхода нет — вместо молчания
+    показываем подсказку, что сначала нужно поговорить."""
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    d._reveal_shop()   # магазин виден, но разговор ещё не состоялся
+    assert not d.shop_opened
+    d.px, d.py = 95.5, 70.5
+    d.update(0.016, _FakeInp())
+    assert d.phase == "walk", "без разговора лестница не запускает подъём"
+    assert "Навальн" in d.prompt, "у лестницы — подсказка про разговор"
 
 
 def test_day3_shop_opens_after_dialog(app):
@@ -506,6 +627,23 @@ def test_day3_shop_music_resumes_l03_at_saved_offset(app):
     d._stop_shop_music()
     assert d.app.music.current_track == "basement_l3"
     assert d.app.music.song_time == pytest.approx(7.0)
+
+
+def test_day3_shop_music_resumes_offset_after_reopen(app):
+    """После закрытия и повторного открытия магазина песня продолжается
+    с сохранённой секунды, а не начинается заново."""
+    d = _day3(app)
+    d.enter()
+    d.dialog_ctrl.stop()
+    d._start_shop_music()
+    assert d.app.music.current_track == "shop"
+    d.app.music.song_time = float(d.app.music.shop_duration) + 7.0
+    d._stop_shop_music()
+    assert d.app.music.current_track == "basement_l3"
+    d._start_shop_music()
+    assert d.app.music.current_track == "shop"
+    assert d.app.music.song_time == pytest.approx(7.0), \
+        "трек магазина продолжился с той же секунды, а не с начала"
 
 
 # ---------------------------------------------------------------------------

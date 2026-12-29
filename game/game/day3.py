@@ -92,8 +92,13 @@ class StoryDay3Scene(BaseScene):
     esc_to_back = False
 
     PLAYER_SPEED = 320.0        # как в Дне 2 (быстрее, чем 270 в бою — карта большая)
-    SHOP_RADIUS = 2.6           # в тайлах: дистанция до Навального, с которой открыт магазин
-    SHOP_RADIUS_MUSIC = 4.0     # радиус входа, когда уже играет музыка магазина
+    # Дистанции до Навального — в тайлах от его метки. Увеличены осторожно:
+    # работают ТОЛЬКО когда Навальный уже виден (сработал музыкальный триггер
+    # магазина в Дне 3, см. `_reveal_shop`/`navalny_visible`), а разговор по E
+    # дополнительно требует прямой видимости без стен (`_los_to_navalniy`) —
+    # Навальный стоит у стены, и «поговорить сквозь стену» до триггера нельзя.
+    SHOP_RADIUS = 3.2           # дистанция, с которой подхватывается магазинная музыка
+    SHOP_RADIUS_MUSIC = 5.0     # радиус разговора, когда музыка магазина уже играет
 
     def __init__(self, app, on_done=None, shop_entry: bool = False) -> None:
         super().__init__(app, title="", on_back=app.go_main_menu)
@@ -149,11 +154,14 @@ class StoryDay3Scene(BaseScene):
         self._climb_from: tuple[float, float] = (0.0, 0.0)
         self._climb_to: tuple[float, float] = (0.0, 0.0)
         # Анимация спуска по лестнице при входе в магазин из главного меню:
-        # игрок спускается с вершины лестницы до точки магазина.
+        # игрок спускается ровно на 2 тайла вниз от вершины лестницы, затем
+        # его ставит в точку магазина (`_shop_landing`) — без долгого слайда
+        # через полкарты от лестницы к Навальному.
         self._descend_t = 0.0
         self._descend_from: tuple[float, float] = (0.0, 0.0)
         self._descend_to: tuple[float, float] = (0.0, 0.0)
-        self._descend_duration = 1.6
+        self._descend_duration = 1.1
+        self._shop_landing: tuple[float, float] | None = None
         # Навальный виден только после триггера музыки («вход в магазин»);
         # в shop_entry-режиме виден сразу, но двери #445 остаются закрытыми.
         self.navalniy_visible = False
@@ -173,6 +181,9 @@ class StoryDay3Scene(BaseScene):
         self.basement_layer = BASEMENT_LAYER
         self._music_started = False
         self._shop_music_on = False
+        # Позиция песни магазина: после закрытия магазина/диалога трек не
+        # начинается заново, а продолжается с той же секунды (как L03 выше).
+        self._shop_offset = 0.0
         # Позиция L03 сохраняется при переключении на музыку магазина и
         # восстанавливается после закрытия магазина, без перезапуска с нуля.
         self._basement_offset = 0.0
@@ -219,6 +230,7 @@ class StoryDay3Scene(BaseScene):
         self._door_cells = shop_door_cells(self.map)
         self._open_door_cells = set()
         self._climb_t = 0.0
+        self._shop_landing = None
         self.phase = "walk"
         self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
@@ -237,8 +249,12 @@ class StoryDay3Scene(BaseScene):
                 stair_top = (top_cell[0] + 0.5, top_cell[1] + 0.5)
             spot = self._shop_entry_spot()
             target = (spot[0] + 0.5, spot[1] + 0.5) if spot is not None else (82.5, 72.5)
+            # Спуск — ровно STAIR_CLIMB_RISE (2) тайла вниз от вершины лестницы;
+            # в точку магазина игрока переносим уже ПОСЛЕ анимации спуска
+            # (см. `_update_descend`), а не тянем диагональю через полкарты.
+            self._shop_landing = target
             self._descend_from = stair_top
-            self._descend_to = target
+            self._descend_to = (stair_top[0], stair_top[1] + STAIR_CLIMB_RISE)
             self.px, self.py = stair_top
             self._descend_t = 0.0
             self.phase = "descend"
@@ -336,11 +352,20 @@ class StoryDay3Scene(BaseScene):
             # song_time может превышать длину файла после уже произошедшего лупа.
             self._basement_offset = offset % duration if duration > 0.0 else offset
         self._shop_music_on = True
-        music.start_shop_music()
+        # Продолжаем с сохранённой позиции: после диалога/закрытия магазина
+        # песня НЕ начинается заново, а играет дальше с той же секунды.
+        music.start_shop_music(start_offset=self._shop_offset)
 
     def _stop_shop_music(self) -> None:
         if not self._shop_music_on:
             return
+        # Запоминаем, на какой секунде остановилась песня магазина, чтобы
+        # следующий её старт продолжил трек, а не начал с нуля.
+        music = self.app.music
+        if music.current_track == "shop":
+            off = max(0.0, float(music.song_time))
+            dur = float(getattr(music, "shop_duration", 0.0))
+            self._shop_offset = off % dur if dur > 0.0 else off
         self._shop_music_on = False
         self._music_started = True
         self.basement_layer = BASEMENT_LAYER
@@ -354,6 +379,7 @@ class StoryDay3Scene(BaseScene):
         # Сцена может быть повторно входной после ухода в меню: не наследуем
         # флаг магазинной музыки и не блокируем возврат к L03.
         self._shop_music_on = False
+        self._shop_offset = 0.0
         self._music_started = False
         if self.shop_entry:
             # сразу в магазине: трек магазина, Навальный на месте
@@ -481,14 +507,50 @@ class StoryDay3Scene(BaseScene):
                 return True
         return False
 
+    def _los_to_navalniy(self) -> bool:
+        """Прямая видимость до Навального: ни одной стены между игроком и ним.
+
+        Дистанция разговора увеличена, но Навальный стоит у стены — без этой
+        проверки E-диалог срабатывал бы сквозь стену. Сама клетка Навального
+        и последний отрезок перед ним из проверки исключены (там спрайт).
+        """
+        for nv in self.map.get("navalniy") or []:
+            dx, dy = float(nv["x"]) - self.px, float(nv["y"]) - self.py
+            dist = math.hypot(dx, dy)
+            if dist <= 1.6:
+                return True
+            steps = max(1, int(dist / 0.25))
+            blocked = False
+            for i in range(1, steps):
+                t = i / steps
+                if t * dist > dist - 0.75:   # не доходим до клетки Навального
+                    break
+                cx, cy = self.px + dx * t, self.py + dy * t
+                if self._cell_blocked(int(math.floor(cx)), int(math.floor(cy))):
+                    blocked = True
+                    break
+            if not blocked:
+                return True
+        return False
+
+    def _shop_dialogue_lines(self) -> list[dict]:
+        """Реплики диалога магазина из карты (триггер dialog c after=shop)."""
+        for t in self.map.get("triggers", []):
+            if t.get("type") == "dialog" and t.get("after") == "shop":
+                return [line for line in t.get("lines", []) if line.get("text")]
+        return []
+
     def _check_stairs_exit(self) -> bool:
         """Финал: после магазина близость к лестнице запускает подъём наверх.
 
         При входе в магазин из главного меню (shop_entry) выход по лестнице
-        заблокирован до открытия магазина (разговора с Навальным).
+        заблокирован до открытия магазина (разговора с Навальным): пока
+        разговор не состоялся, у лестницы показываем подсказку, а не молчим.
         """
-        if self.exit_done or self.phase != "walk" \
-                or not self.shop_opened or not self._near_stairs():
+        if self.exit_done or self.phase != "walk" or not self._near_stairs():
+            return False
+        if not self.shop_opened:
+            self.prompt = "Сначала поговори с Навальным!"
             return False
         self._start_stairs_climb()
         return True
@@ -508,11 +570,13 @@ class StoryDay3Scene(BaseScene):
         self._complete_goal(GOAL_EXIT)
 
     def _stairs_climb_target(self) -> tuple[float, float]:
-        """Верх лестницы: самая верхняя её клетка + подъём на STAIR_CLIMB_RISE."""
-        if not self._stairs_cells:
-            return (self.px, self.py - STAIR_CLIMB_RISE)
-        top = min(self._stairs_cells, key=lambda c: c[1])
-        return (top[0] + 0.5, top[1] + 0.5 - STAIR_CLIMB_RISE)
+        """Цель подъёма: ровно STAIR_CLIMB_RISE (2) тайла вверх от СТАРТА анимации.
+
+        Раньше целью была «верхняя клетка лестницы минус 2 тайла», и из-за
+        длинной лестницы игрок уезжал вверх заметно выше двух тайлов.
+        Теперь подъём всегда ровно на 2 тайла от точки запуска — и всё.
+        """
+        return (self.px, self.py - STAIR_CLIMB_RISE)
 
     def _update_climb(self, dt: float, inp) -> None:
         """Анимация ходьбы по лестнице вверх, затемнение и завершение дня."""
@@ -549,13 +613,13 @@ class StoryDay3Scene(BaseScene):
         self._frame_tail(dt)
         if k >= 1.0:
             self.moving = False
+            # Спуск по лестнице окончен (2 тайла вниз): ставим игрока в точку
+            # магазина у Навального и сразу открываем разговор.
+            if self._shop_landing is not None:
+                self.px, self.py = self._shop_landing
+                self._snap_camera()
             self.phase = "dialogue"
-            # Диалог Навального: линии читаем из карты, как для триггера shop.
-            lines: list[dict] = []
-            for t in self.map.get("triggers", []):
-                if t.get("type") == "dialog" and t.get("after") == "shop":
-                    lines = [l for l in t.get("lines", []) if l.get("text")]
-                    break
+            lines = self._shop_dialogue_lines()
             if not lines:
                 self._on_shop_dialogue({})
             else:
@@ -694,6 +758,23 @@ class StoryDay3Scene(BaseScene):
         if self._near_navalniy() and not self._shop_music_on:
             self._start_shop_music()
 
+        # Разговор по увеличенной дистанции: только когда музыка магазина уже
+        # активирована (сработал музыкальный триггер / прямой вход в магазин)
+        # и между игроком и Навальным нет стен. До триггера `_near_navalniy`
+        # ложен (Навальный скрыт), поэтому сквозь стену поговорить нельзя.
+        if self._shop_music_on and not self.dialog_ctrl.active \
+                and self._near_navalniy() and self._los_to_navalniy():
+            if not self.prompt:
+                self.prompt = "[E] поговорить с Алексеем Навальным"
+            if inp.scancode_pressed(pygame.KSCAN_E):
+                lines = self._shop_dialogue_lines()
+                if not lines:
+                    self._on_shop_dialogue({})
+                else:
+                    self._start_dialog(lines, on_complete=self._on_shop_dialogue)
+                self._frame_tail(dt)
+                return
+
         self._update_basement_music()
         if self._check_stairs_exit():
             return
@@ -781,7 +862,10 @@ class StoryDay3Scene(BaseScene):
 
     def _restart_day(self) -> None:
         from game.game.day3 import StoryDay3Scene
-        self.app.set_scene(StoryDay3Scene(self.app, on_done=self.on_done))
+        # В магазинном входе рестарт остаётся магазинным (полное HP, без HUD
+        # дня 3), а не превращается в обычный старт дня с 15 HP.
+        self.app.set_scene(StoryDay3Scene(
+            self.app, on_done=self.on_done, shop_entry=self.shop_entry))
 
     def _open_settings_from_pause(self) -> None:
         self.paused = True
@@ -947,6 +1031,14 @@ class StoryDay3Scene(BaseScene):
         if self._day_completed:
             return
         self._day_completed = True
+        if self.shop_entry:
+            # Прямой вход в магазин из главного меню: выход по лестнице ведёт
+            # просто в главное меню. День 3 при этом НЕ помечаем пройденным —
+            # магазин доступен и без прохождения дня 3, и это не должно его
+            # автоматически засчитывать.
+            self.on_done = None
+            self.app.go_main_menu()
+            return
         # Отмечаем День 3 пройденным в профиле (без смены сцены на выбор дня).
         if self.on_done is not None:
             cb = self.on_done
@@ -1161,6 +1253,9 @@ class StoryDay3Scene(BaseScene):
         th = current_theme(self.app.settings)
         ending = self.phase in ("climb", "black")
         self._draw_world(surf, th)
+        # При прямом входе в магазин из главного меню HUD дня 3 не рисуем вовсе:
+        # ни плашки здоровья слева внизу, ни панели «ЗАДАНИЯ» (она внутри
+        # `_draw_hud`), ни счётчика монет.
         if not ending and not self.shop_entry:
             self._draw_hud(surf, th)
             self._draw_coin_counter(surf, th)

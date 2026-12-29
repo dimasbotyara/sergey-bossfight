@@ -687,11 +687,23 @@ def top_tile(m: dict, x: int, y: int, visible_only: bool = False) -> int:
 
 
 def cell_blocked(m: dict, x: int, y: int, visible_only: bool = False) -> bool:
-    """Клетка непроходима: стена, нарисованная вручную, или непроходимый тайл."""
+    """Клетка непроходима: стена, нарисованная вручную, или непроходимый тайл.
+
+    Столкновения считаются НЕ только по вышестоящему (верхнему видимому) слою:
+    клетка заблокирована, если непроходимый тайл стоит на ЛЮБОМ слое (включая
+    нижний «Земля», слой 1). Иначе лестница/декор поверх стены пропускала бы
+    игрока сквозь стену под ней. При `visible_only` скрытые слои не учитываются.
+    """
     if m["collision"][y][x]:
         return True
-    t = top_tile(m, x, y, visible_only)
-    return t >= 0 and bool(m.get("tile_solid", {}).get(str(t)))
+    solid = m.get("tile_solid", {})
+    for L in m["layers"]:
+        if visible_only and not L.get("visible", True):
+            continue
+        v = L["tiles"][y][x]
+        if v >= 0 and bool(solid.get(str(v))):
+            return True
+    return False
 
 
 def shop_door_cells(m: dict, radius: int = 10) -> set[tuple[int, int]]:
