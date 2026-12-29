@@ -25,7 +25,7 @@ import pygame
 
 from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
 from game.data.story_day1 import DAY1_GOALS, SERGEY_ARRIVAL, SERGEY_DEFEAT
 from game.game.arena import (ArenaWorld, MeadowLayer, PlotGround, build_plot_decor,
                              build_plot_meadow)
@@ -819,7 +819,7 @@ class StoryDay1Scene(BaseScene):
                 for c in range(3):
                     px = x + int((c + 0.5) * w / 3.0 - iw / 2)
                     py = y + int((r + 0.5) * h / 2.0 - ih / 2)
-                    surf.blit(pygame.transform.smoothscale(img, (iw, ih)), (px, py))
+                    surf.blit(get_smooth_scaled(img, (iw, ih)), (px, py))
 
     def _draw_ground_tools(self, surf: pygame.Surface) -> None:
         """Инструменты, лежащие на траве у сарая (появляются после похода в сарай)."""
@@ -852,7 +852,7 @@ class StoryDay1Scene(BaseScene):
             if w <= 0 or h <= 0:
                 continue
             bob = math.sin(self.time * 3.0 + t["pos"].x * 0.05) * 2.0 * z
-            surf.blit(pygame.transform.smoothscale(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
+            surf.blit(get_smooth_scaled(img, (w, h)), (int(x - w / 2), int(y - h + bob)))
             near = (show and t["id"] in pick_ids
                     and self.player_pos.distance_to(t["pos"]) < self.PICK_RADIUS)
             if near:
@@ -939,14 +939,14 @@ class StoryDay1Scene(BaseScene):
         cp = self.companions[i]
         cx, cy = cam.world_to_screen_xy(cp["pos"].x, cp["pos"].y)
         if cp["kind"] == "anya" and self.anya_surf is not None:
-            im = pygame.transform.smoothscale(self.anya_surf,
-                                              (int(self.anya_surf.get_width() * z),
-                                               int(self.anya_surf.get_height() * z)))
+            im = get_smooth_scaled(self.anya_surf,
+                                   (int(self.anya_surf.get_width() * z),
+                                    int(self.anya_surf.get_height() * z)))
             surf.blit(im, (cx - im.get_width() // 2, cy - im.get_height()))
         else:
             im = self.app.assets.famsul_sprite_frame(self.famsul_t + i)
             iw, ih = int(im.get_width() * z), int(im.get_height() * z)
-            surf.blit(pygame.transform.smoothscale(im, (iw, ih)), (cx - iw // 2, cy - ih))
+            surf.blit(get_smooth_scaled(im, (iw, ih)), (cx - iw // 2, cy - ih))
 
     def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
         # В Дне 1 Сергей ВСЕГДА слабый (weak-пиксельки): сильная форма появится
@@ -965,8 +965,8 @@ class StoryDay1Scene(BaseScene):
         img = self.kenney(tile, 2)   # 32px — инструмент в руке
         if img is None:
             return None
-        return pygame.transform.smoothscale(img, (max(1, int(img.get_width() * z)),
-                                                  max(1, int(img.get_height() * z))))
+        return get_smooth_scaled(img, (max(1, int(img.get_width() * z)),
+                                       max(1, int(img.get_height() * z))))
 
     def _draw_player(self, surf: pygame.Surface, cam, z: float) -> None:
         """димас ботяра + предмет в руке по правилу слоёв:
@@ -988,7 +988,7 @@ class StoryDay1Scene(BaseScene):
                 img = self.kenney(spec["tile"], 1)   # 16px — по карману
                 if img is not None:
                     iw, ih = int(img.get_width() * z), int(img.get_height() * z)
-                    surf.blit(pygame.transform.smoothscale(img, (iw, ih)),
+                    surf.blit(get_smooth_scaled(img, (iw, ih)),
                               (sx + int((7 + k * 10) * z), sy - int(38 * z)))
             return
 

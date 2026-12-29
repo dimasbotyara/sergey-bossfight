@@ -254,6 +254,7 @@ class MainMenuScene(BaseScene):
         self.seryag_frames = _load_seryag_frames()
         self._locked_name_t = 0.0
         self._seryag_t = 0.0
+        self._darkened_seryag_cache: dict[int, pygame.Surface] = {}
         self._companion_locked_name = _random_glyph_name(self.rng, 3)
         self._free_battle_text = _random_letters(self.rng, 12)
         # Пересчитываем при каждом enter() — прогресс может измениться между визитами.
@@ -451,13 +452,19 @@ class MainMenuScene(BaseScene):
 
         Кадры «серой штуковины» сменяются каждые 0.5 сек (через `_seryag_t`).
         Результат — потемневший кадр, рисуемый вместо обычного спрайта компаньона.
+        Каждый кадр кэшируется: раньше новый surface и его масштабирование
+        создались заново каждый кадр меню, а кэш спрайтов постоянно очищался.
         """
         frames = self.seryag_frames
+        idx = int(self._seryag_t / SERYAG_FRAME_INTERVAL) % len(frames) if frames else 0
+        cached = self._darkened_seryag_cache.get(idx)
+        if cached is not None:
+            return cached
         if not frames:
-            s = pygame.Surface((128, 128), pygame.SRCALPHA)
-            s.fill((0, 0, 0))
-            return s
-        idx = int(self._seryag_t / SERYAG_FRAME_INTERVAL) % len(frames)
+            dark = pygame.Surface((128, 128), pygame.SRCALPHA)
+            dark.fill((0, 0, 0))
+            self._darkened_seryag_cache[idx] = dark
+            return dark
         base = frames[idx]
         # Полностью тёмный фон — «затемнённый» спрайт компаньона.
         w, h = base.get_size()
@@ -468,6 +475,7 @@ class MainMenuScene(BaseScene):
             dark.blit(base, (0, 0))
         except pygame.error:
             pass
+        self._darkened_seryag_cache[idx] = dark
         return dark
 
     def _check_okak_typing(self, inp) -> None:
@@ -511,9 +519,10 @@ class MainMenuScene(BaseScene):
                     (MODE_ANYA, self._companion_locked_name),
                     (MODE_FAMSUL, _random_glyph_name(self.rng, 3)),
                 ]
-            self._seryag_t += dt
-            if self._seryag_t >= SERYAG_FRAME_INTERVAL:
-                self._seryag_t = 0.0
+            # Не сбрасываем таймер на каждом интервале: иначе индекс кадра
+            # всегда остаётся нулевым. Храним время внутри полного цикла анимации.
+            cycle = SERYAG_FRAME_INTERVAL * max(1, len(self.seryag_frames))
+            self._seryag_t = (self._seryag_t + max(0.0, float(dt))) % cycle
         # Если день 3 пройдён — замораживаем «заглушку», оставляем нормальные имена.
         elif self.companion_dropdown.options != [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")]:
             self.companion_dropdown.options = [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")]

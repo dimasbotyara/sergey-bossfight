@@ -19,6 +19,8 @@ def test_famsul_animation_uses_milliseconds_and_menu_advances(app):
     from game.core.config import MODE_FAMSUL
     menu.companion_choice = MODE_FAMSUL
     menu.companion_dropdown.set_value(MODE_FAMSUL)
+    # Этот тест проверяет обычную анимацию Фам Суль, а не заблокированную заглушку.
+    menu.day3_completed = True
     menu.time = .01
     before = pygame.Surface((1280, 720)); menu.draw(before)
     menu.time = .07
@@ -27,6 +29,24 @@ def test_famsul_animation_uses_milliseconds_and_menu_advances(app):
     assert pygame.image.tobytes(before.subsurface(region), 'RGBA') != pygame.image.tobytes(after.subsurface(region), 'RGBA')
     dummy = pygame.Surface((1, 1), pygame.SRCALPHA)
     assert SpriteSheetAnimation([dummy], [1]).durations == [.016]
+
+
+def test_locked_menu_dark_frames_are_reused(app):
+    from game.scenes.main_menu import SERYAG_FRAME_INTERVAL
+
+    menu = app.scene
+    menu.dismiss_audio_setup()
+    menu.dismiss_tutorial()
+    menu.day3_completed = False
+    menu._seryag_t = 0.0
+    first = menu._darkened_seryag_frame()
+    assert menu._darkened_seryag_frame() is first, "кадр заглушки не должен заново аллоцироваться каждый кадр"
+
+    menu.update(SERYAG_FRAME_INTERVAL, app.input)
+    assert menu._seryag_t == pytest.approx(SERYAG_FRAME_INTERVAL), "таймер анимации не должен сбрасываться на каждом кадре"
+    second = menu._darkened_seryag_frame()
+    assert second is not first, "после интервала должен рисоваться следующий кадр заглушки"
+    assert menu._darkened_seryag_frame() is second
 
 
 @pytest.mark.parametrize('mode', ['anya', 'famsul'])
