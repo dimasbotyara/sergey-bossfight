@@ -383,9 +383,10 @@ def test_day3_navalniy_hidden_until_music_trigger(app):
 
 
 def test_day3_navalniy_talk_distance_only_after_music_trigger(app):
-    """Дистанция разговора — 5 тайлов, дистанция музыки магазина — 4 тайла.
-    Разговор работает только после триггера музыки (Навальный виден);
-    сквозь стену поговорить можно, пока играет музыка магазина."""
+    """Разговор — в пределах 5 тайлов от лавки и только после триггера музыки
+    (Навальный виден); сквозь стену поговорить можно, пока играет музыка
+    магазина. А сама музыка играет по всей комнате магазина, а не в круге:
+    L03 возвращается, только когда игрок вышел из комнаты за двери."""
     d = _day3(app)
     d.dialog_ctrl.stop()
     nv = d.map["navalniy"][0]
@@ -399,23 +400,30 @@ def test_day3_navalniy_talk_distance_only_after_music_trigger(app):
     d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
     assert d.dialog_ctrl.active, "по E на дистанции 5 разговор начинается"
     d.dialog_ctrl.stop()
-    # Севернее, за стеной ряда 69: музыка магазина играет (игрок «в магазине
-    # в целом») — поговорить сквозь стену разрешено.
-    d.px, d.py = nv["x"] + 0.5, nv["y"] - 4.5
+    # Восточнее лавки (4.5 тайла, за стеной x=85): игрок внутри комнаты —
+    # музыка магазина играет, поговорить сквозь стену разрешено.
+    d.px, d.py = nv["x"] + 4.5, nv["y"] + 0.5
+    assert d._inside_shop_room(), "позиция (86,72) — внутри комнаты магазина"
     assert d._near_navalniy()
+    assert d.app.music.current_track == "shop"
     d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
     assert d.dialog_ctrl.active, "сквозь стену — можно, пока играет музыка магазина"
     d.dialog_ctrl.stop()
-    # Музыка выключена: на 4.5 тайлах её ещё нет (дистанция музыки — 4),
-    # на ~3.5 тайлах она включается снова.
+    # Музыка выключена вручную: снаружи комнаты (коридор за дверями) она сама
+    # не включается, а внутри комнаты — включается, даже в 12 тайлах от лавки
+    # (но разговаривать из центра зала всё равно нельзя — далеко).
     d._stop_shop_music()
-    d.px, d.py = nv["x"] + 0.5, nv["y"] + 4.5
-    assert not d._near_navalniy(), "без музыки радиус меньше — только дистанция музыки (4)"
+    d.px, d.py = 97.5, 90.5   # коридор южнее входа, вне триггера музыки
+    assert not d._inside_shop_room()
     d.update(0.016, _FakeInp())
-    assert not d._shop_music_on, "на 4.5 тайлах без музыки она не включается"
-    d.px, d.py = nv["x"] + 0.5, nv["y"] + 3.5
+    assert not d._shop_music_on, "снаружи комнаты музыка магазина не включается"
+    d.px, d.py = 90.5, 80.5   # центр зала, ~12 тайлов от лавки
+    assert not d._near_navalniy(), "из центра зала до лавки далеко — разговора нет"
     d.update(0.016, _FakeInp())
-    assert d._shop_music_on, "в пределах 4 тайлов музыка магазина включается"
+    assert d._shop_music_on, "внутри комнаты музыка магазина включается"
+    assert d.app.music.current_track == "shop"
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert not d.dialog_ctrl.active, "разговор — только вблизи лавки, хоть музыка и играет"
 
 
 def test_day3_navalniy_dialogue_uses_all_photos(app):
@@ -934,8 +942,8 @@ def test_day3_shop_music_resumes_offset_after_reopen(app):
 def test_day3_closing_shop_does_not_start_l03(app):
     """Закрытие витрины посреди магазина НЕ включает песню Дня 3 (L03):
     раньше `_close_shop` сразу звал `_stop_shop_music`, и L03 стартовал,
-    хотя игрок стоял у Навального. L03 возвращается только когда игрок
-    сам отошёл от Навального дальше радиуса музыки (5 тайлов)."""
+    хотя игрок стоял у Навального. L03 возвращается, только когда игрок
+    сам вышел из комнаты магазина за двери."""
     d = _day3(app)
     d.enter()
     d.dialog_ctrl.stop()
@@ -962,6 +970,91 @@ def test_day3_closing_shop_does_not_start_l03(app):
     d.update(0.016, _FakeInp())
     assert not d._shop_music_on
     assert d.app.music.current_track == "basement_l3"
+
+
+def test_day3_shop_room_zone_covers_shop_and_stairs(app):
+    """Комната магазина (музыкальная зона песни магазина): лавка, зал, подход
+    к лестнице и сами двери — внутри; коридоры, туалет, северная полоса
+    и спавн — снаружи. Наружу из комнаты ведут только двери — утечек
+    заливки в проходимые коридоры нет."""
+    d = _day3(app)
+    room = d._shop_room_cells
+    assert room, "комната магазина посчиталась"
+    for cell in [(82, 72), (83, 73), (82, 76), (86, 72), (90, 80),
+                 (95, 70), (95, 71), (97, 87), (97, 88), (98, 88), (86, 79)]:
+        assert cell in room, f"клетка {cell} — внутри комнаты магазина"
+    for cell in [(97, 89), (97, 90), (98, 89), (85, 79), (83, 79),
+                 (82, 67), (82, 59), (76, 72), (80, 85), (5, 5), (83, 102)]:
+        assert cell not in room, f"клетка {cell} — снаружи комнаты магазина"
+    assert len(room) < 800, "заливка не утекла в лабиринт"
+    # У каждого соседа комнаты снаружи — стена (кроме порогов дверей наружу).
+    for (x, y) in room:
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if (nx, ny) in room or (nx, ny) in d._door_cells:
+                continue
+            if (x, y) in d._door_cells:
+                continue   # порог двери наружу — законный выход из магазина
+            assert d._cell_blocked(nx, ny), \
+                f"утечка комнаты в проходимую клетку {(nx, ny)}"
+
+
+def test_day3_shop_music_plays_until_stairs_after_closing(app):
+    """Сценарий из репорта: подошёл → поговорил (E) → пропустил → закрыл (Esc) →
+    пошёл к лестнице. Песня магазина играет ВСЮ дорогу по комнате (лестница —
+    в той же комнате), L03 не включается, пока игрок не вышел за двери."""
+    d = _day3(app)
+    d.enter()
+    d.dialog_ctrl.stop()
+    d._reveal_shop()
+    nv = d.map["navalniy"][0]
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 0.5
+    d.update(0.016, _FakeInp())
+    # Поговорить, пропустить диалог, закрыть магазин.
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert d.dialog_ctrl.active
+    d.dialog_ctrl.skip_all()
+    assert d.phase == "shop"
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_ESCAPE,)))
+    assert d.phase == "walk"
+    assert d.app.music.current_track == "shop"
+    # Идём через зал к лестнице — всё ещё внутри комнаты магазина.
+    for cell in [(83, 73), (86, 73), (90, 75), (90, 80), (93, 75), (95, 71), (95, 70)]:
+        assert cell in d._shop_room_cells
+        d.px, d.py = cell[0] + 0.5, cell[1] + 0.5
+        d.update(0.016, _FakeInp())
+        assert d.app.music.current_track == "shop", \
+            f"в комнате магазина (клетка {cell}) играет песня магазина, а не L03"
+    # У лестницы — тоже песня магазина (выход — в той же комнате).
+    assert d.phase == "walk"
+    assert d._shop_music_on and d._shop_visited
+
+
+def test_day3_l03_returns_only_after_leaving_shop_room(app):
+    """L03 возвращается, только когда игрок вышел из комнаты магазина за двери;
+    шаг обратно внутрь — и песня магазина продолжается."""
+    d = _day3(app)
+    d.enter()
+    d.dialog_ctrl.stop()
+    d._reveal_shop()
+    d.px, d.py = 90.5, 80.5
+    d.update(0.016, _FakeInp())
+    assert d._shop_visited and d.app.music.current_track == "shop"
+    # К дверям и наружу: порог дверей — ещё магазин, шаг в коридор — уже L03.
+    d.px, d.py = 97.5, 88.5
+    d.update(0.016, _FakeInp())
+    assert d.app.music.current_track == "shop", "в дверях магазина — песня магазина"
+    d.px, d.py = 97.5, 89.5
+    d.update(0.016, _FakeInp())
+    assert d.app.music.current_track == "basement_l3", \
+        "вышел из магазина в коридор — вернулся L03"
+    assert not d._shop_music_on
+    d.px, d.py = 97.5, 90.5
+    d.update(0.016, _FakeInp())
+    assert d.app.music.current_track == "basement_l3"
+    # Вернулся внутрь — песня магазина снова играет.
+    d.px, d.py = 97.5, 87.5
+    d.update(0.016, _FakeInp())
+    assert d._shop_music_on and d.app.music.current_track == "shop"
 
 
 # ---------------------------------------------------------------------------
