@@ -24,11 +24,11 @@ import random
 
 import pygame
 
-from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, PLAYER_MANA_REGEN,
-                              PLAYER_MAX_HP, PLAYER_MAX_MANA, PLAYER_RADIUS,
-                              PLAYER_SPEED, asset)
-from game.core.utils import (clamp, draw_bar, draw_round_panel, draw_text,
-                             draw_text_lines)
+from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
+                              PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
+                              PLAYER_RADIUS, PLAYER_SPEED, asset)
+from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
+                             draw_text, draw_text_lines)
 from game.data.story_day3 import DAY3_GOALS
 from game.game.dialogue_system import NAVALNIY_MOOD_ASSET, DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
@@ -122,6 +122,9 @@ class StoryDay3Scene(BaseScene):
         # прозрачный лист отдельно — для иконки монеты №237 в HUD.
         self.tiles = load_map_tiles()
         self.tile_icons = load_tile_icons()
+        # Красная версия иконки монеты (COIN_RED, #e6482e — обязательный цвет,
+        # см. комментарий у COIN_RED в core/config.py); строится лениво.
+        self._coin_icon_red: pygame.Surface | None = None
         self.navalniy_sprites = load_navalniy()
         self._scaled_cache: dict = {}
         self.map: dict = {}
@@ -773,7 +776,7 @@ class StoryDay3Scene(BaseScene):
             if i not in self.picked_coins and c["x"] == ptx and c["y"] == pty:
                 self.picked_coins.add(i)
                 self.coins += int(c.get("value", 5))
-                self._floater(f"+{int(c.get('value', 5))}", (255, 214, 90))
+                self._floater(f"+{int(c.get('value', 5))}", COIN_RED)
                 try:
                     self.app.sounds.play_synth("coin", volume=0.7)
                 except Exception:
@@ -1393,19 +1396,33 @@ class StoryDay3Scene(BaseScene):
         else:
             pygame.draw.circle(surf, (235, 80, 96), (int(cx), int(cy - bob)), max(4, tp // 6))
 
+    def _red_coin_icon(self) -> pygame.Surface | None:
+        """Иконка монеты №237, полностью перекрашенная в COIN_RED (#e6482e).
+
+        ОБЯЗАТЕЛЬНЫЙ красный цвет монеток (см. COIN_RED в core/config.py):
+        золотая иконка перекрашивается с сохранением теней, кэш — на сцене.
+        """
+        if self._coin_icon_red is None:
+            icon = self.tile_icons[self.COIN_TILE] \
+                if 0 <= self.COIN_TILE < len(self.tile_icons) else None
+            self._coin_icon_red = colorize_surface(icon, COIN_RED) \
+                if icon is not None else False  # type: ignore[assignment]
+        return self._coin_icon_red or None
+
     def _draw_coin(self, surf, cx: float, cy: float, tp: int) -> None:
-        """Монета на земле — иконка тайла №237 (coins) с тенью и пружинкой."""
+        """Монета на земле — красная иконка тайла №237 (coins) с тенью и пружинкой."""
         bob = math.sin(self.time * 5.0 + cx * 0.07) * (tp * 0.05)
         r = max(4, int(tp * 0.16))
         self._ground_ellipse(surf, cx, cy + r * 0.75, r * 0.95, r * 0.42, (40, 34, 46))
-        icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
+        icon = self._red_coin_icon()
         if icon is not None:
             size = max(12, int(tp * 0.52))
             # Nearest-neighbor: монета остаётся пиксельной, без «мыльного» сглаживания.
             im = pygame.transform.scale(icon, (size, size))
             surf.blit(im, im.get_rect(center=(int(cx), int(cy - bob))))
         else:
-            pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy - bob)), r)
+            # Запасной вариант без иконки — тоже обязательно красный (#e6482e).
+            pygame.draw.circle(surf, COIN_RED, (int(cx), int(cy - bob)), r)
 
     def _draw_floaters(self, surf, ox: float, oy: float, tp: int) -> None:
         """Всплывающие надписи подборов над игроком (как damage_text в бою)."""
@@ -1509,16 +1526,18 @@ class StoryDay3Scene(BaseScene):
         h = 52
         sw, sh = surf.get_size()
         panel = pygame.Rect(sw - w - 14, sh - h - 14, w, h)
-        draw_round_panel(surf, panel, fill=(22, 30, 40), border=(255, 210, 90), radius=12, width=2, shadow=True)
-        icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
+        # Всё монетное в счётчике — обязательно COIN_RED (#e6482e): рамка,
+        # иконка, запасной круг и цифра. Никакого золотого #f4b41b.
+        draw_round_panel(surf, panel, fill=(22, 30, 40), border=COIN_RED, radius=12, width=2, shadow=True)
+        icon = self._red_coin_icon()
         ix = panel.x + 12 + icon_h // 2
         if icon is not None:
             im = pygame.transform.scale(icon, (icon_h, icon_h))
             surf.blit(im, im.get_rect(center=(ix, panel.centery)))
         else:
-            pygame.draw.circle(surf, (244, 180, 27), (ix, panel.centery), 12)
+            pygame.draw.circle(surf, COIN_RED, (ix, panel.centery), 12)
         draw_text(surf, font, label, (panel.x + 12 + icon_h + 10, panel.centery),
-                  (255, 214, 90), anchor="midleft")
+                  COIN_RED, anchor="midleft")
 
     def _draw_goals(self, surf: pygame.Surface, th: dict) -> None:
         fm = self.app.fonts
@@ -1552,8 +1571,9 @@ class StoryDay3Scene(BaseScene):
         draw_text(surf, fm.current(26, bold=True), NAVALNIY_NAME, (panel.x + pad, panel.y + 18), (150, 230, 170))
         draw_text(surf, fm.current(14), "«Привет, брат. Бери что нужно, монеты принимаю.»",
                   (panel.x + pad, panel.y + 56), th["muted"])
+        # Монетные надписи в магазине — обязательно COIN_RED (#e6482e).
         draw_text(surf, fm.current(16, bold=True), f"Монет: {self.coins}",
-                  (panel.right - pad, panel.y + 22), (255, 232, 96), anchor="topright")
+                  (panel.right - pad, panel.y + 22), COIN_RED, anchor="topright")
         y = panel.y + 96
         for i, (kind, name, desc, price) in enumerate(SHOP_ITEMS):
             label, _letter, col = POTION_INFO.get(kind, ("Зелье", "?", (200, 200, 200)))
@@ -1566,7 +1586,7 @@ class StoryDay3Scene(BaseScene):
             draw_text(surf, fm.current(16, bold=True), name, (row.x + 46, row.y + 6), th["text"])
             draw_text(surf, fm.current(12), desc, (row.x + 46, row.y + 26), th["muted"])
             draw_text(surf, fm.current(15, bold=True), f"{price} монет",
-                      (row.right - 14, row.centery), (255, 232, 96), anchor="midright")
+                      (row.right - 14, row.centery), COIN_RED, anchor="midright")
             draw_text(surf, fm.current(12), f"[{i + 1}]", (row.right - 90, row.centery),
                       th["muted"], anchor="midright")
             y += 52

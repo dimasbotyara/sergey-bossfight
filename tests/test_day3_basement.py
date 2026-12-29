@@ -288,6 +288,42 @@ def test_day3_coins_collected(app):
     assert d.coins >= int(c["value"])
 
 
+def _count_color(surf: pygame.Surface, rgb: tuple[int, int, int]) -> int:
+    """Сколько пикселей поверхности ровно цвета rgb (альфа не важна)."""
+    target = (rgb[0], rgb[1], rgb[2])
+    w, h = surf.get_size()
+    return sum(1 for y in range(h) for x in range(w)
+               if tuple(surf.get_at((x, y))[:3]) == target)
+
+
+def test_day3_coins_are_mandatory_red(app):
+    """Монетки Дня 3 и магазина — полностью #e6482e (COIN_RED), золотого
+    #f4b41b не остаётся: ни на земле, ни в счётчике, ни в витрине магазина."""
+    from game.core.config import COIN_RED
+    from game.ui.widgets import current_theme
+    assert COIN_RED == (230, 72, 46)
+    d = _day3(app)
+    th = current_theme(app.settings)
+
+    # Монета на земле (иконка перекрашена) и запасной круг без иконки.
+    surf = pygame.Surface((200, 200))
+    d._draw_coin(surf, 100, 100, 64)
+    assert _count_color(surf, COIN_RED) > 0, "монета на земле должна быть красной"
+    d.tile_icons = []
+    d._coin_icon_red = None
+    surf2 = pygame.Surface((200, 200))
+    d._draw_coin(surf2, 100, 100, 64)
+    assert _count_color(surf2, COIN_RED) > 0, "запасной круг монеты — тоже красный"
+
+    # Счётчик монет (рамка, иконка, цифра) и витрина магазина (цены).
+    surf3 = pygame.Surface((1280, 720))
+    d._draw_coin_counter(surf3, th)
+    assert _count_color(surf3, COIN_RED) > 0
+    surf4 = pygame.Surface((1280, 720))
+    d._draw_shop(surf4, th)
+    assert _count_color(surf4, COIN_RED) > 0, "монетные надписи магазина — красные"
+
+
 def test_day3_collides_with_walls(app):
     d = _day3(app)
     from game.map_editor import cell_blocked
