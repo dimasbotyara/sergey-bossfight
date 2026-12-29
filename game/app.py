@@ -1587,7 +1587,12 @@ class App:
                 self.screen.fill((0, 0, 0), (0, 0, sw, br.y))
                 self.screen.fill((0, 0, 0), (0, br.bottom, sw, sh - br.bottom))
             # При уменьшении «пиксельный» режим выбрасывает строки и рвёт тонкие буквы — тогда сглаживаем всегда.
-            smooth = self.settings.get("smooth_scaling", False) or br.w < CANVAS_W
+            # Исключение — День 3: его пиксель-мир (тайлы 64px и мелкий спрайт
+            # Димаса) сглаживание превращает в мыло, особенно в магазине у
+            # Навального. Для него всегда nearest, настройка сглаживания —
+            # для остальных сцен.
+            smooth = (self.settings.get("smooth_scaling", False) or br.w < CANVAS_W) \
+                and getattr(self.scene, "name", "") != "story_day3"
             scaler = pygame.transform.smoothscale if smooth else pygame.transform.scale
             target_size = (br.w, br.h)
             nt = getattr(self, "_native_text", None)
