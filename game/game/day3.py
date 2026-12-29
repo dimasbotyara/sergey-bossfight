@@ -27,13 +27,14 @@ import pygame
 from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, PLAYER_MANA_REGEN,
                               PLAYER_MAX_HP, PLAYER_MAX_MANA, PLAYER_RADIUS,
                               PLAYER_SPEED, asset)
-from game.core.utils import clamp, draw_bar, draw_round_panel, draw_text, wrap_text
+from game.core.utils import clamp, draw_bar, draw_round_panel, draw_text
 from game.data.story_day3 import DAY3_GOALS, NAVALNIY_DAY3_DIALOGUE
 from game.game.dialogue_system import DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
                              _draw_layer, _fit, _scaled_tiles,
                              _solid_boxes, _tp_int, cell_blocked, clamp_cam,
-                             draw_player, load_navalniy, load_tiles, normalize_map)
+                             draw_player, load_map_tiles, load_navalniy,
+                             load_tile_icons, normalize_map)
 from game.scenes.common import BaseScene
 from game.ui.widgets import current_theme
 
@@ -55,7 +56,7 @@ BASEMENT_L2_TILES = 34          # в скольких тайлах от выхо
 BASEMENT_L2_START = 90          # с какой дистанции до выхода включается L02
 
 SHOP_ITEMS = (
-    ("heart", "Сердце", "+20 HP", 12),
+    ("heart", "Зелье здоровья", "+20 HP", 12),
     ("potion", "Зелье маны", "+26 маны", 10),
     ("speed", "Скорость", "×1.45 на 8 с", 14),
     ("rainbow", "Радужное", "+HP и маны постепенно", 30),
@@ -88,7 +89,10 @@ class StoryDay3Scene(BaseScene):
         self._day_completed = False
 
         # --- карта ---
-        self.tiles = load_tiles()
+        # Карта: пол/стены непрозрачные, иконки/объекты прозрачные (load_map_tiles);
+        # прозрачный лист отдельно — для иконки монеты №237 в HUD.
+        self.tiles = load_map_tiles()
+        self.tile_icons = load_tile_icons()
         self.navalniy_sprites = load_navalniy()
         self._scaled_cache: dict = {}
         self.map: dict = {}
@@ -126,6 +130,9 @@ class StoryDay3Scene(BaseScene):
         self.exit_done = False
         self.black_t = 0.0
         self.toasts: list[list] = []
+        # Всплывающие надписи подборов как в бою (+HP, +мана, СКОРОСТЬ! ...):
+        # [текст, цвет, мировая_клетка_x, мировая_клетка_y, осталось_жить]
+        self.floaters: list[list] = []
         self.dialog_ctrl = DialogueController(app)
         self.dialog_ctrl.suppress_achievements = True
         self.rng = random.Random()
@@ -158,6 +165,7 @@ class StoryDay3Scene(BaseScene):
         self.picked_potions = set()
         self.picked_coins = set()
         self.prompt = ""
+        self.floaters = []
         self.speed_timer = 0.0
         self.poison_left = self.rain_ticks = 0
         self.facing, self.moving = "down", False
@@ -281,6 +289,41 @@ class StoryDay3Scene(BaseScene):
         if my and not self._blocked(self.px, self.py + my):
             self.py += my
 
+    def _face_cursor(self, inp) -> None:
+        """Димас смотрит туда, где курсор (как в Дне 1/2): направление спрайта
+        по вектору от игрока к мыши, с тем же порогом 1.15, что в игре."""
+        mpos = getattr(inp, "mouse_pos", None)
+        if mpos is None:
+            xy = getattr(inp, "mouse_pos_xy", None)
+            if xy is None:
+                return
+            try:
+                mpos = xy()
+            except Exception:
+                return
+        mx, my = float(mpos[0]), float(mpos[1])
+        # Мировая цель камеры (куда она едет) — курсор в клетках карты:
+        tx, ty = self._cam_target()
+        wx = (tx + mx) / WORLD_TILE
+        wy = (ty + my) / WORLD_TILE
+        ax, ay = wx - self.px, wy - self.py
+        if ax * ax + ay * ay <= 0.003:      # курсор почти на игроке — не дёргаем спрайт
+            return
+        if abs(ax) > abs(ay) * 1.15:
+            self.facing = "right" if ax > 0 else "left"
+        else:
+            self.facing = "down" if ay > 0 else "up"
+
+    def _blood_ratio(self) -> float | None:
+        """Доля HP для кровавых спрайтов — ровно как в бою: только при включённой
+        настройке show_blood («Спрайты димаса ботяры с ранами»)."""
+        try:
+            if not bool(self.app.settings.get("show_blood", False)):
+                return None
+        except Exception:
+            return None
+        return clamp(self.hp / PLAYER_MAX_HP, 0.0, 1.0)
+
     def _near_navalniy(self) -> bool:
         for nv in self.map.get("navalniy") or []:
             if math.hypot(self.px - nv["x"], self.py - nv["y"]) <= self.SHOP_RADIUS:
@@ -336,6 +379,8 @@ class StoryDay3Scene(BaseScene):
             else:
                 self.facing = "down" if dy > 0 else "up"
             self.anim_t += dt
+        # Взгляд — за курсором, как в Дне 1/2 и в бою (порог |x|>|y|*1.15):
+        self._face_cursor(inp)
         if dx and dy:
             dx *= 0.7071
             dy *= 0.7071
@@ -357,7 +402,11 @@ class StoryDay3Scene(BaseScene):
             if i not in self.picked_coins and c["x"] == ptx and c["y"] == pty:
                 self.picked_coins.add(i)
                 self.coins += int(c.get("value", 5))
-                self.push_toast(f"Монета: +{int(c.get('value', 5))} (всего {self.coins})")
+                self._floater(f"+{int(c.get('value', 5))}", (255, 214, 90))
+                try:
+                    self.app.sounds.play_synth("coin", volume=0.7)
+                except Exception:
+                    pass
 
         self.prompt = ""
         now_inside: set[int] = set()
@@ -438,6 +487,20 @@ class StoryDay3Scene(BaseScene):
         self.cam_x = clamp_cam(self.cam_x, mw, CANVAS_W)
         self.cam_y = clamp_cam(self.cam_y, mh, CANVAS_H)
         self.toasts = [[t, tt - dt] for (t, tt) in self.toasts if tt - dt > 0]
+        # Всплывающие надписи подборов поднимаются и гаснут (как damage_text в бою):
+        alive = []
+        for fl in self.floaters:
+            fl[4] -= dt
+            fl[3] -= dt * 0.9
+            if fl[4] > 0:
+                alive.append(fl)
+        self.floaters = alive
+
+    def _floater(self, text: str, color) -> None:
+        """Всплывающая надпись над игроком (подбор зелья/монеты — как в бою)."""
+        self.floaters.append([text, color, self.px, self.py - 1.1, 1.25])
+        if len(self.floaters) > 6:
+            self.floaters.pop(0)
 
     # ------------------------------------------------------------------ пауза
     def _pause_volume(self):
@@ -609,36 +672,54 @@ class StoryDay3Scene(BaseScene):
 
     # ------------------------------------------------------------------ зелья
     def _apply_potion(self, kind: str) -> None:
+        """Подбор как в бою: всплывающая надпись над игроком (+HP, +мана,
+        СКОРОСТЬ!...) и звук зелья; длинные пояснения — только боевые notice
+        тосты про яд/радугу. Никаких плашек с названиями зелий сверху."""
         c = _game_consts()
+        def _sfx(key="potion", vol=0.9):
+            try:
+                self.app.sounds.play_synth(key, volume=vol)
+            except Exception:
+                pass
         if kind == "potion":
             self.mana = min(PLAYER_MAX_MANA, self.mana + 26)
-            self.push_toast("Зелье маны: +26 маны")
+            self._floater("+мана", (100, 225, 255))
+            _sfx()
         elif kind == "heart":
             self.hp = min(PLAYER_MAX_HP, self.hp + 20)
-            self.push_toast("Сердце: +20 HP")
+            self._floater("+HP", (120, 255, 140))
+            _sfx(vol=0.8)
         elif kind == "poison":
             self.poison_left = c["POISON_TOTAL_DMG"]
             self.poison_tick = c["POISON_TICK_SEC"]
-            self.push_toast("Отравление: −5 HP каждые 0.5 с, не убивает")
+            self._floater("ОТРАВЛЕНИЕ!", (104, 244, 108))
+            self.push_toast("Выпил зелье отравления! (-5 HP каждые 0.5 с, не убивает)")
+            _sfx("hurt", 0.65)
         elif kind == "rainbow":
             total = self.rng.randint(c["RAINBOW_HP_MIN"], c["RAINBOW_HP_MAX"])
             self.rain_hp = float(total)
             self.rain_mana = float(max(0, total - 10))
             self.rain_ticks = c["RAINBOW_TICKS"]
             self.rain_tick = c["RAINBOW_TICK_SEC"]
-            self.push_toast(f"Радужное зелье: +{total} HP и маны постепенно")
+            self._floater(f"РАДУГА +{total} HP / +{int(self.rain_mana)} маны", (255, 226, 110))
+            self.push_toast(f"Радужное зелье! +{total} HP и +{int(self.rain_mana)} маны постепенно")
+            _sfx(vol=1.0)
         elif kind == "speed":
             self.speed_timer = c["SPEED_POTION_DURATION"]
-            self.push_toast("Скорость ×1.45 на 8 с")
+            self._floater(f"СКОРОСТЬ! ({int(c['SPEED_POTION_DURATION'])} с)", (104, 168, 255))
+            _sfx()
         elif kind == "vlad":
             self.push_toast("Зелье Влада: призыв работает только в бою")
+            _sfx()
         elif kind == "teleport":
             self.push_toast("Блинк без перезарядки работает только в бою")
+            _sfx()
 
     # ------------------------------------------------------------------ рисование
-    # Цвет непрозрачного основания пола (тот же, что у пустого тайла F_DARK=0 в
-    # прозрачном листе тайлов) — под прозрачными полами не должно быть чёрного фона.
+    # Цвет основания под картой (фон тайла F_DARK=0 в непрозрачном листе):
+    # виден только в просветах прозрачных иконок/объектов поверх пола.
     FLOOR_COLOR = (71, 45, 60)
+    COIN_TILE = 237              # тайл «coins» (иконка) из tile_definitions.json
 
     def draw(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
@@ -670,13 +751,16 @@ class StoryDay3Scene(BaseScene):
         for n in m.get("navalniy") or []:
             self._draw_nav_real(surf, n, ox, oy, tp)
         draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
-                    facing=self.facing, moving=self.moving, t=self.anim_t)
+                    facing=self.facing, moving=self.moving, t=self.anim_t,
+                    blood_ratio=self._blood_ratio())
         for L in m["layers"]:
             if L["visible"] and L["above"]:
                 _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
+        self._draw_floaters(surf, ox, oy, tp)
         if self.prompt and not self.dialog_ctrl.active:
             self._draw_prompt(surf, th)
         self._draw_hud(surf, th)
+        self._draw_coin_counter(surf, th)
         if self.phase == "shop":
             self._draw_shop(surf, th)
         if self.dialog_ctrl.active:
@@ -720,15 +804,28 @@ class StoryDay3Scene(BaseScene):
             pygame.draw.circle(surf, (235, 80, 96), (int(cx), int(cy - bob)), max(4, tp // 6))
 
     def _draw_coin(self, surf, cx: float, cy: float, tp: int) -> None:
+        """Монета на земле — иконка тайла №237 (coins) с тенью и пружинкой."""
         bob = math.sin(self.time * 5.0 + cx * 0.07) * (tp * 0.05)
         r = max(4, int(tp * 0.16))
-        # тень под монетой, а не отдельным пузырём ниже неё
         self._ground_ellipse(surf, cx, cy + r * 0.75, r * 0.95, r * 0.42, (40, 34, 46))
-        pygame.draw.circle(surf, (120, 80, 10), (int(cx), int(cy - bob)), r)
-        pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy - bob)), r - 1)
-        pygame.draw.circle(surf, (255, 224, 120), (int(cx - r * 0.3), int(cy - bob - r * 0.3)),
-                           max(1, r // 3))
-        pygame.draw.circle(surf, (120, 80, 10), (int(cx), int(cy - bob)), r, 2)
+        icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
+        if icon is not None:
+            size = max(12, int(tp * 0.52))
+            im = pygame.transform.smoothscale(icon, (size, size))
+            surf.blit(im, im.get_rect(center=(int(cx), int(cy - bob))))
+        else:
+            pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy - bob)), r)
+
+    def _draw_floaters(self, surf, ox: float, oy: float, tp: int) -> None:
+        """Всплывающие надписи подборов над игроком (как damage_text в бою)."""
+        if not self.floaters:
+            return
+        font = self.app.fonts.current(15, bold=True)
+        for text, color, wx, wy, ttl in self.floaters:
+            sx = int(ox + wx * tp)
+            sy = int(oy + wy * tp)
+            draw_text(surf, font, text, (sx, sy), color, anchor="midbottom",
+                      outline=2, outline_color=(12, 14, 24))
 
     def _draw_nav_real(self, surf, n: dict, ox: float, oy: float, tp: int) -> None:
         img = self.navalniy_sprites.get(n.get("asset"))
@@ -765,22 +862,27 @@ class StoryDay3Scene(BaseScene):
         self._prompt_panel(surf, int(cx), int(cy - self._tp() * 1.15), self.prompt)
 
     def _draw_hint_bar(self, surf, th) -> None:
-        """Нижняя строка-подсказка управления (в стиле реальной игры)."""
+        """Нижняя строка-подсказка управления — между боевым HUD слева
+        (x=14..318) и счётчиком монет справа, низ вровень с ними (sh-14)."""
         fm = self.app.fonts
         font = fm.current(14)
-        text = "WASD / стрелки — ходьба      E — взаимодействие      Esc — пауза"
-        lines = wrap_text(font, text, 760)[:1]
-        pad_x, pad_y = 18, 8
-        img = font.render(lines[0], True, (232, 238, 252))
-        w = img.get_width() + pad_x * 2
-        h = img.get_height() + pad_y * 2
         sw, sh = surf.get_size()
-        x = (sw - w) // 2
-        y = sh - h - 16
+        x0 = 332                       # справа от плашки HP/маны (14+304+14)
+        right_limit = sw - 216         # слева от счётчика монет справа внизу
+        avail = max(240, right_limit - x0)
+        text = "WASD / стрелки — ходьба · E — действие · Esc — пауза"
+        text = _fit(font, text, avail - 32)
+        img = font.render(text, True, (232, 238, 252))
+        pad_x, pad_y = 18, 8
+        w = max(avail, img.get_width() + pad_x * 2)
+        h = img.get_height() + pad_y * 2
+        x = x0 + (avail - min(w, avail)) // 2 if w <= avail else x0
+        w = min(w, avail)
+        y = sh - h - 14
         panel = pygame.Surface((w, h), pygame.SRCALPHA)
         pygame.draw.rect(panel, (16, 20, 34, 200), panel.get_rect(), border_radius=10)
         pygame.draw.rect(panel, (90, 100, 130), panel.get_rect(), 1, border_radius=10)
-        panel.blit(img, (pad_x, pad_y))
+        panel.blit(img, ((w - img.get_width()) // 2, pad_y))
         surf.blit(panel, (x, y))
 
     def _draw_toasts(self, surf, th) -> None:
@@ -792,38 +894,61 @@ class StoryDay3Scene(BaseScene):
             draw_text(surf, f, _fit(f, msg, rr.w - 16), rr.center, th["text"], anchor="center")
 
     def _draw_hud(self, surf, th) -> None:
-        """Верхне-левая панель бойца — как в реальной игре (draw_bar + draw_round_panel)."""
+        """Плашка игрока — в точности боевой HUD игры, левый нижний угол:
+        Rect(14, sh-156, 304, 142), имя + HP + Мана. Никакой локации,
+        никаких счётчиков монет/зелий — монеты живут справа внизу."""
         fm = self.app.fonts
-        panel = pygame.Rect(14, 12, 320, 140)
+        _sw, sh = surf.get_size()
+        panel = pygame.Rect(14, sh - 156, 304, 142)
         draw_round_panel(surf, panel, fill=(22, 30, 40), border=(120, 224, 255), radius=12, width=2, shadow=True)
         draw_text(surf, fm.current(14, bold=True), "димас ботяра", (panel.x + 12, panel.y + 7),
                   (200, 240, 255))
-        draw_text(surf, fm.current(11), "подвал больницы", (panel.right - 12, panel.y + 11),
-                  th["muted"], anchor="topright")
         hp_frac = clamp(self.hp / PLAYER_MAX_HP, 0, 1)
         mana_frac = clamp(self.mana / PLAYER_MAX_MANA, 0, 1)
-        # полосы 22 px и шрифты — в точности как в боевом HUD игры
         draw_bar(surf, (panel.x + 12, panel.y + 30, panel.w - 24, 22), hp_frac,
                  (92, 226, 112), (44, 34, 42), border=(210, 255, 216), radius=5)
-        draw_text(surf, fm.current(14, bold=True), f"HP {int(math.ceil(self.hp))}/{PLAYER_MAX_HP}",
+        draw_text(surf, fm.current(14, bold=True), f"HP {int(math.ceil(self.hp))}/{int(PLAYER_MAX_HP)}",
                   (panel.centerx, panel.y + 41), (255, 255, 255), anchor="center", outline=1)
+        regen = int(PLAYER_MANA_REGEN) if float(PLAYER_MANA_REGEN).is_integer() else PLAYER_MANA_REGEN
         draw_bar(surf, (panel.x + 12, panel.y + 60, panel.w - 24, 22), mana_frac,
                  (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
-        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.mana)}/{PLAYER_MAX_MANA}",
-                  (panel.centerx, panel.y + 71), (255, 255, 255), anchor="center", outline=1)
-        effects = [f"монет {self.coins}"]
+        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.mana)}/{int(PLAYER_MAX_MANA)} (+{regen}/с)",
+                  (panel.centerx, panel.y + 70), (255, 255, 255), anchor="center", outline=1)
+        # Третья строка боевой плашки — только активные эффекты зелий (не счётчик!)
+        effects = []
         if self.speed_timer > 0:
-            effects.append(f"скорость {self.speed_timer:.0f}с")
+            effects.append(f"Скорость {self.speed_timer:.1f}с")
         if self.poison_left > 0:
-            effects.append(f"яд {int(self.poison_left)}")
+            effects.append(f"Яд −{int(math.ceil(self.poison_left))}")
         if self.rain_ticks > 0:
-            effects.append(f"радуга ×{self.rain_ticks}")
-        ef = fm.current(11)
-        draw_text(surf, ef, _fit(ef, "  ·  ".join(effects), panel.w - 24), (panel.x + 12, panel.y + 90),
-                  th["muted"])
-        draw_text(surf, ef, f"зелий {len(self.picked_potions)}/{len(self.map['potions'])}",
-                  (panel.x + 12, panel.y + 108), th["muted"])
+            effects.append(f"Радуга +{int(math.ceil(self.rain_hp))}/+{int(math.ceil(self.rain_mana))}")
+        if effects:
+            ef = fm.current(12)
+            draw_text(surf, ef, _fit(ef, "  ·  ".join(effects), panel.w - 24),
+                      (panel.x + 12, panel.y + 90), (210, 222, 246))
         self._draw_goals(surf, th)
+
+    def _draw_coin_counter(self, surf, th) -> None:
+        """Монеты — правый нижний угол: плашка с иконкой тайла №237 (coins)."""
+        fm = self.app.fonts
+        font = fm.current(19, bold=True)
+        label = str(int(self.coins))
+        icon_h = 40
+        tw = font.size(label)[0]
+        w = 12 + icon_h + 10 + tw + 14
+        h = 52
+        sw, sh = surf.get_size()
+        panel = pygame.Rect(sw - w - 14, sh - h - 14, w, h)
+        draw_round_panel(surf, panel, fill=(22, 30, 40), border=(255, 210, 90), radius=12, width=2, shadow=True)
+        icon = self.tile_icons[self.COIN_TILE] if 0 <= self.COIN_TILE < len(self.tile_icons) else None
+        ix = panel.x + 12 + icon_h // 2
+        if icon is not None:
+            im = pygame.transform.smoothscale(icon, (icon_h, icon_h))
+            surf.blit(im, im.get_rect(center=(ix, panel.centery)))
+        else:
+            pygame.draw.circle(surf, (244, 180, 27), (ix, panel.centery), 12)
+        draw_text(surf, font, label, (panel.x + 12 + icon_h + 10, panel.centery),
+                  (255, 214, 90), anchor="midleft")
 
     def _draw_goals(self, surf: pygame.Surface, th: dict) -> None:
         fm = self.app.fonts
