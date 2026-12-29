@@ -238,6 +238,57 @@ def test_bike_retrieval_takes_three_seconds_inside(app):
     assert d._current_goal() == "race"
 
 
+def test_pitbike_wheels_are_vertical_top_down_not_side_discs():
+    """Питбайк рисуется строго сверху: колёса стоят ВЕРТИКАЛЬНО и видны
+    ребром — узкими капсулами вдоль езды с чёрными концами шин спереди/
+    сзади. Регрессия: раньше колёса были кругами со спицами и ступицей
+    (вид сбоку), и байк выглядел лежащим плашмя на земле."""
+    from game.game.day2 import build_pitbike_surface
+
+    s = build_pitbike_surface()
+    assert s.get_size() == (72, 112), "кадр байка не меняем — повороты/кэш сцены на него рассчитаны"
+
+    def px(x, y):
+        return s.get_at((x, y))
+
+    # Концы шин по центральной линии (впереди переднего и позади заднего
+    # крыла) — чёрная резина, а не красное крыло/пластик поверх неё.
+    for y in (5, 107):
+        c = px(36, y)
+        assert c.a > 200 and max(c[:3]) < 70, (y, tuple(c))
+
+    # Поперёк в ряду передней оси — УЗКАЯ шина с вилкой (раньше круг ~30px).
+    row = [px(x, 18).a > 10 for x in range(s.get_width())]
+    left = 36
+    while left > 0 and row[left - 1]:
+        left -= 1
+    right = 36
+    while right < s.get_width() - 1 and row[right + 1]:
+        right += 1
+    assert 14 <= right - left + 1 <= 22, (left, right)
+
+    # В центрах бывших ступиц-«монет» нет светло-серых кругов со спицами.
+    for y in (18, 93):
+        c = px(36, y)
+        assert not (c[0] > 140 and c[1] > 140 and c[2] > 140
+                    and max(c[:3]) - min(c[:3]) < 25), (y, tuple(c))
+
+    # Руль — поперечная труба, чёрные грипсы по краям.
+    for x in (12, 60):
+        c = px(x, 41)
+        assert c.a > 200 and max(c[:3]) < 60, (x, tuple(c))
+    # Подножки торчат вбок от двигателя.
+    for x in (18, 54):
+        c = px(x, 72)
+        assert c.a > 200 and max(c[:3]) < 60, (x, tuple(c))
+    # Глушитель справа — серебристая капсула вдоль езды.
+    c = px(53, 92)
+    assert c.a > 200 and min(c[:3]) > 150, tuple(c)
+    # Бак по центру — красный.
+    c = px(36, 52)
+    assert c[0] > 150 and c[0] > c[1] + 80, tuple(c)
+
+
 def test_race_starts_on_green_at_five_seconds(app):
     d = _day2(app)
     _to_bike_goal(d)

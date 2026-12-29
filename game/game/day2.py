@@ -106,7 +106,14 @@ _PITBIKE_BASE: pygame.Surface | None = None
 
 
 def build_pitbike_surface() -> pygame.Surface:
-    """Текстура питбайка, нарисованная КОДОМ (front — вверх, кадр 72×112).
+    """Текстура питбайка, нарисованная КОДОМ строго СВЕРХУ (front — вверх, 72×112).
+
+    Это проекция top-down, а не вид сбоку: колесо стоит ВЕРТИКАЛЬНО в
+    плоскости езды (спереди-назад) и перпендикулярно земле, поэтому сверху
+    оно видно ребром — УЗКОЙ вытянутой капсулой вдоль направления движения
+    (длина — диаметр колеса, ширина — ширина шины, ступица — тонкая
+    поперечная планка оси). Круглое колесо со спицами и ступицей — это вид
+    сбоку, и на экране такой байк выглядел просто лежащим плашмя на земле.
 
     Повороты — обычным `pygame.transform.rotate` по курсу езды (кэш на сцене),
     поэтому байк поворачивает за направлением движения, а не за курсором.
@@ -115,93 +122,141 @@ def build_pitbike_surface() -> pygame.Surface:
     if _PITBIKE_BASE is not None:
         return _PITBIKE_BASE
     s = pygame.Surface((72, 112), pygame.SRCALPHA)
-    tire = (28, 26, 30)
-    hub = (168, 172, 180)
+    CX = 36  # центр байка по X (front — вверх, -Y)
+    tire = (27, 25, 29)
+    tire_edge = (13, 11, 15)
+    knob = (92, 82, 72)
+    knob_dark = (58, 52, 48)
     red = (214, 48, 38)
-    dark_red = (166, 32, 28)
-    # Колёса: шина + диск + спицы
-    for cy, r in ((18, 15), (94, 16)):
-        pygame.draw.circle(s, tire, (36, cy), r)
-        pygame.draw.circle(s, (52, 48, 54), (36, cy), r - 5)
-        pygame.draw.circle(s, hub, (36, cy), 6)
-        for ang in (0, 60, 120):
-            a = math.radians(ang)
-            pygame.draw.line(s, hub, (36 - int(math.cos(a) * (r - 6)), cy - int(math.sin(a) * (r - 6))),
-                             (36 + int(math.cos(a) * (r - 6)), cy + int(math.sin(a) * (r - 6))), 2)
-    # Вилка + руль (широкий, с ручками)
-    pygame.draw.line(s, (120, 124, 132), (36, 18), (24, 40), 4)
-    pygame.draw.line(s, (120, 124, 132), (36, 18), (48, 40), 4)
-    pygame.draw.line(s, (70, 66, 72), (13, 27), (59, 27), 6)
-    pygame.draw.circle(s, (24, 22, 26), (13, 27), 6)
-    pygame.draw.circle(s, (24, 22, 26), (59, 27), 6)
-    pygame.draw.circle(s, (255, 214, 92), (36, 33), 5)   # фара
-    # Рама и бак
-    pygame.draw.polygon(s, red, [(36, 26), (24, 52), (28, 80), (44, 80), (48, 52)])
-    pygame.draw.ellipse(s, dark_red, (26, 34, 20, 26))
-    pygame.draw.ellipse(s, (236, 84, 52), (29, 37, 14, 18))
-    # Номерной щиток спереди
-    pygame.draw.rect(s, (240, 240, 244), (29, 28, 14, 12), border_radius=3)
-    # Сиденье
-    pygame.draw.polygon(s, (44, 32, 26), [(28, 64), (44, 64), (41, 84), (31, 84)])
-    # Двигатель
-    pygame.draw.rect(s, (150, 154, 162), (26, 60, 20, 17), border_radius=4)
-    pygame.draw.rect(s, (92, 96, 104), (26, 60, 20, 17), 2, border_radius=4)
-    pygame.draw.rect(s, (110, 114, 122), (30, 64, 12, 5), border_radius=2)
-    # Выхлопная труба справа + глушитель сзади
-    pygame.draw.line(s, (196, 200, 206), (44, 68), (48, 96), 6)
-    pygame.draw.rect(s, (176, 180, 188), (43, 88, 10, 18), border_radius=4)
-    pygame.draw.rect(s, (120, 124, 132), (43, 88, 10, 18), 2, border_radius=4)
-    # Крылья над колёсами
-    pygame.draw.arc(s, red, (18, 1, 36, 30), 0.15 * math.pi, 0.85 * math.pi, 5)
-    pygame.draw.arc(s, red, (17, 76, 38, 32), 0.15 * math.pi, 0.85 * math.pi, 5)
+    dark_red = (158, 30, 26)
+    bright_red = (240, 88, 56)
+    outline_red = (112, 20, 20)
+    metal = (172, 176, 184)
+    metal_dark = (96, 100, 108)
+    metal_light = (228, 232, 238)
+    seat_col = (46, 34, 28)
+    plastic = (198, 42, 34)  # щитки/панели чуть темнее бака — детали не сливаются
 
-    # --- Текстура и механические детали: без них байк читался плоской иконкой. ---
-    # Протектор и ступичные болты на обоих колёсах.
-    for cy, r in ((18, 15), (94, 16)):
-        for ang in range(0, 360, 30):
-            a = math.radians(ang)
-            p1 = (36 + int(math.cos(a) * (r - 2)), cy + int(math.sin(a) * (r - 2)))
-            p2 = (36 + int(math.cos(a) * (r - 5)), cy + int(math.sin(a) * (r - 5)))
-            pygame.draw.line(s, (76, 70, 76), p1, p2, 1)
-        for ang in (30, 150, 270):
-            a = math.radians(ang)
-            bx = 36 + int(math.cos(a) * 3)
-            by = cy + int(math.sin(a) * 3)
-            pygame.draw.circle(s, (74, 78, 86), (bx, by), 1)
-        pygame.draw.circle(s, (218, 222, 226), (36, cy), 2, 1)
-    # Пружины передней вилки и блик на перьях.
-    for x0, x1 in ((29, 32), (43, 40)):
-        points = [(x0, 25), (x1, 30), (x0, 35), (x1, 40), (x0, 45), (x1, 50)]
-        pygame.draw.lines(s, (70, 74, 82), False, points, 2)
-        pygame.draw.lines(s, (190, 194, 202), False, points, 1)
-    pygame.draw.line(s, (222, 226, 232), (25, 23), (29, 37), 1)
-    pygame.draw.line(s, (222, 226, 232), (47, 23), (43, 37), 1)
-    # Ручки руля, крышка бензобака и блик на баке.
-    pygame.draw.line(s, (112, 106, 112), (15, 27), (22, 27), 2)
-    pygame.draw.line(s, (112, 106, 112), (50, 27), (57, 27), 2)
-    pygame.draw.circle(s, (102, 34, 30), (36, 39), 3)
-    pygame.draw.circle(s, (246, 142, 82), (35, 38), 1)
-    pygame.draw.line(s, (255, 164, 100), (31, 42), (35, 45), 2)
-    # Стёжка сиденья и рёбра охлаждения двигателя.
-    pygame.draw.line(s, (116, 82, 58), (31, 69), (42, 69), 1)
-    pygame.draw.line(s, (116, 82, 58), (32, 78), (40, 78), 1)
+    def poly(points, fill, outline=None, width=2):
+        pygame.draw.polygon(s, fill, points)
+        if outline is not None and width:
+            pygame.draw.polygon(s, outline, points, width)
+
+    def capsule(rect, fill, outline=None):
+        pygame.draw.ellipse(s, fill, rect)
+        if outline is not None:
+            pygame.draw.ellipse(s, outline, rect, 2)
+
+    def line(a, b, color, width=1):
+        pygame.draw.line(s, color, a, b, width)
+
+    # --- Колёса ВЕРТИКАЛЬНО, ребром к зрителю (top-down) -------------------
+    # Переднее: центр (36, 18), заднее: центр (36, 93). Шина — вытянутая
+    # капсула вдоль езды: длинная по Y и узкая по X. Никаких кругов/спиц.
+    for x, y, w, h in ((27, 3, 18, 30), (26, 76, 20, 34)):
+        capsule((x, y, w, h), tire, tire_edge)
+        # Ребро протектора вдоль обоих краёв шины (вдоль езды, не радиально).
+        line((x + 2, y + 6), (x + 2, y + h - 6), knob, 1)
+        line((x + w - 2, y + 6), (x + w - 2, y + h - 6), knob, 1)
+        # Шевронные шашки и боковые грунтозацепы поперёк шины.
+        for yy in range(y + 4, y + h - 3, 5):
+            line((x + 2, yy + 2), (CX, yy), knob, 1)
+            line((CX, yy), (x + w - 2, yy + 2), knob, 1)
+            pygame.draw.rect(s, knob_dark, (x + 1, yy, 5, 2))
+            pygame.draw.rect(s, knob_dark, (x + w - 6, yy + 2, 5, 2))
+        # Ось колеса: ступица видна сверху ребром — поперечная планка.
+        line((x + 1, y + h // 2), (x + w - 1, y + h // 2), metal_dark, 3)
+
+    # Маятник (swingarm) с обеих сторон задней шины + цепь слева.
+    for side in (-1, 1):
+        line((CX + side * 11, 72), (CX + side * 6, 93), metal_dark, 5)
+        line((CX + side * 11, 72), (CX + side * 6, 93), (128, 132, 140), 3)
+    line((CX - 12, 73), (CX - 7, 91), (48, 46, 50), 2)
+
+    # Двигатель: сверху виден только боками из-под бака/сиденья + рёбра.
+    pygame.draw.rect(s, (150, 154, 162), (24, 58, 24, 20), border_radius=5)
+    pygame.draw.rect(s, metal_dark, (24, 58, 24, 20), 2, border_radius=5)
     for yy in (63, 67, 71, 75):
-        pygame.draw.line(s, (70, 74, 82), (27, yy), (45, yy), 1)
-        pygame.draw.line(s, (196, 200, 206), (29, yy - 1), (43, yy - 1), 1)
-    # Цепь, защитный кожух и выхлопные отверстия.
-    for yy in range(79, 94, 3):
-        pygame.draw.rect(s, (60, 64, 70), (47, yy, 4, 2), 1)
-    pygame.draw.line(s, (220, 224, 228), (46, 91), (46, 103), 1)
-    for yy in (93, 98, 103):
-        pygame.draw.circle(s, (70, 74, 80), (48, yy), 1)
-    # Подножки, тормозная педаль и тонкие блики на крыльях.
-    pygame.draw.line(s, (30, 32, 36), (19, 73), (29, 73), 3)
-    pygame.draw.line(s, (30, 32, 36), (43, 73), (53, 73), 3)
-    pygame.draw.line(s, (170, 174, 180), (20, 72), (28, 72), 1)
-    pygame.draw.line(s, (170, 174, 180), (44, 72), (52, 72), 1)
-    pygame.draw.line(s, (50, 52, 58), (49, 76), (54, 82), 2)
-    pygame.draw.arc(s, (255, 112, 70), (20, 3, 32, 26), 0.2 * math.pi, 0.75 * math.pi, 1)
-    pygame.draw.arc(s, (255, 112, 70), (19, 78, 34, 28), 0.2 * math.pi, 0.75 * math.pi, 1)
+        line((27, yy), (45, yy), metal_dark, 1)
+    # Подножки торчат ВБОК от двигателя (в top-down — поперечные планки).
+    poly([(15, 70), (28, 68), (28, 73), (16, 75)], (34, 34, 38), (16, 16, 18), 1)
+    poly([(57, 70), (44, 68), (44, 73), (56, 75)], (34, 34, 38), (16, 16, 18), 1)
+    line((17, 70), (27, 69), metal, 1)
+    line((55, 70), (45, 69), metal, 1)
+
+    # Крылья над колёсами: сверху это ЦЕНТРАЛЬНАЯ полоса поверх шины,
+    # шина выглядывает по бокам и концами спереди/сзади крыла.
+    poly([(36, 12), (41, 17), (41, 25), (36, 28), (31, 25), (31, 17)],
+         red, outline_red)
+    line((34, 15), (34, 24), bright_red, 2)
+    poly([(36, 99), (42, 93), (42, 85), (36, 82), (30, 85), (30, 93)],
+         red, outline_red)
+    line((33, 86), (33, 96), bright_red, 2)
+    # Номерной щиток спереди — тоже ребром: тонкая поперечная планка на
+    # вилке перед рулём, а не белый квадрат «на камеру».
+    pygame.draw.rect(s, (238, 238, 240), (30, 23, 12, 4), border_radius=2)
+    pygame.draw.rect(s, metal_dark, (30, 23, 12, 4), 1, border_radius=2)
+
+    # Перья передней вилки: две ТОНКИЕ трубки от оси к траверсе по краям
+    # шины (толстые серебристые колонки только закрывали бы чёрную шину).
+    for x_axle, x_top in ((29, 31), (43, 41)):
+        line((x_axle, 18), (x_top, 34), metal_dark, 3)
+        line((x_axle, 18), (x_top, 34), metal, 1)
+
+    # Радиаторные щитки (пластик мотокросса): крылья расходятся к баку.
+    poly([(31, 34), (16, 46), (17, 60), (28, 62), (30, 48)], plastic, outline_red)
+    poly([(41, 34), (56, 46), (55, 60), (44, 62), (42, 48)], plastic, outline_red)
+    line((19, 49), (20, 58), bright_red, 2)
+    line((53, 49), (52, 58), bright_red, 2)
+    for bx, by in ((24, 53), (23, 57), (48, 53), (49, 57)):
+        pygame.draw.circle(s, dark_red, (bx, by), 1)
+    for bx, by in ((27, 42), (45, 42)):
+        pygame.draw.circle(s, metal_dark, (bx, by), 1)
+
+    # Боковые панели под сиденьем (задний пластик по бокам сиденья).
+    poly([(29, 68), (21, 78), (22, 93), (28, 97), (30, 84)], plastic, outline_red)
+    poly([(43, 68), (51, 78), (50, 93), (44, 97), (42, 84)], plastic, outline_red)
+    pygame.draw.circle(s, dark_red, (25, 85), 1)
+    pygame.draw.circle(s, dark_red, (47, 85), 1)
+
+    # Выхлоп справа: труба от двигателя назад + глушитель капсулой вдоль
+    # езды на правом борту, чёрный наконечник — поперечной полосой у края.
+    line((45, 62), (51, 78), metal_dark, 7)
+    line((45, 62), (51, 78), (196, 200, 206), 4)
+    line((51, 78), (51, 86), metal_dark, 7)
+    line((51, 78), (51, 86), (196, 200, 206), 4)
+    capsule((46, 80, 11, 28), (184, 188, 196), metal_dark)
+    line((50, 85), (50, 101), metal_light, 2)
+    line((47, 103), (56, 103), metal_dark, 3)
+    capsule((48, 105, 7, 3), (70, 74, 80))
+
+    # Сиденье: длинная узкая лента от бака к заднему крылу (бак накроет
+    # её передний конец, когда будет нарисован ниже).
+    poly([(30, 56), (42, 56), (40, 92), (32, 92)], seat_col, (24, 18, 16))
+    for yy, x0, x1 in ((72, 31, 41), (84, 32, 40)):
+        line((x0, yy), (x1, yy), (92, 64, 46), 1)
+
+    # Топливный бак: сверху видна его широкая «крышка» каплей от руля
+    # к сиденью; крышка бензобака смотрит ВВЕРХ — кружок тут уместен.
+    poly([(36, 28), (48, 40), (47, 63), (36, 68), (25, 63), (24, 40)],
+         red, outline_red)
+    line((31, 38), (30, 56), (246, 120, 70), 2)
+    line((42, 42), (41, 55), dark_red, 1)
+    pygame.draw.circle(s, (130, 30, 24), (36, 44), 3)
+    pygame.draw.circle(s, (80, 18, 16), (36, 44), 3, 1)
+
+    # Траверса + руль ПОВЕРХ бака спереди: поперечная труба с изгибом
+    # назад к ручкам (вверху кадра «назад» — это вниз, +Y по байку).
+    pygame.draw.rect(s, metal_dark, (29, 32, 14, 4), border_radius=2)
+    line((20, 34), (52, 34), (64, 64, 70), 4)
+    line((20, 34), (13, 40), (64, 64, 70), 4)
+    line((52, 34), (59, 40), (64, 64, 70), 4)
+    line((12, 41), (20, 35), (24, 22, 26), 6)   # ручки (грипсы)
+    line((60, 41), (52, 35), (24, 22, 26), 6)
+    pygame.draw.circle(s, (24, 22, 26), (12, 41), 3)
+    pygame.draw.circle(s, (24, 22, 26), (60, 41), 3)
+    pygame.draw.circle(s, metal_dark, (36, 34), 2)
+    pygame.draw.circle(s, metal_light, (36, 34), 1)
     _PITBIKE_BASE = s
     return s
 
@@ -1711,9 +1766,19 @@ class StoryDay2Scene(BaseScene):
     def _draw_bike_actor(self, surf: pygame.Surface, cam, z: float) -> None:
         img = self._bike_surface(z)
         sx, sy = cam.world_to_screen_xy(self.bike_pos.x, self.bike_pos.y)
-        # Тень под байком:
-        tr = max(8, int(30 * z))
-        pygame.draw.ellipse(surf, (30, 60, 30, 120), (int(sx - tr), int(sy - tr * 0.35), tr * 2, int(tr * 0.7)))
+        # Тень под байком — капсулой ВДОЛЬ курса езды (между пятнами контакта
+        # колёс), а не горизонтальным эллипсом при любом повороте: так байк
+        # «стоит» на земле, а не парит/лежит поперёк тени.
+        fwd = self._bike_heading_vec()
+        cx, cy = sx + 5 * z, sy + 7 * z
+        front = (cx + fwd.x * 44 * z, cy + fwd.y * 44 * z)
+        rear = (cx - fwd.x * 43 * z, cy - fwd.y * 43 * z)
+        layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        sw = max(4, int(20 * z))
+        pygame.draw.line(layer, (30, 60, 30, 115), rear, front, sw)
+        pygame.draw.circle(layer, (30, 60, 30, 115), (int(front[0]), int(front[1])), sw // 2)
+        pygame.draw.circle(layer, (30, 60, 30, 115), (int(rear[0]), int(rear[1])), sw // 2)
+        surf.blit(layer, (0, 0))
         surf.blit(img, (int(sx - img.get_width() // 2), int(sy - img.get_height() // 2)))
 
     def _draw_crates(self, surf: pygame.Surface) -> None:
