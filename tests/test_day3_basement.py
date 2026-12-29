@@ -501,7 +501,7 @@ def test_day3_shop_entry_stairs_exit_does_not_complete_day(app):
     d.enter()
     d.shop_opened = True   # с Навальным уже поговорили — магазин открыт
     d._close_shop()
-    d.px, d.py = 95.5, 70.5
+    d.px, d.py = 95.5, 70.25   # упёрся в лестницу снизу
     d.update(0.016, _FakeInp())
     assert d.phase == "climb"
     for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
@@ -569,7 +569,7 @@ def test_day3_exit_requires_stairs_and_shop(app):
     assert not d.dialog_ctrl.active and d.phase == "walk", "без магазина лестница ничего не делает"
     d.shop_opened = True
     d.update(0.016, _FakeInp())
-    assert d.phase == "climb", "после магазина близость к лестнице запускает подъём"
+    assert d.phase == "climb", "после магазина касание лестницы запускает подъём"
     assert not d.dialog_ctrl.active, "финального диалога у лестницы больше нет"
     start_py = d.py
     for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
@@ -588,11 +588,12 @@ def test_day3_climb_rises_exactly_two_tiles(app):
     d = _day3(app)
     d.dialog_ctrl.stop()
     d.shop_opened = True
-    d.px, d.py = 95.5, 70.5
+    # Упёрся в нижнюю клетку лестницы снизу (корпус задевает клетку (95,69)).
+    d.px, d.py = 95.5, 70.25
     d.update(0.016, _FakeInp())
     assert d.phase == "climb"
-    assert d._climb_from == (95.5, 70.5)
-    assert d._climb_to == (95.5, 68.5), "подъём ровно на 2 тайла от старта"
+    assert d._climb_from == (95.5, 70.25)
+    assert d._climb_to == (95.5, 68.25), "подъём ровно на 2 тайла от старта"
 
 
 def test_day3_stairs_before_talk_shows_prompt(app):
@@ -602,10 +603,86 @@ def test_day3_stairs_before_talk_shows_prompt(app):
     d.dialog_ctrl.stop()
     d._reveal_shop()   # магазин виден, но разговор ещё не состоялся
     assert not d.shop_opened
-    d.px, d.py = 95.5, 70.5
+    d.px, d.py = 95.5, 70.25   # упёрся в лестницу снизу — корпус задевает клетку (95,69)
     d.update(0.016, _FakeInp())
     assert d.phase == "walk", "без разговора лестница не запускает подъём"
     assert "Навальн" in d.prompt, "у лестницы — подсказка про разговор"
+
+
+def test_day3_stairs_trigger_only_on_actual_touch(app):
+    """Подъём запускается, только если корпус игрока реально задевает клетку
+    лестницы. Раньше срабатывал радиус 1.35 от центра клетки: подъём стартовал
+    и у соседних стен слева/справа от лестницы (94,69)/(96,69), и просто при
+    стоянии в клетке под лестницей."""
+    # Не задевает: центр клетки под лестницей, соседние стены вплотную,
+    # клетки по бокам от верхней лестницы.
+    no_touch = [
+        (95.5, 70.5),    # стоит в клетке (95,70) под лестницей, но не упёрся
+        (94.5, 70.25),   # упёрся в соседнюю стену слева (94,69)
+        (96.5, 70.25),   # упёрся в соседнюю стену справа (96,69)
+        (94.5, 68.5),    # слева от верхней клетки лестницы
+        (96.5, 68.5),    # справа от верхней клетки лестницы
+    ]
+    for px, py in no_touch:
+        d = _day3(app)
+        d.dialog_ctrl.stop()
+        d.shop_opened = True
+        d.px, d.py = px, py
+        assert not d._touching_stairs(), f"({px},{py}) не должен задевать лестницу"
+        d.update(0.016, _FakeInp())
+        assert d.phase == "walk", f"({px},{py}): без касания подъёма быть не должно"
+    # Задевает: упёрся снизу в нижнюю клетку, стоит на верхней клетке.
+    touching = [
+        (95.5, 70.25),   # корпус вплотную к клетке (95,69) снизу
+        (95.5, 69.5),    # внутри нижней клетки лестницы
+        (95.5, 68.5),    # на верхней клетке лестницы
+    ]
+    for px, py in touching:
+        d = _day3(app)
+        d.dialog_ctrl.stop()
+        d.shop_opened = True
+        d.px, d.py = px, py
+        assert d._touching_stairs(), f"({px},{py}) должен задевать лестницу"
+        d.update(0.016, _FakeInp())
+        assert d.phase == "climb", f"({px},{py}): касание должно запускать подъём"
+
+
+def test_day3_climb_draws_player_over_stairs(app):
+    """Во время анимации подъёма игрок рисуется поверх лестницы: обычный
+    Y-ключ игрока меньше ключа клетки лестницы в стене, и без форса тайл
+    перекрывал тело Димаса (видна была только голова)."""
+    import game.game.day3 as day3mod
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    d.shop_opened = True
+    d.px, d.py = 95.5, 70.25
+    d.update(0.016, _FakeInp())
+    assert d.phase == "climb"
+    d.update(0.3, _FakeInp())   # середина подъёма: тело — в клетке стены с лестницей
+    d._snap_camera()
+
+    events: list = []
+    orig_tile, orig_player = day3mod._draw_tile, day3mod.draw_player
+
+    def _tile_spy(*args, **kwargs):
+        events.append(("tile", args[5], args[6], args[7]))
+        return orig_tile(*args, **kwargs)
+
+    def _player_spy(*args, **kwargs):
+        events.append(("player",))
+        return orig_player(*args, **kwargs)
+
+    day3mod._draw_tile, day3mod.draw_player = _tile_spy, _player_spy
+    try:
+        d.draw(pygame.Surface((1280, 720)))
+    finally:
+        day3mod._draw_tile, day3mod.draw_player = orig_tile, orig_player
+
+    player_at = events.index(("player",))
+    for stair_event in (("tile", 95, 68, 21), ("tile", 95, 69, 70)):
+        assert stair_event in events, f"тайл лестницы {stair_event} должен рисоваться"
+        assert events.index(stair_event) < player_at, \
+            "при подъёме игрок рисуется поверх лестницы"
 
 
 def test_day3_shop_opens_after_dialog(app):
