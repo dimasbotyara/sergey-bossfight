@@ -27,11 +27,11 @@ import pygame
 from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, PLAYER_MANA_REGEN,
                               PLAYER_MAX_HP, PLAYER_MAX_MANA, PLAYER_RADIUS,
                               PLAYER_SPEED, asset)
-from game.core.utils import clamp, draw_round_panel, draw_text
+from game.core.utils import clamp, draw_bar, draw_round_panel, draw_text, wrap_text
 from game.data.story_day3 import DAY3_GOALS, NAVALNIY_DAY3_DIALOGUE
 from game.game.dialogue_system import DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
-                             _draw_layer, _draw_nav, _draw_potion, _fit, _scaled_tiles,
+                             _draw_layer, _fit, _scaled_tiles,
                              _solid_boxes, _tp_int, cell_blocked, clamp_cam,
                              draw_player, load_navalniy, load_tiles, normalize_map)
 from game.scenes.common import BaseScene
@@ -376,7 +376,7 @@ class StoryDay3Scene(BaseScene):
                         and not (self.map["triggers"][i].get("once") and i in self.fired)]
         if interact_ids:
             t = self.map["triggers"][interact_ids[0]]
-            self.prompt = f"[E] {self._trigger_label(t['type'])}"
+            self.prompt = "[E] взаимодействие"
             if inp.scancode_pressed(pygame.KSCAN_E):
                 if self._fire(interact_ids[0]):
                     return
@@ -636,95 +636,181 @@ class StoryDay3Scene(BaseScene):
             self.push_toast("Блинк без перезарядки работает только в бою")
 
     # ------------------------------------------------------------------ рисование
+    # Цвет непрозрачного основания пола (тот же, что у пустого тайла F_DARK=0 в
+    # прозрачном листе тайлов) — под прозрачными полами не должно быть чёрного фона.
+    FLOOR_COLOR = (71, 45, 60)
+
     def draw(self, surf: pygame.Surface) -> None:
         th = current_theme(self.app.settings)
         tp = self._tp()
         scaled = _scaled_tiles(self._scaled_cache, self.tiles, tp)
-        surf.fill((8, 10, 18))
         m = self.map
         view = pygame.Rect(0, 0, CANVAS_W, CANVAS_H)
         ox = -self.cam_x
         oy = -self.cam_y
         w, h = m["width"], m["height"]
+        # фон вне карты + непрозрачное основание под прозрачными тайлами пола
+        surf.fill((8, 10, 18))
+        surf.fill(self.FLOOR_COLOR, pygame.Rect(int(ox), int(oy),
+                                                int(w * tp) + 2, int(h * tp) + 2))
         for L in m["layers"]:
             if L["visible"] and not L["above"]:
                 _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
-        shade = pygame.Surface((tp, tp), pygame.SRCALPHA)
-        shade.fill((0, 0, 0, 120))
-        c0 = max(0, int((-ox) // tp))
-        c1 = min(w, int((CANVAS_W - ox) // tp) + 1)
-        r0 = max(0, int((-oy) // tp))
-        r1 = min(h, int((CANVAS_H - oy) // tp) + 1)
-        for ry in range(r0, r1):
-            for cx in range(c0, c1):
-                if cell_blocked(m, cx, ry, visible_only=True):
-                    surf.blit(shade, (int(ox + cx * tp), int(oy + ry * tp)))
-        pf = self.app.fonts.current(11)
+        # зелья — как в бою: тень-эллипс на земле + пружинка, спрайт зелья
         for i, p in enumerate(m["potions"]):
             if i not in self.picked_potions:
-                _draw_potion(surf, pf, p["kind"], ox + p["x"] * tp + tp / 2,
-                             oy + p["y"] * tp + tp / 2, tp)
+                self._draw_potion(surf, p["kind"], ox + p["x"] * tp + tp / 2,
+                                  oy + p["y"] * tp + tp / 2, tp)
+        # монеты — как в бою: тень + бликующий кружок
         for i, c in enumerate(m.get("coins") or []):
             if i not in self.picked_coins:
-                pygame.draw.circle(surf, (20, 22, 30), (int(ox + c["x"] * tp + tp / 2),
-                                                        int(oy + c["y"] * tp + tp / 2)), tp // 3 + 2)
-                pygame.draw.circle(surf, (244, 180, 27), (int(ox + c["x"] * tp + tp / 2),
-                                                          int(oy + c["y"] * tp + tp / 2)), tp // 3)
+                self._draw_coin(surf, ox + c["x"] * tp + tp / 2,
+                                oy + c["y"] * tp + tp / 2, tp)
+        # Алексей Навальный — ростом с игрока, имя подписью снизу
         for n in m.get("navalniy") or []:
-            _draw_nav(surf, self.navalniy_sprites.get(n["asset"]), tp,
-                      ox + n["x"] * tp, oy + n["y"] * tp)
-            draw_text(surf, pf, n["name"][:14], (ox + n["x"] * tp + tp / 2, oy + n["y"] * tp + tp + 2),
-                      (240, 244, 255), anchor="midtop")
-        for i, t in enumerate(m["triggers"]):
-            col = {"dialog": (255, 220, 120), "teleport": (120, 200, 255)}.get(t["type"], (255, 255, 255))
-            gx, gy = ox + t["x"] * tp, oy + t["y"] * tp
-            gw, gh = t["w"] * tp, t["h"] * tp
-            dim = i in self.fired
-            pygame.draw.rect(surf, col if not dim else (90, 90, 90),
-                             (int(gx), int(gy), int(gw), int(gh)), 1)
+            self._draw_nav_real(surf, n, ox, oy, tp)
         draw_player(surf, self.app, ox + self.px * tp, oy + self.py * tp, tp,
                     facing=self.facing, moving=self.moving, t=self.anim_t)
         for L in m["layers"]:
             if L["visible"] and L["above"]:
                 _draw_layer(surf, L, self.tiles, scaled, tp, ox, oy, view, w, h)
         if self.prompt and not self.dialog_ctrl.active:
-            draw_text(surf, self.app.fonts.current(14), self.prompt,
-                      (int(ox + self.px * tp), int(oy + self.py * tp - tp * 1.2)),
-                      (255, 240, 170), anchor="midbottom")
+            self._draw_prompt(surf, th)
         self._draw_hud(surf, th)
         if self.phase == "shop":
             self._draw_shop(surf, th)
         if self.dialog_ctrl.active:
             self.dialog_ctrl.draw(surf)
         elif self.phase == "walk":
-            draw_text(surf, self.app.fonts.current(12),
-                      "WASD/стрелки — ходьба · E — взаимодействие · Esc — пауза",
-                      (CANVAS_W // 2, CANVAS_H - 18), th["muted"], anchor="midbottom")
+            self._draw_hint_bar(surf, th)
+        self._draw_toasts(surf, th)
+        if self.paused:
+            self._draw_pause(surf)
+
+    # ------------------------------------------------------------------ объекты
+    @staticmethod
+    def _ground_ellipse(surf, sx, sy, rx, ry, col, border=None, bw=2):
+        """Тень под предметом на земле (как в battle.draw_ground_ellipse)."""
+        r = pygame.Rect(int(sx - rx), int(sy - ry), int(rx * 2), int(ry * 2))
+        pygame.draw.ellipse(surf, col, r)
+        if border is not None and bw > 0:
+            pygame.draw.ellipse(surf, border, r, bw)
+
+    def _draw_potion(self, surf, kind: str, cx: float, cy: float, tp: int) -> None:
+        a = self.app.assets
+        bob = math.sin(self.time * 4.0 + cx * 0.05 + cy * 0.05) * (tp * 0.06)
+        # тень ровно под дном бутылки, бутылка «пружинит» над ней
+        self._ground_ellipse(surf, cx, cy + tp * 0.18, tp * 0.24, tp * 0.10, (40, 34, 46))
+        surf_map = {
+            "heart": a.health_potion_surf,
+            "potion": a.potion_surf,
+            "rainbow": a.rainbow_potion_surf,
+            "poison": a.poison_potion_surf,
+            "speed": a.speed_potion_surf,
+            "vlad": a.vlad_potion_surf,
+            "teleport": a.teleport_potion_surf,
+        }
+        im = surf_map.get(kind) or a.potion_surf
+        if im is not None:
+            target_h = max(16, int(tp * 0.55))
+            sc = target_h / max(1, im.get_height())
+            im2 = pygame.transform.smoothscale(im, (max(1, int(im.get_width() * sc)), target_h))
+            surf.blit(im2, im2.get_rect(midbottom=(int(cx), int(cy + tp * 0.18 - bob))))
+        else:
+            pygame.draw.circle(surf, (235, 80, 96), (int(cx), int(cy - bob)), max(4, tp // 6))
+
+    def _draw_coin(self, surf, cx: float, cy: float, tp: int) -> None:
+        bob = math.sin(self.time * 5.0 + cx * 0.07) * (tp * 0.05)
+        r = max(4, int(tp * 0.16))
+        # тень под монетой, а не отдельным пузырём ниже неё
+        self._ground_ellipse(surf, cx, cy + r * 0.75, r * 0.95, r * 0.42, (40, 34, 46))
+        pygame.draw.circle(surf, (120, 80, 10), (int(cx), int(cy - bob)), r)
+        pygame.draw.circle(surf, (244, 180, 27), (int(cx), int(cy - bob)), r - 1)
+        pygame.draw.circle(surf, (255, 224, 120), (int(cx - r * 0.3), int(cy - bob - r * 0.3)),
+                           max(1, r // 3))
+        pygame.draw.circle(surf, (120, 80, 10), (int(cx), int(cy - bob)), r, 2)
+
+    def _draw_nav_real(self, surf, n: dict, ox: float, oy: float, tp: int) -> None:
+        img = self.navalniy_sprites.get(n.get("asset"))
+        cx = ox + n["x"] * tp + tp / 2
+        by = oy + n["y"] * tp + tp      # низ — у нижней границы клетки
+        if img is None:
+            return
+        nh = int(tp * 1.15)
+        nw = int(nh * img.get_width() / max(1, img.get_height()))
+        im = pygame.transform.smoothscale(img, (max(tp // 2, nw), nh))
+        surf.blit(im, im.get_rect(midbottom=(int(cx), int(by))))
+        pf = self.app.fonts.current(11)
+        draw_text(surf, pf, n.get("name") or "", (cx, by + 6),
+                  (240, 244, 255), anchor="midtop", outline=1, outline_color=(12, 14, 24))
+
+    # ------------------------------------------------------------------ подсказки
+    def _prompt_panel(self, surf, sx, sy, text, accent=(255, 232, 96)) -> None:
+        """Плавающая плашка-подсказка над объектом (как в Дне 2)."""
+        fm = self.app.fonts
+        img = fm.current(15, bold=True).render(text, True, accent)
+        pad_x, pad_y = 14, 8
+        w, h = img.get_width() + pad_x * 2, img.get_height() + pad_y * 2
+        x = max(8, min(surf.get_width() - w - 8, int(sx - w / 2)))
+        y = max(8, min(surf.get_height() - h - 8, int(sy - h / 2)))
+        panel = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (16, 20, 34, 224), panel.get_rect(), border_radius=10)
+        pygame.draw.rect(panel, accent, panel.get_rect(), 2, border_radius=10)
+        panel.blit(img, (pad_x, pad_y))
+        surf.blit(panel, (x, y))
+
+    def _draw_prompt(self, surf, th) -> None:
+        cx = -self.cam_x + self.px * self._tp()
+        cy = -self.cam_y + self.py * self._tp()
+        self._prompt_panel(surf, int(cx), int(cy - self._tp() * 1.15), self.prompt)
+
+    def _draw_hint_bar(self, surf, th) -> None:
+        """Нижняя строка-подсказка управления (в стиле реальной игры)."""
+        fm = self.app.fonts
+        font = fm.current(14)
+        text = "WASD / стрелки — ходьба      E — взаимодействие      Esc — пауза"
+        lines = wrap_text(font, text, 760)[:1]
+        pad_x, pad_y = 18, 8
+        img = font.render(lines[0], True, (232, 238, 252))
+        w = img.get_width() + pad_x * 2
+        h = img.get_height() + pad_y * 2
+        sw, sh = surf.get_size()
+        x = (sw - w) // 2
+        y = sh - h - 16
+        panel = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (16, 20, 34, 200), panel.get_rect(), border_radius=10)
+        pygame.draw.rect(panel, (90, 100, 130), panel.get_rect(), 1, border_radius=10)
+        panel.blit(img, (pad_x, pad_y))
+        surf.blit(panel, (x, y))
+
+    def _draw_toasts(self, surf, th) -> None:
         f = self.app.fonts.current(13)
         base = 150 if self.dialog_ctrl.active else 0
         for i, (msg, _tt) in enumerate(self.toasts[-3:]):
             rr = pygame.Rect(CANVAS_W // 2 - 380, 120 + i * 30 + base // 2, 760, 26)
             draw_round_panel(surf, rr, th["panel"], th["accent2"], 8, 1)
             draw_text(surf, f, _fit(f, msg, rr.w - 16), rr.center, th["text"], anchor="center")
-        if self.paused:
-            self._draw_pause(surf)
 
     def _draw_hud(self, surf, th) -> None:
-        fonts = self.app.fonts
-        panel = pygame.Rect(12, 12, 360, 118)
-        draw_round_panel(surf, panel, th["panel"], th["border"], 10, 1)
-        draw_text(surf, fonts.current(16), "Димас Ботяра", (panel.x + 12, panel.y + 8), th["text"])
-        draw_text(surf, fonts.current(11), "подвал больницы", (panel.right - 12, panel.y + 12),
+        """Верхне-левая панель бойца — как в реальной игре (draw_bar + draw_round_panel)."""
+        fm = self.app.fonts
+        panel = pygame.Rect(14, 12, 320, 140)
+        draw_round_panel(surf, panel, fill=(22, 30, 40), border=(120, 224, 255), radius=12, width=2, shadow=True)
+        draw_text(surf, fm.current(14, bold=True), "димас ботяра", (panel.x + 12, panel.y + 7),
+                  (200, 240, 255))
+        draw_text(surf, fm.current(11), "подвал больницы", (panel.right - 12, panel.y + 11),
                   th["muted"], anchor="topright")
-        bar_w = panel.w - 24
         hp_frac = clamp(self.hp / PLAYER_MAX_HP, 0, 1)
         mana_frac = clamp(self.mana / PLAYER_MAX_MANA, 0, 1)
-        pygame.draw.rect(surf, (40, 20, 24), (panel.x + 12, panel.y + 36, bar_w, 14))
-        pygame.draw.rect(surf, (235, 80, 96), (panel.x + 12, panel.y + 36, int(bar_w * hp_frac), 14))
-        draw_text(surf, fonts.current(12), f"HP {int(self.hp)}/{PLAYER_MAX_HP}",
-                  (panel.x + 16, panel.y + 37), (255, 255, 255))
-        pygame.draw.rect(surf, (20, 30, 50), (panel.x + 12, panel.y + 56, bar_w, 10))
-        pygame.draw.rect(surf, (90, 170, 255), (panel.x + 12, panel.y + 56, int(bar_w * mana_frac), 10))
+        # полосы 22 px и шрифты — в точности как в боевом HUD игры
+        draw_bar(surf, (panel.x + 12, panel.y + 30, panel.w - 24, 22), hp_frac,
+                 (92, 226, 112), (44, 34, 42), border=(210, 255, 216), radius=5)
+        draw_text(surf, fm.current(14, bold=True), f"HP {int(math.ceil(self.hp))}/{PLAYER_MAX_HP}",
+                  (panel.centerx, panel.y + 41), (255, 255, 255), anchor="center", outline=1)
+        draw_bar(surf, (panel.x + 12, panel.y + 60, panel.w - 24, 22), mana_frac,
+                 (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
+        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.mana)}/{PLAYER_MAX_MANA}",
+                  (panel.centerx, panel.y + 71), (255, 255, 255), anchor="center", outline=1)
         effects = [f"монет {self.coins}"]
         if self.speed_timer > 0:
             effects.append(f"скорость {self.speed_timer:.0f}с")
@@ -732,10 +818,11 @@ class StoryDay3Scene(BaseScene):
             effects.append(f"яд {int(self.poison_left)}")
         if self.rain_ticks > 0:
             effects.append(f"радуга ×{self.rain_ticks}")
-        ef = fonts.current(11)
-        draw_text(surf, ef, _fit(ef, "  ·  ".join(effects), bar_w), (panel.x + 12, panel.y + 74), th["muted"])
-        draw_text(surf, ef, f"Зелий собрано: {len(self.picked_potions)}/{len(self.map['potions'])}",
-                  (panel.x + 12, panel.y + 94), th["muted"])
+        ef = fm.current(11)
+        draw_text(surf, ef, _fit(ef, "  ·  ".join(effects), panel.w - 24), (panel.x + 12, panel.y + 90),
+                  th["muted"])
+        draw_text(surf, ef, f"зелий {len(self.picked_potions)}/{len(self.map['potions'])}",
+                  (panel.x + 12, panel.y + 108), th["muted"])
         self._draw_goals(surf, th)
 
     def _draw_goals(self, surf: pygame.Surface, th: dict) -> None:

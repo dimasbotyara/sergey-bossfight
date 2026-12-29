@@ -8,7 +8,7 @@
   * Слои: несколько слоёв тайлов, у каждого видимость, замок, порядок и флаг «над объектами».
   * Сетка и свободная расстановка: с привязкой (F) тайлы ставятся по клеткам; без неё —
     свободные спрайты где угодно (масштаб, поворот, проходимость).
-  * Палитра из assets/kenney_1-bit-pack/Tilesheet/colored_packed.png (49×22 по 16 px), обозначения тайлов.
+  * Палитра из assets/kenney_1-bit-pack/Tilesheet/colored-transparent_packed.png (49×22 по 16 px), обозначения тайлов.
   * Проходимость каждой клетки (стена) и solid-спрайты.
   * Спавн, здоровье при появлении (полное / как было / фиксированное), начальная музыка карты.
   * Маркер Алексея Навального (assets/navalniy), зелья (7 видов как в бою).
@@ -61,11 +61,11 @@ VIEW_H = CANVAS_H - VIEW_Y               # 624
 INSPECTOR_X = MAP_X + MAP_W              # 988
 INSPECTOR_W = CANVAS_W - INSPECTOR_X     # 292
 STATUS_H = 24
-WORLD_TILE = 32.0                        # мировых пикселей в тайле игры (Димас 64 px = 2 тайла)
+WORLD_TILE = 64.0                        # мировых пикселей в тайле игры (Димас 64 px = ровно 1 тайл, как в бою)
 BRUSH_SIZES = [1, 2, 3, 4, 5, 7]
 BRUSH_SHAPES = [("square", "Квадрат"), ("circle", "Круг")]
 
-# Тайлы (colored_packed.png — плотная упаковка, просветов нет)
+# Тайлы (colored-transparent_packed.png — плотная упаковка, фон прозрачный)
 TILE_SRC = 16
 TILE_GAP = 0
 SHEET_COLS, SHEET_ROWS = 49, 22
@@ -147,7 +147,7 @@ def load_tiles() -> list[pygame.Surface]:
     if _TILES_CACHE is not None:
         return _TILES_CACHE
     tiles: list[pygame.Surface] = []
-    path = ASSETS_DIR / "kenney_1-bit-pack" / "Tilesheet" / "colored_packed.png"
+    path = ASSETS_DIR / "kenney_1-bit-pack" / "Tilesheet" / "colored-transparent_packed.png"
     try:
         sheet = pygame.image.load(str(path)).convert_alpha()
     except (pygame.error, FileNotFoundError):
@@ -583,12 +583,12 @@ def scaled_player(img, h: int):
 
 
 def draw_player(surf, app, cx: float, cy: float, tp: int, facing="down", moving=False, t=0.0) -> None:
-    """Димас Ботяра стоит ногами у низа клетки; рост — 2 тайла (как 64 px у 32 px тайла игры)."""
+    """Димас Ботяра стоит ногами у низа клетки; рост — ровно 1 тайл (64 px при WORLD_TILE=64)."""
     img = player_frame(app, facing, moving, t)
     if img is None:
         pygame.draw.circle(surf, (255, 205, 90), (int(cx), int(cy)), max(4, tp // 3))
         return
-    h = max(8, int(tp * 2))
+    h = max(8, int(tp))
     im = scaled_player(img, h)
     surf.blit(im, im.get_rect(midbottom=(int(cx), int(cy + tp / 2))))
 
