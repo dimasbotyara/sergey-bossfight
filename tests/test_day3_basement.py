@@ -462,8 +462,9 @@ def test_day3_navalniy_dialogue_uses_all_photos(app):
 
 
 def test_day3_shop_entry_no_hud_full_hp(app):
-    """Прямой вход в магазин из главного меню: полное HP (без крови) и никакого
-    HUD дня 3 — ни плашки здоровья, ни «ЗАДАНИЙ», ни счётчика монет."""
+    """Прямой вход в магазин из главного меню: полное HP (без крови) и без
+    HUD дня 3 — ни плашки здоровья, ни «ЗАДАНИЙ». Счётчик монет при этом
+    в сцене магазина есть — как в оригинальном Дне 3."""
     from game.game.day3 import StoryDay3Scene
     d = StoryDay3Scene(app, shop_entry=True)
     app.set_scene(d)
@@ -475,7 +476,8 @@ def test_day3_shop_entry_no_hud_full_hp(app):
     d._draw_hud = lambda *a: drawn.append("hud")
     d._draw_coin_counter = lambda *a: drawn.append("coins")
     d.draw(pygame.Surface((1280, 720)))
-    assert drawn == [], "при shop_entry HUD дня 3 не рисуется"
+    assert drawn == ["coins"], \
+        "при shop_entry нет HUD здоровья/заданий, но счётчик монет в магазине есть"
 
 
 def test_day3_navalniy_prompt_is_always_talk(app):
@@ -504,8 +506,15 @@ def test_day3_shop_entry_is_separated_from_day3(app):
     app.set_scene(d)
     d.enter()
     assert d._shop_bounds == SHOP_ENTRY_BOUNDS
+    # Границы — у настоящих стен комнаты магазина (восточная колонка x=101,
+    # южный ряд y=88): раньше зона обрывалась на y=79/x=98 посреди открытого
+    # пола, и там была невидимая стена.
+    assert SHOP_ENTRY_BOUNDS == (76, 66, 101, 88)
+    assert not d._blocked(90.5, 85.5), "южная часть комнаты магазина свободна до стены y=88"
+    assert not d._blocked(100.5, 80.5), "восточная часть у стены x=101 свободна"
     # Вне зоны магазина в этом режиме ходу нет, внутри — свободно.
     assert d._blocked(50.5, 72.5), "вне зоны магазина — стена границ"
+    assert d._blocked(90.5, 95.5), "за южной стеной магазина — граница зоны"
     assert not d._blocked(81.5, 72.5), "у Навального внутри магазина свободно"
     # Закрытие витрины не возвращает музыку Дня 3: магазинная играет дальше.
     d._close_shop()
@@ -920,6 +929,39 @@ def test_day3_shop_music_resumes_offset_after_reopen(app):
     assert d.app.music.current_track == "shop"
     assert d.app.music.song_time == pytest.approx(7.0), \
         "трек магазина продолжился с той же секунды, а не с начала"
+
+
+def test_day3_closing_shop_does_not_start_l03(app):
+    """Закрытие витрины посреди магазина НЕ включает песню Дня 3 (L03):
+    раньше `_close_shop` сразу звал `_stop_shop_music`, и L03 стартовал,
+    хотя игрок стоял у Навального. L03 возвращается только когда игрок
+    сам отошёл от Навального дальше радиуса музыки (5 тайлов)."""
+    d = _day3(app)
+    d.enter()
+    d.dialog_ctrl.stop()
+    d._reveal_shop()
+    assert d.app.music.current_track == "shop"
+    nv = d.map["navalniy"][0]
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 3.5
+    d.update(0.016, _FakeInp())
+    assert d._shop_music_on and d._shop_visited
+    # Поговорить (E на дистанции), пропустить диалог, закрыть магазин (Esc).
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_E,)))
+    assert d.dialog_ctrl.active
+    d.dialog_ctrl.skip_all()
+    assert d.phase == "shop" and d.app.music.current_track == "shop"
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_ESCAPE,)))
+    assert d.phase == "walk"
+    assert d._shop_music_on and d.app.music.current_track == "shop", \
+        "после закрытия магазина песня Дня 3 включаться не должна"
+    for _ in range(5):
+        d.update(0.016, _FakeInp())
+    assert d.app.music.current_track == "shop", "стоя в магазине играет магазинная песня"
+    # Ушёл от Навального далеко — теперь L03 возвращается как положено.
+    d.px, d.py = nv["x"] + 0.5, nv["y"] - 12.5
+    d.update(0.016, _FakeInp())
+    assert not d._shop_music_on
+    assert d.app.music.current_track == "basement_l3"
 
 
 # ---------------------------------------------------------------------------

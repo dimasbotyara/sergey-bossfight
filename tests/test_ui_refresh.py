@@ -81,6 +81,10 @@ def test_museums_overlay_from_main_menu_and_removed_menus(app):
     assert [it["key"] for it in ov.items] == ["codex", "sergey", "endings", "cursors", "tiktok", "shop"]
     # Описание карточки «Магазин» — просто название магазина, без «из Дня 3».
     assert ov.items[-1]["desc"] == "Магазин Алексея Навального"
+    # Обводка карточки «Магазин» и плашка «Зелья за монеты» — обязательный
+    # красный COIN_RED (#e6482e), как все монеты.
+    from game.core.config import COIN_RED
+    assert ov.items[-1]["accent"] == COIN_RED == (230, 72, 46)
     app.draw(app.canvas)
 
     # Esc закрывает оверлей обратно в главное меню
