@@ -60,7 +60,7 @@ STAIR_TILES = {21, 70}
 STAIR_RADIUS = 1.35             # в тайлах от центра ближайшей клетки лестницы
 # Финал без диалога: димас сам поднимается по лестнице вверх, затем экран гаснет.
 STAIR_CLIMB_DURATION = 1.7      # секунды анимации ходьбы по лестнице
-STAIR_CLIMB_RISE = 2.4          # на сколько тайлов вверх он поднимается
+STAIR_CLIMB_RISE = 2.0          # на сколько тайлов вверх он поднимается (ровно 2 тайла)
 FADE_DURATION = 0.9             # затемнение перед переходом к следующему дню
 CLIMB_FADE_MAX = 0.85           # насколько экран темнеет к концу подъёма по лестнице
 DAY_END_DELAY = 1.6             # полностью чёрный экран держится столько секунд
@@ -93,6 +93,7 @@ class StoryDay3Scene(BaseScene):
 
     PLAYER_SPEED = 320.0        # как в Дне 2 (быстрее, чем 270 в бою — карта большая)
     SHOP_RADIUS = 2.6           # в тайлах: дистанция до Навального, с которой открыт магазин
+    SHOP_RADIUS_MUSIC = 4.0     # радиус входа, когда уже играет музыка магазина
 
     def __init__(self, app, on_done=None, shop_entry: bool = False) -> None:
         super().__init__(app, title="", on_back=app.go_main_menu)
@@ -147,6 +148,12 @@ class StoryDay3Scene(BaseScene):
         self._climb_t = 0.0
         self._climb_from: tuple[float, float] = (0.0, 0.0)
         self._climb_to: tuple[float, float] = (0.0, 0.0)
+        # Анимация спуска по лестнице при входе в магазин из главного меню:
+        # игрок спускается с вершины лестницы до точки магазина.
+        self._descend_t = 0.0
+        self._descend_from: tuple[float, float] = (0.0, 0.0)
+        self._descend_to: tuple[float, float] = (0.0, 0.0)
+        self._descend_duration = 1.6
         # Навальный виден только после триггера музыки («вход в магазин»);
         # в shop_entry-режиме виден сразу, но двери #445 остаются закрытыми.
         self.navalniy_visible = False
@@ -216,23 +223,30 @@ class StoryDay3Scene(BaseScene):
         self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
             # телепорт из главного меню сразу в магазин: Навальный на месте,
-            # дверь #445 закрыта (обратно в лабиринт пешком не выйти)
+            # дверь #445 закрыта (обратно в лабиринт пешком не выйти).
+            # Анимация: игрок спускается по лестнице сверху вниз до магазина.
             self.navalniy_visible = True
-            self.exit_done = True
             self.done_goals = set(GOAL_ORDER)
             self.goal_index = len(GOAL_ORDER)
+            # Полное здоровье (без крови) — магазин из главного меню.
+            self.hp = float(PLAYER_MAX_HP)
+            # Вершина лестницы — верхняя клетка лестницы (откуда спускаются).
+            stair_top = (95.5, 68.5)
+            if self._stairs_cells:
+                top_cell = min(self._stairs_cells, key=lambda c: c[1])
+                stair_top = (top_cell[0] + 0.5, top_cell[1] + 0.5)
             spot = self._shop_entry_spot()
-            if spot is not None:
-                self.px, self.py = spot[0] + 0.5, spot[1] + 0.5
-            # область магазина: за её границы в магазинном режиме не выйти
-            # (дверь #445 на триггере музыки закрыта, остальные выходы отрезаны)
-            _pts = list(self._door_cells)
-            if self.map.get("navalniy"):
-                _nv = self.map["navalniy"][0]
-                _pts.append((int(_nv["x"]), int(_nv["y"])))
-            if _pts:
-                self._shop_bounds = (min(c[0] for c in _pts) - 6, min(c[1] for c in _pts) - 10,
-                                     max(c[0] for c in _pts) + 6, max(c[1] for c in _pts) + 1)
+            target = (spot[0] + 0.5, spot[1] + 0.5) if spot is not None else (82.5, 72.5)
+            self._descend_from = stair_top
+            self._descend_to = target
+            self.px, self.py = stair_top
+            self._descend_t = 0.0
+            self.phase = "descend"
+            # Не ограничиваем магазинной границей: можно дойти к лестнице.
+            # Выход по лестнице заблокирован до разговора с Навальным (см.
+            # `_check_stairs_exit` — требует shop_opened).
+            self._shop_bounds = None
+            self.exit_done = False
         self._snap_camera()
 
     def _find_stairs_cells(self) -> list[tuple[int, int]]:
@@ -363,6 +377,29 @@ class StoryDay3Scene(BaseScene):
             self.toasts.pop(0)
 
     # ------------------------------------------------------------------ коллизии
+    def _cell_blocked(self, tx: int, ty: int) -> bool:
+        """Клетка непроходима: столкновение или солид-тайл на ЛЬЮБОМ видимом слое.
+
+        Столкновения расчитываются не только по вышестоящему слою, но и с
+        проверкой всех видимых слоёв (включая нижний «Земля»): стена на нижнем
+        слое блокирует проход даже если поверх неё нарисован непроходимый декор
+        или лестница. Лестница (тайлы 21/70) сама по себе не солид — проход
+        к ней возможен, но «сквозь стену» под лестницей нельзя.
+        """
+        m = self.map
+        if not (0 <= tx < m["width"] and 0 <= ty < m["height"]):
+            return True
+        if m["collision"][ty][tx]:
+            return True
+        solid = m.get("tile_solid", {})
+        for L in m["layers"]:
+            if not L.get("visible", True):
+                continue
+            v = L["tiles"][ty][tx]
+            if v >= 0 and bool(solid.get(str(v))):
+                return True
+        return False
+
     def _blocked(self, x: float, y: float) -> bool:
         r = PLAYER_RADIUS / WORLD_TILE
         m = self.map
@@ -382,7 +419,7 @@ class StoryDay3Scene(BaseScene):
                     _b = self._shop_bounds
                     if not (_b[0] <= tx <= _b[2] and _b[1] <= ty <= _b[3]):
                         return True
-                if cell_blocked(m, tx, ty, visible_only=True):
+                if self._cell_blocked(tx, ty):
                     return True
         for bx0, by0, bx1, by1 in self.solid_boxes:
             if x + r > bx0 and x - r < bx1 and y + r > by0 and y - r < by1:
@@ -437,14 +474,20 @@ class StoryDay3Scene(BaseScene):
     def _near_navalniy(self) -> bool:
         if not self.navalniy_visible:
             return False
+        # При активной музыке магазина радиус чуть больше — вход по требованию.
+        radius = self.SHOP_RADIUS_MUSIC if self._shop_music_on else self.SHOP_RADIUS
         for nv in self.map.get("navalniy") or []:
-            if math.hypot(self.px - nv["x"], self.py - nv["y"]) <= self.SHOP_RADIUS:
+            if math.hypot(self.px - nv["x"], self.py - nv["y"]) <= radius:
                 return True
         return False
 
     def _check_stairs_exit(self) -> bool:
-        """Финал: после магазина близость к лестнице запускает подъём наверх."""
-        if self.shop_entry or self.exit_done or self.phase != "walk" \
+        """Финал: после магазина близость к лестнице запускает подъём наверх.
+
+        При входе в магазин из главного меню (shop_entry) выход по лестнице
+        заблокирован до открытия магазина (разговора с Навальным).
+        """
+        if self.exit_done or self.phase != "walk" \
                 or not self.shop_opened or not self._near_stairs():
             return False
         self._start_stairs_climb()
@@ -490,6 +533,34 @@ class StoryDay3Scene(BaseScene):
             self.phase = "black"
             self.black_t = 0.0
 
+    def _update_descend(self, dt: float, inp) -> None:
+        """Спуск по лестнице в магазин из главного меню, затем разговор."""
+        self._descend_t += dt
+        k = clamp(self._descend_t / max(0.2, self._descend_duration), 0.0, 1.0)
+        ease = 1.0 - (1.0 - k) ** 2
+        x0, y0 = self._descend_from
+        x1, y1 = self._descend_to
+        self.px = x0 + (x1 - x0) * ease
+        self.py = y0 + (y1 - y0) * ease
+        self.facing = "down"
+        self.moving = True
+        self.anim_t += dt
+        self._tick_status(dt)
+        self._frame_tail(dt)
+        if k >= 1.0:
+            self.moving = False
+            self.phase = "dialogue"
+            # Диалог Навального: линии читаем из карты, как для триггера shop.
+            lines: list[dict] = []
+            for t in self.map.get("triggers", []):
+                if t.get("type") == "dialog" and t.get("after") == "shop":
+                    lines = [l for l in t.get("lines", []) if l.get("text")]
+                    break
+            if not lines:
+                self._on_shop_dialogue({})
+            else:
+                self._start_dialog(lines, on_complete=self._on_shop_dialogue)
+
     def _fade_alpha(self) -> int:
         """Прозрачность чёрного затемнения финала (0 — экран чистый).
 
@@ -513,6 +584,10 @@ class StoryDay3Scene(BaseScene):
         if self.phase == "climb":
             # Финальная анимация: игрок уже не управляет димасом.
             self._update_climb(dt, inp)
+            return
+        if self.phase == "descend":
+            # Спуск по лестнице при входе в магазин из главного меню.
+            self._update_descend(dt, inp)
             return
         self._update_zoom(dt, inp)
         if self.dialog_ctrl.active:
@@ -864,16 +939,47 @@ class StoryDay3Scene(BaseScene):
         return None
 
     def _complete_day(self) -> None:
-        """День 3 завершён (димас вышел из подвала) — отмечаем пройденным."""
+        """День 3 завершён (димас вышел из подвала) — отмечаем пройденным.
+
+        После подъёма по лестнице и fade экран гаснет в Главное меню (не на
+        экран выбора дня): День 3 — финал сюжетной ветки.
+        """
         if self._day_completed:
             return
         self._day_completed = True
+        # Отмечаем День 3 пройденным в профиле (без смены сцены на выбор дня).
         if self.on_done is not None:
             cb = self.on_done
             self.on_done = None
-            cb(3)
+            # on_done — story_day_completed(3), который ставит отметку и уходил на
+            # экран выбора дня. Для финала Дня 3 вместо этого идём в главное меню.
+            try:
+                prog = self.app.profile.data.get("story")
+                if not isinstance(prog, dict):
+                    prog = {"day": 1, "done": [], "completed": []}
+                    self.app.profile.data["story"] = prog
+                prog.setdefault("completed", [])
+                if 3 not in prog["completed"]:
+                    prog["completed"].append(3)
+                prog["day"] = max(int(prog.get("day", 1)), 4)
+                self.app.profile.save()
+            except Exception:
+                cb(3)
         else:
-            self.app.story_day_completed(3)
+            try:
+                prog = self.app.profile.data.get("story")
+                if not isinstance(prog, dict):
+                    prog = {"day": 1, "done": [], "completed": []}
+                    self.app.profile.data["story"] = prog
+                prog.setdefault("completed", [])
+                if 3 not in prog["completed"]:
+                    prog["completed"].append(3)
+                prog["day"] = max(int(prog.get("day", 1)), 4)
+                self.app.profile.save()
+            except Exception:
+                self.app.story_day_completed(3)
+        # Fade ведёт в главное меню.
+        self.app.go_main_menu()
 
     # ------------------------------------------------------------------ зелья
     def _apply_potion(self, kind: str) -> None:
@@ -1055,7 +1161,7 @@ class StoryDay3Scene(BaseScene):
         th = current_theme(self.app.settings)
         ending = self.phase in ("climb", "black")
         self._draw_world(surf, th)
-        if not ending:
+        if not ending and not self.shop_entry:
             self._draw_hud(surf, th)
             self._draw_coin_counter(surf, th)
         if self.phase == "shop":
@@ -1140,9 +1246,6 @@ class StoryDay3Scene(BaseScene):
         nw = int(nh * img.get_width() / max(1, img.get_height()))
         im = pygame.transform.smoothscale(img, (max(tp // 2, nw), nh))
         surf.blit(im, im.get_rect(midbottom=(int(cx), int(by))))
-        pf = self.app.fonts.current(11)
-        draw_text(surf, pf, n.get("name") or "", (cx, by + 6),
-                  (240, 244, 255), anchor="midtop", outline=1, outline_color=(12, 14, 24))
 
     # ------------------------------------------------------------------ подсказки
     def _prompt_panel(self, surf, sx, sy, text, accent=(255, 232, 96)) -> None:

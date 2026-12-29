@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import math
 import random
+import string
 import time
 
 import pygame
 
-from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL
+from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.achievements import ACHIEVEMENT_DEFS
 from game.data.codex_data import CODEX_LIST
@@ -51,6 +52,57 @@ POKE_PHRASES = (
     "Чо за хуйня ебаня...",
     "кликаешь=лох",
 )
+
+# Блокировка «Свободного боя»: до прохождения Дня 3 сюжетки кнопка недоступна,
+# имена компаньонов состоят из рандомных символов «?»/«#» (меняются раз в секунду),
+# спрайты становятся полностью тёмными, а вместо анимации Фам Суль крутится
+# анимация из «серой штуковины» (каждый кадр каждые 0.5 сек).
+RANDOM_NAME_POOL = "?#"
+SERYAG_FRAME_INTERVAL = 0.5   # интервал смены кадра «серой штуковины» (сек)
+
+
+def _load_seryag_frames() -> list[pygame.Surface]:
+    """Кэш кадров анимации из assets/серая-штуковина/*.jpg (по порядку filename)."""
+    if getattr(_load_seryag_frames, "_cache", None) is not None:
+        return _load_seryag_frames._cache
+    folder = asset("серая-штуковина")
+    frames: list[pygame.Surface] = []
+    try:
+        paths = sorted(folder.glob("*.jpg"), key=lambda p: _seryag_sort_key(p))
+        for p in paths:
+            try:
+                im = pygame.image.load(str(p)).convert_alpha()
+                frames.append(im)
+            except pygame.error:
+                continue
+    except OSError:
+        frames = []
+    if not frames:
+        # Фолбэк: если ассеты не загрузились — чёрный квадрат.
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        s.fill((0, 0, 0))
+        frames = [s]
+    _load_seryag_frames._cache = frames
+    return frames
+
+
+def _seryag_sort_key(p):
+    """Числовой ключ по filename (1.jpg, 2.jpg, ... 10.jpg)."""
+    stem = p.stem
+    try:
+        return (0, int(stem))
+    except ValueError:
+        return (1, stem)
+
+
+def _random_glyph_name(rng: random.Random, length: int = 3) -> str:
+    """Рандомное имя из пула «?»/«#» заданной длины."""
+    return "".join(rng.choice(RANDOM_NAME_POOL) for _ in range(length))
+
+
+def _random_letters(rng: random.Random, length: int = 12) -> str:
+    """Рандомный набор букв для текста «Свободный бой» в заблокированном состоянии."""
+    return "".join(rng.choice(string.ascii_uppercase) for _ in range(length))
 
 
 def fit_font_menu(fm, text: str, size: int, max_w: int, bold: bool = False):
@@ -196,6 +248,17 @@ class MainMenuScene(BaseScene):
         self.okak_banner_t = 0.0
         self._refresh_difficulty_label()
 
+        # Блокировка «Свободного боя» до прохождения Дня 3 сюжетки:
+        # кнопка не запускает бой, имена компаньонов — рандомные «?»/«#»,
+        # спрайты тёмные, а вместо анимации Фам Суль — «серая штуковина».
+        self.seryag_frames = _load_seryag_frames()
+        self._locked_name_t = 0.0
+        self._seryag_t = 0.0
+        self._companion_locked_name = _random_glyph_name(self.rng, 3)
+        self._free_battle_text = _random_letters(self.rng, 12)
+        # Пересчитываем при каждом enter() — прогресс может измениться между визитами.
+        self.refresh_lock_state()
+
     # ------------------------------------------------------------------
     def _refresh_difficulty_label(self) -> None:
         self.difficulty_btn.text = "Сложность: " + DIFFICULTY_LABELS.get(
@@ -205,6 +268,16 @@ class MainMenuScene(BaseScene):
     def enter(self) -> None:
         self.app.music.start_menu_music()
         self.app.cursor_ctrl.mode = "menu"
+        self.refresh_lock_state()
+
+    def refresh_lock_state(self) -> None:
+        """Пересчитывает, доступен ли «Свободный бой» (зависит от прохождения Дня 3).
+
+        До прохождения Дня 3 сюжетки «Свободный бой» недоступен: кнопка не
+        запускает бой, имена компаньонов состоят из рандомных «?»/«#», спрайты
+        тёмные, а вместо анимации Фам Суль крутится «серая штуковина».
+        """
+        self.day3_completed = bool(self.app.is_story_day_completed(3))
 
     def start_anya_story(self) -> None:
         self.app.start_battle(MODE_ANYA)
@@ -217,13 +290,22 @@ class MainMenuScene(BaseScene):
         self.app.start_story_scene()
 
     def start_companion_battle(self) -> None:
-        """Кнопка «Сергей +»: свободный бой с выбранной соперницей."""
+        """Кнопка «Сергей +»: свободный бой с выбранной соперницей.
+
+        До прохождения Дня 3 сюжетки «Свободный бой» заблокирован — кнопка не
+        запускает бой (имитирует «заглушку» с рандомными буквами).
+        """
         # Это НЕ сюжетный бой: прогресс «Дачи димаса ботяры» не двигается.
         self.app._story_battle = False
         # Последний выбранный компаньон сохраняется (и в settings.json, и на
         # случай, если значение поменяли без выпадающего списка).
         self.companion_choice = MODE_ANYA if self.companion_choice == MODE_ANYA else MODE_FAMSUL
         self.app.settings.set("companion_choice", self.companion_choice)
+        if not self.day3_completed:
+            # «Свободный бой» недоступен до прохождения Дня 3: ничем не реагируем
+            # (кнопка уже показывает рандомные буквы вместо текста).
+            self._free_battle_text = _random_letters(self.rng, 12)
+            return
         self.app.start_battle(self.companion_choice)
 
     def _on_companion_choice(self, value) -> None:
@@ -364,6 +446,30 @@ class MainMenuScene(BaseScene):
             sess.hamster_meme_muted_until = now + HAMSTER_IMMUNITY
         return True
 
+    def _darkened_seryag_frame(self) -> pygame.Surface:
+        """Полностью тёмный спрайт компаньона с наложенной «серой штуковиной».
+
+        Кадры «серой штуковины» сменяются каждые 0.5 сек (через `_seryag_t`).
+        Результат — потемневший кадр, рисуемый вместо обычного спрайта компаньона.
+        """
+        frames = self.seryag_frames
+        if not frames:
+            s = pygame.Surface((128, 128), pygame.SRCALPHA)
+            s.fill((0, 0, 0))
+            return s
+        idx = int(self._seryag_t / SERYAG_FRAME_INTERVAL) % len(frames)
+        base = frames[idx]
+        # Полностью тёмный фон — «затемнённый» спрайт компаньона.
+        w, h = base.get_size()
+        dark = pygame.Surface((w, h), pygame.SRCALPHA)
+        dark.fill((0, 0, 0))
+        # Накладываем «серую штуковину» поверх тёмного фона.
+        try:
+            dark.blit(base, (0, 0))
+        except pygame.error:
+            pass
+        return dark
+
     def _check_okak_typing(self, inp) -> None:
         for key, sc, uni in list(getattr(inp, "key_presses", [])):
             # Physical keys for Russian ОКАКЪ and Latin OKAK].
@@ -391,6 +497,26 @@ class MainMenuScene(BaseScene):
         self.time += dt
         self.poke_flash = max(0.0, self.poke_flash - dt * 2.5)
         self.okak_banner_t = max(0.0, self.okak_banner_t - dt)
+
+        # Блокировка «Свободного боя»: имена компаньонов меняются раз в секунду,
+        # кадры «серой штуковины» — каждые 0.5 сек.
+        if not self.day3_completed:
+            self._locked_name_t += dt
+            if self._locked_name_t >= 1.0:
+                self._locked_name_t = 0.0
+                self._companion_locked_name = _random_glyph_name(self.rng, 3)
+                self._free_battle_text = _random_letters(self.rng, 12)
+                # Выпадающий список тоже показывает рандомные имена компаньонов.
+                self.companion_dropdown.options = [
+                    (MODE_ANYA, self._companion_locked_name),
+                    (MODE_FAMSUL, _random_glyph_name(self.rng, 3)),
+                ]
+            self._seryag_t += dt
+            if self._seryag_t >= SERYAG_FRAME_INTERVAL:
+                self._seryag_t = 0.0
+        # Если день 3 пройдён — замораживаем «заглушку», оставляем нормальные имена.
+        elif self.companion_dropdown.options != [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")]:
+            self.companion_dropdown.options = [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")]
 
         if self.audio_setup_overlay is not None:
             self.audio_setup_overlay.update(dt, inp)
@@ -474,10 +600,17 @@ class MainMenuScene(BaseScene):
         pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
 
         # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
-        companion_lbl = "Аня" if self.companion_choice == MODE_ANYA else "Фам Суль"
+        # До прохождения Дня 3 «Свободный бой» заблокирован: имя компаньона и
+        # подпись «Свободный бой» — рандомные символы/буквы.
+        if self.day3_completed:
+            companion_lbl = "Аня" if self.companion_choice == MODE_ANYA else "Фам Суль"
+            free_battle_sub = "Свободный бой"
+        else:
+            companion_lbl = self._companion_locked_name
+            free_battle_sub = self._free_battle_text
         cards = [
             (pygame.Rect(28, 128, 360, 316), "Сюжет", "Дача димаса ботяры · защити её", MODE_ANYA, (255, 232, 118)),
-            (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", "Свободный бой", self.companion_choice, (236, 122, 236)),
+            (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", free_battle_sub, self.companion_choice, (236, 122, 236)),
         ]
         for r, title, sub, mode, col in cards:
             hov = r.collidepoint(mx, my)
@@ -507,6 +640,12 @@ class MainMenuScene(BaseScene):
             else:
                 sim = a.sergey.get("tryingnottolaugh")
                 cim = a.famsul_sprite_frame(self.time)
+
+            # Блокировка «Свободного боя»: спрайты компаньонов становятся
+            # полностью тёмными, а вместо анимации (особенно Фам Суль) крутится
+            # «серая штуковина» (каждый кадр каждые 0.5 сек).
+            if not self.day3_completed:
+                cim = self._darkened_seryag_frame()
 
             sprite_cache = getattr(self, "_sprite_scale_cache", None)
             if sprite_cache is None:
