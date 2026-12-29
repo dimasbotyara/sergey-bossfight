@@ -12,6 +12,16 @@ from game.core.config import (SPEAKER_ANYA, SPEAKER_FAMSUL, SPEAKER_NAVALNIY,
                                 SPEAKER_PLAYER, SPEAKER_SAINT, SPEAKER_SERGEY)
 from game.core.utils import draw_round_panel, draw_text, get_smooth_scaled
 
+# Навальный: настроение реплики -> фото из assets/navalniy/ (1 — за решёткой,
+# серьёзный; 2 — в худи, дружелюбный; 3 — клетчатая рубашка, стандартное).
+# Одно фото используется и как портрет в диалоге, и как спрайт в мире Дня 3 —
+# сцена выбирает его по той же карте (см. `_draw_nav_real` в day3.py).
+NAVALNIY_MOOD_ASSET = {
+    "soft": "2", "cheer": "2", "smug": "2",
+    "serious": "1", "angry": "1",
+    "default": "3",
+}
+
 # Настроения -> спрайт Сергея в стикер-карточке/вырезке и цвет имени
 SERGEY_MOOD_SPRITE = {
     "smug": "chill2",
@@ -286,16 +296,25 @@ class DialogueController:
             if im is not None:
                 return im, (255, 246, 170)
         if who == SPEAKER_NAVALNIY:
-            im = getattr(assets, "navalny_portrait", None)
-            if im is None:
+            # Разные фото Навального по настроению реплики (см. NAVALNIY_MOOD_ASSET).
+            # Портрет в рамке диалога уменьшается под рамку сам (см. `draw`),
+            # поэтому широкие кадры (за решёткой) просто сожмутся — это ок.
+            key = NAVALNIY_MOOD_ASSET.get(mood, "3")
+            cache = getattr(assets, "navalny_portraits", None)
+            if cache is None:
+                cache = {}
+                assets.navalny_portraits = cache
+            if key not in cache:
+                loaded = None
                 try:
                     from game.core.config import asset as _asset
-                    p = _asset("navalniy", "3.png")
+                    p = _asset("navalniy", f"{key}.png")
                     if p.exists():
-                        im = pygame.image.load(str(p)).convert_alpha()
-                        assets.navalny_portrait = im
+                        loaded = pygame.image.load(str(p)).convert_alpha()
                 except Exception:
-                    im = None
+                    loaded = None
+                cache[key] = loaded
+            im = cache.get(key)
             if im is not None:
                 return im, (150, 230, 180)
         mood_keys = {
