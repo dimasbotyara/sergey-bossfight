@@ -51,7 +51,7 @@ from game.ui.widgets import current_theme
 # ----------------------------------------------------------------------------
 CANVAS_W, CANVAS_H = 1280, 720
 HEADER_H = 56                            # шапка: файл, размер, превью, справка
-OPTS_H = 40                              # панель опций инструмента (форма/размер кисти)
+OPTS_H = 72                              # панель опций: строка инструмента + ориентация следующей клетки
 TOPBAR_H = HEADER_H + OPTS_H             # 96 — всё, что сверху
 RAIL_W = 76                              # левая панель инструментов
 PALETTE_X, PALETTE_W = RAIL_W, 212
@@ -353,6 +353,7 @@ def default_layer(w: int, h: int, name: str = "Слой 1", tiles=None) -> dict:
         "locked": False,
         "above": False,              # True — рисуется поверх игрока и объектов
         "tiles": tiles if tiles is not None else _grid(w, h, -1),
+        "tile_orient": {},           # редкие повёрнутые клетки: "x,y" -> [rot, flip_x, flip_y]
         "sprites": [],               # свободные спрайты: {tile, x, y, scale, rot, solid}
     }
 
@@ -466,6 +467,62 @@ def normalize_sprite(s: dict, w: int, h: int) -> dict:
     }
 
 
+def _orient_key(x: int, y: int) -> str:
+    return f"{x},{y}"
+
+
+def _parse_orient_entry(v):
+    """Запись ориентации клетки -> (rot, flip_x, flip_y) или None, если обычная клетка."""
+    try:
+        if isinstance(v, dict):
+            rot = float(v.get("rot", 0.0)) % 360.0
+            fx = bool(v.get("flip_x", v.get("mirror_x", False)))
+            fy = bool(v.get("flip_y", v.get("mirror_y", False)))
+        else:
+            rot = float(v[0]) % 360.0
+            fx = bool(v[1]) if len(v) > 1 else False
+            fy = bool(v[2]) if len(v) > 2 else False
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    if not rot and not fx and not fy:
+        return None
+    return (round(rot, 1), fx, fy)
+
+
+def _clean_tile_orient(src, w: int, h: int) -> dict:
+    """Приводит сохранённую карту ориентаций клеток к виду {"x,y": [rot, fx, fy]}."""
+    out = {}
+    if not isinstance(src, dict):
+        return out
+    for k, v in src.items():
+        try:
+            xs, ys = str(k).split(",", 1)
+            x, y = int(xs), int(ys)
+        except (TypeError, ValueError):
+            continue
+        ent = _parse_orient_entry(v)
+        if ent is not None and 0 <= x < w and 0 <= y < h:
+            out[_orient_key(x, y)] = [ent[0], ent[1], ent[2]]
+    return out
+
+
+def _cell_orient(L: dict, x: int, y: int):
+    """Ориентация конкретной клетки слоя: (rot, flip_x, flip_y), по умолчанию (0, False, False)."""
+    ent = _parse_orient_entry((L.get("tile_orient") or {}).get(_orient_key(x, y)))
+    return ent if ent is not None else (0.0, False, False)
+
+
+def _set_cell_orient(L: dict, x: int, y: int, rot: float, flip_x: bool, flip_y: bool) -> None:
+    """Поставить ориентацию одной клетки; обычная ориентация удаляет запись."""
+    orient = L.setdefault("tile_orient", {})
+    key = _orient_key(x, y)
+    rot = round(float(rot), 1) % 360.0
+    if not rot and not flip_x and not flip_y:
+        orient.pop(key, None)
+    else:
+        orient[key] = [rot, bool(flip_x), bool(flip_y)]
+
+
 def normalize_map(data: dict) -> dict:
     """Приводит загруженный JSON (v1, v2 или v3) к полной структуре v3."""
     w = int(clamp(int(data.get("width", 40)), MAP_MIN, MAP_MAX))
@@ -484,6 +541,7 @@ def normalize_map(data: dict) -> dict:
                 "locked": bool(L.get("locked", False)),
                 "above": bool(L.get("above", False)),
                 "tiles": _clean_grid(L.get("tiles") or [], w, h, -1),
+                "tile_orient": _clean_tile_orient(L.get("tile_orient"), w, h),
                 "sprites": [normalize_sprite(s, w, h) for s in (L.get("sprites") or [])],
             })
     elif data.get("tiles") is not None:      # v1 / v2: один слой тайлов
@@ -565,6 +623,8 @@ def _dump_layers(layers) -> str:
         lines = ["    {"]
         for k in ("name", "visible", "locked", "above", "sprites"):
             lines.append(f'      {json.dumps(k)}: {json.dumps(L[k], ensure_ascii=False)},')
+        if L.get("tile_orient"):
+            lines.append(f'      "tile_orient": {json.dumps(L["tile_orient"], ensure_ascii=False)},')
         lines.append(f'      "tiles": {_dump_grid(L["tiles"], "      ")}')
         lines.append("    }")
         parts.append("\n".join(lines))
@@ -705,7 +765,22 @@ def _scaled_tiles(cache: dict, tiles: list[pygame.Surface], tp: int) -> list[pyg
     return cache[tp]
 
 
-def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h) -> None:
+_TILE_ORIENT_CACHE: dict = {}
+
+
+def _oriented_scaled(base, rot: float, flip_x: bool, flip_y: bool):
+    """Отмасштабированный тайл с ориентацией конкретной клетки (кэш)."""
+    key = (id(base), round(float(rot), 1), bool(flip_x), bool(flip_y))
+    img = _TILE_ORIENT_CACHE.get(key)
+    if img is None:
+        if len(_TILE_ORIENT_CACHE) > 400:
+            _TILE_ORIENT_CACHE.clear()
+        img = _orient_surface(base, flip_x, flip_y, rot)
+        _TILE_ORIENT_CACHE[key] = img
+    return img
+
+
+def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h, orient=None) -> None:
     c0 = max(0, int((view.left - ox) // tp))
     c1 = min(w, int((view.right - ox) // tp) + 1)
     r0 = max(0, int((view.top - oy) // tp))
@@ -715,7 +790,12 @@ def _blit_tiles(surf, grid, scaled, tp, ox, oy, view: pygame.Rect, w, h) -> None
         for cx in range(c0, c1):
             idx = row[cx]
             if 0 <= idx < len(scaled):
-                surf.blit(scaled[idx], (int(ox + cx * tp), int(oy + ry * tp)))
+                ent = _parse_orient_entry(orient.get(_orient_key(cx, ry))) if orient else None
+                if ent is None:
+                    surf.blit(scaled[idx], (int(ox + cx * tp), int(oy + ry * tp)))
+                else:
+                    img = _oriented_scaled(scaled[idx], ent[0], ent[1], ent[2])
+                    surf.blit(img, img.get_rect(center=(int(ox + cx * tp + tp / 2), int(oy + ry * tp + tp / 2))))
 
 
 def _sprite_corners(sp: dict) -> list[tuple[float, float]]:
@@ -771,7 +851,7 @@ def _draw_sprite(surf, tiles, sp: dict, tp: int, ox: float, oy: float) -> None:
 
 
 def _draw_layer(surf, L: dict, tiles, scaled, tp, ox, oy, view: pygame.Rect, w, h) -> None:
-    _blit_tiles(surf, L["tiles"], scaled, tp, ox, oy, view, w, h)
+    _blit_tiles(surf, L["tiles"], scaled, tp, ox, oy, view, w, h, orient=L.get("tile_orient"))
     for sp in L["sprites"]:
         _draw_sprite(surf, tiles, sp, tp, ox, oy)
 
@@ -1343,7 +1423,6 @@ class MapEditorScene(BaseScene):
         self.new_rot = 0.0                    # их поворот (градусы)
         self.new_flip_x = False               # зеркало ↔ новых спрайтов
         self.new_flip_y = False               # зеркало ↕ новых спрайтов
-        self._pal_thumb_cache: dict = {}      # кэш повёрнутых превью палитры
         self.ins_tab = "props"                # "props" | "layers" | "coll"
         # Площадь кисти: форма и размер (в клетках). Для каждого инструмента свои.
         self.area = {"brush": {"shape": "square", "size": 1},
@@ -1429,6 +1508,16 @@ class MapEditorScene(BaseScene):
                     for y in range(nh)]
         for L in m["layers"]:
             L["tiles"] = grow(L["tiles"], -1)
+            if L.get("tile_orient"):
+                _kept = {}
+                for _k, _v in L["tile_orient"].items():
+                    try:
+                        _kx, _ky = (int(t) for t in _k.split(","))
+                    except (TypeError, ValueError):
+                        continue
+                    if 0 <= _kx < nw and 0 <= _ky < nh:
+                        _kept[_k] = _v
+                L["tile_orient"] = _kept
         m["collision"] = grow(m["collision"], 0)
         m["width"], m["height"] = nw, nh
         m["spawn"]["x"] = clamp(m["spawn"]["x"], 0, nw - 1)
@@ -1493,6 +1582,7 @@ class MapEditorScene(BaseScene):
                          "label": lab, "tool": tid, "key": key})
         # ---- панель опций (меняется от инструмента)
         ox, oy, oh = RAIL_W + 10, HEADER_H + 6, 28
+        ox0 = ox
         akey = self._area_key()
         if self.tool == "pencil" and not self.snap:
             # свободный спрайт: поворот/зеркало/масштаб того, что будет поставлено
@@ -1545,6 +1635,17 @@ class MapEditorScene(BaseScene):
                     "exit": "Выход: протяните прямоугольник (клик — 3×3)",
                     "potion": "Зелье: клик ставит выбранный вид"}.get(self.tool, "")
             labels.append((hint, (ox, oy + 7), 12, "muted"))
+        # ---- вторая строка: ориентация следующей поставленной клетки
+        if self.tool in ("pencil", "fill", "rect") and (self.snap or self.tool in ("fill", "rect")):
+            oy2 = HEADER_H + 38
+            labels.append(("След. клетка:", (ox0, oy2 + 5), 12, "muted"))
+            bx = ox0 + 142
+            for bid2, lab2, wb2 in (("nrot:-15", "−15°", 56), ("nrot:+15", "+15°", 56),
+                                    ("nflip:x", "<->", 44), ("nflip:y", "^v", 44), ("norient0", "0°", 40)):
+                btns.append({"id": bid2, "rect": pygame.Rect(bx, oy2, wb2, 26), "label": lab2,
+                             "active": (bid2 == "nflip:x" and self.new_flip_x)
+                             or (bid2 == "nflip:y" and self.new_flip_y)})
+                bx += wb2 + 4
         # ---- переключатели справа
         rx = INSPECTOR_X - 10
         for oid, lab, active, w in (("opt:coll", "Столкн.", self.show_coll, 96),
@@ -1780,6 +1881,8 @@ class MapEditorScene(BaseScene):
             self._build_trig_props(sel[1], x, y, w)
         elif sel[0] == "sprite":
             self._build_sprite_props(sel[1], sel[2], x, y, w)
+        elif sel[0] == "cell":
+            self._build_cell_props(sel[1], sel[2], sel[3], x, y, w)
 
     def _build_coll_tab(self, x, y, w) -> None:
         m = self.map
@@ -1831,6 +1934,9 @@ class MapEditorScene(BaseScene):
             return sel[1] < len(m["triggers"])
         if sel[0] == "sprite":
             return sel[1] < len(self.layers) and sel[2] < len(self.layers[sel[1]]["sprites"])
+        if sel[0] == "cell":
+            return (sel[1] < len(self.layers) and 0 <= sel[2] < m["width"]
+                    and 0 <= sel[3] < m["height"])
         return True
 
     def _build_map_props(self, x, y, w) -> None:
@@ -2087,6 +2193,70 @@ class MapEditorScene(BaseScene):
             y += 16
         y += 8
         self._B("trig.delete", (x, y, w, 26), "Удалить триггер", danger=True)
+
+    def _turn_cell(self, li, cx, cy, drot=0.0, flip=None, reset=False) -> None:
+        """Повернуть/зеркалить одну уже поставленную клетку слоя li."""
+        if not (0 <= li < len(self.layers) and 0 <= cx < self.map["width"]
+                and 0 <= cy < self.map["height"]):
+            return
+        self._snapshot()
+        L = self.layers[li]
+        if reset:
+            _set_cell_orient(L, cx, cy, 0.0, False, False)
+        else:
+            rot, fx, fy = _cell_orient(L, cx, cy)
+            if flip == "x":
+                fx = not fx
+            elif flip == "y":
+                fy = not fy
+            _set_cell_orient(L, cx, cy, (rot + float(drot)) % 360.0, fx, fy)
+        self._rebuild_inspector()
+
+    def _rotate_cell_key(self, drot: float) -> None:
+        """Клавиши ,/. при выбранной клетке: крутим только её."""
+        sel = self.selected
+        if sel and sel[0] == "cell":
+            self._turn_cell(sel[1], sel[2], sel[3], drot=drot)
+
+    def _rotate_selected_sprite_key(self, drot: float) -> None:
+        """Клавиши ,/. при выбранном свободном спрайте: крутим только его."""
+        sel = self.selected
+        if not sel or sel[0] != "sprite":
+            return
+        li, si = sel[1], sel[2]
+        if 0 <= li < len(self.layers) and si < len(self.layers[li]["sprites"]):
+            self._snapshot()
+            sp = self.layers[li]["sprites"][si]
+            sp["rot"] = (float(sp.get("rot", 0.0)) + drot) % 360.0
+            self._rebuild_inspector()
+
+    def _build_cell_props(self, li: int, cx: int, cy: int, x, y, w) -> None:
+        L = self.layers[li]
+        idx = L["tiles"][cy][cx]
+        rot, fx, fy = _cell_orient(L, cx, cy)
+        self._L(f"Клетка ({cx}, {cy})", x, y, 17, "text")
+        y += 28
+        self._L(f"Слой: {L['name']}", x, y, 11)
+        y += 18
+        self._L(f"Тайл {idx}: {tile_name(self.map, idx)}" if idx >= 0 else "Клетка пустая", x, y, 11)
+        y += 24
+        _otxt = f"Поворот: {rot:g}°" + (" <->" if fx else "") + (" ^v" if fy else "")
+        self._L(_otxt, x, y, 12, "text")
+        y += 20
+        bw = (w - 3 * 4) // 4
+        for k, (bid, lab) in enumerate((("cell.rot:-15", "−15°"), ("cell.rot:+15", "+15°"),
+                                        ("cell.rot:90", "+90°"), ("cell.rot0", "0°"))):
+            self._B(bid, (x + k * (bw + 4), y, bw, 26), lab)
+        y += 34
+        hw = (w - 4) // 2
+        self._B("cell.flipx", (x, y, hw, 26), "<-> " + ("вкл" if fx else "выкл"), active=fx)
+        self._B("cell.flipy", (x + hw + 4, y, hw, 26), "^v " + ("вкл" if fy else "выкл"), active=fy)
+        y += 40
+        for line in ("Вращает только эту клетку (,/. — на 15°).",
+                     "Следующая клетка крутится кнопками",
+                     "«След. клетка» в панели опций."):
+            self._L(line, x, y, 10)
+            y += 14
 
     def _build_sprite_props(self, li: int, si: int, x, y, w) -> None:
         L = self.layers[li]
@@ -2358,6 +2528,11 @@ class MapEditorScene(BaseScene):
         if bid == "nflip:y":
             self.new_flip_y = not self.new_flip_y
             return
+        if bid == "norient0":
+            self.new_rot = 0.0
+            self.new_flip_x = False
+            self.new_flip_y = False
+            return
         if bid.startswith("nscale:"):
             self.new_scale = float(clamp(self.new_scale * float(bid[7:]), 0.1, 30.0))
             return
@@ -2385,6 +2560,18 @@ class MapEditorScene(BaseScene):
         m = self.map
         if bid.startswith(("coll.", "tile.solid")):
             self._coll_action(bid)
+            return
+        if bid.startswith("cell."):
+            if self.selected and self.selected[0] == "cell":
+                _li, _cx, _cy = self.selected[1], self.selected[2], self.selected[3]
+                if bid.startswith("cell.rot:"):
+                    self._turn_cell(_li, _cx, _cy, drot=float(bid.split(":")[1]))
+                elif bid == "cell.rot0":
+                    self._turn_cell(_li, _cx, _cy, reset=True)
+                elif bid == "cell.flipx":
+                    self._turn_cell(_li, _cx, _cy, flip="x")
+                elif bid == "cell.flipy":
+                    self._turn_cell(_li, _cx, _cy, flip="y")
             return
         if bid == "tab:props" or bid == "tab:layers":
             self.ins_tab = bid[4:]
@@ -2705,11 +2892,18 @@ class MapEditorScene(BaseScene):
                 self.snap = not self.snap
                 self.push_toast("Привязка к сетке: " + ("вкл" if self.snap else "выкл — свободно"))
                 self._rebuild_inspector()
-            if self.tool == "pencil" and not self.snap:
-                if inp.scancode_pressed(pygame.KSCAN_COMMA):
-                    self.new_rot = (self.new_rot - 15) % 360.0
-                if inp.scancode_pressed(pygame.KSCAN_PERIOD):
-                    self.new_rot = (self.new_rot + 15) % 360.0
+            _rot_key = 0
+            if inp.scancode_pressed(pygame.KSCAN_COMMA):
+                _rot_key = -15
+            if inp.scancode_pressed(pygame.KSCAN_PERIOD):
+                _rot_key = 15
+            if _rot_key:
+                if self.tool == "select" and self.selected and self.selected[0] == "cell":
+                    self._rotate_cell_key(_rot_key)
+                elif self.tool == "select" and self.selected and self.selected[0] == "sprite":
+                    self._rotate_selected_sprite_key(_rot_key)
+                elif self.tool in ("pencil", "fill", "rect"):
+                    self.new_rot = (self.new_rot + _rot_key) % 360.0
             if inp.scancode_pressed(pygame.KSCAN_LEFTBRACKET):
                 self.active_layer = max(0, self.active_layer - 1)
                 self._rebuild_inspector()
@@ -2854,29 +3048,8 @@ class MapEditorScene(BaseScene):
 
     # ----- палитра -----
     def _brush_transform(self):
-        """(поворот, зеркало ↔, зеркало ↕) для новых свободных спрайтов."""
+        """Ориентация следующей поставленной клетки/спрайта: (rot, flip_x, flip_y)."""
         return (round(float(self.new_rot), 1) % 360.0, bool(self.new_flip_x), bool(self.new_flip_y))
-
-    def _pal_thumb(self, img, idx: int):
-        """Превью тайла в палитре слева: без привязки поворачивается/зеркалится
-        так же, как спрайт, который будет поставлен этим тайлом."""
-        if self.snap:
-            return img
-        rot, fx, fy = self._brush_transform()
-        if not rot and not fx and not fy:
-            return img
-        key = (idx, rot, fx, fy)
-        out = self._pal_thumb_cache.get(key)
-        if out is None:
-            if len(self._pal_thumb_cache) > 600:
-                self._pal_thumb_cache.clear()
-            out = _orient_surface(img, fx, fy, rot)
-            if out.get_size() != img.get_size():
-                canvas = pygame.Surface(img.get_size(), pygame.SRCALPHA)
-                canvas.blit(out, out.get_rect(center=canvas.get_rect().center))
-                out = canvas
-            self._pal_thumb_cache[key] = out
-        return out
 
     def _pal_cell(self):
         return 30
@@ -2920,12 +3093,17 @@ class MapEditorScene(BaseScene):
         if tool == "picker":
             hit = self._sprite_at(*tf) if not self.snap else None
             if hit is not None:
-                self.cur_tile = self.layers[hit[0]]["sprites"][hit[1]]["tile"]
+                _sp = self.layers[hit[0]]["sprites"][hit[1]]
+                self.cur_tile = _sp["tile"]
+                self.new_rot = float(_sp.get("rot", 0.0)) % 360.0
+                self.new_flip_x = bool(_sp.get("flip_x", False))
+                self.new_flip_y = bool(_sp.get("flip_y", False))
             else:
                 idx = -1
                 for L in reversed(self.layers):
                     if L["visible"] and L["tiles"][ty][tx] >= 0:
                         idx = L["tiles"][ty][tx]
+                        self.new_rot, self.new_flip_x, self.new_flip_y = _cell_orient(L, tx, ty)
                         break
                 if idx < 0:
                     return
@@ -3054,9 +3232,16 @@ class MapEditorScene(BaseScene):
         val = self.cur_tile if self.tool == "pencil" else -1
         for x, y in self._area_cells(tile, self._area_key()):
             L["tiles"][y][x] = val
+            if self.tool == "pencil":
+                _r, _fx, _fy = self._brush_transform()
+                _set_cell_orient(L, x, y, _r, _fx, _fy)
+            else:
+                _set_cell_orient(L, x, y, 0.0, False, False)
 
     def _flood_fill(self, tx, ty, val) -> None:
-        tiles = self._active()["tiles"]
+        L = self._active()
+        tiles = L["tiles"]
+        _br, _bfx, _bfy = self._brush_transform()
         target = tiles[ty][tx]
         if target == val:
             return
@@ -3069,6 +3254,7 @@ class MapEditorScene(BaseScene):
                 continue
             seen.add((x, y))
             tiles[y][x] = val
+            _set_cell_orient(L, x, y, _br, _bfx, _bfy)
             stack.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
 
     # ----- выбор/перенос/растяжка -----
@@ -3120,6 +3306,11 @@ class MapEditorScene(BaseScene):
                 self.drag = {"kind": "obj_move", "obj": "sprite", "li": li, "si": si,
                              "off": (tf[0] - sp["x"], tf[1] - sp["y"])}
             return
+        for li in range(len(self.layers) - 1, -1, -1):
+            L = self.layers[li]
+            if L["visible"] and L["tiles"][ty][tx] >= 0:
+                self._select(("cell", li, tx, ty))
+                return
         self._select(None)
 
     def _drag_update(self, mpos) -> None:
@@ -3185,9 +3376,11 @@ class MapEditorScene(BaseScene):
             self._snapshot()
             L = self._active()
             if not L["locked"]:
+                _br, _bfx, _bfy = self._brush_transform()
                 for yy in range(y, y + h):
                     for xx in range(x, x + w):
                         L["tiles"][yy][xx] = self.cur_tile
+                        _set_cell_orient(L, xx, yy, _br, _bfx, _bfy)
         elif d["kind"] == "trig_new":
             x, y, w, h = self._norm_rect(d["start"], d["cur"])
             self._snapshot()
@@ -3287,7 +3480,7 @@ class MapEditorScene(BaseScene):
                 x = x0 + c * cell
                 y = y0 + r * cell
                 pygame.draw.rect(surf, (20, 22, 32), (x, y, cell - 2, cell - 2))
-                surf.blit(self._pal_thumb(thumbs[idx], idx), (x + 2, y + 2))
+                surf.blit(thumbs[idx], (x + 2, y + 2))
                 if idx == self.cur_tile:
                     pygame.draw.rect(surf, th["accent"], (x, y, cell - 2, cell - 2), 2)
                 elif self.map["tile_names"].get(str(idx)):
@@ -3302,10 +3495,7 @@ class MapEditorScene(BaseScene):
                 if 0 <= idx < N_TILES:
                     hint = idx
         _pf = self.app.fonts.current(11)
-        _rot, _fx, _fy = self._brush_transform()
-        _suf = "" if self.snap or not (_rot or _fx or _fy) else (
-            f" · {_rot:g}°" + (" <->" if _fx else "") + (" ^v" if _fy else ""))
-        draw_text(surf, _pf, _fit(_pf, f"Палитра: {hint} · {tile_name(self.map, hint)}{_suf}", PALETTE_W - 16),
+        draw_text(surf, _pf, _fit(_pf, f"Палитра: {hint} · {tile_name(self.map, hint)}", PALETTE_W - 16),
                   (PALETTE_X + 8, CANVAS_H - 18), th["muted"])
 
     def _draw_map(self, surf, th) -> None:
@@ -3416,12 +3606,27 @@ class MapEditorScene(BaseScene):
                     pygame.draw.polygon(surf, (230, 60, 80), pts, 1)
                 if self.selected == ("sprite", li, si):
                     pygame.draw.polygon(surf, (255, 240, 120), pts, 2)
+        # выбранная клетка (поворот/зеркало — в инспекторе справа)
+        if self.selected and self.selected[0] == "cell":
+            _li, _cx, _cy = self.selected[1], self.selected[2], self.selected[3]
+            if 0 <= _li < len(self.layers) and 0 <= _cx < w and 0 <= _cy < h:
+                pygame.draw.rect(surf, (255, 240, 120),
+                                 (int(ox + _cx * tp), int(oy + _cy * tp), int(tp), int(tp)), 2)
         # площадь кисти/ластика под курсором
         if self.hover is not None and self.tool in ("pencil", "eraser", "wall") and self.drag is None:
             if not (self.tool != "wall" and not self.snap):
                 col = {"pencil": (255, 255, 255), "eraser": (255, 170, 120), "wall": (230, 60, 80)}[self.tool]
                 for cx, cy in self._area_cells(self.hover, self._area_key()):
                     pygame.draw.rect(surf, col, (int(ox + cx * tp), int(oy + cy * tp), tp, tp), 1)
+        # призрак следующей клетки: повёрнутый тайл под курсором (привязка вкл)
+        if (self.snap and self.tool == "pencil" and self.hover is not None and self.drag is None
+                and 0 <= self.cur_tile < len(self._scaled)):
+            _gr, _gfx, _gfy = self._brush_transform()
+            if _gr or _gfx or _gfy:
+                _hx, _hy = self.hover
+                _gimg = _oriented_scaled(self._scaled[self.cur_tile], _gr, _gfx, _gfy).copy()
+                _gimg.set_alpha(150)
+                surf.blit(_gimg, _gimg.get_rect(center=(int(ox + _hx * tp + tp / 2), int(oy + _hy * tp + tp / 2))))
         # призрак свободного спрайта
         if not self.snap and self.tool == "pencil" and self._in_map_view(pygame.mouse.get_pos()) and self.drag is None:
             gf = self.screen_to_tile_f(*pygame.mouse.get_pos())
@@ -3438,6 +3643,14 @@ class MapEditorScene(BaseScene):
             col = ((255, 255, 255) if self.drag["kind"] == "rect"
                    else (255, 210, 90) if self.drag["kind"] == "exit_new"
                    else TRIGGER_COLORS[self.trigger_type])
+            if self.drag["kind"] == "rect" and 0 <= self.cur_tile < len(self._scaled):
+                _rr, _rfx, _rfy = self._brush_transform()
+                _timg = _oriented_scaled(self._scaled[self.cur_tile], _rr, _rfx, _rfy)
+                _c0 = max(x, int((view.left - ox) // tp)); _c1 = min(x + rw, int((view.right - ox) // tp) + 1)
+                _r0 = max(y, int((view.top - oy) // tp)); _r1 = min(y + rh, int((view.bottom - oy) // tp) + 1)
+                for _yy in range(_r0, _r1):
+                    for _xx in range(_c0, _c1):
+                        surf.blit(_timg, _timg.get_rect(center=(int(ox + _xx * tp + tp / 2), int(oy + _yy * tp + tp / 2))))
             pygame.draw.rect(surf, col, (int(ox + x * tp), int(oy + y * tp), int(rw * tp), int(rh * tp)), 2)
         surf.set_clip(None)
         pygame.draw.rect(surf, th["border"], view, 1)
@@ -3473,10 +3686,12 @@ class MapEditorScene(BaseScene):
                  + (" [закр.]" if L["locked"] else ""),
                  f"сетка {'вкл' if self.show_grid else 'выкл'} / привязка {'вкл' if self.snap else 'выкл'}",
                  f"зум {int(self.tile_px)}px"]
-        if self.tool == "pencil" and not self.snap and (self.new_rot % 360 or self.new_flip_x or self.new_flip_y):
+        if self.tool in ("pencil", "fill", "rect") and (self.new_rot % 360 or self.new_flip_x or self.new_flip_y):
             _r = round(float(self.new_rot), 1) % 360.0
-            parts.append(f"нов.: {_r:g}°" + ("<->" if self.new_flip_x else "")
-                         + ("^v" if self.new_flip_y else "") + f" ×{self.new_scale:g}")
+            _txt = f"нов.: {_r:g}°" + ("<->" if self.new_flip_x else "") + ("^v" if self.new_flip_y else "")
+            if not self.snap:
+                _txt += f" ×{self.new_scale:g}"
+            parts.append(_txt)
         if self.hover is not None:
             hx, hy = self.hover
             idx = -1
@@ -3546,7 +3761,9 @@ class MapEditorScene(BaseScene):
             "   С привязкой тайлы ложатся по клеткам. Без привязки кисть ставит свободные",
             "   спрайты где угодно (масштаб, поворот, проходимость — в инспекторе спрайта).",
             "Новый спрайт без привязки: поворот, зеркало и масштаб — кнопки в панели опций",
-            "   (клавиши ,/. — поворот на 15°); превью в палитре слева поворачиваются тоже.",
+            "   (клавиши ,/. — поворот на 15°). Палитра слева не поворачивается.",
+            "Поворот клетки: клавиши ,/. и кнопки «След. клетка» в панели опций;",
+            "   уже поставленную клетку можно крутить — инструмент «Выбор», клик по клетке.",
             "Выбранный спрайт: поворот кнопками и зеркало — в его инспекторе.",
             "Диалог: кнопка в триггере. Реплики по очереди: собеседник из игры, портрет",
             "   из файлов игры (картинки в assets/), текст. Превью: E / Пробел / клик — дальше.",

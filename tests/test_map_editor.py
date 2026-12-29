@@ -352,7 +352,7 @@ def test_orient_surface_mirrors_and_rotates():
     assert surf.get_at((2, 8))[:3] == (0, 0, 255)
 
 
-def test_brush_transform_placed_and_palette_previews(scene):
+def test_brush_transform_placed_sprite_palette_unrotated(scene):
     scene.snap = False
     scene.tool = "pencil"
     scene.cur_tile = 4
@@ -364,16 +364,121 @@ def test_brush_transform_placed_and_palette_previews(scene):
     sp = scene._active()["sprites"][-1]
     assert sp["rot"] == pytest.approx(30) and sp["flip_x"] is True and sp["flip_y"] is False
     assert sp["scale"] == pytest.approx(1.25)
-    # превью в палитре слева поворачиваются/зеркалятся вместе с кистью
+    # палитра слева НЕ поворачивается: превью тайлов всегда как есть,
+    # ориентация применяется к конкретной следующей поставленной клетке
     surf = pygame.Surface((me.CANVAS_W, me.CANVAS_H))
     scene.draw(surf)
     a = pygame.surfarray.array3d(surf.copy())
-    scene.snap = True
+    scene.new_rot = 0.0
+    scene.new_flip_x = False
     scene.draw(surf)
     b = pygame.surfarray.array3d(surf.copy())
     pa = a[me.PALETTE_X:me.PALETTE_X + me.PALETTE_W, me.VIEW_Y:me.CANVAS_H]
     pb = b[me.PALETTE_X:me.PALETTE_X + me.PALETTE_W, me.VIEW_Y:me.CANVAS_H]
-    assert np.any(pa != pb)
+    assert not np.any(pa != pb)
+
+
+def test_paint_cell_orientation_and_eraser(scene):
+    scene.snap = True
+    scene.tool = "pencil"
+    scene.cur_tile = 4
+    scene._on_button("nrot:+15")
+    scene._on_button("nrot:+15")
+    scene._on_button("nflip:x")
+    scene._paint_at((2, 2))
+    L = scene._active()
+    assert L["tiles"][2][2] == 4
+    assert me._cell_orient(L, 2, 2) == (30.0, True, False)
+    assert L["tile_orient"] == {"2,2": [30.0, True, False]}
+    # обычная кисть без поворота: записи ориентации нет
+    scene._on_button("norient0")
+    scene._paint_at((3, 2))
+    assert L["tiles"][2][3] == 4 and "3,2" not in L["tile_orient"]
+    # ластик стирает и ориентацию клетки
+    scene.tool = "eraser"
+    scene._paint_at((2, 2))
+    assert L["tiles"][2][2] == -1 and "2,2" not in L["tile_orient"]
+
+
+def test_rect_and_fill_apply_cell_orientation(scene):
+    scene.snap = True
+    scene.cur_tile = 5
+    scene.new_rot = 90.0
+    scene.drag = {"kind": "rect", "start": (1, 1), "cur": (2, 2)}
+    scene._drag_end((0, 0))
+    L = scene._active()
+    assert L["tile_orient"] == {"1,1": [90.0, False, False], "2,1": [90.0, False, False],
+                                "1,2": [90.0, False, False], "2,2": [90.0, False, False]}
+    # заливка другим тайлом без поворота сбрасывает ориентацию области
+    scene.tool = "fill"
+    scene.new_rot = 0.0
+    scene._flood_fill(1, 1, 6)
+    assert L["tile_orient"] == {}
+    # заливка повёрнутым тайлом пишет ориентацию каждой затронутой клетке
+    scene.new_rot = 45.0
+    scene.new_flip_y = True
+    scene._flood_fill(1, 1, 5)
+    assert L["tiles"][2][2] == 5
+    assert me._cell_orient(L, 1, 1) == (45.0, False, True)
+    assert len(L["tile_orient"]) == 4
+
+
+def test_select_cell_and_rotate_it(scene):
+    scene.snap = True
+    scene.tool = "pencil"
+    scene.cur_tile = 4
+    scene._paint_at((3, 3))
+    scene.tool = "select"
+    sx, sy = scene.tile_to_screen(3, 3)
+    scene._select_press((sx + 2, sy + 2), (3.5, 3.5), 3, 3)
+    assert scene.selected == ("cell", 0, 3, 3)
+    L = scene._active()
+    scene._turn_cell(0, 3, 3, drot=90)
+    assert me._cell_orient(L, 3, 3) == (90.0, False, False)
+    scene._rotate_cell_key(15)
+    assert me._cell_orient(L, 3, 3) == (105.0, False, False)
+    scene._inspector_action("cell.flipx")
+    assert me._cell_orient(L, 3, 3) == (105.0, True, False)
+    scene._inspector_action("cell.rot0")
+    assert me._cell_orient(L, 3, 3) == (0.0, False, False)
+    assert L["tile_orient"] == {}
+
+
+def test_tile_orient_normalize_and_dump_roundtrip():
+    m = me.default_map(10, 10)
+    L = m["layers"][0]
+    L["tiles"][1][1] = 4
+    me._set_cell_orient(L, 1, 1, 90, True, False)
+    assert '"tile_orient"' in me._dump_map_text(m)
+    m2 = me.normalize_map(json.loads(me._dump_map_text(m)))
+    assert m2["layers"][0]["tile_orient"] == {"1,1": [90.0, True, False]}
+    # старая карта без tile_orient загружается как есть
+    raw = json.loads(me._dump_map_text(m))
+    del raw["layers"][0]["tile_orient"]
+    m3 = me.normalize_map(raw)
+    assert m3["layers"][0]["tile_orient"] == {}
+    # мусорные и вне карты записи отбрасываются, dict-форма читается
+    raw["layers"][0]["tile_orient"] = {"99,99": [90, False, False], "x,y": [1, 2],
+                                       "0,0": [0, False, False],
+                                       "2,2": {"rot": 45, "mirror_x": True}}
+    m4 = me.normalize_map(raw)
+    assert m4["layers"][0]["tile_orient"] == {"2,2": [45.0, True, False]}
+
+
+def test_blit_tiles_draws_cell_orientation():
+    img = pygame.Surface((16, 16), pygame.SRCALPHA)
+    img.fill((0, 0, 255, 255))
+    pygame.draw.rect(img, (255, 0, 0, 255), (0, 0, 8, 16))   # левая половина красная
+    surf = pygame.Surface((48, 48))
+    surf.fill((0, 0, 0))
+    me._blit_tiles(surf, [[0, 0]], [img], 16, 0, 0, pygame.Rect(0, 0, 48, 48), 2, 1,
+                   orient={"0,0": [90.0, False, False]})
+    # клетка (0,0) повёрнута на 90°: красная половина ушла вниз
+    assert surf.get_at((8, 12))[:3] == (255, 0, 0)
+    assert surf.get_at((8, 3))[:3] == (0, 0, 255)
+    # соседняя клетка без ориентации рисуется как есть
+    assert surf.get_at((16 + 2, 8))[:3] == (255, 0, 0)
+    assert surf.get_at((16 + 13, 8))[:3] == (0, 0, 255)
 
 
 def test_selected_sprite_rotate_and_mirror_actions(scene):
