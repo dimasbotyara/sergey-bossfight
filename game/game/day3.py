@@ -49,6 +49,12 @@ GOAL_ORDER = (GOAL_EXPLORE, GOAL_SHOP, GOAL_EXIT)
 
 QUEST_PANEL = pygame.Rect(856, 40, 408, 212)
 
+# Зона магазина при прямом входе из главного меню (shop_entry): магазин отделён
+# от Дня 3 — игрок не может уйти в остальной подвал. В прямоугольник входят
+# лестница с подходом (95, 68–70) и сама комната магазина у Навального (82, 72);
+# за его пределами в этом режиме нет ни ходьбы, ни зелий, ни дальних коллизий.
+SHOP_ENTRY_BOUNDS = (76, 66, 98, 79)   # (x0, y0, x1, y1), клетки включительно
+
 # В Дне 3 всегда играет L03, зацикленным треком. Старые слои остаются в
 # MusicDirector только как ассеты, но сцена не переключает их по расстоянию.
 BASEMENT_LAYER = 3
@@ -156,16 +162,14 @@ class StoryDay3Scene(BaseScene):
         self._climb_t = 0.0
         self._climb_from: tuple[float, float] = (0.0, 0.0)
         self._climb_to: tuple[float, float] = (0.0, 0.0)
-        # Анимация спуска по лестнице при входе в магазин из главного меню —
-        # НЕПРЕРЫВНАЯ ходьба без телепорта: вниз по лестнице (2 тайла), дальше
-        # пешком по найденному пути (`_descend_path`, центры клеток) к точке
-        # магазина. `_shop_landing` остаётся только запасным вариантом, если
-        # путь не нашёлся.
+        # Спуск при входе в магазин из главного меню: автопилота к Навальному
+        # НЕТ. Игрок появляется у вершины лестницы, анимация спускает его
+        # только по лестнице на клетку под ней (`_descend_path` из двух точек),
+        # дальше управление у игрока — к Навальному он подходит сам.
         self._descend_t = 0.0
         self._descend_from: tuple[float, float] = (0.0, 0.0)
         self._descend_to: tuple[float, float] = (0.0, 0.0)
         self._descend_duration = 1.1
-        self._shop_landing: tuple[float, float] | None = None
         self._descend_path: list[tuple[float, float]] = []
         self._descend_len = 0.0
         # Навальный виден только после триггера музыки («вход в магазин»);
@@ -236,52 +240,54 @@ class StoryDay3Scene(BaseScene):
         self._door_cells = shop_door_cells(self.map)
         self._open_door_cells = set()
         self._climb_t = 0.0
-        self._shop_landing = None
         self._descend_path = []
         self._descend_len = 0.0
         self.phase = "walk"
         self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
-            # телепорт из главного меню сразу в магазин: Навальный на месте,
-            # дверь #445 закрыта (обратно в лабиринт пешком не выйти).
-            # Анимация: игрок спускается по лестнице сверху вниз до магазина.
+            # Прямой вход в магазин из главного меню: игрок появляется у ВЕРШИНЫ
+            # лестницы. Автопилота к Навальному и авто-диалога НЕТ — анимация
+            # спускает его только по лестнице на клетку под ней, дальше он
+            # подходит к Навальному сам. Двери #445 закрыты, а зона магазина
+            # ограничена SHOP_ENTRY_BOUNDS (лестница + магазин), поэтому уйти
+            # в остальной подвал или сразу вернуться обратно нельзя: выход по
+            # лестнице до разговора с Навальным закрыт подсказкой (см.
+            # `_check_stairs_exit` — требует shop_opened).
             self.navalniy_visible = True
             self.done_goals = set(GOAL_ORDER)
             self.goal_index = len(GOAL_ORDER)
             # Полное здоровье (без крови) — магазин из главного меню.
             self.hp = float(PLAYER_MAX_HP)
-            # Вершина лестницы — верхняя клетка лестницы (откуда спускаются).
+            # Вершина и низ лестницы по клеткам карты; точка после спуска —
+            # клетка ПОД лестницей (свободная): на самой нижней клетке лестницы
+            # под игроком стена нижнего слоя, и с неё нельзя было бы сдвинуться.
             stair_top = (95.5, 68.5)
+            foot = (95.5, 70.5)
             if self._stairs_cells:
                 top_cell = min(self._stairs_cells, key=lambda c: c[1])
+                bottom_cell = max(self._stairs_cells, key=lambda c: c[1])
                 stair_top = (top_cell[0] + 0.5, top_cell[1] + 0.5)
-            spot = self._shop_entry_spot()
-            target = (spot[0] + 0.5, spot[1] + 0.5) if spot is not None else (82.5, 72.5)
-            # Спуск БЕЗ телепорта: игрок идёт вниз по лестнице (2 тайла от её
-            # вершины), а дальше — пешком по пути к точке магазина. Путь ищем
-            # по реальной коллизии сцены, закрытые двери #445 — непроходимы.
-            # Если путь не нашёлся, остаётся запасной вариант: спуск на месте
-            # и перенос в `_shop_landing` в конце анимации.
-            self._shop_landing = target
+                foot_cell = (bottom_cell[0], bottom_cell[1] + 1)
+                if foot_cell[1] >= self.map["height"] or self._cell_blocked(*foot_cell):
+                    foot_cell = bottom_cell
+                foot = (foot_cell[0] + 0.5, foot_cell[1] + 0.5)
             self._descend_from = stair_top
-            self._descend_to = (stair_top[0], stair_top[1] + STAIR_CLIMB_RISE)
-            bottom_cell = (int(stair_top[0]), int(stair_top[1] + STAIR_CLIMB_RISE))
-            goal_cell = (int(target[0]), int(target[1]))
-            walk_cells = self._find_walk_path(bottom_cell, goal_cell) if spot is not None else []
-            if walk_cells:
-                self._descend_path = [stair_top, *walk_cells]
-                self._descend_len = sum(
-                    math.hypot(b[0] - a[0], b[1] - a[1])
-                    for a, b in zip(self._descend_path, self._descend_path[1:])
-                )
-                self._descend_duration = max(1.1, self._descend_len / DESCEND_SPEED)
+            self._descend_to = foot
+            self._descend_path = [stair_top, foot]
+            self._descend_len = math.hypot(foot[0] - stair_top[0], foot[1] - stair_top[1])
+            self._descend_duration = max(0.7, self._descend_len / DESCEND_SPEED)
             self.px, self.py = stair_top
             self._descend_t = 0.0
             self.phase = "descend"
-            # Не ограничиваем магазинной границей: можно дойти к лестнице.
-            # Выход по лестнице заблокирован до разговора с Навальным (см.
-            # `_check_stairs_exit` — требует shop_opened).
-            self._shop_bounds = None
+            # Магазин отделён от Дня 3: движение ограничено зоной магазина,
+            # а коллизии дальних препятствий не нужны вовсе — оставляем только
+            # solid-спрайты, пересекающиеся с этой зоной.
+            self._shop_bounds = SHOP_ENTRY_BOUNDS
+            _bx0, _by0, _bx1, _by1 = SHOP_ENTRY_BOUNDS
+            self.solid_boxes = [
+                b for b in self.solid_boxes
+                if b[2] >= _bx0 and b[0] <= _bx1 and b[3] >= _by0 and b[1] <= _by1
+            ]
             self.exit_done = False
         self._snap_camera()
 
@@ -295,58 +301,6 @@ class StoryDay3Scene(BaseScene):
                 for x, idx in enumerate(row):
                     if idx in STAIR_TILES:
                         cells.append((x, y))
-        return cells
-
-    def _shop_entry_spot(self):
-        """Ближайшая свободная клетка рядом с Навальным — точка входа в магазин."""
-        navs = self.map.get("navalniy") or []
-        if not navs:
-            return None
-        nv = navs[0]
-        cands = [(abs(dx) + abs(dy), dx, dy) for dy in range(-3, 4) for dx in range(-3, 4)
-                 if not (dx == 0 and dy == 0)]
-        for _d, dx, dy in sorted(cands):
-            x, y = int(nv["x"]) + dx, int(nv["y"]) + dy
-            if 0 <= x < self.map["width"] and 0 <= y < self.map["height"] \
-                    and (x, y) not in self._door_cells \
-                    and not cell_blocked(self.map, x, y, visible_only=True):
-                return (x, y)
-        return None
-
-    def _find_walk_path(self, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[float, float]]:
-        """Путь пешком от клетки к клетке по коллизии сцены (BFS, центры клеток).
-
-        Закрытые двери #445 непроходимы: в `shop_entry` они закрыты всегда,
-        поэтому путь к магазину идёт в обход, как обычный проход игрока.
-        Пустой список — пути нет (тогда спуск идёт запасным вариантом).
-        """
-        from collections import deque
-
-        w, h = self.map["width"], self.map["height"]
-        if start == goal:
-            return [(goal[0] + 0.5, goal[1] + 0.5)]
-        prev: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
-        queue = deque([start])
-        while queue:
-            x, y = queue.popleft()
-            if (x, y) == goal:
-                break
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                nx, ny = x + dx, y + dy
-                if (nx, ny) in prev or not (0 <= nx < w and 0 <= ny < h):
-                    continue
-                if (nx, ny) in self._door_cells or self._cell_blocked(nx, ny):
-                    continue
-                prev[(nx, ny)] = (x, y)
-                queue.append((nx, ny))
-        if goal not in prev:
-            return []
-        cells = []
-        cell = goal
-        while cell is not None:
-            cells.append((cell[0] + 0.5, cell[1] + 0.5))
-            cell = prev[cell]
-        cells.reverse()
         return cells
 
     @staticmethod
@@ -660,11 +614,11 @@ class StoryDay3Scene(BaseScene):
             self.black_t = 0.0
 
     def _update_descend(self, dt: float, inp) -> None:
-        """Спуск по лестнице в магазин из главного меню, затем разговор.
+        """Спуск по лестнице при входе в магазин из главного меню.
 
-        Непрерывная ходьба БЕЗ телепорта: вниз по лестнице, дальше пешком по
-        пути (`_descend_path`) до точки магазина. Телепорт в `_shop_landing`
-        остался только запасным вариантом, если путь не нашёлся.
+        Автопилота к Навальному НЕТ: анимация спускает игрока только по
+        лестнице на клетку под ней, после чего сразу отдаёт управление —
+        к Навальному игрок подходит сам, диалог он начинает сам по E.
         """
         self._descend_t += dt
         k = clamp(self._descend_t / max(0.2, self._descend_duration), 0.0, 1.0)
@@ -688,16 +642,10 @@ class StoryDay3Scene(BaseScene):
         self._frame_tail(dt)
         if k >= 1.0:
             self.moving = False
-            if not self._descend_path and self._shop_landing is not None:
-                # Запасной вариант без пути: перенос в точку магазина.
-                self.px, self.py = self._shop_landing
-                self._snap_camera()
-            self.phase = "dialogue"
-            lines = self._shop_dialogue_lines()
-            if not lines:
-                self._on_shop_dialogue({})
-            else:
-                self._start_dialog(lines, on_complete=self._on_shop_dialogue)
+            self.facing = "down"
+            # Всё: дальше игрок идёт сам — без автопилота к Навальному,
+            # без авто-диалога и без телепорта в точку магазина.
+            self.phase = "walk"
 
     def _fade_alpha(self) -> int:
         """Прозрачность чёрного затемнения финала (0 — экран чистый).
@@ -782,8 +730,11 @@ class StoryDay3Scene(BaseScene):
         self._tick_status(dt)
 
         ptx, pty = int(math.floor(self.px)), int(math.floor(self.py))
+        # В отделённом магазине (shop_entry) зелий Дня 3 нет вообще: ни подбора,
+        # ни отрисовки (см. `_draw_world`). Монеты зоны магазина — вне зоны.
         for i, p in enumerate(self.map["potions"]):
-            if i not in self.picked_potions and p["x"] == ptx and p["y"] == pty:
+            if not self.shop_entry and i not in self.picked_potions \
+                    and p["x"] == ptx and p["y"] == pty:
                 self.picked_potions.add(i)
                 self._apply_potion(p["kind"])
         for i, c in enumerate(self.map.get("coins") or []):
@@ -839,8 +790,9 @@ class StoryDay3Scene(BaseScene):
         # `_near_navalniy()` ложен (Навальный скрыт), и разговора нет.
         if self._shop_music_on and not self.dialog_ctrl.active \
                 and self._near_navalniy():
-            if not self.prompt:
-                self.prompt = "[E] поговорить с Алексеем Навальным"
+            # Промпт разговора — ВСЕГДА «поговорить…», даже вплотную, где карт-
+            # триггер успел показать общее «[E] взаимодействие» выше по update.
+            self.prompt = "[E] поговорить с Алексеем Навальным"
             if inp.scancode_pressed(pygame.KSCAN_E):
                 lines = self._shop_dialogue_lines()
                 if not lines:
@@ -1071,7 +1023,12 @@ class StoryDay3Scene(BaseScene):
 
     def _close_shop(self) -> None:
         self.phase = "walk"
-        self._stop_shop_music()
+        # Магазин отделён от Дня 3: при прямом входе из главного меню закрытие
+        # витрины НЕ возвращает подвальный L03 — песня магазина играет дальше,
+        # пока игрок в магазине. Иначе выход из магазина и подход к Навальному
+        # снова и снова переключали музыку туда-сюда без всякого разговора.
+        if not self.shop_entry:
+            self._stop_shop_music()
 
     def _open_shop(self) -> None:
         if self.phase == "shop":
@@ -1252,6 +1209,22 @@ class StoryDay3Scene(BaseScene):
         c1 = min(w, int((view.right - ox) // tp) + 1)
         r0 = max(0, int((view.top - oy) // tp))
         r1 = min(h, int((view.bottom - oy) // tp) + 1)
+        # Отсечение дальнего: объекты рисуются, только если попали в кадр
+        # (с запасом на спрайты у края). В shop_entry магазин отделён от Дня 3:
+        # всё вне зоны магазина не рисуется вовсе — игрок там не бывает и
+        # видеть этого не может даже через зум Shift. Окружение (тайлы вьюпорта)
+        # при этом сохраняется как обычно.
+        _bounds = self._shop_bounds if self.shop_entry else None
+
+        def _draw_this(x: float, y: float) -> bool:
+            if not (c0 - 3 <= x <= c1 + 3 and r0 - 3 <= y <= r1 + 3):
+                return False
+            if _bounds is not None and not (
+                    _bounds[0] - 1 <= x <= _bounds[2] + 1
+                    and _bounds[1] - 1 <= y <= _bounds[3] + 1):
+                return False
+            return True
+
         for L in m["layers"]:
             if not L["visible"] or L["above"]:
                 continue
@@ -1264,7 +1237,7 @@ class StoryDay3Scene(BaseScene):
                         _draw_tile(world, scaled, tp, ox, oy, cx, cy, idx, L.get("tile_orient"))
             # Спрайты без столкновений — такой же плоский слой.
             for sp in L.get("sprites") or []:
-                if not sp.get("solid"):
+                if not sp.get("solid") and _draw_this(sp["x"], sp["y"]):
                     _draw_sprite(world, self.tiles, sp, tp, ox, oy)
             for cy in range(r0, r1):
                 for cx in range(c0, c1):
@@ -1275,18 +1248,21 @@ class StoryDay3Scene(BaseScene):
                             and not self._is_flat_tile(m, cx, cy, idx):
                         drawables.append((float(cy + 1), "tile", (L, cx, cy, idx)))
             for sp in L.get("sprites") or []:
-                if sp.get("solid"):
+                if sp.get("solid") and _draw_this(sp["x"], sp["y"]):
                     drawables.append((float(sp["y"] + sp["scale"] / 2.0), "sprite", sp))
 
-        for i, p in enumerate(m["potions"]):
-            if i not in self.picked_potions:
-                drawables.append((p["y"] + 0.5, "potion", p))
+        # Зелий Дня 3 в отделённом магазине нет (ни отрисовки, ни подбора выше).
+        if not self.shop_entry:
+            for i, p in enumerate(m["potions"]):
+                if i not in self.picked_potions and _draw_this(p["x"], p["y"]):
+                    drawables.append((p["y"] + 0.5, "potion", p))
         for i, c in enumerate(m.get("coins") or []):
-            if i not in self.picked_coins:
+            if i not in self.picked_coins and _draw_this(c["x"], c["y"]):
                 drawables.append((c["y"] + 0.5, "coin", c))
         if self.navalniy_visible:
             for n in m.get("navalniy") or []:
-                drawables.append((n["y"] + 1.0, "navalniy", n))
+                if _draw_this(n["x"], n["y"]):
+                    drawables.append((n["y"] + 1.0, "navalniy", n))
         # Ноги игрока находятся у нижней границы его клетки.
         drawables.append((self.py + 0.5, "player", None))
         drawables.sort(key=lambda item: item[0])

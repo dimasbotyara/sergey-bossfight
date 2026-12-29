@@ -442,6 +442,55 @@ def test_day3_shop_entry_no_hud_full_hp(app):
     assert drawn == [], "при shop_entry HUD дня 3 не рисуется"
 
 
+def test_day3_navalniy_prompt_is_always_talk(app):
+    """Промпт у Навального всегда «[E] поговорить…» — и вплотную (где карт-
+    триггер показывает общее «[E] взаимодействие»), и на дистанции."""
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    d._reveal_shop()
+    nv = d.map["navalniy"][0]
+    # Вплотную, внутри прямоугольника карт-триггера диалога:
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 0.5
+    d.update(0.016, _FakeInp())
+    assert d.prompt == "[E] поговорить с Алексеем Навальным"
+    # На увеличенной дистанции:
+    d.px, d.py = nv["x"] + 0.5, nv["y"] + 4.5
+    d.update(0.016, _FakeInp())
+    assert d.prompt == "[E] поговорить с Алексеем Навальным"
+
+
+def test_day3_shop_entry_is_separated_from_day3(app):
+    """Магазин из главного меню отделён от Дня 3: зона ограничена магазином,
+    музыка магазина не сменяется подвальной при закрытии витрины, зелий
+    Дня 3 нет (ни отрисовки, ни подбора), дальние коллизии отрезаны."""
+    from game.game.day3 import SHOP_ENTRY_BOUNDS, StoryDay3Scene
+    d = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(d)
+    d.enter()
+    assert d._shop_bounds == SHOP_ENTRY_BOUNDS
+    # Вне зоны магазина в этом режиме ходу нет, внутри — свободно.
+    assert d._blocked(50.5, 72.5), "вне зоны магазина — стена границ"
+    assert not d._blocked(81.5, 72.5), "у Навального внутри магазина свободно"
+    # Закрытие витрины не возвращает музыку Дня 3: магазинная играет дальше.
+    d._close_shop()
+    assert d._shop_music_on and d.app.music.current_track == "shop", \
+        "в отделённом магазине подвальный L03 не включается"
+    # Коллизии оставлены только у препятствий пересекающихся с зоной магазина.
+    bx0, by0, bx1, by1 = SHOP_ENTRY_BOUNDS
+    assert all(b[2] >= bx0 and b[0] <= bx1 and b[3] >= by0 and b[1] <= by1
+               for b in d.solid_boxes)
+    # Зелий нет: ни отрисовки…
+    potion_calls: list = []
+    d._draw_potion = lambda *a: potion_calls.append(a)
+    d.draw(pygame.Surface((1280, 720)))
+    assert potion_calls == [], "в shop_entry зелья Дня 3 не рисуются"
+    # …ни подбора.
+    p = d.map["potions"][0]
+    d.px, d.py = p["x"] + 0.5, p["y"] + 0.5
+    d.update(0.016, _FakeInp())
+    assert 0 not in d.picked_potions, "в shop_entry зелья не подбираются"
+
+
 def test_day3_shop_entry_stairs_exit_does_not_complete_day(app):
     """Выход по лестнице после прямого входа в магазин ведёт в главное меню,
     но НЕ помечает день 3 пройденным (магазин доступен без дня 3)."""
@@ -768,11 +817,15 @@ def test_day3_shop_entry_from_menu(app):
         d.update(0.03, _FakeInp())
         positions.append((d.px, d.py))
     jumps = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(positions, positions[1:])]
-    assert jumps and max(jumps) < 0.6, "по ходу спуска нет телепорта к Навальному"
-    assert d._descend_path, "спуск идёт по найденному пути от лестницы к магазину"
-    assert d.phase == "dialogue", "по окончании спуска запускается диалог с Навальным"
-    nv = d.map["navalniy"][0]
-    assert math.hypot(d.px - nv["x"], d.py - nv["y"]) <= 4.0, "игрок спустился в магазин"
+    assert jumps and max(jumps) < 0.6, "по ходу спуска нет телепорта"
+    # Автопилота к Навальному НЕТ: анимация спускает только по лестнице на
+    # клетку под ней (95,70), дальше игрок идёт сам — диалога и разговора
+    # насильно не начинается.
+    assert len(d._descend_path) == 2, "автопилот — только спуск по лестнице"
+    assert d.phase == "walk", "после спуска — обычная ходьба, без авто-диалога"
+    assert not d.dialog_ctrl.active and not d.shop_opened, "разговор не навязывается"
+    assert (round(d.px, 2), round(d.py, 2)) == (95.5, 70.5), \
+        "игрок стоит на свободной клетке под лестницей и может идти сам"
     assert d._open_door_cells == set(), "дверь обратно в лабиринт закрыта"
     for (x, y) in d._door_cells:
         assert d._blocked(x + 0.5, y + 0.5)
