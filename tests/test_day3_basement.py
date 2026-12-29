@@ -513,6 +513,50 @@ def test_day3_shop_entry_stairs_exit_does_not_complete_day(app):
     assert 3 not in completed, "прямой магазин не засчитывает прохождение дня 3"
 
 
+def test_day3_stairs_leave_without_talk_only_in_shop_entry(app):
+    """Уйти по лестнице без разговора с Навальным можно ТОЛЬКО в магазине
+    из главного меню (shop_entry). В обычном Дне 3 такой лазейки нет:
+    выход до разговора закрыт подсказкой."""
+    from game.game.day3 import DAY_END_DELAY, STAIR_CLIMB_DURATION, StoryDay3Scene
+    from game.scenes.main_menu import MainMenuScene
+
+    # Обычный День 3: упёрся в лестницу без разговора — подъёма нет.
+    d = _day3(app)
+    d.dialog_ctrl.stop()
+    d._reveal_shop()
+    assert not d.shop_opened
+    d.px, d.py = 95.5, 70.25
+    d.update(0.016, _FakeInp())
+    assert d.phase == "walk", "в обычном Дне 3 без разговора по лестнице не уйти"
+    assert "Навальн" in d.prompt
+
+    # Магазин из главного меню: спускаемся как обычно, с Навальным НЕ
+    # разговариваем — и спокойно поднимаемся обратно в главное меню.
+    d = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(d)
+    d.enter()
+    for _ in range(600):
+        if d.phase != "descend":
+            break
+        d.update(0.03, _FakeInp())
+    assert d.phase == "walk" and not d.shop_opened and not d.dialog_ctrl.active
+    # Стоя в клетке под лестницей (не задевая её) подъёма ещё нет...
+    d.update(0.016, _FakeInp())
+    assert d.phase == "walk"
+    # ...а упёршись в лестницу — сразу подъём, без всякого разговора.
+    d.px, d.py = 95.5, 70.25
+    d.update(0.016, _FakeInp())
+    assert d.phase == "climb", "в shop_entry лестница отпускает без разговора"
+    assert not d.shop_opened, "разговора с Навальным так и не было"
+    for _ in range(int(STAIR_CLIMB_DURATION / 0.05) + 2):
+        d.update(0.05, _FakeInp())
+    for _ in range(int(DAY_END_DELAY / 0.1) + 3):
+        d.update(0.1, _FakeInp())
+    assert isinstance(app.scene, MainMenuScene), "fade ведёт в главное меню"
+    completed = (app.profile.data.get("story") or {}).get("completed") or []
+    assert 3 not in completed, "уход без разговора не засчитывает День 3"
+
+
 def test_main_menu_shop_card_without_day3(app):
     """Магазин из оверлея «Музеи» доступен сразу, без прохождения дня 3."""
     from game.game.day3 import StoryDay3Scene
@@ -913,7 +957,7 @@ def test_day3_shop_entry_from_menu(app):
     assert d._open_door_cells == set(), "из магазина нельзя выйти обратно в больницу"
     for (x, y) in d._door_cells:
         assert d._blocked(x + 0.5, y + 0.5)
-    # Выход по лестнице в магазинном режиме также отключён.
+    # Пока открыта витрина магазина (phase == "shop"), лестница не срабатывает.
     d.shop_opened = True
     d.px, d.py = 95.5, 69.5
     assert d._check_stairs_exit() is False
