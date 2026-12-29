@@ -325,6 +325,126 @@ def test_solid_sprite_blocks_preview_player(app):
     assert not p._blocked(2.5, 2.5)
 
 
+def test_normalize_sprite_mirror_fields():
+    sp = me.normalize_sprite({"tile": 3, "x": 1, "y": 2}, 10, 10)
+    assert sp["flip_x"] is False and sp["flip_y"] is False
+    sp2 = me.normalize_sprite({"tile": 3, "x": 1, "y": 2, "mirror_x": True, "flip_y": True}, 10, 10)
+    assert sp2["flip_x"] is True and sp2["flip_y"] is True
+    m = me.default_map(10, 10)
+    m["layers"][0]["sprites"] = [sp2]
+    assert '"flip_x": true' in me._dump_map_text(m)
+
+
+def test_orient_surface_mirrors_and_rotates():
+    img = pygame.Surface((16, 16), pygame.SRCALPHA)
+    img.fill((0, 0, 255, 255))
+    pygame.draw.rect(img, (255, 0, 0, 255), (0, 0, 8, 16))   # левая половина красная
+    flipped = me._orient_surface(img, True, False, 0)
+    assert flipped.get_at((2, 8))[:3] == (0, 0, 255)
+    assert flipped.get_at((13, 8))[:3] == (255, 0, 0)
+    rotated = me._orient_surface(img, False, False, 90)
+    assert rotated.get_at((8, 2))[:3] == (0, 0, 255)
+    assert rotated.get_at((8, 13))[:3] == (255, 0, 0)
+    # _draw_sprite применяет зеркало из данных спрайта
+    surf = pygame.Surface((16, 16))
+    sp = {"tile": 0, "x": 0.5, "y": 0.5, "scale": 1.0, "rot": 0.0, "flip_x": True, "solid": False}
+    me._draw_sprite(surf, [img], sp, 16, 0, 0)
+    assert surf.get_at((2, 8))[:3] == (0, 0, 255)
+
+
+def test_brush_transform_placed_and_palette_previews(scene):
+    scene.snap = False
+    scene.tool = "pencil"
+    scene.cur_tile = 4
+    scene._on_button("nrot:+15")
+    scene._on_button("nrot:+15")
+    scene._on_button("nflip:x")
+    scene._on_button("nscale:1.25")
+    scene._place_sprite((3.5, 4.5))
+    sp = scene._active()["sprites"][-1]
+    assert sp["rot"] == pytest.approx(30) and sp["flip_x"] is True and sp["flip_y"] is False
+    assert sp["scale"] == pytest.approx(1.25)
+    # превью в палитре слева поворачиваются/зеркалятся вместе с кистью
+    surf = pygame.Surface((me.CANVAS_W, me.CANVAS_H))
+    scene.draw(surf)
+    a = pygame.surfarray.array3d(surf.copy())
+    scene.snap = True
+    scene.draw(surf)
+    b = pygame.surfarray.array3d(surf.copy())
+    pa = a[me.PALETTE_X:me.PALETTE_X + me.PALETTE_W, me.VIEW_Y:me.CANVAS_H]
+    pb = b[me.PALETTE_X:me.PALETTE_X + me.PALETTE_W, me.VIEW_Y:me.CANVAS_H]
+    assert np.any(pa != pb)
+
+
+def test_selected_sprite_rotate_and_mirror_actions(scene):
+    scene.snap = False
+    scene.cur_tile = 7
+    scene._place_sprite((5.5, 5.5))
+    scene._select(("sprite", 0, 0))
+    sp = scene.layers[0]["sprites"][0]
+    scene._sprite_action("spr.flipx")
+    assert sp["flip_x"] is True
+    scene._sprite_action("spr.rot:45")
+    assert sp["rot"] == pytest.approx(45)
+    scene._sprite_action("spr.rot:90")
+    assert sp["rot"] == pytest.approx(135)
+    scene._sprite_action("spr.rot0")
+    assert sp["rot"] == 0.0
+    scene._sprite_action("spr.flipy")
+    assert sp["flip_y"] is True
+
+
+def test_potion_sprites_are_real_not_circles(app):
+    for kind in ("potion", "heart", "poison", "rainbow", "speed", "vlad", "teleport"):
+        im = me._potion_image(app, kind, 35)
+        assert im is not None and im.get_height() == 35
+    surf = pygame.Surface((64, 64))
+    me._draw_potion(surf, app, "heart", 32, 32, 64, t=0.0)
+    arr = np.array(pygame.surfarray.pixels3d(surf)).reshape(-1, 3)
+    assert len(np.unique(arr, axis=0)) > 15   # бутылка с бликами, а не плоский кружок с буквой
+
+
+def test_preview_matches_game_scale_cursor_and_floaters(app):
+    data = me.default_map(60, 50)
+    data["potions"] = [{"kind": "heart", "x": 10, "y": 10}]
+    data["coins"] = [{"x": 11, "y": 10, "value": 25}]
+    data["exit"] = {"x": 55, "y": 45, "w": 3, "h": 3}
+    p = me.MapPreviewScene(app, data, None)
+    assert p._tp() == 64 and p.tile_px == 64.0          # масштаб настоящей игры
+    assert p.debug_overlay is False                     # без отладочной подсветки — как в игре
+    inp = FakeInp()
+    p._snap_camera()
+    sx, sy = int(p.px * 64 - p.cam_x), int(p.py * 64 - p.cam_y)
+    inp.mouse_pos = (sx + 300, sy)
+    p.update(1 / 60, inp)
+    inp.tick()
+    assert p.facing == "right"
+    inp.mouse_pos = (sx, sy - 300)
+    p.update(1 / 60, inp)
+    inp.tick()
+    assert p.facing == "up"
+    # подборы — флоатерами над игроком, как в Дне 3 (без плашек «Сердце»)
+    p.hp = 50.0
+    p.px, p.py = 10.5, 10.5
+    p.update(1 / 60, inp)
+    inp.tick()
+    assert p.hp == 70.0 and p.floaters and p.floaters[0][0] == "+HP"
+    assert all("Сердце" not in t[0] for t in p.toasts)
+    p.px, p.py = 11.5, 10.5
+    p.update(1 / 60, inp)
+    inp.tick()
+    assert p.coins == 25 and any(f[0] == "+25" for f in p.floaters)
+    # G включает отладочную подсветку; отрисовка в обоих режимах не падает
+    inp2 = FakeInp()
+    inp2._pressed.add(pygame.KSCAN_G)
+    p.update(1 / 60, inp2)
+    assert p.debug_overlay is True
+    surf = pygame.Surface((me.CANVAS_W, me.CANVAS_H))
+    p.draw(surf)
+    p.debug_overlay = False
+    p.draw(surf)
+
+
 # ----------------------------------------------------------------- триггеры и диалоги
 def test_trigger_defaults_and_type_change_keeps_geometry():
     t = me.make_trigger("dialog", 2, 3, 4, 5)
