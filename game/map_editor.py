@@ -1588,8 +1588,8 @@ class MapEditorScene(BaseScene):
             # свободный спрайт: поворот/зеркало/масштаб того, что будет поставлено
             labels.append(("Новый:", (ox, oy + 7), 12, "muted"))
             ox += 72
-            for bid, lab, wb in (("nrot:-15", "−15°", 64), ("nrot:+15", "+15°", 64),
-                                 ("nrot:45", "+45°", 56), ("nflip:x", "<->", 44), ("nflip:y", "^v", 44)):
+            for bid, lab, wb in (("nrot:-90", "−90°", 64), ("nrot:+90", "+90°", 64),
+                                 ("nflip:x", "<->", 44), ("nflip:y", "^v", 44)):
                 btns.append({"id": bid, "rect": pygame.Rect(ox, oy, wb, oh), "label": lab,
                              "active": (bid == "nflip:x" and self.new_flip_x)
                              or (bid == "nflip:y" and self.new_flip_y)})
@@ -1640,7 +1640,7 @@ class MapEditorScene(BaseScene):
             oy2 = HEADER_H + 38
             labels.append(("След. клетка:", (ox0, oy2 + 5), 12, "muted"))
             bx = ox0 + 142
-            for bid2, lab2, wb2 in (("nrot:-15", "−15°", 56), ("nrot:+15", "+15°", 56),
+            for bid2, lab2, wb2 in (("nrot:-90", "−90°", 56), ("nrot:+90", "+90°", 56),
                                     ("nflip:x", "<->", 44), ("nflip:y", "^v", 44), ("norient0", "0°", 40)):
                 btns.append({"id": bid2, "rect": pygame.Rect(bx, oy2, wb2, 26), "label": lab2,
                              "active": (bid2 == "nflip:x" and self.new_flip_x)
@@ -2244,15 +2244,15 @@ class MapEditorScene(BaseScene):
         self._L(_otxt, x, y, 12, "text")
         y += 20
         bw = (w - 3 * 4) // 4
-        for k, (bid, lab) in enumerate((("cell.rot:-15", "−15°"), ("cell.rot:+15", "+15°"),
-                                        ("cell.rot:90", "+90°"), ("cell.rot0", "0°"))):
+        for k, (bid, lab) in enumerate((("cell.rot:-90", "−90°"), ("cell.rot:90", "+90°"),
+                                        ("cell.rot:180", "180°"), ("cell.rot0", "0°"))):
             self._B(bid, (x + k * (bw + 4), y, bw, 26), lab)
         y += 34
         hw = (w - 4) // 2
         self._B("cell.flipx", (x, y, hw, 26), "<-> " + ("вкл" if fx else "выкл"), active=fx)
         self._B("cell.flipy", (x + hw + 4, y, hw, 26), "^v " + ("вкл" if fy else "выкл"), active=fy)
         y += 40
-        for line in ("Вращает только эту клетку (,/. — на 15°).",
+        for line in ("Вращает только эту клетку (,/. — на 90°).",
                      "Следующая клетка крутится кнопками",
                      "«След. клетка» в панели опций."):
             self._L(line, x, y, 10)
@@ -2274,11 +2274,11 @@ class MapEditorScene(BaseScene):
         y += 50
         bw = (w - 3 * 4) // 4
         for k, (bid, lab) in enumerate((("spr.scale:0.8", "×0.8"), ("spr.scale:1.25", "×1.25"),
-                                        ("spr.rot:-15", "−15°"), ("spr.rot:15", "+15°"))):
+                                        ("spr.rot:-90", "−90°"), ("spr.rot:90", "+90°"))):
             self._B(bid, (x + k * (bw + 4), y, bw, 26), lab)
         y += 34
         for k, (bid, lab) in enumerate((("spr.rot:-45", "−45°"), ("spr.rot:45", "+45°"),
-                                        ("spr.rot:90", "+90°"), ("spr.rot0", "0°"))):
+                                        ("spr.rot:180", "180°"), ("spr.rot0", "0°"))):
             self._B(bid, (x + k * (bw + 4), y, bw, 26), lab)
         y += 34
         self._L("Зеркало спрайта:", x, y, 12, "text")
@@ -2894,9 +2894,9 @@ class MapEditorScene(BaseScene):
                 self._rebuild_inspector()
             _rot_key = 0
             if inp.scancode_pressed(pygame.KSCAN_COMMA):
-                _rot_key = -15
+                _rot_key = -90
             if inp.scancode_pressed(pygame.KSCAN_PERIOD):
-                _rot_key = 15
+                _rot_key = 90
             if _rot_key:
                 if self.tool == "select" and self.selected and self.selected[0] == "cell":
                     self._rotate_cell_key(_rot_key)
@@ -3761,7 +3761,7 @@ class MapEditorScene(BaseScene):
             "   С привязкой тайлы ложатся по клеткам. Без привязки кисть ставит свободные",
             "   спрайты где угодно (масштаб, поворот, проходимость — в инспекторе спрайта).",
             "Новый спрайт без привязки: поворот, зеркало и масштаб — кнопки в панели опций",
-            "   (клавиши ,/. — поворот на 15°). Палитра слева не поворачивается.",
+            "   (клавиши ,/. — поворот на 90°). Палитра слева не поворачивается.",
             "Поворот клетки: клавиши ,/. и кнопки «След. клетка» в панели опций;",
             "   уже поставленную клетку можно крутить — инструмент «Выбор», клик по клетке.",
             "Выбранный спрайт: поворот кнопками и зеркало — в его инспекторе.",
