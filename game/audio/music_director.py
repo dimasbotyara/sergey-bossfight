@@ -58,10 +58,9 @@ class MusicDirector:
         # раньше инструментального аутро, поэтому нельзя использовать последний таймкод.
         self.gazyava_duration = self._probe_audio_duration(self.gazyava_path, fallback=148.41)
 
-        # --- День 3 «Подвал больницы»: три слоя фоновой музыки + трек магазина ---
-        # Чем ближе игрок к выходу, тем «продвинутее» слой: L01 — дальняя часть
-        # пути, L02 — середина, L03 — возле выхода. Слой выбирается ЗАНОВО при
-        # каждом завершении песни (луп начинается с нужного слоя).
+        # --- День 3 «Подвал больницы»: L03 зациклена + трек магазина ---
+        # L01/L02 остаются только как доступные ассеты; сцена Дня 3 всегда
+        # использует L03 и не перезапускает её при смене локации внутри карты.
         self.basement_paths = {
             "basement_l1": asset("music", "basement", "Sketchbook 2024-02-14_L01.ogg"),
             "basement_l2": asset("music", "basement", "Sketchbook 2024-02-14_L02.ogg"),
@@ -238,17 +237,18 @@ class MusicDirector:
         чтобы не оборваться посреди круга, если игрок едет долго."""
         self._do_load_and_play("gazyava", start_offset=max(0.0, float(start_offset)), loops=-1)
 
-    def start_basement_music(self, layer: int = 1, restart: bool = True) -> None:
-        """Фоновая музыка подвала Дня 3 (слой 1/2/3 = L01/L02/L03).
+    def start_basement_music(self, layer: int = 3, restart: bool = True,
+                             start_offset: float = 0.0) -> None:
+        """Фоновая музыка подвала Дня 3 — L03, зацикленная без перезапусков.
 
-        Играет ОДИН раз (без автоматического лупа): когда песня заканчивается,
-        сцена Дня 3 сама выбирает слой по близости к выходу и запускает заново
-        (см. `StoryDay3Scene._update_basement_music`)."""
+        ``start_offset`` нужен для возврата к той же позиции после музыки
+        магазина. Другие слои остаются доступны как ассеты, но сцена Дня 3
+        использует только ``BASEMENT_LAYER = 3``."""
         layer = max(1, min(3, int(layer)))
         track = f"basement_l{layer}"
         if not restart and self.current_track == track and self.playing:
             return
-        self._do_load_and_play(track, start_offset=0.0, loops=0)
+        self._do_load_and_play(track, start_offset=max(0.0, float(start_offset)), loops=-1)
 
     def start_shop_music(self) -> None:
         """Песня магазина Алексея Навального (День 3) — луп, пока открыт магазин."""

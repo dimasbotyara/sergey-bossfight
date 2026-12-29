@@ -44,7 +44,6 @@ class MuseumsOverlay:
         from game.video_player import TIKTOK_VIDEO_IDS
 
         prof = app.profile.data
-        _day3_done = 3 in (prof.get("story", {}) or {}).get("completed", [])
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
         c_tiktok = len(set(prof.get("tiktok_videos_seen", {})) & set(TIKTOK_VIDEO_IDS))
@@ -97,16 +96,14 @@ class MuseumsOverlay:
             },
             {
                 "key": "shop",
-                "title": "Магазин Алексея Навального",
-                "badge": "День 3",
-                "desc": ("Телепорт прямо в магазин (дверь обратно в лабиринт закрыта)."
-                         if _day3_done else
-                         "Откроется после прохождения Дня 3 — кнопка «Музеи» поведёт сразу в магазин."),
+                "title": "Магазин",
+                "badge": "Скоро",
+                "desc": "",
                 "tooltip": "",
                 "icon": "coins",
                 "sticker": None,
                 "accent": (255, 214, 118),
-                "enabled": _day3_done,
+                "enabled": False,
             },
         ]
 

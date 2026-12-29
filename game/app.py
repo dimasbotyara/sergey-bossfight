@@ -843,11 +843,6 @@ class App:
 
     def open_section(self, key: str):
         """Открывает экран раздела главного меню по короткому ключу (`codex`, `anya`, `cursors`, `settings` и т.д.)."""
-        if key == "shop":
-            # магазин Навального: телепорт в магазин, если День 3 пройден
-            if self.is_story_day_completed(3):
-                self.start_navalniy_shop()
-            return
         from game.scenes.codex_stats import AchievementsScene, CodexScene, StatsScene
         from game.scenes.settings_menu import SettingsScene
         from game.scenes.museums import (

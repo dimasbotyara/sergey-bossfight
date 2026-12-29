@@ -307,11 +307,8 @@ class MainMenuScene(BaseScene):
         self.tutorial_prompt = False
 
     def open_museums(self) -> None:
-        # Магазин Навального: после прохождения Дня 3 эта кнопка сразу
-        # телепортирует в магазин (дверь #445 обратно в лабиринт закрыта).
-        if self.app.is_story_day_completed(3):
-            self.app.start_navalniy_shop()
-            return
+        # Кнопка всегда открывает старый оверлей с выбором разделов.
+        # Вход в магазин не должен перехватывать этот клик и менять сцену.
         self.museums_overlay = MuseumsOverlay(self.app)
         self.app.sounds.play_synth("ui_click", volume=0.75)
 
