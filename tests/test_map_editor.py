@@ -356,13 +356,12 @@ def test_brush_transform_placed_sprite_palette_unrotated(scene):
     scene.snap = False
     scene.tool = "pencil"
     scene.cur_tile = 4
-    scene._on_button("nrot:+15")
-    scene._on_button("nrot:+15")
+    scene._on_button("nrot:+90")
     scene._on_button("nflip:x")
     scene._on_button("nscale:1.25")
     scene._place_sprite((3.5, 4.5))
     sp = scene._active()["sprites"][-1]
-    assert sp["rot"] == pytest.approx(30) and sp["flip_x"] is True and sp["flip_y"] is False
+    assert sp["rot"] == pytest.approx(90) and sp["flip_x"] is True and sp["flip_y"] is False
     assert sp["scale"] == pytest.approx(1.25)
     # палитра слева НЕ поворачивается: превью тайлов всегда как есть,
     # ориентация применяется к конкретной следующей поставленной клетке
@@ -382,14 +381,13 @@ def test_paint_cell_orientation_and_eraser(scene):
     scene.snap = True
     scene.tool = "pencil"
     scene.cur_tile = 4
-    scene._on_button("nrot:+15")
-    scene._on_button("nrot:+15")
+    scene._on_button("nrot:+90")
     scene._on_button("nflip:x")
     scene._paint_at((2, 2))
     L = scene._active()
     assert L["tiles"][2][2] == 4
-    assert me._cell_orient(L, 2, 2) == (30.0, True, False)
-    assert L["tile_orient"] == {"2,2": [30.0, True, False]}
+    assert me._cell_orient(L, 2, 2) == (90.0, True, False)
+    assert L["tile_orient"] == {"2,2": [90.0, True, False]}
     # обычная кисть без поворота: записи ориентации нет
     scene._on_button("norient0")
     scene._paint_at((3, 2))
@@ -435,10 +433,10 @@ def test_select_cell_and_rotate_it(scene):
     L = scene._active()
     scene._turn_cell(0, 3, 3, drot=90)
     assert me._cell_orient(L, 3, 3) == (90.0, False, False)
-    scene._rotate_cell_key(15)
-    assert me._cell_orient(L, 3, 3) == (105.0, False, False)
+    scene._rotate_cell_key(90)
+    assert me._cell_orient(L, 3, 3) == (180.0, False, False)
     scene._inspector_action("cell.flipx")
-    assert me._cell_orient(L, 3, 3) == (105.0, True, False)
+    assert me._cell_orient(L, 3, 3) == (180.0, True, False)
     scene._inspector_action("cell.rot0")
     assert me._cell_orient(L, 3, 3) == (0.0, False, False)
     assert L["tile_orient"] == {}
