@@ -70,7 +70,9 @@ class IntroScene(BaseScene):
         self.choice_index = idx if isinstance(idx, int) else None
         self.app.session.last_intro_choice = self.choice_index
         if info.get("skipped") or self.choice_index not in (0, 1, 2):
-            # Пропуск или простой финал без выбора — сразу в бой (Диалог сам начисляет ачивку `skip_dialogue` при Esc).
+            # Простой финал без выбора — сразу в бой. Скип (Esc/Tab) сюда уже
+            # не приводит: контроллер ведёт его на реплику выбора, и выбор
+            # делает сам игрок (ачивку skip_dialogue при этом всё равно начисляет).
             self.launch_battle()
             return
         # Показываем короткую реакцию Сергея ровно на выбранный вариант ответа — и только потом бой:
@@ -185,7 +187,7 @@ class IntroScene(BaseScene):
 
         # Верхняя мини-кнопка выхода в меню (без влияния на честный пропуск):
         draw_buttons(surf, [self.back_btn], self.app)
-        draw_text(surf, fm.current(13), "[Esc] — пропустить интро и сразу в бой   ·   [Space/Enter] — следующая реплика   ·   [1/2/3] — выбор ответа",
+        draw_text(surf, fm.current(13), "[Esc/Tab] — пропустить реплики до выбора   ·   [Space/Enter] — следующая реплика   ·   [1/2/3] — выбор ответа",
                   (640, 46), (220, 232, 255), anchor="center", outline=2)
 
         if self.dialogue.active:

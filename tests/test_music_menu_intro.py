@@ -87,11 +87,21 @@ def test_intro_rude_choice_unlocks_rude_ach_and_famsul_track(app):
 def test_intro_escape_skip_unlocks_skip_dialogue_and_enters_battle(app):
     intro = app.start_story(MODE_ANYA)
     step(app, 20)
-    # Нажимаем Esc один раз — пропускает интро и ведёт в бой (а не в меню!):
+    # Esc больше не выбрасывает в бой напрямую: скип ведёт на реплику выбора
+    # (глобальное правило — скип к ближайшему выбору, а не в конец диалога).
     press_key(app, pygame.KSCAN_ESCAPE)
     step(app, 4)
-    assert type(app.scene).__name__ == "BattleScene"
+    assert type(app.scene).__name__ == "IntroScene"
+    assert intro.dialogue.active, "после скипа интро ждёт выбора игрока, а не закрылось"
+    assert len(intro.dialogue.choice_labels) == 3
     assert not app.profile.is_unlocked("skip_dialogue")
+    # Выбор ответа — и только потом реакция Сергея и бой:
+    press_key(app, pygame.KSCAN_1)
+    for _ in range(60):
+        if type(app.scene).__name__ == "BattleScene":
+            break
+        press_key(app, pygame.KSCAN_SPACE)
+    assert type(app.scene).__name__ == "BattleScene"
 
 
 def test_return_to_main_menu_after_battle_restores_sketchbook(app):
