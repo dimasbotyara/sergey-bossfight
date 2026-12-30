@@ -3,7 +3,7 @@
 
 Проверяем: каталог (5 стартовых способностей + 5 усиленных + 10 улучшений,
 редкости и цены под экономику красных монет), витрина из 3 случайных
-предметов с сохранением и рероллом за 100, слоты гардероба (5 способностей
+предметов с сохранением и рероллом за 1500, слоты гардероба (5 способностей
 + 5 улучшений, ульта фембоя не заменяется), перетаскивание между слотами и
 инвентарём, шкафчики (97–99, 70) с дальностью 1 тайл, действие снаряжения
 в бою (статы, щит/блинк/рывок на чужих клавишах, феникс) и иконки-тайлы
@@ -59,18 +59,39 @@ def test_prices_fit_coin_economy():
     assert max(by_rarity["common"]) < min(by_rarity["rare"])
     assert max(by_rarity["rare"]) < min(by_rarity["epic"])
     assert max(by_rarity["epic"]) < min(by_rarity["legendary"])
-    # Самый дешёвый предмет берётся уже после первого минимума за бой (250
-    # монет за первые 10% сноса), легендарный — дешевле одной первой победы
-    # на «Честном 67» и дороже повторной (её надо фармить дважды).
-    assert min(by_rarity["common"]) <= COIN_MIN_REWARD
-    win_first = compute_coin_reward(mode="anya", difficulty="normal", win=True,
-                                    pct_dealt=100.0, battle_time=300.0)["total"]
-    win_repeat = compute_coin_reward(mode="anya", difficulty="normal", win=True,
-                                     pct_dealt=100.0, battle_time=300.0,
-                                     paid_best_pct=100.0)["total"]
+    # Цены специально выше старых: они считаются от средней выплаты за победу
+    # по всем пяти сложностям, поэтому каждую редкость надо гриндить.
+    # Первая победа в среднем: 3100/3650/4425/5525/6850 -> 4710.
+    # Повторная победа в среднем: 1100/1450/1925/2625/3450 -> 2110.
+    difficulties = ("story", "easy", "normal", "hard", "nightmare")
+    first_wins = [compute_coin_reward(mode="anya", difficulty=d, win=True,
+                                      pct_dealt=100.0, battle_time=300.0)["total"]
+                  for d in difficulties]
+    repeat_wins = [compute_coin_reward(mode="anya", difficulty=d, win=True,
+                                       pct_dealt=100.0, battle_time=300.0,
+                                       paid_best_pct=100.0)["total"]
+                   for d in difficulties]
+    avg_first = sum(first_wins) / len(first_wins)
+    avg_repeat = sum(repeat_wins) / len(repeat_wins)
+    assert abs(avg_first - 4710) < 1
+    assert abs(avg_repeat - 2110) < 1
+
+    # Обычная редкость — около одной средней первой победы и заметно больше
+    # минимального заработка за вход в бой (250).
+    assert min(by_rarity["common"]) > COIN_MIN_REWARD
+    assert max(by_rarity["common"]) <= avg_first
+    # Редкая — больше одной средней первой победы, примерно до двух.
+    assert min(by_rarity["rare"]) > avg_first
+    assert max(by_rarity["rare"]) <= 2.1 * avg_first
+    # Эпическая — несколько побед подряд (4–6 средних первых).
+    assert min(by_rarity["epic"]) > 4 * avg_first
+    assert max(by_rarity["epic"]) <= 6 * avg_first
+    # Легендарная — больше десятка средних первых побед: долгий гриндинг.
     legendary = by_rarity["legendary"][0]
-    assert win_repeat < legendary <= win_first
-    assert SHOP_REROLL_COST == 100
+    assert legendary > 12 * avg_first
+    assert legendary <= 14 * avg_first
+    assert SHOP_REROLL_COST == 1500
+    assert SHOP_REROLL_COST > COIN_MIN_REWARD
 
 
 def test_icons_are_named_kenney_tiles():
@@ -172,9 +193,9 @@ def test_shop_buy_insufficient_coins_and_reroll_cost(tmp_path):
     ok, _ = reroll_shop_offers(prof, random.Random(1))
     assert not ok and st["shop_offers"] == ["femboy_heart", None, None]
 
-    set_red_coin_balance(prof, 1000, save=False)
+    set_red_coin_balance(prof, SHOP_REROLL_COST + 500, save=False)
     ok, _ = reroll_shop_offers(prof, random.Random(1))
-    assert ok and red_coin_balance(prof) == 900
+    assert ok and red_coin_balance(prof) == 500
     offers = st["shop_offers"]
     assert len(offers) == 3 and len({o for o in offers if o}) == len(
         [o for o in offers if o])
@@ -450,8 +471,9 @@ def test_wardrobe_drag_swap_unequip_and_equip(app):
 
 def test_shop_three_offers_persist_buy_and_reroll(app):
     d = _day3(app)
-    set_red_coin_balance(app.profile, 5000)
-    d.coins = 5000
+    initial_coins = 100000
+    set_red_coin_balance(app.profile, initial_coins)
+    d.coins = initial_coins
     d._open_shop()
     st = loadout_state(app.profile)
     offers_before = list(st["shop_offers"])
@@ -469,15 +491,15 @@ def test_shop_three_offers_persist_buy_and_reroll(app):
     # Покупка первой карточки списывает цену и пишет в профиль.
     price = item_by_id(offers_before[0])["price"]
     assert d._buy_offer(0) is True
-    assert red_coin_balance(app.profile) == 5000 - price
-    assert d.coins == 5000 - price
+    assert red_coin_balance(app.profile) == initial_coins - price
+    assert d.coins == initial_coins - price
     assert offers_before[0] in inventory(st) or is_owned(st, offers_before[0])
     assert st["shop_offers"][0] is None
 
-    # Реролл: ровно −100, новые предложения валидны и не из купленного.
+    # Реролл: ровно −SHOP_REROLL_COST, новые предложения валидны и не из купленного.
     bought = offers_before[0]
     assert d._reroll_shop() is True
-    assert red_coin_balance(app.profile) == 5000 - price - SHOP_REROLL_COST
+    assert red_coin_balance(app.profile) == initial_coins - price - SHOP_REROLL_COST
     new_offers = [o for o in st["shop_offers"] if o]
     assert new_offers and bought not in new_offers
     assert all(not is_owned(st, o) for o in new_offers)

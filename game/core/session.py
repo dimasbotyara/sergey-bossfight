@@ -33,6 +33,8 @@ class SessionState:
         self.ustal_meme_played: bool = False
         # Иммунитет мема-хомяка в главном меню: `time.monotonic()`-секунды, до которых звук молчит.
         self.hamster_meme_muted_until: float = 0.0
+        # Приветствие Навального «О, ты вернулся!» — один раз за запуск игры.
+        self.navalniy_welcomed: bool = False
 
     def claim_saliut(self) -> bool:
         """Регистрирует запуск салюта на очередной повторной попытке."""

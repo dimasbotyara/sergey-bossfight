@@ -177,6 +177,11 @@ def test_shop_offer_texts_fit_cards(app, font_id):
         f_name = fm.current(PX_BODY, bold=True)
         f_small = fm.current(PX_SMALL, bold=True)
         f_desc = fm.current(PX_BODY)
+        # Подпись «СПОСОБНОСТЬ»/«УЛУЧШЕНИЕ» опущена от верха карточки и не
+        # наезжает на название: между строками всегда есть зазор.
+        assert m["kind_y"] >= 10
+        assert m["name_y"] >= m["kind_y"] + m["small_h"] + 3
+        assert m["rar_y"] >= m["name_y"] + m["body_h"] + 3
         for idx, card in enumerate(lay["offers"]):
             tw = card.right - (card.x + 64) - 12
             for it in PURCHASABLE_ITEMS:
@@ -195,7 +200,7 @@ def test_shop_offer_texts_fit_cards(app, font_id):
                 assert len(lines) <= m["desc_lines"], (
                     f"описание «{it['name']}» не влезает в {m['desc_lines']} строки")
                 assert " ".join(lines).split() == it["desc"].split(), "текст описания потерян"
-        # Кнопка реролла: «Реролл · 100» целиком внутри плашки.
+        # Кнопка реролла: «Реролл · 1 500» целиком внутри плашки.
         rr = lay["reroll"]
         price_txt = str(SHOP_REROLL_COST)
         assert (f_name.size("Реролл · ")[0] + f_name.size(price_txt)[0]) <= rr.w - 20

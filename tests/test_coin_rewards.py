@@ -217,18 +217,18 @@ def test_day3_ground_coins_and_spending_persist(app):
     assert 0 in reloaded.data["coins"]["day3_collected"]
 
     # Покупка в магазине тоже сразу пишется в профиль. Зелий больше нет:
-    # витрина — способности/улучшения за красные монеты (vital_core = 200).
+    # витрина — способности/улучшения за красные монеты (vital_core = 3000).
     from game.core.coin_rewards import set_red_coin_balance
     from game.data.loadout import loadout_state
-    set_red_coin_balance(app.profile, 300)
-    d2.coins = 300
+    set_red_coin_balance(app.profile, 4000)
+    d2.coins = 4000
     state = loadout_state(app.profile)
     state["shop_offers"] = ["vital_core", None, None]
     assert d2._buy_offer(0) is True
-    assert red_coin_balance(app.profile) == 100
+    assert red_coin_balance(app.profile) == 1000
     assert "vital_core" in loadout_state(app.profile)["owned_upgrades"]
     reloaded = ProfileData(path=app.profile.path)
-    assert red_coin_balance(reloaded) == 100
+    assert red_coin_balance(reloaded) == 1000
     assert "vital_core" in reloaded.data["loadout"]["owned_upgrades"]
     assert reloaded.data["loadout"]["shop_offers"][0] is None
 

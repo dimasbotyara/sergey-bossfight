@@ -10,7 +10,7 @@
             стрелки на карте ведут к выходу, редкие зелья лежат в комнатах
   магазин — Алексей Навальный (assets/navalniy/) продаёт способности и
             улучшения за красные монеты (3 случайных предмета на витрине,
-            реролл за 100), под свой трек «привет-с-большого-бодуна»;
+            реролл за 1500), под свой трек «привет-с-большого-бодуна»;
             рядом у лестницы — гардероб (шкафчики 97–99, 70): там надетое
             снаряжение перекладывается drag-and-drop по слотам
   выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
@@ -32,6 +32,8 @@ from game.core.camera import ZOOM_OUT, ZOOM_SPEED, smooth_shift_zoom
 from game.core.coin_rewards import (collected_day3_coins,
                                     mark_day3_coin_collected, red_coin_balance,
                                     set_red_coin_balance)
+from game.core.navalniy_barks import (bark_text, is_returning_player,
+                                      navalniy_barks_state, pop_bark, queue_bark)
 from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
@@ -54,6 +56,7 @@ from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, WORLD_TILE,
                              clamp_cam, shop_door_cells, draw_player, load_map_tiles,
                              load_navalniy, load_tile_icons, normalize_map)
 from game.scenes.common import BaseScene
+from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
 from game.ui.widgets import current_theme
 
 MAP_FILE = "Локация_Дня_3.json"
@@ -93,6 +96,16 @@ FEMBOY_ULT_TILE = 770   # heart-emote: фиксированная ульта в 
 PX_SMALL = 9            # служебные подписи, подписи клавиш, подсказки
 PX_BODY = 18            # основной текст, названия, кнопки, описания
 PX_TITLE = 27           # заголовок панели
+
+# Подтверждение покупки — только для редких и дороже (common до 3500 проходят сразу).
+SHOP_CONFIRM_THRESHOLD = 10000
+# Облачка Навального в мире: дистанция подхода, кулдаун и время для подкола просто так.
+NAVALNIY_APPROACH_MAX = 14.0      # тайлов: дальше лавки реплики не выстреливают
+NAVALNIY_BARK_LIFE = 4.6          # секунд живёт облачко
+NAVALNIY_BARK_COOLDOWN = 5.0      # минимум между облачками
+NAVALNIY_AMBIENT_COOLDOWN = 13.0  # между фразами «просто подошёл / стоит»
+NAVALNIY_IDLE_BARK_SEC = 11.0     # стоит без движения рядом с лавкой
+NAVALNIY_RICH_COINS = 30000       # «у тебя прилично накопилось»
 
 
 def _draw_fit_px(surf: pygame.Surface, fm, text: str, max_w: int,
@@ -233,8 +246,18 @@ class StoryDay3Scene(BaseScene):
         self._menu_anim_dur: float = 0.28
         # Частицы покупки/реролла: список {x, y, vx, vy, life, color, size}.
         self._shop_particles: list[dict] = []
-        # Фильтр магазина: "all", "ability", "upgrade".
-        self._shop_filter: str = "all"
+        # Облачко реплики Навального в мире (как в бою: text/life/max_life).
+        self._nav_bubble: dict | None = None
+        self._nav_bark_cd: float = 0.0
+        self._nav_ambient_cd: float = 4.0
+        self._nav_approach_armed: bool = False
+        self._nav_idle_t: float = 0.0
+        # «О, ты вернулся!» — один раз за запуск игры, если профиль не новый.
+        session = getattr(self.app, "session", None)
+        if session is not None and not getattr(session, "navalniy_welcomed", False) \
+                and is_returning_player(getattr(self.app, "profile", None)):
+            session.navalniy_welcomed = True
+            queue_bark(getattr(self.app, "profile", None), "welcome_back")
         # Подтверждение дорогой покупки: {item_id, index} или None.
         self._shop_confirm: dict | None = None
         # Время для пульсации/свечения (глобальный таймер анимаций меню).
@@ -703,6 +726,190 @@ class StoryDay3Scene(BaseScene):
         if pos is None:
             return False
         return math.hypot(self.px - pos[0], self.py - pos[1]) <= radius
+
+    # --- Облачка реплик Навального -------------------------------------------
+    # Та же система, что и в бою: одна реплика в словаре, жизнь в секундах,
+    # рисование — `game.ui.speech_bubble`. Отложенные события (победа, читы,
+    # позор на первой сложности, покупки...) лежат в профиле и выстреливают
+    # при подходе, когда игрок ещё далеко от лавки.
+    def _navalniy_distance(self) -> float:
+        pos = self._navalniy_pos()
+        if pos is None or not self.navalniy_visible:
+            return float("inf")
+        return math.hypot(self.px - pos[0], self.py - pos[1])
+
+    def _show_navalniy_bubble(self, situation: str, text: str) -> bool:
+        text = str(text or "").strip()
+        if not text:
+            return False
+        self._nav_bubble = {"text": text, "situation": situation,
+                            "life": NAVALNIY_BARK_LIFE, "max_life": NAVALNIY_BARK_LIFE}
+        self._nav_bark_cd = NAVALNIY_BARK_COOLDOWN
+        return True
+
+    def _show_pending_navalniy_bark(self, allowed=None) -> bool:
+        """Показать самую приоритетную отложенную реплику, если облачко свободно."""
+        if self._nav_bubble is not None or self._nav_bark_cd > 0:
+            return False
+        popped = pop_bark(self._loadout_profile(), allowed=allowed, rng=self.rng)
+        if not popped:
+            return False
+        situation, text = popped
+        return self._show_navalniy_bubble(situation, text)
+
+    def _queue_navalniy_bark(self, situation: str) -> None:
+        queue_bark(self._loadout_profile(), situation)
+
+    def _contextual_navalniy_situation(self) -> str | None:
+        """Контекст по кошельку/снаряжению: богач, банкрот или полный комплект."""
+        coins = int(getattr(self, "coins", 0) or 0)
+        try:
+            state = loadout_state(self._loadout_profile())
+        except Exception:
+            state = {}
+        ability_slots = state.get("ability_slots") or []
+        upgrade_slots = state.get("upgrade_slots") or []
+        if ability_slots and upgrade_slots \
+                and all(ability_slots[:ABILITY_SLOT_COUNT]) \
+                and all(upgrade_slots[:UPGRADE_SLOT_COUNT]):
+            return "full_loadout"
+        if coins >= NAVALNIY_RICH_COINS:
+            return "rich"
+        try:
+            unowned = [int(it["price"]) for it in PURCHASABLE_ITEMS
+                       if int(it.get("price", 0)) > 0
+                       and it["id"] not in (state.get("owned_abilities") or [])
+                       and it["id"] not in (state.get("owned_upgrades") or [])]
+        except Exception:
+            unowned = []
+        if unowned and coins < min(unowned):
+            return "broke"
+        return None
+
+    def _show_navalniy_bark_for(self, situation: str) -> bool:
+        """Показать фразу ситуации напрямую (без очереди): для контекстных реплик."""
+        profile = self._loadout_profile()
+        try:
+            state = navalniy_barks_state(profile)
+        except Exception:
+            state = {}
+        text = bark_text(situation, state, rng=self.rng)
+        if not text:
+            return False
+        recent = state.setdefault("recent_lines", [])
+        recent.append(text)
+        del recent[:-12]
+        return self._show_navalniy_bubble(situation, text)
+
+    def _show_contextual_navalniy_bark(self, fallback: str = "approach") -> bool:
+        if self._show_pending_navalniy_bark():
+            return True
+        situation = self._contextual_navalniy_situation() or fallback
+        return self._show_navalniy_bark_for(situation)
+
+    def _tick_navalniy_bubble(self, dt: float) -> None:
+        """Жизнь облачка + запуск реплик при подходе/простое у лавки.
+
+        Вызывается из `_frame_tail`, поэтому работает во всех фазах, но новые
+        реплики появляются только в свободной ходьбе рядом с магазином —
+        не во время диалога, катсцены, витрины или паузы.
+        """
+        self._nav_bark_cd = max(0.0, float(getattr(self, "_nav_bark_cd", 0.0)) - dt)
+        self._nav_ambient_cd = max(0.0, float(getattr(self, "_nav_ambient_cd", 0.0)) - dt)
+        bubble = getattr(self, "_nav_bubble", None)
+        if bubble is not None:
+            bubble["life"] = float(bubble.get("life", 0.0)) - dt
+            if bubble["life"] <= 0:
+                self._nav_bubble = None
+            return
+        if self._nav_bark_cd > 0:
+            return
+        if self.phase != "walk" or not self.navalniy_visible \
+                or getattr(self.dialog_ctrl, "active", False):
+            self._nav_idle_t = 0.0
+            return
+        dist = self._navalniy_distance()
+        if dist > NAVALNIY_APPROACH_MAX:
+            self._nav_approach_armed = False
+            self._nav_idle_t = 0.0
+            return
+        conv_radius = self.SHOP_RADIUS_MUSIC if self._shop_music_on else self.SHOP_RADIUS
+        # Подход, но всё ещё далеко от зоны разговора: приветствие/событие
+        # в первую очередь, иначе обычная фраза «подходи».
+        if dist > conv_radius and not self._nav_approach_armed:
+            self._nav_approach_armed = True
+            if self._show_contextual_navalniy_bark("approach"):
+                self._nav_ambient_cd = NAVALNIY_AMBIENT_COOLDOWN
+                return
+        if dist <= conv_radius:
+            self._nav_approach_armed = True
+            if not self.moving:
+                self._nav_idle_t = float(getattr(self, "_nav_idle_t", 0.0)) + dt
+            else:
+                self._nav_idle_t = 0.0
+            if self._nav_idle_t >= NAVALNIY_IDLE_BARK_SEC and self._nav_ambient_cd <= 0:
+                self._nav_idle_t = 0.0
+                if self._show_contextual_navalniy_bark("idle"):
+                    self._nav_ambient_cd = NAVALNIY_AMBIENT_COOLDOWN
+                return
+        # Фоновая реплика в радиусе подхода: редкие подколы по контексту.
+        if self._nav_ambient_cd <= 0:
+            if self._show_contextual_navalniy_bark("approach"):
+                self._nav_ambient_cd = NAVALNIY_AMBIENT_COOLDOWN
+
+    def _draw_navalniy_bubble(self, surf: pygame.Surface) -> None:
+        """Облачко над Навальным — тот же `speech_bubble`, что и реплики в бою."""
+        bubble = getattr(self, "_nav_bubble", None)
+        if bubble is None or not self.navalniy_visible or self.phase != "walk" \
+                or getattr(self.dialog_ctrl, "active", False):
+            return
+        pos = self._navalniy_pos()
+        if pos is None:
+            return
+        font = self.app.fonts.current(13)
+        lines = bubble_lines(font, str(bubble.get("text", "")))
+        if not lines:
+            return
+        bw, bh = bubble_size(font, lines)
+        sw, sh = surf.get_width(), surf.get_height()
+        tp = self._tp()
+        zoom = max(0.05, float(self.camera_zoom))
+        # Экранная позиция лавки («ноги» спрайта — у нижней грани клетки).
+        sx = (pos[0] * WORLD_TILE - self.cam_x) * zoom
+        by = (pos[1] * WORLD_TILE + tp / 2 - self.cam_y) * zoom
+        # Справа от головы; у правого края — слева. Кламп — в экран и выше HUD.
+        x = sx + tp * 0.72 * zoom
+        if x + bw > sw - 10:
+            x = sx - bw - tp * 0.72 * zoom
+        y = by - tp * 1.5 * zoom - bh
+        rect = pygame.Rect(int(x), int(y), bw, bh)
+        rect.x = max(10, min(sw - bw - 10, rect.x))
+        bottom_lim = sh - 170
+        rect.y = max(150, min(bottom_lim - bh, rect.y))
+        # Не накрывать подсказку игрока и зоны HUD: пробуем сдвиги вверх/влево.
+        px = (self.px * WORLD_TILE - self.cam_x) * zoom
+        py = (self.py * WORLD_TILE - self.cam_y) * zoom
+        avoid = [pygame.Rect(int(px - 130), int(py - tp * 1.8 * zoom), 260,
+                             int(tp * 1.9 * zoom))]
+        if not self.shop_entry:
+            avoid.append(pygame.Rect(856, 40, 408, 212))          # панель задач
+        avoid.append(pygame.Rect(14, sh - 156, 304, 142))          # боевой HUD игрока
+        for _ in range(6):
+            hit = next((obs for obs in avoid if rect.colliderect(obs)), None)
+            if hit is None:
+                break
+            cand_y = hit.top - bh - 8
+            cand_x = hit.left - bw - 8
+            if cand_y >= 150:
+                rect.y = int(cand_y)
+            elif cand_x >= 10:
+                rect.x = int(cand_x)
+                rect.y = max(150, hit.top - bh - 8)
+            else:
+                rect.y = min(bottom_lim - bh, hit.bottom + 8)
+            rect.x = max(10, min(sw - bw - 10, rect.x))
+            rect.y = max(150, min(bottom_lim - bh, rect.y))
+        draw_bubble(surf, rect, NAVALNIY_NAME, lines, font)
 
     def _compute_shop_room(self) -> frozenset:
         """Клетки комнаты магазина — музыкальная зона песни магазина.
@@ -1504,6 +1711,9 @@ class StoryDay3Scene(BaseScene):
             if fl[4] > 0:
                 alive.append(fl)
         self.floaters = alive
+        # Жизнь облачка Навального и запуск реплик при подходе — в конце кадра
+        # (как `_update_bubbles` в бою), после движения камеры и игрока.
+        self._tick_navalniy_bubble(dt)
 
     def _floater(self, text: str, color) -> None:
         """Всплывающая надпись над игроком (подбор зелья/монеты — как в бою)."""
@@ -1682,7 +1892,7 @@ class StoryDay3Scene(BaseScene):
 
     # ------------------------------------------------------------------ магазин и гардероб
     # Общая панель снаряжения: в магазине сверху витрина (3 случайных
-    # предмета + реролл за 100), ниже — слоты и инвентарь; в гардеробе та же
+    # предмета + реролл за 1500), ниже — слоты и инвентарь; в гардеробе та же
     # раскладка без витрины. Предметы перетаскиваются мышью между слотами
     # (перестановка/замена) и инвентарём (снять/надеть), состояние пишется
     # в профиль сразу (см. game/data/loadout.py).
@@ -1769,19 +1979,24 @@ class StoryDay3Scene(BaseScene):
                 "card": self._offer_metrics()}
 
     def _offer_metrics(self) -> dict:
-        """Внутренние смещения карточки витрины (шапка + 3 строки описания + кнопка)."""
+        """Внутренние смещения карточки витрины (шапка + 3 строки описания + кнопка).
+
+        Подпись «УЛУЧШЕНИЕ» / «СПОСОБНОСТЬ» отодвинута от верхней рамки, а
+        название карточки — от подписи: заголовки никогда не наезжают друг на
+        друга и не закрываются шапкой меню.
+        """
         fm = self.app.fonts
         small_h = fm.current(PX_SMALL, bold=True).get_height()
         body_h = fm.current(PX_BODY).get_height()
-        m = {"pad": 6, "small_h": small_h, "body_h": body_h, "desc_lines": 3,
+        m = {"pad": 12, "small_h": small_h, "body_h": body_h, "desc_lines": 3,
              "desc_lh": body_h + 1, "buy_h": body_h + 10}
         m["kind_y"] = m["pad"]
-        m["name_y"] = m["kind_y"] + small_h + 3
-        m["rar_y"] = m["name_y"] + body_h + 3
-        m["div_y"] = m["rar_y"] + small_h + 5
-        m["desc_y"] = m["div_y"] + 6
-        m["buy_y"] = m["desc_y"] + m["desc_lines"] * m["desc_lh"] + 8
-        m["h"] = m["buy_y"] + m["buy_h"] + 6
+        m["name_y"] = m["kind_y"] + small_h + 4
+        m["rar_y"] = m["name_y"] + body_h + 4
+        m["div_y"] = m["rar_y"] + small_h + 6
+        m["desc_y"] = m["div_y"] + 7
+        m["buy_y"] = m["desc_y"] + m["desc_lines"] * m["desc_lh"] + 10
+        m["h"] = m["buy_y"] + m["buy_h"] + 10
         return m
 
     def _loadout_layout(self, mode: str) -> dict:
@@ -1814,7 +2029,9 @@ class StoryDay3Scene(BaseScene):
 
         # Блоки идут сверху вниз; свободную высоту раздаём равными промежутками,
         # поэтому меню заполняет панель и в магазине, и в гардеробе без дыр.
-        top = lay["divider_y"] + 12
+        # В магазине карточки чуть опущены от разделителя — шапка лавки не
+        # «прилипает» к подписям «УЛУЧШЕНИЕ» / «СПОСОБНОСТЬ».
+        top = lay["divider_y"] + (14 if mode == "shop" else 12)
         blocks = ([("offers", card_h)] if mode == "shop" else []) + [
             ("ability_label", label_h), ("ability_slots", slot),
             ("upgrade_label", label_h), ("upgrade_slots", slot),
@@ -1884,23 +2101,11 @@ class StoryDay3Scene(BaseScene):
         dy0 = lay["ability_label_y"]
         lay["details"] = pygame.Rect(dx, dy0, max(200, dw),
                                      lay["upgrade_key_y"] - dy0)
-        # Кнопки фильтра магазина (Все / Способности / Улучшения) — в шапке,
-        # под разделителем рядом с рероллом.
-        lay["filter_buttons"] = []
-        if mode == "shop":
-            fb_y = lay["divider_y"] + 4
-            fb_h = int(label_h * 0.85)
-            fb_w = 110
-            fb_gap = 8
-            filters = [("all", "Все"), ("ability", "Способности"), ("upgrade", "Улучшения")]
-            fb_x = inner_x
-            for filt, label in filters:
-                rect = pygame.Rect(fb_x, fb_y, fb_w, fb_h)
-                lay["filter_buttons"].append((rect, filt, label))
-                fb_x += fb_w + fb_gap
+        # Фильтров («Все» / «Способности» / «Улучшения») в магазине больше нет:
+        # все три предмета витрины всегда видны целиком, без наездов на шапку.
         return lay
 
-    # --- Улучшения магазина и гардероба: частицы, анимации, фильтры ----------
+    # --- Улучшения магазина и гардероба: частицы и анимации ----------
 
     def _spawn_shop_particles(self, cx: int, cy: int, color, count: int = 18) -> None:
         """Спавн искр/блёсток в точке (cx, cy) — эффект покупки/реролла."""
@@ -2011,27 +2216,8 @@ class StoryDay3Scene(BaseScene):
             lines.append((f"ульта: {d:+.0f}c", good if d > 0 else bad))
         return lines
 
-    def _draw_filter_buttons(self, surf, lay, fm, th) -> list[tuple[pygame.Rect, str]]:
-        """Кнопки фильтра магазина: Все / Способности / Улучшения. Возвращает rects."""
-        if lay.get("filter_buttons") is None:
-            return []
-        mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
-        buttons = []
-        for rect, filt, label in lay["filter_buttons"]:
-            active = self._shop_filter == filt
-            hov = rect.collidepoint(mouse)
-            fill = (60, 50, 80) if active else ((40, 36, 56) if hov else (28, 26, 42))
-            border = (200, 180, 255) if active else th["border"]
-            draw_round_panel(surf, rect, fill=fill, border=border,
-                             radius=8, width=2 if active else 1, shadow=False)
-            f = fm.current(PX_SMALL, bold=True)
-            draw_text(surf, f, label, rect.center,
-                      (255, 255, 255) if active else th["muted"], anchor="center")
-            buttons.append((rect, filt))
-        return buttons
-
     def _draw_confirm_dialog(self, surf, th) -> None:
-        """Оверлей подтверждения дорогой покупки (>500 монет)."""
+        """Оверлей подтверждения дорогой покупки (>= SHOP_CONFIRM_THRESHOLD)."""
         if self._shop_confirm is None:
             return
         fm = self.app.fonts
@@ -2110,17 +2296,6 @@ class StoryDay3Scene(BaseScene):
                 return
             self._close_shop()
             return
-        # Фильтры магазина.
-        if self._inp_mouse_pressed(inp, 1):
-            lay = self._loadout_layout("shop")
-            for rect, filt, _label in (lay.get("filter_buttons") or []):
-                if rect.collidepoint(self._inp_mouse_pos(inp)):
-                    self._shop_filter = filt
-                    try:
-                        self.app.sounds.play_synth("ui_click", volume=0.4, cooldown=0.1)
-                    except Exception:
-                        pass
-                    return
         self._update_loadout_input(inp, "shop")
 
     def _update_wardrobe(self, dt: float, inp) -> None:
@@ -2222,7 +2397,7 @@ class StoryDay3Scene(BaseScene):
         return self._do_buy_offer(int(index), item["id"])
 
     def _try_buy_offer(self, index: int) -> bool:
-        """Попытка покупки из UI: для дорогих (>500) — показать подтверждение."""
+        """Попытка покупки из UI: для дорогих (>= SHOP_CONFIRM_THRESHOLD) — подтверждение."""
         state = loadout_state(self._loadout_profile())
         offers = state.get("shop_offers") or []
         if not (0 <= int(index) < len(offers)) or offers[index] is None:
@@ -2230,8 +2405,8 @@ class StoryDay3Scene(BaseScene):
         item = item_by_id(offers[index])
         if item is None:
             return False
-        # Дорогие предметы (>500) — с подтверждением, чтобы не потратить случайно.
-        if int(item["price"]) > 500:
+        # Дорогие предметы — с подтверждением, чтобы не потратить случайно.
+        if int(item["price"]) >= SHOP_CONFIRM_THRESHOLD:
             self._shop_confirm = {"item_id": item["id"], "index": int(index)}
             return False
         return self._do_buy_offer(int(index), item["id"])
@@ -2243,6 +2418,18 @@ class StoryDay3Scene(BaseScene):
         self._refresh_coins()
         if ok:
             self.push_toast(msg)
+            item = item_by_id(item_id)
+            if item is not None:
+                self._queue_navalniy_bark(
+                    "expensive_purchase" if int(item.get("price", 0)) >= SHOP_CONFIRM_THRESHOLD
+                    else "purchase")
+                try:
+                    owned = set(loadout_state(prof).get("owned_abilities") or []) \
+                        | set(loadout_state(prof).get("owned_upgrades") or [])
+                except Exception:
+                    owned = set()
+                if all(it["id"] in owned for it in PURCHASABLE_ITEMS):
+                    self._queue_navalniy_bark("all_bought")
             try:
                 self.app.sounds.play_synth("ui_click", volume=0.8)
             except Exception:
@@ -2269,6 +2456,7 @@ class StoryDay3Scene(BaseScene):
         self._refresh_coins()
         if ok:
             self.push_toast(f"Реролл витрины: −{SHOP_REROLL_COST} монет")
+            self._queue_navalniy_bark("reroll")
             try:
                 self.app.sounds.play_synth("ui_click", volume=0.8)
             except Exception:
@@ -2290,8 +2478,13 @@ class StoryDay3Scene(BaseScene):
         return ok
 
     def _close_shop(self) -> None:
+        was_open = self.phase == "shop"
         self.phase = "walk"
         self._drag = None
+        if was_open:
+            self._queue_navalniy_bark("shop_close")
+            # Реакция на действия в лавке всплывает сразу после закрытия панели.
+            self._show_pending_navalniy_bark()
         # Закрытие витрины музыку НЕ переключает — ни в обычном Дне 3, ни в
         # магазине из главного меню. Раньше здесь звался `_stop_shop_music()`
         # и L03 стартовал прямо посреди магазина (а в следующем кадре подход
@@ -2323,14 +2516,18 @@ class StoryDay3Scene(BaseScene):
         self._drag = None
         self._menu_anim_t = 0.0   # запускаем анимацию открытия
         self._shop_particles.clear()
+        self._queue_navalniy_bark("wardrobe")
         try:
             self.app.sounds.play_synth("ui_click", volume=0.7)
         except Exception:
             pass
 
     def _close_wardrobe(self) -> None:
+        was_open = self.phase == "wardrobe"
         self.phase = "walk"
         self._drag = None
+        if was_open:
+            self._show_pending_navalniy_bark()
 
     # ------------------------------------------------------------------ цели
     def _complete_goal(self, key: str) -> None:
@@ -2624,6 +2821,8 @@ class StoryDay3Scene(BaseScene):
             self._draw_wardrobe(surf, th)
         if self.dialog_ctrl.active:
             self.dialog_ctrl.draw(surf)
+        # Облачко Навального — поверх мира, но под тостами/фейдом (как в бою).
+        self._draw_navalniy_bubble(surf)
         if not ending:
             self._draw_toasts(surf, th)
         # Финальное затемнение: подъём по лестнице → чёрный экран → следующий день.
@@ -3034,10 +3233,6 @@ class StoryDay3Scene(BaseScene):
         _draw_fit_px(surf, fm, hint, bar.w - 24, bar.center,
                      PX_BODY, th["muted"], anchor="center")
 
-        # --- Фильтры магазина (кнопки под разделителем шапки) ---
-        if mode == "shop":
-            self._draw_filter_buttons(surf, lay, fm, th)
-
         # --- Перетаскиваемый предмет за курсором (поверх всего) ---
         if self._drag is not None:
             mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
@@ -3172,7 +3367,7 @@ class StoryDay3Scene(BaseScene):
         fm = self.app.fonts
         offers = state.get("shop_offers") or [None] * SHOP_OFFER_COUNT
         mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
-        # Кнопка реролла (100 монет — красная цена обязательна).
+        # Кнопка реролла (цена обязательна красной).
         rr = lay["reroll"]
         if rr is not None:
             affordable = int(self.coins) >= SHOP_REROLL_COST
@@ -3197,14 +3392,6 @@ class StoryDay3Scene(BaseScene):
         for idx, card in enumerate(lay["offers"]):
             offer_id = offers[idx] if idx < len(offers) else None
             item = item_by_id(offer_id)
-            # Фильтр: скрыть предметы, не подходящие под выбранный тип.
-            if item is not None and self._shop_filter != "all" and item["kind"] != self._shop_filter:
-                draw_round_panel(surf, card, fill=(18, 20, 32),
-                                 border=(60, 64, 84), radius=12, width=1, shadow=False)
-                _draw_fit_px(surf, fm, "скрыто фильтром", card.w - 20,
-                             (card.centerx, card.centery), PX_SMALL,
-                             th["muted"], anchor="center")
-                continue
             if item is None:
                 # Проданная ячейка витрины: спокойная плашка без текста «в никуда».
                 draw_round_panel(surf, card, fill=(20, 24, 34),

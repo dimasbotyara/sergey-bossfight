@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pygame
 
+from game.core.config import SPEAKER_NAVALNIY
 from game.core.utils import draw_round_panel, draw_text, wrap_text
 
 # Геометрия пузыря (ровно те же числа, что были в бою — вид не меняем):
@@ -31,12 +32,14 @@ BUBBLE_BORDER_W = 2
 BUBBLE_FILL = (22, 24, 40)
 BUBBLE_TEXT = (245, 247, 255)
 
-# Цвет рамки по говорящему (Сергей — красноватый, девушки — розовый, прочие — голубой):
+# Цвет рамки по говорящему (Сергей — красноватый, девушки — розовый,
+# Навальный — зелёный под цвет его имени в лавке, прочие — голубой):
 SPEAKER_BORDERS: dict[str, tuple[int, int, int]] = {
     "Сергей": (255, 110, 130),
     "Аня": (255, 160, 212),
     "Фам Суль": (255, 160, 212),
     "Влад": (140, 230, 255),
+    SPEAKER_NAVALNIY: (150, 230, 170),
 }
 DEFAULT_BORDER = (140, 230, 255)
 

@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 
 from .coin_rewards import sanitize_coin_state
+from .navalniy_barks import STATE_KEY as NAVALNIY_BARKS_KEY, sanitize_navalniy_barks
 from .config import get_data_dir
 from game.data.loadout import sanitize_loadout_state
 from game.data.codex_data import CODEX_ID_MIGRATIONS
@@ -31,6 +32,7 @@ _STRUCTURED_PROFILE_KEYS = frozenset({
     "tiktok_show_number",
     "coins",
     "loadout",
+    NAVALNIY_BARKS_KEY,
 })
 
 
@@ -59,6 +61,8 @@ def _default_profile() -> dict:
         # Снаряжение: купленные способности/улучшения, слоты гардероба и
         # сохранённые 3 предмета витрины магазина Навального.
         "loadout": sanitize_loadout_state(None),
+        # Реплики-облачка Навального: стрики, итог последнего боя и очередь фраз.
+        NAVALNIY_BARKS_KEY: sanitize_navalniy_barks(None),
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -184,6 +188,8 @@ class ProfileData:
                             fresh["coins"] = sanitize_coin_state(v)
                         elif k == "loadout":
                             fresh["loadout"] = sanitize_loadout_state(v)
+                        elif k == NAVALNIY_BARKS_KEY:
+                            fresh[NAVALNIY_BARKS_KEY] = sanitize_navalniy_barks(v)
                         elif k in fresh and k != "version" and k not in _STRUCTURED_PROFILE_KEYS:
                             fresh[k] = v
         except (OSError, ValueError, TypeError, OverflowError) as exc:

@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Улучшения магазина и гардероба: анимации, частицы, фильтры, подтверждение.
+"""Улучшения магазина и гардероба: анимации, частицы и подтверждение покупок.
 
-Проверяем новые фичи, добавленные поверх существующего меню снаряжения:
+Проверяем фичи поверх существующего меню снаряжения:
 - анимация открытия (slide-in + ease-out-back),
 - частицы покупки и реролла,
-- фильтры магазина (все / способности / улучшения),
-- подтверждение дорогих покупок (>500),
+- отсутствие фильтров магазина: витрина всегда показывает все предметы;
+- подтверждение дорогих покупок (>= SHOP_CONFIRM_THRESHOLD),
 - превью статов «до/после» при наведении,
 - свечение по редкости,
 - внутренняя двойная рамка панели.
@@ -20,7 +20,7 @@ import pytest
 from game.core.coin_rewards import set_red_coin_balance
 from game.data.loadout import (PURCHASABLE_ITEMS, RARITIES, loadout_state,
                                item_by_id)
-from game.game.day3 import PX_BODY, PX_SMALL, PX_TITLE
+from game.game.day3 import PX_BODY, PX_SMALL, PX_TITLE, SHOP_CONFIRM_THRESHOLD
 from game.ui.widgets import current_theme
 
 
@@ -118,16 +118,13 @@ def test_shop_particles_spawn_and_decay(app):
 
 def test_buy_spawns_particles(app):
     d = _day3(app)
+    set_red_coin_balance(app.profile, 100000)
+    d.coins = 100000
     d._open_shop()
     st = loadout_state(app.profile)
-    offers = st["shop_offers"]
-    assert all(offers)  # все 3 предложения на месте
-    # Покупка дешёвого предмета (< 500) — напрямую через _buy_offer.
-    d._buy_offer(0)
-    # Частицы появились (если предмет был куплен).
-    # (не все предметы дешёвые, поэтому проверяем что частицы могут быть)
-    if d.coins < 5000:  # покупка состоялась
-        assert len(d._shop_particles) > 0
+    st["shop_offers"] = ["vital_core", "swift_boots", "mana_spring"]
+    assert d._buy_offer(0) is True
+    assert len(d._shop_particles) > 0
 
 
 def test_reroll_spawns_particles(app):
@@ -147,46 +144,30 @@ def test_particles_draw_without_error(app):
 
 
 # ---------------------------------------------------------------------------
-# Фильтры магазина
+# Фильтров магазина больше нет
 # ---------------------------------------------------------------------------
 
-def test_shop_filter_buttons_exist_in_layout(app):
+def test_shop_has_no_filter_buttons_or_state(app):
     d = _day3(app)
-    lay = d._loadout_layout("shop")
-    assert len(lay["filter_buttons"]) == 3
-    filters = [f for _, f, _ in lay["filter_buttons"]]
-    assert filters == ["all", "ability", "upgrade"]
+    for mode in ("shop", "wardrobe"):
+        lay = d._loadout_layout(mode)
+        assert not lay.get("filter_buttons")
+    assert not hasattr(d, "_shop_filter")
+    assert not hasattr(d, "_draw_filter_buttons")
 
 
-def test_wardrobe_has_no_filter_buttons(app):
+def test_shop_draws_all_offer_kinds_without_filter(app):
     d = _day3(app)
-    lay = d._loadout_layout("wardrobe")
-    assert lay["filter_buttons"] == []
-
-
-def test_shop_filter_click_changes_state(app):
-    d = _day3(app)
+    set_red_coin_balance(app.profile, 100000)
+    d.coins = 100000
     d._open_shop()
-    lay = d._loadout_layout("shop")
-    # Клик по кнопке «Способности».
-    ability_rect = lay["filter_buttons"][1][0]
-    d._update_shop(0.016, _MouseInp(
-        mouse=ability_rect.center, pressed_mouse=(1,)))
-    assert d._shop_filter == "ability"
-    # Клик по «Улучшения».
-    lay = d._loadout_layout("shop")
-    upgrade_rect = lay["filter_buttons"][2][0]
-    d._update_shop(0.016, _MouseInp(
-        mouse=upgrade_rect.center, pressed_mouse=(1,)))
-    assert d._shop_filter == "upgrade"
-
-
-def test_shop_filter_draws_without_error(app):
-    d = _day3(app)
-    d._open_shop()
+    st = loadout_state(app.profile)
+    # Способность и улучшение одновременно на витрине — обе карточки видны.
+    st["shop_offers"] = ["shadow_dash", "vital_core", "mana_spring"]
     surf = pygame.Surface((1280, 720))
     th = current_theme(app.settings)
-    d._draw_shop(surf, th)  # не падает с фильтрами
+    d._draw_shop(surf, th)  # не падает и не прячет предметы по фильтру
+    assert st["shop_offers"] == ["shadow_dash", "vital_core", "mana_spring"]
 
 
 # ---------------------------------------------------------------------------
@@ -195,15 +176,15 @@ def test_shop_filter_draws_without_error(app):
 
 def test_expensive_buy_shows_confirm_dialog(app):
     d = _day3(app)
-    set_red_coin_balance(app.profile, 10000)
-    d.coins = 10000
+    set_red_coin_balance(app.profile, 100000)
+    d.coins = 100000
     d._open_shop()
     st = loadout_state(app.profile)
-    # Найти дорогой предмет (>500) в витрине.
+    # Найти предмет дороже порога подтверждения в витрине.
     offers = st["shop_offers"]
     expensive_idx = None
     for i, oid in enumerate(offers):
-        if oid and item_by_id(oid)["price"] > 500:
+        if oid and item_by_id(oid)["price"] >= SHOP_CONFIRM_THRESHOLD:
             expensive_idx = i
             break
     if expensive_idx is None:
@@ -233,8 +214,8 @@ def test_confirm_cancel_on_esc(app):
 
 def test_confirm_yes_buys_item(app):
     d = _day3(app)
-    set_red_coin_balance(app.profile, 10000)
-    d.coins = 10000
+    set_red_coin_balance(app.profile, 100000)
+    d.coins = 100000
     d._open_shop()
     st = loadout_state(app.profile)
     # Сделать femboy_heart первым предложением.
@@ -258,8 +239,8 @@ def test_confirm_yes_buys_item(app):
 def test_direct_buy_offer_bypasses_confirm(app):
     """_buy_offer (программный) покупает напрямую без подтверждения."""
     d = _day3(app)
-    set_red_coin_balance(app.profile, 10000)
-    d.coins = 10000
+    set_red_coin_balance(app.profile, 100000)
+    d.coins = 100000
     d._open_shop()
     st = loadout_state(app.profile)
     st["shop_offers"][0] = "femboy_heart"

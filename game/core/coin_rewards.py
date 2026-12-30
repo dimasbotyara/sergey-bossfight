@@ -47,6 +47,7 @@ from game.core.config import (
     COIN_WIN_BONUSES,
     DIFFICULTY_PRESETS,
 )
+from game.core.navalniy_barks import record_battle_outcome
 
 _COIN_KEYS = ("balance", "paid_best", "farm_streak", "abuse_attempts",
               "empty_attempts", "total_earned", "day3_collected", "last_reward")
@@ -428,4 +429,18 @@ def award_battle_coin_reward(
 
     state["last_reward"] = dict(reward)
     _save(profile, True)
+    # Реплики Навального: стрики побед/поражений, читы, позор на первой
+    # сложности и т.д. — всё это всплывёт облачком при подходе к лавке.
+    record_battle_outcome(
+        profile,
+        win=bool(win),
+        cheats_used=bool(reward["cheats_used"]),
+        difficulty=difficulty,
+        surrendered=bool(surrendered),
+        pct_dealt=pct_dealt,
+        battle_time=battle_time,
+        abuse_detected=bool(reward.get("abuse_detected")),
+        empty_attempt=bool(reward.get("empty_attempt")),
+        story_mode=bool(story_mode),
+    )
     return reward
