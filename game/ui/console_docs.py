@@ -375,6 +375,48 @@ COMMANDS_DOC: dict[str, dict] = {
         "args": [],
         "examples": [("inventory", "Проверить наличие инвентаря", "Check for an inventory"), ("инвентарь", "Русский синоним", "Russian alias")],
     },
+    "passday": {
+        "cat": "nav",
+        "usage": ("passday <день>", "passday <day>"),
+        "short": ("Зачитить один день сюжета «Дача димаса ботяры» как пройденный", "Credit one story day of «Дimas Botyara's dacha» as passed"),
+        "desc": (
+            "Сразу отмечает выбранный день сюжета (1, 2 или 3) в профиле как пройденный (`story.completed`) и сохраняет прогресс — "
+            "без запуска сценки и смены экрана. Это отладочная команда: она не запускает сам день, не выдаёт достижения за прохождение "
+            "и не трогает текущую сцену. Если день уже зачтён — сообщает, что ничего не менялось. Дни сюжета проходятся строго по очереди, "
+            "поэтому после зачёта дня N открывает доступ к дню N+1.",
+            "Immediately marks the chosen story day (1, 2 or 3) as passed in the profile (`story.completed`) and saves the progress — "
+            "without starting the day scene and without switching screens. This is a developer command: it does not launch the day itself, "
+            "grants no completion achievements and leaves the current scene untouched. If the day was already credited, it reports nothing changed. "
+            "Story days are strictly sequential, so crediting day N unlocks day N+1.",
+        ),
+        "args": [
+            ("<день>", "Номер дня сюжета: 1, 2 или 3 (Tab дополнит)", "Story day number: 1, 2 or 3 (Tab autocompletes)"),
+        ],
+        "examples": [
+            ("passday 1", "Зачитить День 1 сюжета", "Credit story Day 1"),
+            ("пройти_день 2", "Зачитить День 2 русским синонимом", "Credit Day 2 via Russian alias"),
+            ("зачёт 3", "Зачитить День 3 синонимом", "Credit Day 3 via alias"),
+        ],
+    },
+    "passall": {
+        "cat": "nav",
+        "usage": ("passall", "passall"),
+        "short": ("Зачитить все три дня сюжета «Дача димаса ботяры» как пройденные", "Credit all three story days of «Dimas Botyara's dacha» as passed"),
+        "desc": (
+            "За один вызов отмечает все три дня сюжета (1, 2, 3) в профиле как пройденные и сохраняет прогресс — без запуска сценок и смены экрана. "
+            "Подходит, чтобы сразу открыть экран выбора дней (и магазин после Дня 3) без игрательного прохождения. Это отладочная команда: "
+            "не выдаёт достижения и не трогает текущую сцену. Если все дни уже зачтены — сообщает, что ничего не менялось.",
+            "In one call marks all three story days (1, 2, 3) as passed in the profile and saves the progress — without starting any day scenes "
+            "and without switching screens. Handy to open the day-select screen (and the shop after Day 3) without playing through. "
+            "This is a developer command: it grants no achievements and leaves the current scene untouched. If all days were already credited, "
+            "it reports nothing changed.",
+        ),
+        "args": [],
+        "examples": [
+            ("passall", "Зачитить все три дня сюжета", "Credit all three story days"),
+            ("пройти_все", "То же самое русским синонимом", "Same via Russian alias"),
+        ],
+    },
     "start": {
         "cat": "nav",
         "usage": ("start <anya|famsul>", "start <anya|famsul>"),

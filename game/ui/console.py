@@ -77,6 +77,9 @@ ALIASES = {
     'unalias': ['удалить_алиас', 'убрать_алиас'],
     'print': ['echo', 'вывод', 'печать'],
     'sleep': ['ждать', 'wait'],
+    # Команды зачёта прохождения дней сюжета («Дача димаса ботяры»):
+    'passday': ['пройти_день', 'зачёт', 'деньпройден', 'daypass'],
+    'passall': ['пройти_все', 'зачёт_всех', 'пройти_все_дни'],
 }
 
 # Имена для `help <команд>` (обратно-совместимый публичный словарь для внешних вызовов/тестов):
@@ -570,6 +573,12 @@ class GameConsole:
                 return build(["0", "100", "-100", "300", "-300"])
             if arg_index == 1:
                 return build(["0", "100", "-100", "150", "-150"])
+            return []
+        if cmd == "passday":
+            if arg_index == 0:
+                return build(["1", "2", "3"])
+            return []
+        if cmd == "passall":
             return []
         if cmd in simple_maps and arg_index == 0:
             opts, mapper = simple_maps[cmd]
@@ -1406,6 +1415,10 @@ class GameConsole:
                 if v > 0:
                     self._sleep_timer = v
                     self.log(self.tr(f'[...] Ожидание {v:g} с...', f'[...] Sleeping {v:g}s...'))
+            elif cmd == 'passday':
+                self._cmd_passday(args)
+            elif cmd == 'passall':
+                self._cmd_passall(args)
             else:
                 raise ConsoleError(self.tr(f'Unknown command «{cmd_raw}» / неизвестная команда. Введите help для списка или нажмите Tab.',
                                            f'Unknown command «{cmd_raw}». Type help for the list or press Tab.'))
@@ -1445,6 +1458,79 @@ class GameConsole:
             "[WARN] Opened confirmation overlay to wipe all game data.",
         ))
         get_logger().warning("Консоль: запрошено удаление всех данных игры (открыто подтверждение).", tag="QUIT")
+
+    # ------------------------------------------------------------------ зачёт дней сюжета
+    def _story_progress(self):
+        """Текущий прогресс сюжета «Дача димаса ботяры» из профиля (с защитой от сломанных данных)."""
+        prog = self.app.profile.data.get("story")
+        if not isinstance(prog, dict):
+            prog = {"day": 1, "done": [], "completed": []}
+            self.app.profile.data["story"] = prog
+        prog.setdefault("done", [])
+        prog.setdefault("completed", [])
+        if not isinstance(prog["done"], list):
+            prog["done"] = []
+        if not isinstance(prog["completed"], list):
+            prog["completed"] = []
+        return prog
+
+    def _mark_story_day(self, day: int) -> bool:
+        """Отметить день сюжета пройденным в профиле (без смены сцены).
+
+        Возвращает True, если день действительно только что был зачтён
+        (ранее он не был отмечен), иначе False.
+        """
+        prog = self._story_progress()
+        if day in prog["completed"]:
+            return False
+        prog["completed"].append(day)
+        try:
+            prog["day"] = max(int(prog.get("day", 1)), day + 1)
+        except (TypeError, ValueError):
+            prog["day"] = day + 1
+        self.app.profile.save()
+        return True
+
+    def _cmd_passday(self, args):
+        if len(args) != 1:
+            raise ConsoleError(self.tr(
+                'Синтаксис: passday <день> — например passday 2 (день 1, 2 или 3)',
+                'Syntax: passday <day> — e.g. passday 2 (day 1, 2 or 3)'))
+        try:
+            day = int(str(args[0]).strip())
+        except ValueError:
+            raise ConsoleError(self.tr(
+                'passday ждёт номер дня (1, 2 или 3)',
+                'passday expects a day number (1, 2 or 3)'))
+        if day not in (1, 2, 3):
+            raise ConsoleError(self.tr(
+                f'Недопустимый день «{day}». Дней сюжета всего три: 1, 2, 3.',
+                f'Invalid day «{day}». There are only three story days: 1, 2, 3.'))
+        if self._mark_story_day(day):
+            self.log(self.tr(
+                f'[OK] День {day} сюжета зачтён как пройденный. Прогресс сохранён в профиле.',
+                f'[OK] Story day {day} credited as passed. Progress saved to the profile.'))
+            get_logger().info(f"Консоль: зачёт дня сюжета {day}.", tag="CONSOLE")
+        else:
+            self.log(self.tr(
+                f'День {day} сюжета уже зачтён как пройденный (ничего не менялось).',
+                f'Story day {day} is already credited as passed (nothing changed).'))
+
+    def _cmd_passall(self, args):
+        if args:
+            raise ConsoleError(self.tr(
+                'Синтаксис: passall (без аргументов) — зачтить все три дня сюжета',
+                'Syntax: passall (no arguments) — credit all three story days'))
+        marked = [d for d in (1, 2, 3) if self._mark_story_day(d)]
+        if marked:
+            self.log(self.tr(
+                '[OK] Зачтены дни сюжета: ' + ', '.join(str(d) for d in marked) + '. Прогресс сохранён в профиле.',
+                '[OK] Credited story days: ' + ', '.join(str(d) for d in marked) + '. Progress saved to the profile.'))
+            get_logger().info(f"Консоль: зачёт дней сюжета {marked}.", tag="CONSOLE")
+        else:
+            self.log(self.tr(
+                'Все три дня сюжета уже зачтены как пройденные (ничего не менялось).',
+                'All three story days are already credited as passed (nothing changed).'))
 
     def _cmd_history(self, args):
         if args and args[0].lower() in ('clear', 'очистить', 'reset'):

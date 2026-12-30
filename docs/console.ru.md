@@ -213,7 +213,7 @@ F12 — сделать скриншот в любой момент (даже к�
 |---|---|---|---|---|
 | `general` | **Основные команды и консоль** | General & console | 10 | `help`, `close`, `clear`, `quit`, `status`, `history`, `sysinfo`, `screenshot`, `title`, `version` |
 | `settings` | **Настройки, звук и интерфейс** | Settings, audio & UI | 9 | `settings`, `get`, `set`, `toggle`, `theme`, `language`, `volume`, `mute`, `unmute` |
-| `nav` | **Меню, разделы и уровни** | Menus, sections & levels | 4 | `menu`, `open`, `start`, `inventory` |
+| `nav` | **Меню, разделы и уровни** | Menus, sections & levels | 6 | `menu`, `open`, `start`, `inventory`, `passday`, `passall` |
 | `battle` | **Бой и состояние игрока** | Battle & player state | 3 | `pause`, `resume`, `position` |
 | `cheats` | **Читы и песочница (только в активном бою)** | Cheats & sandbox (active battle only) | 15 | `god`, `noclip`, `speed`, `health`, `bosshealth`, `mana`, `sobriety`, `heal`, `resetcheats`, `killboss`, `cooldowns`, `projectiles`, `hazards`, `teleport`, `femboy` |
 
@@ -300,6 +300,8 @@ F12 — сделать скриншот в любой момент (даже к�
 | `open` | `открыть` | `open <раздел>` | Открыть раздел меню: настройки, кодекс, музеи, практика и др. | `<раздел>` — Короткое имя раздела на русском или английском (Tab покажет все варианты) |
 | `start` | `бой`, `начать` | `start <anya\|famsul>` | Мгновенно начать бой на выбранном уровне (сразу в бой, без интро) | `<anya\|famsul>` — anya (синоним аня) — бой с Аней на огороде; famsul (фамсуль/фам) — бой с Фам Суль в баре |
 | `inventory` | `инвентарь` | `inventory` | Сообщить, что инвентаря в игре пока нет | — |
+| `passday` | `пройти_день`, `зачёт`, `деньпройден`, `daypass` | `passday <день>` | Зачитить один день сюжета «Дача димаса ботяры» как пройденный | `<день>` — Номер дня сюжета: 1, 2 или 3 (Tab дополнит) |
+| `passall` | `пройти_все`, `зачёт_всех`, `пройти_все_дни` | `passall` | Зачитить все три дня сюжета «Дача димаса ботяры» как пройденные | — |
 
 **Бой и состояние игрока** (`battle`)
 
