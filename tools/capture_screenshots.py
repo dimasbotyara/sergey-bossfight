@@ -38,6 +38,8 @@ os.environ["SERGEY_BOSSFIGHT_QUIET"] = "1"
 
 import pygame  # noqa: E402
 
+from game.data.loadout import ensure_shop_offers, loadout_state  # noqa: E402
+
 DT = 1.0 / 60.0
 SEED = 20261221
 
@@ -679,6 +681,8 @@ def build_shots() -> list[tuple[str, object]]:
         d = app.scene
         d.coins = 60  # чтобы в магазине было видно, что покупать нечего «в ноль»
         d.px, d.py = 176.0, 99.0
+        # Витрину роллим штатно: без этого на кадре были бы пустые «Куплено».
+        ensure_shop_offers(loadout_state(app.profile), d.rng)
         d.phase = "shop"
         d.shop_opened = True
         d._snap_camera()
