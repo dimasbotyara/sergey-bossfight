@@ -274,7 +274,7 @@ def make_bush_surface(w: int = 92, h: int = 54, seed: int = 7, variant: int = 0)
     import random as _random
     rng = _random.Random(seed * 131 + variant * 17 + 5)
     s = pygame.Surface((w, h), pygame.SRCALPHA)
-    cx, base_y = w // 2, h - 4
+    cx = w // 2
     # Мягкая тень:
     pygame.draw.ellipse(s, (20, 45, 24, 70), (cx - 28, h - 10, 56, 10))
     # Комки кроны куста (низкий широкий силуэт):
@@ -1292,15 +1292,12 @@ class AssetLibrary:
         sdir = asset("kenney_pixel-shmup", "Ships")
         for i in range(24):
             p = sdir / f"ship_{i:04d}.png"
-            self.ships[i] = scale_nearest(_safe_load(p), 1.8) if p.exists() else scale_nearest(_safe_load(p), 1.8)
+            self.ships[i] = scale_nearest(_safe_load(p), 1.8)
         tdir = asset("kenney_pixel-shmup", "Tiles")
         for i in range(120):
             p = tdir / f"tile_{i:04d}.png"
             if p.exists():
                 self.shmup_tiles[i] = scale_nearest(_safe_load(p), 2.0)
-
-        # Бомба из кенни `shmup_tiles[17]` (ракета с красным наконечником, смотрит вверх) — повернём носом ВНИЗ для сброса сверху
-        raw_bomb = self.shmup_tiles.get(17) or make_tomato_surface(28)
 
     def ship_rotated(self, ship_id: int, angle_rad: float, scale_factor: float = 1.0) -> pygame.Surface:
         """Поворачивает самолёт (в исходнике носом ВВЕРХ) по вектору полёта (dx,dy) -> angle_rad=atan2(dy,dx)."""

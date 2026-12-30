@@ -2,14 +2,13 @@
 """UI-виджеты: кнопки с подгонкой текста, темы, тосты достижений и свой курсор пака ×2."""
 from __future__ import annotations
 
-import math
 from collections import OrderedDict
 from typing import Callable
 
 import pygame
 
 from game.core.config import UI_THEMES, asset
-from game.core.utils import clamp, draw_round_panel, draw_text, draw_text_lines, wrap_text
+from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 
 
 def current_theme(settings) -> dict:
@@ -344,7 +343,7 @@ class Dropdown:
             else:
                 tx = rr.x + 12
             f = fit_font(app.fonts, lbl, max(12, self.font_size - 1), max(20, rr.right - tx - 10), bold=active)
-            col = th["accent2"] if active else (th["text"] if hov else th["text"])
+            col = th["accent2"] if active else th["text"]
             draw_text(surf, f, lbl, (tx, rr.centery), col, anchor="midleft")
 
         if has_scroll:
@@ -454,17 +453,12 @@ class CursorController:
         if self.override_timer > 0.0 and self.override_id is not None:
             return self.override_id
         if self.mode == "battle":
-            if self.chosen_battle_cursor is not None and self.chosen_battle_cursor not in ():
-                pass
             # В бою по умолчанию перекрестие из настроек, если игрок не выбрал свой в Музее курсоров
             if self.chosen_battle_cursor is not None:
                 return int(self.chosen_battle_cursor)
             cid = int(self.settings.get("cursor_crosshair_id", self.BATTLE_DEFAULT)) if self.settings else self.BATTLE_DEFAULT
             return cid
-        # Меню, настройки, диалоги, музеи
-        if self.hover_button:
-            # Рука из пака на кнопках — приятный живой отклик (только если разрешена и не выбран особый)
-            pass
+        # Меню, настройки, диалоги, музеи: кнопки показывают системную стрелку (или выбор игрока)
         if self.chosen_menu_cursor is not None:
             return int(self.chosen_menu_cursor)
         cid = int(self.settings.get("cursor_menu_id", self.MENU_DEFAULT)) if self.settings else self.MENU_DEFAULT
