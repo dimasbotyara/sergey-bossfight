@@ -16,7 +16,8 @@ import time
 
 import pygame
 
-from game.core.config import DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, asset
+from game.core.coin_rewards import red_coin_balance
+from game.core.config import COIN_RED, DIFFICULTY_LABELS, MODE_ANYA, MODE_FAMSUL, asset
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines
 from game.data.achievements import ACHIEVEMENT_DEFS
 from game.data.codex_data import CODEX_LIST
@@ -25,6 +26,7 @@ from game.ui.audio_setup import AudioSetupOverlay
 from game.ui.blood_setup import BloodSetupOverlay
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.font_setup import FontSetupOverlay
+from game.ui.coin_reward import draw_coin_reward_breakdown, reward_title
 from game.ui.modal_anim import draw_animated_panel
 from game.ui.museums_overlay import MuseumsOverlay
 from game.ui.widgets import Button, Dropdown, current_theme, draw_buttons, fit_font, handle_buttons
@@ -165,6 +167,19 @@ class MainMenuScene(BaseScene):
         self.tutorial_prompt_duration = 0.30
         self.tutorial_yes = Button((410, 415, 210, 50), "Да, начать!", self.accept_tutorial, style="primary", button_id="tutorial_yes")
         self.tutorial_no = Button((660, 415, 210, 50), "Нет, позже", self.dismiss_tutorial, style="dark", button_id="tutorial_no")
+
+        # Оверлей награды красными монетами за последний бой: BattleScene кладёт
+        # результат в `app._pending_coin_reward`, а меню показывает его при
+        # возвращении из боя (та же разбивка уже была на экране смерти/победы).
+        pending_coin = getattr(app, "_pending_coin_reward", None)
+        self.coin_reward = dict(pending_coin) if isinstance(pending_coin, dict) else None
+        self.coin_reward_panel = pygame.Rect(310, 150, 660, 400)
+        self.coin_reward_close = Button(
+            (self.coin_reward_panel.centerx - 110, self.coin_reward_panel.bottom - 66, 220, 48),
+            "Понятно", self.dismiss_coin_reward, style="primary", font_size=19,
+            button_id="coin_reward_close")
+        self._coin_veil = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        self._coin_veil.fill((6, 8, 18, 150))
 
         # Две карточки режимов (x=28..388 и x=410..770, y=128..444):
         # 1) «Сюжет» — защита дачи димаса ботяры; 2) «Сергей + [Аня / Фам Суль]» — свободный бой.
@@ -381,6 +396,56 @@ class MainMenuScene(BaseScene):
         self._pending_blood_setup = False
         self._start_tutorial_prompt()
 
+    def dismiss_coin_reward(self) -> None:
+        """Закрыть оверлей награды за бой и забыть отложенный результат боя."""
+        self.coin_reward = None
+        try:
+            self.app._pending_coin_reward = None
+        except Exception:
+            pass
+
+    def _update_coin_reward(self, inp) -> bool:
+        """Модальный оверлей монет: возвращает True, пока он открыт (меню ждёт)."""
+        if self.coin_reward is None:
+            return False
+        handle_buttons([self.coin_reward_close], self.app)
+        if self.coin_reward is not None:
+            for name in ("esc_pressed", "enter_pressed", "space_pressed"):
+                fn = getattr(inp, name, None)
+                if callable(fn) and fn():
+                    self.dismiss_coin_reward()
+                    break
+        return True
+
+    def _draw_coin_reward_overlay(self, surf: pygame.Surface, th: dict, fm) -> None:
+        reward = self.coin_reward
+        if not isinstance(reward, dict):
+            return
+        panel = self.coin_reward_panel
+        surf.blit(self._coin_veil, (0, 0))
+        draw_round_panel(surf, panel, fill=th["panel"], border=COIN_RED, radius=20, width=3, shadow=True)
+        draw_text(surf, fm.current(28, bold=True), "Красные монеты за бой", (panel.centerx, panel.y + 22),
+                  COIN_RED, anchor="midtop")
+        if reward.get("win"):
+            outcome = "Победа над Сергеем!"
+        elif reward.get("surrendered"):
+            outcome = "Сдача — бой не выигран"
+        elif int(reward.get("total", 0) or 0) > 0:
+            outcome = "Поражение, но Сергей получил урон"
+        else:
+            outcome = "В этом бою монеты не начислены"
+        draw_text(surf, fit_font_menu(fm, outcome, 16, panel.w - 80, bold=True), outcome,
+                  (panel.centerx, panel.y + 64), th["muted"], anchor="midtop")
+        draw_text(surf, fm.current(32, bold=True), reward_title(reward), (panel.centerx, panel.y + 92),
+                  COIN_RED, anchor="midtop")
+        breakdown = pygame.Rect(panel.x + 26, panel.y + 146, panel.w - 52, 168)
+        draw_coin_reward_breakdown(surf, breakdown, reward, fm)
+        balance = red_coin_balance(self.app.profile)
+        bal_txt = f"Баланс красных монет: {balance:,}".replace(",", " ")
+        draw_text(surf, fm.current(16, bold=True), bal_txt, (panel.centerx, panel.bottom - 94),
+                  (255, 196, 178), anchor="midtop")
+        draw_buttons(surf, [self.coin_reward_close], self.app)
+
     def accept_tutorial(self) -> None:
         self.tutorial_prompt = False
         self.app.start_tutorial()
@@ -559,6 +624,9 @@ class MainMenuScene(BaseScene):
             if self.museums_overlay.closed:
                 self.museums_overlay = None
             return
+        # Чек награды за последний бой поверх меню — до любых кнопок меню.
+        if self._update_coin_reward(inp):
+            return
 
         if self.companion_dropdown.handle(inp, self.app.sounds):
             return
@@ -603,7 +671,7 @@ class MainMenuScene(BaseScene):
         # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
         draw_text(surf, fm.current(42, bold=True), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
         # Счётчики коллекций — под названием игры, на месте бывшей подписи про димаса.
-        prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6"
+        prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6  ·  Красные монеты {red_coin_balance(self.app.profile)}"
         draw_text(surf, fm.current(13, bold=True), prog_line, (30, 72), th["accent2"])
         # Верхняя полоска-разделитель (нижнюю убрали по просьбе, а эта — вернули).
         pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
@@ -810,3 +878,6 @@ class MainMenuScene(BaseScene):
             draw_round_panel(surf, r, fill=(44, 18, 62), border=(255, 220, 100), radius=18, width=3, shadow=True)
             draw_text(surf, fm.current(30, bold=True), "СЕКРЕТ ПОЙМАН: «ОКАКЪ»!", (640, 150), (255, 232, 120), anchor="midtop")
             draw_text(surf, fm.current(16), "Открыто секретное достижение! Сергей в шоке.", (640, 196), (255, 236, 255), anchor="midtop")
+
+        # Чек награды за последний бой — самый верхний слой меню.
+        self._draw_coin_reward_overlay(surf, th, fm)

@@ -817,6 +817,8 @@ class App:
             self.session.next_attempt()
         else:
             self.session.begin_run()
+        # Новый бой отменяет непоказанный чек предыдущего: считаем награду заново в его конце.
+        self._pending_coin_reward = None
         if not skip_intro:
             self.start_story(mode)
             return self.scene
