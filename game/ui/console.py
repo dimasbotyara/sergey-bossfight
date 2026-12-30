@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from datetime import datetime
 from pathlib import Path
 
 import pygame
 
 from game import __version__
 from game.core.config import difficulty_preset
-from game.core.logger import Colors, get_logger
+from game.core.logger import get_logger
 from game.core.utils import format_clock
 from game.ui.console_docs import CATEGORIES, CAT_TITLES, COMMANDS_DOC, SETTING_DESCRIPTIONS
 
@@ -796,13 +795,10 @@ class GameConsole:
                 cur_idx = i
         if cur_idx is None:
             target = found_list[-1]
-            count_txt = len(found_list)
         elif backwards_time:
             target = found_list[(cur_idx - 1) % len(found_list)]
-            count_txt = len(found_list)
         else:
             target = found_list[(cur_idx + 1) % len(found_list)]
-            count_txt = len(found_list)
         self.text = target
         self.caret = len(self.text)
 

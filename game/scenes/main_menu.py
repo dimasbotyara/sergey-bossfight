@@ -628,7 +628,7 @@ class MainMenuScene(BaseScene):
                 fill=th["panel_hover"] if hov else th["panel"],
                 border=col,
                 radius=18,
-                width=2 if hov else 2,
+                width=2,
                 shadow=True,
             )
             draw_text(surf, fit_font_menu(fm, title, 22, r.w - 28, bold=True), title, (r.centerx, r.y + 16), col, anchor="midtop")

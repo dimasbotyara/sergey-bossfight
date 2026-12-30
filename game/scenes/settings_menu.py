@@ -1973,7 +1973,6 @@ class SettingsScene(BaseScene):
         if fic is not None:
             surf.blit(fic, (font_card.x + 18, font_card.y + 14))
         draw_text(surf, fm.current(15, bold=True), "Шрифт интерфейса", (font_card.x + 48, font_card.y + 14), th["text"])
-        cur_fid = self.app.settings.get("font_id", "pixeloid")
 
         # Карточка курсора: тумблер + выпадающий список масштаба
         cur_btn = next((b for b in self.body_buttons if b.id == "tg_custom_cursor"), None)

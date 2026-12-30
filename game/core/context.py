@@ -262,8 +262,8 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
             log_label = f"Настройки — вкладка «{tab_lbl}» (переназначение клавиши для {listening[0]})"
             sub_key = ("listen", str(listening[0]) if isinstance(listening, (tuple, list)) and listening else "")
         elif diff_ov is not None:
-            label = f"Настройки • Выбор сложности"
-            log_label = f"Настройки — выбор сложности босса"
+            label = "Настройки • Выбор сложности"
+            log_label = "Настройки — выбор сложности босса"
             sub_key = ("diff_overlay",)
         elif res_ov is not None:
             label = "Настройки • Выбор разрешения"

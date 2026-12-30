@@ -292,7 +292,7 @@ class App:
             from game.core.context import build_window_title, describe_context
 
             ctx = describe_context(self)
-        except Exception as exc:
+        except Exception:
             return self._current_window_title
 
         # Дополнительные важные события внутри текущего контекста (фаза босса и сложность):
@@ -551,7 +551,6 @@ class App:
         большой блок кода). Все вызовы pygame-отрисовки остаются в главном потоке.
         """
         import threading
-        from game.assets.sprite_lib import AssetLibrary
 
         lib = AssetLibrary()
         state = {"pct": 0.04, "stage": "Загрузка шрифтов…"}
@@ -1248,7 +1247,7 @@ class App:
                 self.input.feed_event(ev)
         # Текущая позиция мыши в координатах холста (работает и без движения мыши):
         mpos = self._screen_to_canvas(pygame.mouse.get_pos())
-        if not self.input.mouse_pos == (0, 0) or mpos != (0, 0):
+        if self.input.mouse_pos != (0, 0) or mpos != (0, 0):
             self.input.mouse_pos = mpos
             self.input.window_mouse_pos = mpos
 

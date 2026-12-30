@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pygame
 try:
@@ -412,9 +411,8 @@ class SoundBank:
         if self.available:
             self._chan(CH_VHS).stop()
         # vhs_loop.ogg офлайн нормализован до -43.11 dBFS; ставим ровно volume=1.0 на его канале
-        ch = self.play_clip("vhs_loop", volume=1.0, loops=-1, channel_idx=CH_VHS, respect_master=False)
+        self.play_clip("vhs_loop", volume=1.0, loops=-1, channel_idx=CH_VHS, respect_master=False)
         self.last_vhs_volume = self._chan(CH_VHS).get_volume() if self.available else 1.0
-        return None
 
     def stop_vhs_noise(self) -> None:
         if self.available:

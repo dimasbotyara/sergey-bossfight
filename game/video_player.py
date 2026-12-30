@@ -24,7 +24,7 @@ from pathlib import Path
 import pygame
 
 from game.core.config import asset
-from game.core.utils import apply_alpha_safe, draw_round_panel, draw_text, draw_text_lines, format_clock, wrap_text
+from game.core.utils import apply_alpha_safe, draw_round_panel, draw_text, format_clock
 from game.ui.widgets import fit_font
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
 
@@ -256,8 +256,8 @@ class VideoOverlay:
         if self.stream is not None:
             self.stream.frame_at(self.t)
             if self.stream.audio_rel:
-                vol = 1.0 if self.stream.loud else 1.0
-                app.sounds.play_video_audio(self.stream.audio_rel, loud=self.stream.loud, volume=vol)
+                # Громкость всегда 1.0: приглушение громких дорожек делает сам `play_video_audio` (×0.4 при loud).
+                app.sounds.play_video_audio(self.stream.audio_rel, loud=self.stream.loud, volume=1.0)
             else:
                 # Строго без звука: канал видео тоже обнуляем!
                 app.sounds.stop_video_audio()
@@ -312,7 +312,6 @@ class VideoOverlay:
             for fl in self._reaction_floaters:
                 fl["t"] += dt
             self._reaction_floaters = [f for f in self._reaction_floaters if f["t"] < 0.9]
-        th = current_theme(self.app.settings)
         sw, sh = self.app.canvas.get_size()
 
         # Клавиши управления
@@ -352,21 +351,13 @@ class VideoOverlay:
         # Считаем эффективную длительность показа: для ТикТока ограничиваем `max_duration` СТАРТА+лимит!
         # ВНИМАНИЕ: `max_duration` задаётся как лимит длительности ПРОСМОТРА от начала таймлайна (обычно 0).
         # Если задан абсолютный предел на шкале видео — используем его:
-        limit = self.effective_limit_time()
         if not self.paused:
             self.t += dt
             end = self.effective_limit_time()
             if self.t >= end:
-                if self.mode == "cinema" and self.vid_id in ("homelander",):
-                    # Homelander короткий (2.1с) — на экране плеера после конца закрывается сам!
-                    self.close("finished")
-                    return True
-                if self.mode == "cinema":
-                    self.close("finished")
-                    return True
-                else:
-                    self.close("finished")
-                    return True
+                # Homelander короткий (2.1с), остальные режимы ведут себя так же — закрываемся сами:
+                self.close("finished")
+                return True
 
         # Кнопки (строим в draw и проверяем здесь по последним rect)
         handle_buttons(self._buttons, self.app)

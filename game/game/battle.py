@@ -39,7 +39,7 @@ import pygame
 
 from game.core.native_text import active_overlay_for
 
-from game.assets.sprite_lib import ensure_srcalpha, rotate_ship_up
+from game.assets.sprite_lib import ensure_srcalpha
 from game.core.config import (
     ARENA_RADIUS,
     ARENA_SAFE_RADIUS,
@@ -89,7 +89,6 @@ from game.data.dialogue_lines import (
     HIDE_LINES_FAMSUL,
     PROTECT_LINES_ANYA,
     PROTECT_LINES_FAMSUL,
-    SERGEY_HIT_PLAYER,
     SERGEY_MISS_BANNER,
     SERGEY_TAUNTS_PHASE2,
     SERGEY_TAUNTS_PHASE3,
@@ -99,13 +98,9 @@ from game.data.dialogue_lines import (
     VICTORY_FINALE_SCRIPT,
 )
 from game.audio.music_timing import (
-    BEAT_SECONDS,
     DEMONS_DURATION,
     FIREFLIES_DURATION,
-    DROP_WINDOWS,
     SONG_SCRIPT_CUES,
-    beat_pulse,
-    drop_fx_level,
     in_drop,
     next_drop_info,
 )
@@ -123,11 +118,10 @@ from game.fx.spell_visuals import (
     get_tnt_sprite,
 )
 from game.game.arena import ArenaWorld, draw_grass_everywhere
-from game.game.house import (draw_basement, draw_basin, draw_beds, draw_fence, draw_house,
+from game.game.house import (draw_basement, draw_basin, draw_fence, draw_house,
                              draw_path, draw_shed)
 from game.game.death_timing import (
     DISAPPOINTED_AT,
-    DISAPPOINTED_CLIP_KEYS,
     control_returned,
     phase_at,
     retry_timeline,
@@ -138,9 +132,9 @@ from game.game.death_timing import (
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
-from game.ui.modal_anim import draw_animated_panel, ease_out_cubic
+from game.ui.modal_anim import ease_out_cubic
 from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
-from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons
+from game.ui.widgets import Button, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, choose_tiktok_video, load_video_manifest
 from game.game.dialogue_system import DialogueController
 from game.data.dialogue_lines import DRINK_CHALLENGE_REACT
@@ -946,7 +940,7 @@ class BattleScene:
         self._taunt_cd = max(0.0, self._taunt_cd - dt)
         if self._taunt_cd <= 0.0 and self.boss_stun <= 0 and "Сергей" not in self.bubbles:
             self._taunt_cd = self.rng.uniform(16.0, 25.0)
-            pool = SERGEY_TAUNTS_PHASE3 if self.boss_phase == 3 else (SERGEY_TAUNTS_PHASE2 if self.boss_phase == 2 else SERGEY_TAUNTS_PHASE2)
+            pool = SERGEY_TAUNTS_PHASE3 if self.boss_phase == 3 else SERGEY_TAUNTS_PHASE2  # фаза 1 своей озвучки не имеет — говорим фазовым-2
             txt, em = self.rng.choice(pool)
             self.say("Сергей", txt, em, life=4.5)
             self._spawn_boss_emotes(em, count=5)
@@ -3809,7 +3803,11 @@ class BattleScene:
                 self.boss_pos = clamp_to_arena(self.companion_pos + vec * 64.0, margin=75.0)
                 self.app.cursor_ctrl.show_forbidden(0.55)
                 self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 50, 130, 0.4, (110, 220, 255), 6))
-                t, em = self.rng.choice(PROTECT_LINES_ANYA if self.mode == MODE_ANYA else PROTECT_LINES_FAMSUL) if isinstance((PROTECT_LINES_ANYA if self.mode == MODE_ANYA else PROTECT_LINES_FAMSUL)[0], tuple) else ("Я на страже! Проверь пока мои флаги!", ["VERYangry"])
+                lines = PROTECT_LINES_ANYA if self.mode == MODE_ANYA else PROTECT_LINES_FAMSUL
+                if isinstance(lines[0], tuple):
+                    t, em = self.rng.choice(lines)
+                else:
+                    t, em = self.rng.choice(lines), ["VERYangry"]
                 self.say("Сергей", t, em, life=3.8)
                 self.emote_sys.emit(em, self.boss_pos.x, self.boss_pos.y - 135, count=12, world_space=True)
             if pf["t"] > 0.55 and not pf["did_ring"]:
@@ -5497,8 +5495,9 @@ class BattleScene:
 
         panel = pygame.Rect(96, 122, 1088, 470)
         draw_round_panel(surf, panel, fill=(24, 28, 46), border=(120, 220, 255), radius=20, width=3, shadow=True)
-        draw_text(surf, fit_font_v(fm, f"димас ботяра одержал верх в режиме {('«Сергей + Аня»' if self.mode == MODE_ANYA else '«Сергей + Фам Суль»')}!", 22, panel.w - 60, bold=True),
-                  f"димас ботяра победил — отличный файт!", (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
+        win_cap = "димас ботяра победил — отличный файт!"
+        draw_text(surf, fit_font_v(fm, win_cap, 22, panel.w - 60, bold=True),
+                  win_cap, (panel.centerx, panel.y + 16), (160, 236, 255), anchor="midtop")
 
         diff_txt = DIFFICULTY_LABELS.get(self.app.settings.get("difficulty", "normal"), "Честный «67»")
         stats_cards = [
@@ -7290,10 +7289,7 @@ class BattleScene:
                 col_glow = (255, 225, 110) if p.get("reflected") else (110, 230, 255)
                 pygame.draw.circle(surf, col_glow, (sx, sy), r + 5)
                 im = a.proj_mana
-                if p.get("reflected"):
-                    surf.blit(im, im.get_rect(center=(sx, sy)))
-                else:
-                    surf.blit(im, im.get_rect(center=(sx, sy)))
+                surf.blit(im, im.get_rect(center=(sx, sy)))
             elif k == "heart":
                 im = a.proj_heart
                 surf.blit(im, im.get_rect(center=(sx, sy)))

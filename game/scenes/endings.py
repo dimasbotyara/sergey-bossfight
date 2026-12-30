@@ -6,7 +6,7 @@ import math
 
 import pygame
 
-from game.core.config import MODE_ANYA, MODE_FAMSUL
+from game.core.config import MODE_FAMSUL
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
 from game.data.dialogue_lines import ENDINGS, ENDING_MAP
 from game.ui.widgets import Button, current_theme, draw_buttons, handle_buttons, fit_font
@@ -100,7 +100,6 @@ class EndingChoiceScene(BaseScene):
             col, row = i % 3, i // 3
             r = pygame.Rect(22 + col * 412, 122 + row * 262, 402, 252)
             is_rec = i == rec
-            opened = self.app.profile.data.get("endings", {}).get(e["id"]) is not None or e["id"] in self.app.profile.data.get("endings", {})
             bcol = (255, 216, 92) if is_rec else (130, 226, 255)
             draw_round_panel(surf, r, fill=th["panel"], border=bcol, radius=14, width=3 if is_rec else 2, shadow=True)
 
@@ -150,10 +149,7 @@ class EndingScene(BaseScene):
             self.app.emote_sys.emit(em, 250, 300, count=18, spread_x=80, speed=180, up_bias=-130, life=3.2, scale=1.1, world_space=False)
 
     def _to_choice(self) -> None:
-        # Если попали из боя — покажем выбор концовок с рекомендацией по тому режиму:
-        from game.game.battle import BattleScene
-        src = None
-        b = self.app.last_battle if isinstance(getattr(self.app, "last_battle", None), BattleScene) else None
+        # Если попали из боя — покажем выбор концовок с рекомендацией по последнему режиму победы:
         self.app.open_ending_choice(source_battle=None, mode=self.app.profile.data.get("last_win_mode", MODE_FAMSUL))
 
     def update(self, dt: float, inp) -> None:

@@ -833,9 +833,7 @@ class StoryDay1Scene(BaseScene):
                     "pick_bucket": ("bucket",)}.get(task.get("key") if task is not None else "")
         show = pick_ids is not None
         task_pos = task.get("pos") if (show and task is not None) else None
-        # Жёлтым светится только САМА цель шага (никогда не два сразу):
-        nearest_tool = next((t for t in self.ground_tools
-                             if show and task_pos is not None and t["pos"] == task_pos), None)
+        # Жёлтой стрелкой подсвечивается только САМА цель шага (яркая над нужным предметом, бледная над остальными):
         for t in self.ground_tools:
             if t["taken"]:
                 continue

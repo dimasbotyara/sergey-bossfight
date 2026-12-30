@@ -8,7 +8,7 @@ import random
 
 import pygame
 
-from game.core.utils import clamp, draw_text
+from game.core.utils import draw_text
 from game.core.config import asset
 
 
@@ -290,7 +290,6 @@ class FXManager:
             box = pygame.Rect(int(sx - rr), int(sy - rr), rr * 2, rr * 2)
             if box.w > 4 and rr < 600:
                 surf.set_clip(pygame.Rect(0, 0, surf.get_width(), surf.get_height()))
-                start = -r["angle"] - half + math.pi / 2
                 # простая отрисовка дуги многоугольником (точно и без углов направления дуги)
                 pts = []
                 steps = 22
