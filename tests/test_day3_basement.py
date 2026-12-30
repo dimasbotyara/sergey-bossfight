@@ -611,7 +611,7 @@ def test_day3_stairs_leave_without_talk_only_in_shop_entry(app):
 
 
 def test_main_menu_shop_card_without_day3(app):
-    """Магазин из оверлея «Музеи» доступен сразу, без прохождения дня 3."""
+    """До прохождения Дня 3 магазин из главного меню закрыт со всех входов."""
     from game.game.day3 import StoryDay3Scene
     from game.scenes.main_menu import MainMenuScene
     from game.ui.museums_overlay import MuseumsOverlay
@@ -621,11 +621,20 @@ def test_main_menu_shop_card_without_day3(app):
     menu.dismiss_tutorial()
     completed = (app.profile.data.get("story") or {}).get("completed") or []
     assert 3 not in completed, "предусловие: день 3 не пройден"
+    assert app.is_shop_unlocked() is False
     overlay = MuseumsOverlay(app)
-    assert overlay.items[-1]["enabled"] is True, "магазин не заперт днём 3"
+    assert overlay.items[-1]["enabled"] is False, "магазин заперт до прохождения Дня 3"
+    assert overlay.items[-1]["badge"] == "Пройдите День 3"
+    assert "3-го дня" in overlay.items[-1]["tooltip"]
+    assert overlay.buttons[-1].enabled is False and overlay.buttons[-1].callback is None
     menu.museums_overlay = overlay
     overlay.choose("shop")
-    assert isinstance(app.scene, StoryDay3Scene) and app.scene.shop_entry
+    assert app.scene is menu, "choose('shop') не должен открывать магазин до Дня 3"
+    assert not overlay.closed, "запертая карточка не закрывает оверлей"
+    # Прямые маршруты тоже закрыты:
+    assert app.start_navalniy_shop() is menu
+    assert app.open_section("shop") is menu
+    assert not isinstance(app.scene, StoryDay3Scene)
 
 
 def test_day3_shop_doors_have_collision_until_music_trigger(app):
@@ -1086,6 +1095,33 @@ def test_day3_pause_opens_and_closes(app):
     assert not d.paused
 
 
+def test_story_pauses_look_identical_across_days(app):
+    """Паузы Дней 1/2/3 одинаковы: те же подписи, стили, геометрия и иконки."""
+    from game.game.day1 import StoryDay1Scene
+    from game.game.day2 import StoryDay2Scene
+    from game.ui.widgets import Button
+    scenes = [StoryDay1Scene(app), StoryDay2Scene(app), _day3(app)]
+    layouts = []
+    for day_n, scene in enumerate(scenes, start=1):
+        app.set_scene(scene)
+        scene._open_pause()
+        assert scene.paused
+        assert [b.id for b in scene._pause_buttons] == [
+            f"day{day_n}_pause_resume", f"day{day_n}_pause_restart",
+            f"day{day_n}_pause_settings", f"day{day_n}_pause_menu"]
+        layouts.append([
+            (b.text, b.style, b.font_size, (b.rect.x, b.rect.y, b.rect.w, b.rect.h))
+            for b in scene._pause_buttons])
+        # Отрисовка каждой кнопки должна загрузить её иконку из пака —
+        # раньше у Дней 2/3 маппинга в Button.icon_map не было вовсе.
+        surf = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        for btn in scene._pause_buttons:
+            btn.draw(surf, app)
+    assert layouts[0] == layouts[1] == layouts[2], "паузы всех дней должны совпадать пиксель-в-пиксель по раскладке"
+    for icon_name in ("arrow_play", "arrow_refresh", "settings_gear", "arrow_left"):
+        assert Button._icons.get(icon_name) is not None, f"иконка {icon_name} не загрузилась"
+
+
 def test_day3_draws_without_crash(app):
     d = _day3(app)
     surf = pygame.Surface((1280, 720))
@@ -1173,13 +1209,17 @@ def test_main_menu_button_opens_old_museums_overlay_after_day3(app):
 
 
 def test_museums_shop_card_opens_navalniy_shop(app):
-    """Нажатие на «Магазин» в оверлее перебрасывает прямо в магазин Навального."""
+    """После Дня 3 нажатие на «Магазин» перебрасывает прямо к Навальному."""
     from game.game.day3 import StoryDay3Scene
     from game.scenes.main_menu import MainMenuScene
     from game.ui.museums_overlay import MuseumsOverlay
+    app.profile.data["story"] = {"day": 4, "done": [], "completed": [1, 2, 3]}
+    assert app.is_shop_unlocked() is True
     menu = MainMenuScene(app)
     app.set_scene(menu)
     menu.museums_overlay = MuseumsOverlay(app)
+    assert menu.museums_overlay.items[-1]["enabled"] is True
+    assert menu.museums_overlay.buttons[-1].enabled is True
     menu.museums_overlay.choose("shop")
     assert isinstance(app.scene, StoryDay3Scene)
     assert app.scene.shop_entry is True
@@ -1189,6 +1229,7 @@ def test_museums_shop_card_opens_navalniy_shop(app):
 
 
 def test_open_section_shop_route(app):
+    app.profile.data["story"] = {"day": 4, "done": [], "completed": [1, 2, 3]}
     scene = app.open_section("shop")
     from game.game.day3 import StoryDay3Scene
     assert isinstance(scene, StoryDay3Scene) and scene.shop_entry

@@ -18,6 +18,8 @@ from tests.helpers import capture_rendered_texts, click_pos
 
 
 def test_museums_grid_has_native_tiktok_icon_and_working_shop(app):
+    # Магазин из меню открывается только после прохождения Дня 3 сюжета.
+    app.profile.data["story"] = {"day": 4, "done": [], "completed": [1, 2, 3]}
     menu = app.scene
     menu.dismiss_audio_setup()
     menu.dismiss_tutorial()
