@@ -34,7 +34,8 @@ from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
                              draw_text, draw_text_lines)
-from game.data.story_day3 import DAY3_GOALS
+from game.data.story_day3 import (DAY3_FIRST_MEETING, DAY3_GOALS,
+                                  SHOP_DECLINE_CHOICE)
 from game.game.dialogue_system import NAVALNIY_MOOD_ASSET, DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
                              _blit_tiles, _draw_layer, _draw_sprite, _draw_tile, _fit,
@@ -80,6 +81,14 @@ DESCEND_SPEED = 8.0             # тайлов/сек: скорость непр
 FADE_DURATION = 0.9             # затемнение перед переходом к следующему дню
 CLIMB_FADE_MAX = 0.85           # насколько экран темнеет к концу подъёма по лестнице
 DAY_END_DELAY = 1.6             # полностью чёрный экран держится столько секунд
+# Катсцена первой встречи с Навальным: он сам идёт от лавки к игроку
+# (BFS-путь по комнате магазина), останавливается в ~2.2 тайлах и только
+# потом начинается диалог. Обратно к лавке идёт быстрее.
+MEET_WALK_SPEED = 5.0         # тайлов/сек: лавка -> игрок
+MEET_RETURN_SPEED = 6.5       # тайлов/сек: игрок -> лавка после диалога
+MEET_STOP_DIST = 2.2          # дистанция остановки от игрока, тайлы
+MEET_INSTANT_DIST = 2.7       # ближе этого идти незачем — диалог сразу
+
 SHOP_ITEMS = (
     ("heart", "Зелье здоровья", "+20 HP", 12),
     ("potion", "Зелье маны", "+26 маны", 10),
@@ -191,6 +200,23 @@ class StoryDay3Scene(BaseScene):
         # Навальный виден только после триггера музыки («вход в магазин»);
         # в shop_entry-режиме виден сразу, но двери #445 остаются закрытыми.
         self.navalniy_visible = False
+        # --- катсцена первой встречи (только обычный День 3) ---
+        # При первом входе в комнату магазина Навальный сам идёт к игроку,
+        # останавливается рядом и начинается диалог DAY3_FIRST_MEETING.
+        # После диалога он возвращается к лавке; витрина открывается только
+        # если игрок выбрал «Посмотреть ассортимент» (SHOP_DECLINE_CHOICE
+        # «Не сейчас» отпускает без покупок — поговорить можно ещё раз по E).
+        self.first_meeting_done = False
+        self._meeting_started = False
+        # Текущая позиция Навального в тайлах (центры клеток). None — он на
+        # своей лавке (метка карты), позиция берётся из маркера.
+        self._nav_pos: tuple[float, float] | None = None
+        self._nav_walk_path: list[tuple[float, float]] = []
+        self._nav_walk_len = 0.0
+        self._nav_walk_dist = 0.0
+        self._nav_walk_speed = MEET_WALK_SPEED
+        self._nav_walk_after = None
+        self._meet_open_shop_after = False
         self._door_cells: set = set()
         self._open_door_cells: set = set()
         self._shop_bounds: tuple | None = None
@@ -270,6 +296,15 @@ class StoryDay3Scene(BaseScene):
         self._climb_t = 0.0
         self._descend_path = []
         self._descend_len = 0.0
+        # Первая встреча с Навальным — на каждую загрузку дня заново.
+        self.first_meeting_done = False
+        self._meeting_started = False
+        self._nav_pos = None
+        self._nav_walk_path = []
+        self._nav_walk_len = 0.0
+        self._nav_walk_dist = 0.0
+        self._nav_walk_after = None
+        self._meet_open_shop_after = False
         self.phase = "walk"
         self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
@@ -363,8 +398,16 @@ class StoryDay3Scene(BaseScene):
         mw = self.map["width"] * WORLD_TILE
         mh = self.map["height"] * WORLD_TILE
         vw, vh = self._view_size()
-        tx = self.px * WORLD_TILE - vw / 2
-        ty = self.py * WORLD_TILE - vh / 2
+        # В ходьбе катсцены встречи камера смещена от игрока к Навальному
+        # на треть пути: игрок остаётся в кадре (середина между далёкими
+        # точками уводит обоих за края), а идущий продавец входит в кадр
+        # заметно раньше, чем при камере строго на игроке.
+        fx, fy = self.px, self.py
+        if self.phase == "nav_walk" and self._nav_pos is not None:
+            fx = self.px + (self._nav_pos[0] - self.px) * 0.3
+            fy = self.py + (self._nav_pos[1] - self.py) * 0.3
+        tx = fx * WORLD_TILE - vw / 2
+        ty = fy * WORLD_TILE - vh / 2
         return clamp_cam(tx, mw, vw), clamp_cam(ty, mh, vh)
 
     def _update_zoom(self, dt: float, inp) -> None:
@@ -572,15 +615,27 @@ class StoryDay3Scene(BaseScene):
             return None
         return clamp(self.hp / PLAYER_MAX_HP, 0.0, 1.0)
 
+    def _navalniy_home(self) -> tuple[float, float] | None:
+        """Лавка Навального: центр клетки его метки на карте, или None."""
+        for nv in self.map.get("navalniy") or []:
+            return (float(nv["x"]) + 0.5, float(nv["y"]) + 0.5)
+        return None
+
+    def _navalniy_pos(self) -> tuple[float, float] | None:
+        """Где Навальный сейчас: катсценная позиция, если он идёт/стоит не у лавки."""
+        if self._nav_pos is not None:
+            return self._nav_pos
+        return self._navalniy_home()
+
     def _near_navalniy(self) -> bool:
         if not self.navalniy_visible:
             return False
         # При активной музыке магазина радиус чуть больше — вход по требованию.
         radius = self.SHOP_RADIUS_MUSIC if self._shop_music_on else self.SHOP_RADIUS
-        for nv in self.map.get("navalniy") or []:
-            if math.hypot(self.px - nv["x"], self.py - nv["y"]) <= radius:
-                return True
-        return False
+        pos = self._navalniy_pos()
+        if pos is None:
+            return False
+        return math.hypot(self.px - pos[0], self.py - pos[1]) <= radius
 
     def _compute_shop_room(self) -> frozenset:
         """Клетки комнаты магазина — музыкальная зона песни магазина.
@@ -658,6 +713,265 @@ class StoryDay3Scene(BaseScene):
                     lines.append(line)
                 return lines
         return []
+
+    # ------------------------------------------------------------------ первая встреча
+    def _nav_path_to(self, target: tuple[float, float]) -> tuple[list[tuple[float, float]], float]:
+        """Путь Навального к точке `target`: BFS по проходимым клеткам сцены.
+
+        Точки пути — центры клеток (старт — точная текущая позиция, финиш —
+        точная `target`). Если BFS не нашёл маршрут (редкий случай на
+        обрезанной карте), остаётся прямая — фото Навального всё равно
+        дойдёт, просто может пройти по диагонали.
+        """
+        start_pos = self._navalniy_pos()
+        if start_pos is None:
+            return [], 0.0
+        m = self.map
+        w, h = int(m["width"]), int(m["height"])
+        start = (clamp(int(math.floor(start_pos[0])), 0, w - 1),
+                 clamp(int(math.floor(start_pos[1])), 0, h - 1))
+        goal = (clamp(int(math.floor(target[0])), 0, w - 1),
+                clamp(int(math.floor(target[1])), 0, h - 1))
+        path: list[tuple[float, float]] = []
+        if start != goal:
+            from collections import deque
+            prev: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+            q: deque = deque([start])
+            while q:
+                x, y = q.popleft()
+                if (x, y) == goal:
+                    break
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if not (0 <= nx < w and 0 <= ny < h) or (nx, ny) in prev:
+                        continue
+                    # Цель разрешаем даже вплотную к стене (радиус корпуса
+                    # игрока мог сделать её клетку «blocked» для сцены).
+                    if (nx, ny) != goal and self._blocked(nx + 0.5, ny + 0.5):
+                        continue
+                    prev[(nx, ny)] = (x, y)
+                    q.append((nx, ny))
+            if goal in prev:
+                cells: list[tuple[int, int]] = []
+                cur: tuple[int, int] | None = goal
+                while cur is not None:
+                    cells.append(cur)
+                    cur = prev[cur]
+                path = [(c[0] + 0.5, c[1] + 0.5) for c in reversed(cells)]
+        points: list[tuple[float, float]] = [start_pos]
+        for p in path:
+            if math.hypot(p[0] - points[-1][0], p[1] - points[-1][1]) > 0.01:
+                points.append(p)
+        if math.hypot(target[0] - points[-1][0], target[1] - points[-1][1]) > 0.01:
+            points.append((float(target[0]), float(target[1])))
+        elif len(points) > 1:
+            points[-1] = (float(target[0]), float(target[1]))
+        points = self._smooth_nav_path(points)
+        length = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                     for a, b in zip(points, points[1:]))
+        return points, length
+
+    def _smooth_nav_path(self, points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """Срезать углы BFS-лесенки: жадно прыгать к самой дальней видимой точке.
+
+        Комната магазина открытая, и Навальный идёт через зал по диагонали,
+        а не вдоль стен по клеткам — так катсцена короче и выглядит живее.
+        Видимость отрезка проверяется сэмплами коллизии сцены, концевые
+        точки не проверяются (цель может стоять вплотную к стене).
+        """
+        if len(points) < 3:
+            return points
+
+        def _visible(a: tuple[float, float], b: tuple[float, float]) -> bool:
+            dist = math.hypot(b[0] - a[0], b[1] - a[1])
+            steps = max(1, int(dist / 0.3))
+            for i in range(1, steps):
+                t = i / steps
+                x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+                if self._blocked(x, y):
+                    return False
+            return True
+
+        out = [points[0]]
+        i = 0
+        while i < len(points) - 1:
+            j = len(points) - 1
+            while j > i + 1 and not _visible(points[i], points[j]):
+                j -= 1
+            out.append(points[j])
+            i = j
+        return out
+
+    @staticmethod
+    def _truncate_path(points: list[tuple[float, float]], dist: float) -> tuple[list[tuple[float, float]], float]:
+        """Обрезать путь на расстоянии `dist` от старта (не дальше финиша)."""
+        if not points:
+            return [], 0.0
+        out: list[tuple[float, float]] = [points[0]]
+        remaining = max(0.0, float(dist))
+        for a, b in zip(points, points[1:]):
+            seg = math.hypot(b[0] - a[0], b[1] - a[1])
+            if remaining <= seg:
+                t = remaining / seg if seg > 0 else 0.0
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                break
+            remaining -= seg
+            out.append(b)
+        else:
+            if out[-1] != points[-1]:
+                out.append(points[-1])
+        deduped = [out[0]]
+        for p in out[1:]:
+            if math.hypot(p[0] - deduped[-1][0], p[1] - deduped[-1][1]) > 0.01:
+                deduped.append(p)
+        length = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                     for a, b in zip(deduped, deduped[1:]))
+        return deduped, length
+
+    def _start_navalny_walk(self, target: tuple[float, float], speed: float, on_done=None) -> bool:
+        """Отправить Навального к точке; `on_done` зовётся по прибытии.
+
+        Путь нулевой длины (уже на месте) прибытием не считается — колбэк
+        выполняется сразу, фаза ходьбы не ставится.
+        """
+        points, length = self._nav_path_to(target)
+        return self._start_navalny_walk_path(points, length, speed, on_done=on_done)
+
+    def _start_navalny_walk_path(self, points: list[tuple[float, float]], length: float,
+                                 speed: float, on_done=None) -> bool:
+        """Ходьба по уже посчитанному пути (см. `_nav_path_to`/`_truncate_path`)."""
+        if not points or length <= 0.01:
+            self._nav_pos = points[-1] if points else self._navalniy_pos()
+            self._nav_walk_path = []
+            self._nav_walk_len = 0.0
+            self._nav_walk_dist = 0.0
+            self._nav_walk_after = None
+            if on_done is not None:
+                on_done()
+            return True
+        self._nav_pos = points[0]
+        self._nav_walk_path = points
+        self._nav_walk_len = length
+        self._nav_walk_dist = 0.0
+        # Дальнюю ходьбу ускоряем, чтобы катсцена не затягивалась: путь от
+        # лавки до дверей — самый длинный, и идти его пешком 6 секунд игрок
+        # будет просто стоять. Потолок — всё равно живой темп, не телепорт.
+        self._nav_walk_speed = max(speed, min(9.0, length / 2.8)) if length > 0 else speed
+        self._nav_walk_after = on_done
+        self.phase = "nav_walk"
+        self.moving = False
+        self.prompt = ""
+        return True
+
+    def _update_navalny_walk(self, dt: float, inp) -> None:
+        """Ходьба Навального по катсцене (первая встреча и возвращение к лавке).
+
+        Esc/Tab/Пробел пропускают саму ходьбу — Навальный сразу оказывается
+        в точке назначения и катсцена продолжается (диалог/магазин), а
+        управление игроком не возвращается раньше времени.
+        """
+        self.moving = False
+        self.prompt = ""
+        if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_TAB) \
+                or inp.space_pressed():
+            self._nav_walk_dist = self._nav_walk_len
+        else:
+            self._nav_walk_dist = min(self._nav_walk_len,
+                                      self._nav_walk_dist + self._nav_walk_speed * dt)
+        if self._nav_walk_path:
+            x, y, _dx, _dy = self._point_along_path(
+                self._nav_walk_path, self._nav_walk_dist)
+            self._nav_pos = (x, y)
+        self.anim_t += dt
+        self._tick_status(dt)
+        self._frame_tail(dt)
+        if self._nav_walk_dist >= self._nav_walk_len:
+            if self._nav_walk_path:
+                self._nav_pos = self._nav_walk_path[-1]
+            cb = self._nav_walk_after
+            self._nav_walk_after = None
+            self._nav_walk_path = []
+            self._nav_walk_len = 0.0
+            self._nav_walk_dist = 0.0
+            self.phase = "walk"
+            if cb is not None:
+                cb()
+
+    def _begin_first_meeting(self) -> bool:
+        """Запуск катсцены первой встречи. True — катсцена началась/идёт диалог.
+
+        Навальный идёт от лавки к игроку (если игрок уже совсем рядом —
+        диалог сразу, без бессмысленной ходьбы на месте) и останавливается
+        в MEET_STOP_DIST тайлах. В shop_entry-режиме катсцены нет: там
+        игрок уже знаком с Навальным по Дню 3, и разговор — обычный, по E.
+        """
+        if self.shop_entry or self.first_meeting_done or self._meeting_started:
+            return False
+        if self.dialog_ctrl.active or self.phase != "walk":
+            return False
+        home = self._navalniy_home()
+        if home is None:
+            return False
+        self._meeting_started = True
+        # Вход в магазин мог случиться без музыкального триггера (дверь
+        # туалета/прямой телепорт в комнату) — двери и музыка нужны и тут.
+        self._reveal_shop()
+        player = (self.px, self.py)
+        points, length = self._nav_path_to(player)
+        stop_points, _stop_len = self._truncate_path(
+            points, max(0.0, length - MEET_STOP_DIST))
+        if length <= MEET_INSTANT_DIST:
+            if stop_points:
+                self._nav_pos = stop_points[-1]
+            self._start_first_meeting_dialogue()
+            return True
+        self._start_navalny_walk_path(stop_points, _stop_len, MEET_WALK_SPEED,
+                                      on_done=self._start_first_meeting_dialogue)
+        return True
+
+    def _start_first_meeting_dialogue(self) -> None:
+        """Навальный дошёл (или уже стоял рядом) — димас и он смотрят друг на
+        друга, начинается сценарий первой встречи из story_day3.py."""
+        pos = self._navalniy_pos()
+        if pos is not None:
+            dx, dy = pos[0] - self.px, pos[1] - self.py
+            if abs(dx) > abs(dy) * 1.15:
+                self.facing = "right" if dx > 0 else "left"
+            else:
+                self.facing = "down" if dy >= 0 else "up"
+        self.moving = False
+        self.prompt = ""
+        lines = [dict(ln) for ln in DAY3_FIRST_MEETING]
+        self._start_dialog(lines, on_complete=self._on_first_meeting_dialogue)
+
+    def _on_first_meeting_dialogue(self, info: dict) -> None:
+        """Финал первой встречи: Навальный возвращается к лавке, а витрина
+        открывается только после его возвращения и только если игрок выбрал
+        «Посмотреть ассортимент». «Не сейчас» — без магазина; поговорить
+        повторно и открыть его можно обычным разговором по E."""
+        self.first_meeting_done = True
+        declined = info.get("choice_text") == SHOP_DECLINE_CHOICE or (
+            info.get("choice_index") == 1 and not info.get("choice_text"))
+        self._meet_open_shop_after = not declined
+        if not self._shop_music_on:
+            self._start_shop_music()
+        home = self._navalniy_home()
+        if home is None:
+            self._finish_meeting_return()
+            return
+        self._start_navalny_walk(home, MEET_RETURN_SPEED,
+                                 on_done=self._finish_meeting_return)
+
+    def _finish_meeting_return(self) -> None:
+        """Навальный дома у лавки: позиция снова берётся из метки карты."""
+        self._nav_pos = None
+        open_shop = self._meet_open_shop_after
+        self._meet_open_shop_after = False
+        if open_shop:
+            self.shop_opened = True
+            self._complete_goal(GOAL_SHOP)
+            self._open_shop()
+        else:
+            self.phase = "walk"
 
     def _check_stairs_exit(self) -> bool:
         """Финал: после магазина касание лестницы уводит игрока наверх.
@@ -784,6 +1098,11 @@ class StoryDay3Scene(BaseScene):
         if self.phase == "descend":
             # Спуск по лестнице при входе в магазин из главного меню.
             self._update_descend(dt, inp)
+            return
+        if self.phase == "nav_walk":
+            # Катсцена первой встречи: Навальный идёт к игроку (или обратно
+            # к лавке), игрок временно без управления.
+            self._update_navalny_walk(dt, inp)
             return
         self._update_zoom(dt, inp)
         if self.dialog_ctrl.active:
@@ -912,6 +1231,16 @@ class StoryDay3Scene(BaseScene):
                 and not self.shop_entry:
             self._stop_shop_music()
 
+        # Первая встреча: впервые зашёл в комнату магазина — катсцена.
+        # Навальный сам идёт к димасу, дальше диалог первой встречи (с
+        # выбором в конце). Повторно катсцена не запускается: после неё
+        # остаются обычные разговоры по E у лавки.
+        if not self.first_meeting_done and not self._meeting_started \
+                and not self.shop_entry and self._inside_shop_room():
+            if self._begin_first_meeting():
+                self._frame_tail(dt)
+                return
+
         # Разговор по увеличенной дистанции (5 тайлов): только когда играет
         # музыка магазина — то есть игрок находится в магазине Навального
         # в целом (музыкальный триггер уже сработал / прямой вход в магазин).
@@ -923,6 +1252,14 @@ class StoryDay3Scene(BaseScene):
             # триггер успел показать общее «[E] взаимодействие» выше по update.
             self.prompt = "[E] поговорить с Алексеем Навальным"
             if inp.scancode_pressed(pygame.KSCAN_E):
+                # Страховка: игрок у лавки раньше катсцены первого входа
+                # (например, зашёл в магазин не через комнату, а впритык
+                # оказался рядом) — встреча начинается сейчас, а не обычный
+                # короткий разговор.
+                if not self.first_meeting_done and not self.shop_entry \
+                        and self._begin_first_meeting():
+                    self._frame_tail(dt)
+                    return
                 lines = self._shop_dialogue_lines()
                 if not lines:
                     self._on_shop_dialogue({})
@@ -1107,13 +1444,43 @@ class StoryDay3Scene(BaseScene):
         return True
 
     def _start_dialog(self, lines: list[dict], on_complete=None) -> None:
-        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""),
-                   "mood": ln.get("mood", "default"), "emotes": [],
+        """Карт-строки (name) и сценарные (who) — в формат контроллера.
+
+        Поля выбора (is_choice_prompt/choices/choice_branches) и эмоции
+        пробрасываем как есть: контроллер сам нормализует ветки и умеет
+        скип к ближайшему выбору, так что катсцена первой встречи и
+        карт-триггеры ведут себя одинаково.
+        """
+        script = []
+        for ln in lines:
+            if not ln.get("text"):
+                continue
+            out = {"who": ln.get("who") or ln.get("name", ""),
+                   "text": ln.get("text", ""),
+                   "mood": ln.get("mood", "default"),
+                   "emotes": list(ln.get("emotes") or []),
                    "think": bool(ln.get("think", False)),
-                   "portrait": ln.get("portrait", "")} for ln in lines]
-        self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True)
+                   "portrait": ln.get("portrait", "")}
+            if ln.get("is_choice_prompt"):
+                out["is_choice_prompt"] = True
+                out["choices"] = list(ln.get("choices") or [])
+            branches = ln.get("choice_branches") or ln.get("branches")
+            if branches is not None:
+                out["choice_branches"] = [
+                    [dict(b) for b in branch] if isinstance(branch, (list, tuple)) else []
+                    for branch in branches]
+            script.append(out)
+        self.dialog_ctrl.start(
+            script, on_complete=on_complete, allow_skip=True,
+            allow_choices=any(l.get("is_choice_prompt") for l in script))
 
     def _on_shop_dialogue(self, info: dict) -> None:
+        # Повторный разговор у лавки: финального выбора там обычно нет, и
+        # магазин открывается по завершении. Но если выбранное явно —
+        # «Не сейчас», витрину не открываем (тот же смысл, что в катсцене).
+        if info.get("choice_text") == SHOP_DECLINE_CHOICE:
+            self.first_meeting_done = True
+            return
         self.shop_opened = True
         self._complete_goal(GOAL_SHOP)
         # Музыка магазина уже играет с начала разговора — только продолжаем её,
@@ -1397,9 +1764,13 @@ class StoryDay3Scene(BaseScene):
             if i not in self.picked_coins and _draw_this(c["x"], c["y"]):
                 drawables.append((c["y"] + 0.5, "coin", c))
         if self.navalniy_visible:
+            nav_pos = self._navalniy_pos()
             for n in m.get("navalniy") or []:
-                if _draw_this(n["x"], n["y"]):
-                    drawables.append((n["y"] + 1.0, "navalniy", n))
+                # В катсцене встречи метка карты — дом Навального; рисуем и
+                # сортируем по текущей катсценной позиции, если он не у лавки.
+                nx, ny = nav_pos if nav_pos is not None else (n["x"] + 0.5, n["y"] + 0.5)
+                if _draw_this(nx, ny):
+                    drawables.append((ny + 0.5, "navalniy", n))
         # Ноги игрока находятся у нижней границы его клетки. При анимации
         # подъёма по лестнице игрок рисуется ПОВЕРХ неё: обычный Y-ключ
         # (py + 0.5) меньше ключа клетки лестницы в стене (cy + 1), из-за чего
@@ -1546,8 +1917,13 @@ class StoryDay3Scene(BaseScene):
         if line is not None and line.get("who") == NAVALNIY_NAME:
             asset_key = NAVALNIY_MOOD_ASSET.get(line.get("mood", "default"), asset_key)
         img = self.navalniy_sprites.get(asset_key) or self.navalniy_sprites.get(n.get("asset"))
-        cx = ox + n["x"] * tp + tp / 2
-        by = oy + n["y"] * tp + tp      # низ — у нижней границы клетки
+        # Позиция — катсценная, если Навальный идёт к игроку/возвращается;
+        # иначе центр метки карты (как раньше: низ у нижней границы клетки).
+        pos = self._nav_pos if self._nav_pos is not None else (n["x"] + 0.5, n["y"] + 0.5)
+        cx = ox + pos[0] * tp
+        by = oy + pos[1] * tp + tp / 2      # низ — у нижней границы клетки
+        if self.phase == "nav_walk":
+            by -= abs(math.sin(self.time * 9.0)) * tp * 0.06   # лёгкий шаг в ходьбе
         if img is None:
             return
         nh = int(tp * 1.15)

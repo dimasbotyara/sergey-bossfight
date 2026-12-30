@@ -4313,11 +4313,28 @@ class MapPreviewScene(BaseScene):
         return False
 
     def _start_dialog(self, lines: list[dict], on_complete=None) -> None:
-        script = [{"who": ln.get("name", ""), "text": ln.get("text", ""),
-                   "mood": ln.get("mood", "default"), "emotes": [],
+        # Как в Дне 3: пробрасываем выбор/ветки/эмоции; контроллер
+        # нормализует формат и скипает к ближайшему выбору, а не в конец.
+        script = []
+        for ln in lines:
+            if not ln.get("text"):
+                continue
+            out = {"who": ln.get("who") or ln.get("name", ""), "text": ln.get("text", ""),
+                   "mood": ln.get("mood", "default"),
+                   "emotes": list(ln.get("emotes") or []),
                    "think": bool(ln.get("think", False)),
-                   "portrait": ln.get("portrait", "")} for ln in lines]
-        self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True)
+                   "portrait": ln.get("portrait", "")}
+            if ln.get("is_choice_prompt"):
+                out["is_choice_prompt"] = True
+                out["choices"] = list(ln.get("choices") or [])
+            branches = ln.get("choice_branches") or ln.get("branches")
+            if branches is not None:
+                out["choice_branches"] = [
+                    [dict(b) for b in branch] if isinstance(branch, (list, tuple)) else []
+                    for branch in branches]
+            script.append(out)
+        self.dialog_ctrl.start(script, on_complete=on_complete, allow_skip=True,
+                               allow_choices=any(l.get("is_choice_prompt") for l in script))
 
     def _teleport(self, target: str, tx: int, ty: int) -> bool:
         path = MAPS_DIR / target

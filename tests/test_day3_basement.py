@@ -17,6 +17,12 @@ def _day3(app, on_done=None):
     from game.game.day3 import StoryDay3Scene
     d = StoryDay3Scene(app, on_done=on_done)
     app.set_scene(d)
+    # Большинство этих тестов проверяет механику ПОСЛЕ встречи с Навальным
+    # (магазин, лестница, музыка) и телепортирует игрока прямо в комнату
+    # магазина — там катсцена первой встречи была бы лишним шагом на пути.
+    # Сама катсцена покрыта в test_day3_first_meeting_and_dialogue_skip.py.
+    d.first_meeting_done = True
+    d._meeting_started = True
     return d
 
 

@@ -57,6 +57,10 @@ class DialogueController:
         self.can_skip_all = True
         self.allow_choices = False
         self.open_anim = 0.0
+        self._skip_button_rect: pygame.Rect | None = None
+        # Все сделанные выборы по ходу сценария (включая промежуточные,
+        # с ветками): [{line_index, choice_index, choice_text}, ...].
+        self.choice_history: list[dict] = []
 
     def start(
         self,
@@ -65,7 +69,8 @@ class DialogueController:
         allow_skip: bool = True,
         allow_choices: bool = False,
     ) -> None:
-        self.script = [dict(line) for line in script if line and line.get("text")]
+        self.script = [self._normalize_line(line) for line in script
+                       if line and line.get("text")]
         self.on_complete = on_complete
         self.can_skip_all = allow_skip
         self.allow_choices = allow_choices
@@ -75,10 +80,37 @@ class DialogueController:
         self.time = 0.0
         self.open_anim = 0.0
         self.selected_choice = None
+        self.choice_history = []
         self.choice_buttons.clear()
         self.choice_labels.clear()
         if self.active:
             self._enter_line()
+
+    @staticmethod
+    def _normalize_line(line: dict) -> dict:
+        """Привести реплику к формату контроллера (who/text/...), не теряя полей.
+
+        Сцены Дня 3 и редактор карт отдают строки в карт-формате
+        (`name` вместо `who`), а ветки выбора (`choice_branches`) могут быть
+        в любом из двух форматов — нормализуем рекурсивно, чтобы вставка
+        ветки в сценарий при выборе не требовала ещё одной конвертации.
+        """
+        out = dict(line)
+        if not out.get("who") and out.get("name"):
+            out["who"] = out["name"]
+        branches = out.get("choice_branches")
+        if branches is None and out.get("branches") is not None:
+            branches = out.get("branches")
+        if isinstance(branches, (list, tuple)):
+            normalized: list[list[dict]] = []
+            for branch in branches:
+                if isinstance(branch, (list, tuple)):
+                    normalized.append([DialogueController._normalize_line(b)
+                                       for b in branch if b and b.get("text")])
+                else:
+                    normalized.append([])
+            out["choice_branches"] = normalized
+        return out
 
     def stop(self) -> None:
         self.active = False
@@ -86,13 +118,54 @@ class DialogueController:
         self.choice_buttons.clear()
         self.choice_labels.clear()
 
-    def skip_all(self) -> None:
+    def _is_choice_line(self, line: dict | None) -> bool:
+        """Реплика с вопросами к игроку (варианты показываются после печати)."""
+        return bool(self.allow_choices and line and line.get("is_choice_prompt")
+                    and line.get("choices"))
+
+    def _find_next_choice(self, start_index: int) -> int | None:
+        """Индекс ближайшей реплики-выбора, начиная с `start_index`, или None."""
+        for i in range(max(0, int(start_index)), len(self.script)):
+            if self._is_choice_line(self.script[i]):
+                return i
+        return None
+
+    def has_choice_ahead(self) -> bool:
+        """Есть ли выбор в остатке сценария (или текущая реплика — выбор).
+
+        По этому контроллер решает подпись кнопки пропуска: скип ведёт не в
+        конец диалога, а на ближайший выбор (см. `skip_all`).
+        """
+        if self._is_choice_line(self.current_line):
+            return True
+        return self._find_next_choice(self.line_index + 1) is not None
+
+    def skip_all(self) -> bool:
+        """Пропуск вперёд. True — диалог завершился пропуском, False — нет.
+
+        Если впереди по сценарию есть реплика с выбором, скип НЕ закрывает
+        диалог, а прыгает на ближайший выбор (текст сразу допечатан, варианты
+        уже на экране) — игрок обязан ответить сам. Если игрок и так стоит на
+        выборе, скип лишь допечатывает текущую реплику. Диалог завершается
+        пропуском (`{"skipped": True}`), только когда выбора впереди нет.
+        """
         if not self.active:
-            return
-        cb = self.on_complete
-        self.stop()
-        if cb:
-            cb({"skipped": True})
+            return False
+        line = self.current_line
+        if self._is_choice_line(line):
+            self.visible_chars = float(self.current_full_len)
+            return False
+        target = self._find_next_choice(self.line_index + 1)
+        if target is None:
+            cb = self.on_complete
+            self.stop()
+            if cb:
+                cb({"skipped": True})
+            return True
+        self.line_index = target
+        self._enter_line()
+        self.visible_chars = float(self.current_full_len)
+        return False
 
     @property
     def current_line(self) -> dict | None:
@@ -111,9 +184,12 @@ class DialogueController:
         self.time = 0.0
         self.emote_timer = 0.65
         self.line_started_sound_done = False
-        # Сбрасываем выбор ответов для новой реплики — выбор появляется, когда реплика допечатана
+        # Сбрасываем выбор ответов для новой реплики — выбор появляется, когда реплика допечатана.
+        # Выбор может стоять в любом месте сценария (не только в последней
+        # реплике): после ответа диалог либо идёт дальше по общей ветке,
+        # либо завершается, если следующих реплик нет.
         self.choice_labels = []
-        if self.allow_choices and line.get("is_choice_prompt") and self.line_index == len(self.script) - 1:
+        if self._is_choice_line(line):
             self.choice_labels = list(line.get("choices", []))
         self.choice_buttons.clear()
         # Эмоции ВЫЛЕТАЮТ ЧАСТИЦАМИ из портрета говорящего сразу!
@@ -184,10 +260,36 @@ class DialogueController:
             elif is_polite:
                 self.app.achievements.grant("polite_choice")
         self.app.sounds.play_synth("ui_toggle", volume=0.9)
-        cb = self.on_complete
-        self.stop()
-        if cb:
-            cb({"choice_index": idx, "choice_text": text, "skipped": False})
+        self.choice_history.append({
+            "line_index": self.line_index,
+            "choice_index": idx,
+            "choice_text": text,
+        })
+        # Ветка выбранного ответа (choice_branches[idx]): вставляется сразу
+        # после реплики-вопроса, дальше сценарий идёт по общим репликам.
+        # Без ветки выбор просто отмечается — и либо заканчивается диалог
+        # (вопрос стоял последним, прежнее поведение интро/Дня 1), либо
+        # продолжается следующая реплика.
+        line_now = self.current_line
+        branches = line_now.get("choice_branches") if line_now else None
+        branch: list[dict] = []
+        if isinstance(branches, (list, tuple)) and 0 <= idx < len(branches) \
+                and isinstance(branches[idx], (list, tuple)):
+            branch = [dict(b) for b in branches[idx] if b and b.get("text")]
+        if branch:
+            at = self.line_index + 1
+            self.script[at:at] = branch
+        self.line_index += 1
+        if self.line_index >= len(self.script):
+            self.finish({
+                "choice_index": idx,
+                "choice_text": text,
+                "skipped": False,
+                "choice_history": list(self.choice_history),
+                "choices": list(self.choice_history),
+            })
+        else:
+            self._enter_line()
 
     def finish(self, info: dict) -> None:
         cb = self.on_complete
@@ -248,7 +350,8 @@ class DialogueController:
             mx, my = input_state.mouse_pos
             sr = getattr(self, "_skip_button_rect", None)
             if self.can_skip_all and sr is not None and sr.collidepoint(mx, my) and input_state.mouse_pressed(1):
-                self.app.achievements.grant("skip_dialogue")
+                if not getattr(self, "suppress_achievements", False):
+                    self.app.achievements.grant("skip_dialogue")
                 self.skip_all()
                 return
             # Кнопки вариантов
@@ -473,11 +576,16 @@ class DialogueController:
             if int(self.visible_chars) >= self.current_full_len and int(self.time * 3) % 2 == 0:
                 pygame.draw.polygon(surf, name_color, [(cx_t - 5, cy_t - 6), (cx_t + 5, cy_t - 6), (cx_t, cy_t + 2)])
 
-        # Кнопка «Пропустить весь диалог [Tab]» прямо в нижнем левом уголке окна
+        # Кнопка пропуска прямо в нижнем левом уголке окна. Если впереди по
+        # сценарию есть выбор, скип ведёт на него, а не в конец диалога —
+        # подпись честно говорит об этом («Пропустить к выбору»).
         if self.can_skip_all:
-            sr = pygame.Rect(box.x + 12, box.bottom + 4, 244, 26)
+            skip_label = "Пропустить к выбору [Tab]" if self.has_choice_ahead() else "Пропустить [Tab]"
+            skip_font = self.app.fonts.current(14)
+            sr = pygame.Rect(box.x + 12, box.bottom + 4,
+                             max(244, skip_font.size(skip_label)[0] + 28), 26)
             mx, my = self.app.input.mouse_pos
             hov = sr.collidepoint(mx, my)
             draw_round_panel(surf, sr, fill=(45, 52, 80) if hov else (28, 34, 56), border=(130, 150, 195) if hov else (75, 85, 120), radius=7, width=1, shadow=False)
-            draw_text(surf, self.app.fonts.current(14), "Пропустить [Tab]", (sr.centerx, sr.centery), (210, 220, 250), anchor="center")
+            draw_text(surf, skip_font, skip_label, (sr.centerx, sr.centery), (210, 220, 250), anchor="center")
             self._skip_button_rect = sr
