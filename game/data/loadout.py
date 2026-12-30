@@ -15,17 +15,17 @@
 * первый выход на 10% сноса HP Сергея — минимум 250 монет;
 * дальше 25 монет за 1% × множитель сложности (1.25 на «Честном 67»):
   смерть на 50% — примерно 1400, первая победа на «Честном 67» — 4425;
-* повторная победа платит 20% от прогресса + премию — около 1900;
+* повторная победа платит 20% от прогресса + премию — около 1925;
+* в среднем по всем пяти сложностям одна первая победа даёт ~4700 монет,
+  повторная — ~2100 (вместе в среднем ~3400);
 * вся земля сюжетного Дня 3 — лишь 115 монет.
 
-Поэтому цены привязаны к редкости так, чтобы прогресс ощущался, но не
-блокировался: обычные предметы (200–250) берутся уже после первой
-приличной попытки (минимум 250 за 10%), редкие (500–700) — после смерти
-на середине или повторной победы, эпические (1100–1500) — примерно за
-одну победу, а легендарная «Корона»/«Сердце фембоя» (2500) — чуть больше
-одной честной победы на обычной сложности. Реролл витрины — 100 монет
-(`SHOP_REROLL_COST`): 40% от минимального заработка за бой, заметно, но
-не разорительно.
+Цены специально завышены под долгий гриндинг и привязаны к средней выплате
+за победу: обычные (3000–3500) — примерно одна честная победа,
+редкие (8000–9500) — 2–3 победы, эпические (20 000–28 000) — 5–8 побед,
+а легендарное «Сердце фембоя» (60 000) — больше десятка побед подряд
+(на «Прогулке» и того больше). Реролл витрины — 1500 монет
+(`SHOP_REROLL_COST`): заметная трата, но не разорительная на фоне цен.
 
 ## Слоты
 
@@ -51,7 +51,7 @@ from __future__ import annotations
 import random
 
 # Реролл трёх витринных предметов в магазине Навального.
-SHOP_REROLL_COST = 100
+SHOP_REROLL_COST = 1500
 SHOP_OFFER_COUNT = 3
 ABILITY_SLOT_COUNT = 5
 UPGRADE_SLOT_COUNT = 5
@@ -102,66 +102,66 @@ ABILITIES = (
          params={}),
     # Покупные усиленные версии (по одной на базу).
     dict(id="shadow_dash", kind="ability", base="dash", starter=False, rarity="epic",
-         price=1100, icon=39, name="Теневой рывок", short="Тень-рывок",
+         price=22000, icon=39, name="Теневой рывок", short="Тень-рывок",
          desc="Рывок быстрее на 25%, перезарядка −30%, неуязвимость дольше.",
          params={"cd_mult": 0.70, "power_mult": 1.25, "iframe_mult": 1.5}),
     dict(id="storm_slash", kind="ability", base="slash", starter=False, rarity="rare",
-         price=650, icon=375, name="Дуга шторма", short="Шторм",
+         price=8500, icon=375, name="Дуга шторма", short="Шторм",
          desc="Дуга на 25% шире и длиннее, урон +30%, отражает на 1 снаряд больше.",
          params={"reach_mult": 1.25, "dmg_mult": 1.30, "reflect_bonus": 1}),
     dict(id="mirror_parry", kind="ability", base="parry", starter=False, rarity="rare",
-         price=700, icon=233, name="Зеркальный парир", short="Зеркало",
+         price=9000, icon=233, name="Зеркальный парир", short="Зеркало",
          desc="Окно парирования +50%, перезарядка −20%, отражений на 1 больше.",
          params={"window_mult": 1.5, "cd_mult": 0.8, "reflect_bonus": 1, "dmg_mult": 1.2}),
     dict(id="royal_shield", kind="ability", base="shield", starter=False, rarity="epic",
-         price=1300, icon=235, name="Королевский щит", short="Кор. щит",
+         price=24000, icon=235, name="Королевский щит", short="Кор. щит",
          desc="Пузырь на 80 HP и 5 секунд, стоит 16 маны вместо 20.",
          params={"hp": 80.0, "duration": 5.0, "cost_base": 16.0}),
     dict(id="phase_blink", kind="ability", base="blink", starter=False, rarity="epic",
-         price=1500, icon=218, name="Фазовый прыжок", short="Фаза",
+         price=26000, icon=218, name="Фазовый прыжок", short="Фаза",
          desc="Дальность блинка 230 → 310, перезарядка 3.6 → 2.4 c, стоит 9 маны.",
          params={"range_mult": 310.0 / 230.0, "cd_mult": 2.4 / 3.6, "cost_base": 9.0}),
 )
 
 UPGRADES = (
     dict(id="vital_core", kind="upgrade", base=None, starter=False, rarity="common",
-         price=200, icon=529, name="Живучее ядро", short="Ядро",
+         price=3000, icon=529, name="Живучее ядро", short="Ядро",
          desc="+20 к максимальному здоровью (140 → 160).",
          params={"max_hp_bonus": 20.0}),
     dict(id="mana_spring", kind="upgrade", base=None, starter=False, rarity="common",
-         price=250, icon=574, name="Мана-источник", short="Источник",
+         price=3500, icon=574, name="Мана-источник", short="Источник",
          desc="Мана регенерирует на 50% быстрее пассивно.",
          params={"mana_regen_mult": 1.5}),
     dict(id="swift_boots", kind="upgrade", base=None, starter=False, rarity="common",
-         price=200, icon=88, name="Быстрые ботинки", short="Ботинки",
+         price=3000, icon=88, name="Быстрые ботинки", short="Ботинки",
          desc="Скорость бега +12%.",
          params={"move_speed_mult": 1.12}),
     dict(id="sharp_mana", kind="upgrade", base=None, starter=False, rarity="rare",
-         price=500, icon=326, name="Острое мана-лезвие", short="Лезвие",
+         price=8000, icon=326, name="Острое мана-лезвие", short="Лезвие",
          desc="+20% к урону по Сергею от игрока.",
          params={"boss_dmg_mult": 1.20}),
     dict(id="mirror_armor", kind="upgrade", base=None, starter=False, rarity="rare",
-         price=600, icon=184, name="Зеркальная броня", short="Броня",
+         price=9500, icon=184, name="Зеркальная броня", short="Броня",
          desc="Входящий урон −15%.",
          params={"damage_taken_mult": 0.85}),
     dict(id="regen_heart", kind="upgrade", base=None, starter=False, rarity="rare",
-         price=550, icon=530, name="Тёплое сердце", short="Сердце",
+         price=8500, icon=530, name="Тёплое сердце", short="Сердце",
          desc="Восстанавливает 1 HP в секунду (не выше максимума).",
          params={"regen_hp_per_sec": 1.0}),
     dict(id="mana_efficiency", kind="upgrade", base=None, starter=False, rarity="rare",
-         price=550, icon=768, name="Руна экономии", short="Руна",
+         price=8000, icon=768, name="Руна экономии", short="Руна",
          desc="Все способности стоят на 20% меньше маны.",
          params={"mana_cost_mult": 0.8}),
     dict(id="boss_bane", kind="upgrade", base=None, starter=False, rarity="epic",
-         price=1200, icon=577, name="Проклятие босса", short="Проклятие",
+         price=20000, icon=577, name="Проклятие босса", short="Проклятие",
          desc="+35% к урону по Сергею от игрока.",
          params={"boss_dmg_mult": 1.35}),
     dict(id="phoenix_feather", kind="upgrade", base=None, starter=False, rarity="epic",
-         price=1500, icon=575, name="Перо феникса", short="Феникс",
+         price=28000, icon=575, name="Перо феникса", short="Феникс",
          desc="Один раз за бой: смертельный удар вместо смерти воскрешает с 30% HP.",
          params={"phoenix": True}),
     dict(id="femboy_heart", kind="upgrade", base=None, starter=False, rarity="legendary",
-         price=2500, icon=770, name="Сердце фембоя", short="Сердце+",
+         price=60000, icon=770, name="Сердце фембоя", short="Сердце+",
          desc="Форма фембоя длится на 6 секунд дольше, ульт перезаряжается на 20% быстрее.",
          params={"femboy_duration_bonus": 6.0, "ult_cd_mult": 0.8}),
 )
