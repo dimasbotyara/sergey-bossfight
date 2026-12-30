@@ -13,7 +13,7 @@ import random
 import pygame
 
 from game.core.config import ARENA_RADIUS, get_data_dir
-from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena
+from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena, zoom_scaled
 
 # Версия запечённой земли на диске: bump при любом изменении _bake_ground или плитки (иначе загрузится старая картинка):
 # v3 (0.1.1): запекание земли усилено (контрастнее лужайки/пятна/пучки/цветочки),
@@ -360,11 +360,15 @@ def blit_meadow(surf: pygame.Surface, camera, image: pygame.Surface, x: float, y
     """Один цветок/пучок травы: «ножки» стоят в мировой точке (x, y), верх покачивается.
 
     ``screen`` — уже посчитанные экранные координаты (чтобы не пересчитывать камеру дважды).
+    Спрайт масштабируется вместе с камерой (`camera.zoom`), иначе при Shift-отдалении
+    цветы и трава оставались бы в натуральную величину — крупнее всего остального мира.
     """
-    w, h = image.get_size()
+    z = float(getattr(camera, "zoom", 1.0)) or 1.0
+    img = zoom_scaled(image, z)
+    w, h = img.get_size()
     sx, sy = screen if screen is not None else camera.world_to_screen_xy(x, y)
-    sway = math.sin(t * 1.55 + phase) * 1.7
-    surf.blit(image, (int(sx - w / 2 + sway), int(sy - h)))
+    sway = math.sin(t * 1.55 + phase) * 1.7 * z
+    surf.blit(img, (int(sx - w / 2 + sway), int(sy - h)))
 
 
 class MeadowLayer:

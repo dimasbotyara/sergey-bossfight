@@ -24,7 +24,8 @@ import pygame
 
 from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled, wrap_text
+from game.core.utils import (draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled,
+                             wrap_text, zoom_scaled)
 from game.core.config import asset as _asset
 from game.data.story_day2 import (DAY2_GOALS, RACE_CRASH_PHRASES,
                                   SERGEY_DAY2_DIALOGUE)
@@ -1588,12 +1589,15 @@ class StoryDay2Scene(BaseScene):
                 continue
             if tag == "prop":
                 pr, sx, sy = obj  # type: ignore[misc]
-                rx = pr.radius + 10
-                ry = max(4, int(rx * 0.4))
+                # Пропсы (деревья, кусты, ящики, бочки) — в масштабе камеры: при
+                # Shift-отдалении они уменьшаются вместе с землёй, а не раздуваются.
+                rx = (pr.radius + 10) * z
+                ry = max(2, int(rx * 0.4))
                 pygame.draw.ellipse(surf, (34, 72, 34),
-                                    (int(sx - rx), int(sy + 2 - ry), int(rx * 2), int(ry * 2)))
-                r = pr.surf.get_rect(midbottom=(sx, sy + 12))
-                surf.blit(pr.surf, r)
+                                    (int(sx - rx), int(sy + 2 * z - ry), int(rx * 2), int(ry * 2)))
+                im = zoom_scaled(pr.surf, z)
+                r = im.get_rect(midbottom=(sx, int(round(sy + 12 * z))))
+                surf.blit(im, r)
             elif tag == "bike":
                 self._draw_bike_actor(surf, cam, z)
             elif tag == "player":
@@ -1632,7 +1636,8 @@ class StoryDay2Scene(BaseScene):
         if im0 is None:  # стикеры не загрузились — откат на слабый лист крупнее
             sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
             big = get_smooth_scaled(
-                sprite, (max(1, int(sprite.get_width() * 1.22)), max(1, int(sprite.get_height() * 1.22))))
+                sprite, (max(1, int(sprite.get_width() * 1.22 * z)),
+                         max(1, int(sprite.get_height() * 1.22 * z))))
             surf.blit(big, (sx - big.get_width() // 2, sy - big.get_height()))
             return
         bob = math.sin(self.time * 5.0) * (4.0 if self.sergey_moving else 1.5) * z
@@ -1673,7 +1678,10 @@ class StoryDay2Scene(BaseScene):
         На питбайке игрок рисуется сидящим на байке (спрайт по курсу езды);
         в вылете — вращается в воздухе над тенью.
         """
-        sprite = self.app.assets.bob_sprite(self.player_dir, self.player_moving, self.time)
+        # Спрайт димаса — в мировом масштабе камеры (иначе Shift-отдаление растягивало
+        # только землю и координаты, а сам игрок оставался в натуральную величину).
+        sprite = zoom_scaled(
+            self.app.assets.bob_sprite(self.player_dir, self.player_moving, self.time), z)
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
 
         if self.ejected:

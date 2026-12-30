@@ -25,7 +25,8 @@ import pygame
 
 from game.core.camera import Camera
 from game.core.config import ARENA_RADIUS, asset
-from game.core.utils import draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled
+from game.core.utils import (draw_round_panel, draw_text, draw_text_lines, get_smooth_scaled,
+                             zoom_scaled)
 from game.data.story_day1 import DAY1_GOALS, SERGEY_ARRIVAL, SERGEY_DEFEAT
 from game.game.arena import (ArenaWorld, MeadowLayer, PlotGround, build_plot_decor,
                              build_plot_meadow)
@@ -919,12 +920,15 @@ class StoryDay1Scene(BaseScene):
                 continue
             if tag == "prop":
                 pr, sx, sy = obj  # type: ignore[misc]
-                rx = pr.radius + 10
-                ry = max(4, int(rx * 0.4))
+                # Спрайт живёт в мировом масштабе: при Shift-отдалении он должен
+                # уменьшаться вместе с землёй, а не «раздуваться» в натуральную величину.
+                rx = (pr.radius + 10) * z
+                ry = max(2, int(rx * 0.4))
                 pygame.draw.ellipse(surf, (34, 72, 34),
-                                    (int(sx - rx), int(sy + 2 - ry), int(rx * 2), int(ry * 2)))
-                r = pr.surf.get_rect(midbottom=(sx, sy + 12))
-                surf.blit(pr.surf, r)
+                                    (int(sx - rx), int(sy + 2 * z - ry), int(rx * 2), int(ry * 2)))
+                im = zoom_scaled(pr.surf, z)
+                r = im.get_rect(midbottom=(sx, int(round(sy + 12 * z))))
+                surf.blit(im, r)
             elif tag == "player":
                 self._draw_player(surf, cam, z)
             elif tag == "sergey":
@@ -949,7 +953,8 @@ class StoryDay1Scene(BaseScene):
     def _draw_sergey(self, surf: pygame.Surface, cam, z: float) -> None:
         # В Дне 1 Сергей ВСЕГДА слабый (weak-пиксельки): сильная форма появится
         # только в лесу, когда Святой Сахур его усилит (см. ForestChaseScene).
-        sprite = self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time)
+        sprite = zoom_scaled(
+            self.sergey_sprites.sprite(self.sergey_dir, self.sergey_moving, self.time), z)
         sx, sy = cam.world_to_screen_xy(self.sergey_pos.x, self.sergey_pos.y)
         surf.blit(sprite, (sx - sprite.get_width() // 2, sy - sprite.get_height()))
 
@@ -974,7 +979,10 @@ class StoryDay1Scene(BaseScene):
         смотрит влево          → предмет слева от игрока;
         смотрит вправо         → предмет справа от игрока и отзеркален.
         """
-        sprite = self.app.assets.bob_sprite(self.player_dir, self.player_moving, self.time)
+        # Спрайт димаса тоже в мировом масштабе камеры: иначе при Shift-отдалении
+        # земля уменьшается, а сам игрок остаётся «гигантом» (та же история, что у пропсов).
+        sprite = zoom_scaled(
+            self.app.assets.bob_sprite(self.player_dir, self.player_moving, self.time), z)
         sx, sy = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
         spr_x = sx - sprite.get_width() // 2
         spr_y = sy - sprite.get_height()

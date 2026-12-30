@@ -394,6 +394,30 @@ def get_smooth_scaled(surf: pygame.Surface, size: tuple[int, int]) -> pygame.Sur
         return pygame.transform.smoothscale(surf, (w, h))
 
 
+def zoom_scaled(surf: pygame.Surface, zoom: float) -> pygame.Surface:
+    """Спрайт МИРОВОГО объекта в масштабе камеры (`camera.zoom`).
+
+    Нужен для Shift-отдаления: камера показывает больше мира, поэтому вместе с
+    землёй, забором и домом должны уменьшаться и спрайты (игрок, деревья, кусты,
+    цветы, Сергей). Раньше масштабировались только координаты, а картинки
+    блитились в натуральную величину — и при отдалении объекты «раздувались»
+    относительно мира и выглядели как «всё увеличилось».
+
+    Масштаб кэшируется (`get_smooth_scaled`), при `zoom == 1.0` возвращается
+    исходная поверхность без копирования.
+    """
+    try:
+        z = float(zoom)
+    except (TypeError, ValueError):
+        return surf
+    if not math.isfinite(z) or z <= 0.0 or abs(z - 1.0) < 1e-4:
+        return surf
+    return get_smooth_scaled(
+        surf,
+        (max(1, int(round(surf.get_width() * z))), max(1, int(round(surf.get_height() * z)))),
+    )
+
+
 def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
     """Кроссплатформенно умножает прозрачность SRCALPHA-поверхности без `set_alpha()`.
 
