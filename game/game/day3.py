@@ -82,12 +82,15 @@ FADE_DURATION = 0.9             # затемнение перед переход
 CLIMB_FADE_MAX = 0.85           # насколько экран темнеет к концу подъёма по лестнице
 DAY_END_DELAY = 1.6             # полностью чёрный экран держится столько секунд
 # Катсцена первой встречи с Навальным: он сам идёт от лавки к игроку
-# (BFS-путь по комнате магазина), останавливается в ~2.2 тайлах и только
-# потом начинается диалог. Обратно к лавке идёт быстрее.
+# (BFS-путь по комнате магазина), останавливается в ~2.2 тайлах, здоровается,
+# говорит «Проходи!» — и ведёт димаса автопилотом обратно к лавке, уже там
+# начинается основной разговор. После диалога обратно к лавке идёт быстрее.
 MEET_WALK_SPEED = 5.0         # тайлов/сек: лавка -> игрок
 MEET_RETURN_SPEED = 6.5       # тайлов/сек: игрок -> лавка после диалога
 MEET_STOP_DIST = 2.2          # дистанция остановки от игрока, тайлы
 MEET_INSTANT_DIST = 2.7       # ближе этого идти незачем — диалог сразу
+MEET_FOLLOW_GAP = 2.5         # тайлы между Навальным и идущим за ним игроком
+MEET_LEAD_MIN = 1.5           # короче этого вести не стоит — разговор на месте
 
 SHOP_ITEMS = (
     ("heart", "Зелье здоровья", "+20 HP", 12),
@@ -202,10 +205,12 @@ class StoryDay3Scene(BaseScene):
         self.navalniy_visible = False
         # --- катсцена первой встречи (только обычный День 3) ---
         # При первом входе в комнату магазина Навальный сам идёт к игроку,
-        # останавливается рядом и начинается диалог DAY3_FIRST_MEETING.
-        # После диалога он возвращается к лавке; витрина открывается только
-        # если игрок выбрал «Посмотреть ассортимент» (SHOP_DECLINE_CHOICE
-        # «Не сейчас» отпускает без покупок — поговорить можно ещё раз по E).
+        # здоровается у входа («О, явился!.. Проходи!»), ведёт его автопилотом
+        # к лавке — и основной диалог DAY3_FIRST_MEETING идёт уже там.
+        # После диалога он возвращается к лавке (если lead уже довёл его
+        # домой — остаётся на месте); витрина открывается только если игрок
+        # выбрал «Посмотреть ассортимент» (SHOP_DECLINE_CHOICE «Не сейчас»
+        # отпускает без покупок — поговорить можно ещё раз по E).
         self.first_meeting_done = False
         self._meeting_started = False
         # Текущая позиция Навального в тайлах (центры клеток). None — он на
@@ -217,6 +222,12 @@ class StoryDay3Scene(BaseScene):
         self._nav_walk_speed = MEET_WALK_SPEED
         self._nav_walk_after = None
         self._meet_open_shop_after = False
+        # Автопилот «Проходи!»: общий путь игрок -> Навальный -> лавка.
+        # Навальный идёт впереди, игрок следом на MEET_FOLLOW_GAP позади.
+        self._lead_path: list[tuple[float, float]] = []
+        self._lead_len = 0.0
+        self._lead_nav_dist = 0.0
+        self._lead_speed = MEET_WALK_SPEED
         self._door_cells: set = set()
         self._open_door_cells: set = set()
         self._shop_bounds: tuple | None = None
@@ -305,6 +316,9 @@ class StoryDay3Scene(BaseScene):
         self._nav_walk_dist = 0.0
         self._nav_walk_after = None
         self._meet_open_shop_after = False
+        self._lead_path = []
+        self._lead_len = 0.0
+        self._lead_nav_dist = 0.0
         self.phase = "walk"
         self._stairs_cells = self._find_stairs_cells()
         if self.shop_entry:
@@ -403,7 +417,7 @@ class StoryDay3Scene(BaseScene):
         # точками уводит обоих за края), а идущий продавец входит в кадр
         # заметно раньше, чем при камере строго на игроке.
         fx, fy = self.px, self.py
-        if self.phase == "nav_walk" and self._nav_pos is not None:
+        if self.phase in ("nav_walk", "meet_lead") and self._nav_pos is not None:
             fx = self.px + (self._nav_pos[0] - self.px) * 0.3
             fy = self.py + (self._nav_pos[1] - self.py) * 0.3
         tx = fx * WORLD_TILE - vw / 2
@@ -928,19 +942,118 @@ class StoryDay3Scene(BaseScene):
                                       on_done=self._start_first_meeting_dialogue)
         return True
 
-    def _start_first_meeting_dialogue(self) -> None:
-        """Навальный дошёл (или уже стоял рядом) — димас и он смотрят друг на
-        друга, начинается сценарий первой встречи из story_day3.py."""
+    def _face_navalniy(self) -> None:
+        """Димас смотрит на Навального (порог |x|>|y|*1.15, как везде)."""
         pos = self._navalniy_pos()
-        if pos is not None:
-            dx, dy = pos[0] - self.px, pos[1] - self.py
-            if abs(dx) > abs(dy) * 1.15:
-                self.facing = "right" if dx > 0 else "left"
-            else:
-                self.facing = "down" if dy >= 0 else "up"
+        if pos is None:
+            return
+        dx, dy = pos[0] - self.px, pos[1] - self.py
+        if abs(dx) > abs(dy) * 1.15:
+            self.facing = "right" if dx > 0 else "left"
+        else:
+            self.facing = "down" if dy >= 0 else "up"
+
+    def _start_first_meeting_dialogue(self) -> None:
+        """Навальный дошёл (или уже стоял рядом) — приветствие у входа.
+
+        Играет только первые две реплики («О, явился!..» и «Проходи!»):
+        разговор на пороге не нужен, дальше `_on_meeting_intro_done` ведёт
+        игрока автопилотом вглубь магазина, и основной сценарий идёт там.
+        """
+        self._face_navalniy()
         self.moving = False
         self.prompt = ""
-        lines = [dict(ln) for ln in DAY3_FIRST_MEETING]
+        lines = [dict(ln) for ln in DAY3_FIRST_MEETING[:2]]
+        self._start_dialog(lines, on_complete=self._on_meeting_intro_done)
+
+    def _on_meeting_intro_done(self, info: dict) -> None:
+        """«Проходи!» сказано — автопилот ведёт димаса за Навальным к лавке.
+
+        Если вести некуда (игрок и так у лавки, путь короче MEET_LEAD_MIN),
+        основной диалог начинается сразу на месте.
+        """
+        if self._begin_meeting_lead():
+            return
+        self._start_meeting_main_dialogue()
+
+    def _begin_meeting_lead(self) -> bool:
+        """Навальный ведёт игрока к своей лавке; игрок идёт следом сам.
+
+        Общий путь: точка игрока -> точка Навального -> лавка. Навальный
+        стартует со своей точки на этом пути и идёт вперёд, игрок —
+        позади на MEET_FOLLOW_GAP по тому же пути. True — ходьба пошла.
+        """
+        home = self._navalniy_home()
+        nav_pos = self._navalniy_pos()
+        if home is None or nav_pos is None:
+            return False
+        points, length = self._nav_path_to(home)
+        if length < MEET_LEAD_MIN:
+            return False
+        combined: list[tuple[float, float]] = [(self.px, self.py)]
+        for p in points:
+            if math.hypot(p[0] - combined[-1][0], p[1] - combined[-1][1]) > 0.01:
+                combined.append(p)
+        total = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                    for a, b in zip(combined, combined[1:]))
+        if total <= 0.01:
+            return False
+        # Навальный на общем пути там же, где придёт `_nav_path_to` старт:
+        # первый сегмент — от игрока до его текущей точки.
+        first_seg = math.hypot(points[0][0] - self.px, points[0][1] - self.py)
+        self._lead_path = combined
+        self._lead_len = total
+        self._lead_nav_dist = first_seg
+        self._lead_speed = max(MEET_WALK_SPEED, min(9.0, length / 2.8))
+        self.phase = "meet_lead"
+        self.moving = True
+        self.prompt = ""
+        return True
+
+    def _update_meet_lead(self, dt: float, inp) -> None:
+        """Автопилот «Проходи!»: Навальный впереди, димас следом за ним.
+
+        Esc/Tab/Пробел пропускают ходьбу — оба сразу на финальных точках
+        у лавки, и начинается основной диалог.
+        """
+        self.prompt = ""
+        if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_TAB) \
+                or inp.space_pressed():
+            self._lead_nav_dist = self._lead_len
+        else:
+            self._lead_nav_dist = min(self._lead_len,
+                                      self._lead_nav_dist + self._lead_speed * dt)
+        x, y, _dx, _dy = self._point_along_path(self._lead_path, self._lead_nav_dist)
+        self._nav_pos = (x, y)
+        # Игрок — позади Навального по тому же пути на MEET_FOLLOW_GAP.
+        player_dist = max(0.0, self._lead_nav_dist - MEET_FOLLOW_GAP)
+        self.px, self.py, dx_seg, dy_seg = self._point_along_path(
+            self._lead_path, player_dist)
+        if dx_seg or dy_seg:
+            if abs(dx_seg) > abs(dy_seg) * 1.15:
+                self.facing = "right" if dx_seg > 0 else "left"
+            else:
+                self.facing = "down" if dy_seg > 0 else "up"
+        self.moving = self._lead_nav_dist < self._lead_len
+        self.anim_t += dt
+        self._tick_status(dt)
+        self._frame_tail(dt)
+        if self._lead_nav_dist >= self._lead_len:
+            # Игрок остался позади на MEET_FOLLOW_GAP — там и встанет.
+            self.moving = False
+            self._nav_pos = self._lead_path[-1]
+            self._lead_path = []
+            self._lead_len = 0.0
+            self._lead_nav_dist = 0.0
+            self.phase = "walk"
+            self._start_meeting_main_dialogue()
+
+    def _start_meeting_main_dialogue(self) -> None:
+        """Основной разговор — уже у лавки, а не на пороге магазина."""
+        self._face_navalniy()
+        self.moving = False
+        self.prompt = ""
+        lines = [dict(ln) for ln in DAY3_FIRST_MEETING[2:]]
         self._start_dialog(lines, on_complete=self._on_first_meeting_dialogue)
 
     def _on_first_meeting_dialogue(self, info: dict) -> None:
@@ -1103,6 +1216,10 @@ class StoryDay3Scene(BaseScene):
             # Катсцена первой встречи: Навальный идёт к игроку (или обратно
             # к лавке), игрок временно без управления.
             self._update_navalny_walk(dt, inp)
+            return
+        if self.phase == "meet_lead":
+            # Автопилот «Проходи!»: Навальный ведёт игрока к лавке.
+            self._update_meet_lead(dt, inp)
             return
         self._update_zoom(dt, inp)
         if self.dialog_ctrl.active:
@@ -1922,7 +2039,7 @@ class StoryDay3Scene(BaseScene):
         pos = self._nav_pos if self._nav_pos is not None else (n["x"] + 0.5, n["y"] + 0.5)
         cx = ox + pos[0] * tp
         by = oy + pos[1] * tp + tp / 2      # низ — у нижней границы клетки
-        if self.phase == "nav_walk":
+        if self.phase in ("nav_walk", "meet_lead"):
             by -= abs(math.sin(self.time * 9.0)) * tp * 0.06   # лёгкий шаг в ходьбе
         if img is None:
             return
