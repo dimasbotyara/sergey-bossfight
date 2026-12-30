@@ -54,6 +54,10 @@ def test_respawn_hud_reveals_in_bright_layer_after_white_flash(app, monkeypatch)
 
 def test_full_death_scenario_corpse_vhs_quote_rezero_and_retry_resets_fight(app):
     b = app.start_battle(MODE_ANYA, skip_intro=True)
+    # Новая 20% фраза Сергея после смерти в этом сценарии не должна выпадать
+    # (её ветка детерминированно покрыта в test_sergey_voice_lines.py):
+    # Random(0) первым броском даёт 0.844... >= 0.20 — обычный мем разочарования.
+    b._sergey_voice_rng.seed(0)
     b.invuln_timer = 0.0
     b.shield_timer = 0.0
     b.player_hp = 35.0
