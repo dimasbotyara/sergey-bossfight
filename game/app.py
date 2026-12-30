@@ -756,12 +756,28 @@ class App:
         prog = self.profile.data.get("story")
         return isinstance(prog, dict) and day in (prog.get("completed") or [])
 
+    def is_shop_unlocked(self) -> bool:
+        """Магазин из главного меню доступен только после прохождения Дня 3 сюжета."""
+        return self.is_story_day_completed(3)
+
     def start_navalniy_shop(self):
         """Прямой вход в магазин Алексея Навального из оверлея «Музеи» главного меню.
 
-        Игрок оказывается сразу у Навального; двери больницы закрыты, поэтому
-        обратно в подвал пройти нельзя — только магазин и выход в меню.
+        До прохождения Дня 3 сюжета вход закрыт. После открытия игрок оказывается
+        сразу у Навального; двери больницы закрыты, поэтому обратно в подвал
+        пройти нельзя — только магазин и выход в меню.
         """
+        if not self.is_shop_unlocked():
+            try:
+                self.sounds.play_synth("ui_error", volume=0.7)
+            except Exception:
+                pass
+            self._emit_debug("Магазин из главного меню закрыт: пройдите День 3 сюжета",
+                             tag="LOCK", tag_color=Colors.BRIGHT_YELLOW)
+            from game.scenes.main_menu import MainMenuScene
+            if not isinstance(getattr(self, "scene", None), MainMenuScene):
+                return self.go_main_menu()
+            return self.scene
         from game.game.day3 import StoryDay3Scene
         s = StoryDay3Scene(self, on_done=self.story_day_completed, shop_entry=True)
         self.set_scene(s)

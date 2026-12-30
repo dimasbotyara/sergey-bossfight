@@ -51,6 +51,7 @@ class MuseumsOverlay:
         c_cod = len(prof.get("discovered_attacks", []))
         c_end = len(prof.get("endings", {}))
         c_tiktok = len(set(prof.get("tiktok_videos_seen", {})) & set(TIKTOK_VIDEO_IDS))
+        shop_unlocked = bool(app.is_shop_unlocked())
 
         self.items = [
             {
@@ -101,15 +102,16 @@ class MuseumsOverlay:
             {
                 "key": "shop",
                 "title": "Магазин",
-                "badge": "Зелья за монеты",
+                "badge": "Зелья за монеты" if shop_unlocked else "Пройдите День 3",
                 "desc": "Магазин Алексея Навального",
-                "tooltip": "Вход прямо в магазин: обратно в больницу двери закрыты",
+                "tooltip": ("Вход прямо в магазин: обратно в больницу двери закрыты" if shop_unlocked
+                            else "Откроется после прохождения 3-го дня сюжета"),
                 "icon": "coins",
                 "sticker": None,
                 # Обводка карточки и надпись плашки «Зелья за монеты» —
                 # обязательный COIN_RED #e6482e, как все монеты (core/config.py).
                 "accent": COIN_RED,
-                "enabled": True,
+                "enabled": shop_unlocked,
             },
         ]
 
@@ -161,6 +163,9 @@ class MuseumsOverlay:
         return cls._ICON_CACHE[name]
 
     def choose(self, key: str) -> None:
+        if key == "shop" and not self.app.is_shop_unlocked():
+            self.app.sounds.play_synth("ui_error", volume=0.7)
+            return
         self.selected_key = key
         self.closed = True
         self.app.sounds.play_synth("ui_click", volume=0.8)
@@ -235,7 +240,7 @@ class MuseumsOverlay:
             card_fill = th["panel_hover"] if hov else (th["bg"] if enabled else th["panel"])
             # Обводка карточки «Магазин» — всегда красная COIN_RED (#e6482e),
             # у остальных карточек рамка подсвечивается только при наведении.
-            card_border = accent if hov or item["key"] == "shop" else th["border"]
+            card_border = accent if enabled and (hov or item["key"] == "shop") else th["border"]
             draw_round_panel(card_layer, lr, fill=card_fill, border=card_border, radius=14, width=2 if hov else 1, shadow=hov)
 
             # Компактное превью-рамка справа — место для всех шести карточек без перегруза.

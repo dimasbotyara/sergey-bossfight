@@ -96,7 +96,7 @@ class StoryDay1Scene(BaseScene):
     PICK_RADIUS = 110.0
 
     def __init__(self, app, on_done=None) -> None:
-        super().__init__(app, title="", on_back=app.go_main_menu)
+        super().__init__(app, title="Сюжет — день 1", on_back=app.go_main_menu)
         self.esc_to_back = False
         self.on_done = on_done
         self.arena = ArenaWorld(app.assets, ground_cache=getattr(app, "_shared_ground_cache", None),

@@ -121,11 +121,13 @@ class StoryDay3Scene(BaseScene):
     SHOP_RADIUS_MUSIC = 5.0
 
     def __init__(self, app, on_done=None, shop_entry: bool = False) -> None:
-        super().__init__(app, title="", on_back=app.go_main_menu)
+        # Вход из главного меню сразу в магазин (День 3 уже пройден) —
+        # в заголовке окна это отдельная подпись, а не «StoryDay3Scene».
+        title = "Сюжет — день 3 • Магазин" if shop_entry else "Сюжет — день 3"
+        super().__init__(app, title=title, on_back=app.go_main_menu)
         self.esc_to_back = False
         self.on_done = on_done
         self._day_completed = False
-        # вход из главного меню сразу в магазин (День 3 уже пройден)
         self.shop_entry = shop_entry
 
         # --- карта ---

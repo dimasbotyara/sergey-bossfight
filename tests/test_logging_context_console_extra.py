@@ -277,6 +277,33 @@ def test_context_and_window_titles_across_game_states(app):
     assert "45" in pygame.display.get_caption()[0]
 
 
+def test_story_day_window_titles_are_human_readable(app):
+    """В сюжете заголовок окна — «Сюжет — день N», а не имя класса сцены."""
+    from game.game.day1 import StoryDay1Scene
+    from game.game.day2 import StoryDay2Scene
+    from game.game.day3 import StoryDay3Scene
+    from game.game.forest_chase import ForestChaseScene
+    cases = [
+        (StoryDay1Scene(app), "Сюжет — день 1"),
+        (StoryDay2Scene(app), "Сюжет — день 2"),
+        (StoryDay3Scene(app), "Сюжет — день 3"),
+        (ForestChaseScene(app), "Сюжет — день 1 • Погоня в лесу"),
+    ]
+    for scene, expected in cases:
+        app.set_scene(scene)
+        app.refresh_window_context(force=True)
+        caption = pygame.display.get_caption()[0]
+        assert expected in caption, caption
+        assert type(scene).__name__ not in caption, caption
+    # Магазинный вход из меню — тот же День 3, но с пометкой магазина:
+    shop_scene = StoryDay3Scene(app, shop_entry=True)
+    app.set_scene(shop_scene)
+    app.refresh_window_context(force=True)
+    caption = pygame.display.get_caption()[0]
+    assert "Сюжет — день 3 • Магазин" in caption, caption
+    assert "StoryDay3Scene" not in caption, caption
+
+
 def test_dynamic_window_title_setting_and_manual_override(app):
     t0 = pygame.display.get_caption()[0]
     app.settings.set("dynamic_window_title", False)

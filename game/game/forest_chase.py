@@ -449,7 +449,9 @@ class ForestChaseScene(BaseScene):
     opaque_bg = True
 
     def __init__(self, app, on_done=None) -> None:
-        super().__init__(app, title="", on_back=app.go_main_menu)
+        # Погоня идёт внутри Дня 1 сюжета (переход из StoryDay1Scene) —
+        # человекочитаемый заголовок окна вместо имени класса.
+        super().__init__(app, title="Сюжет — день 1 • Погоня в лесу", on_back=app.go_main_menu)
         self.esc_to_back = False
         self.on_done = on_done
         self.sergey_sprites = WeakSergeySprites()
