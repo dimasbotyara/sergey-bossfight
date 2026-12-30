@@ -613,11 +613,5 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
             max_w=right_card.right - 24 - (p_cause.right + 12),
         )
 
-    # 5. НИЖНИЕ КНОПКИ И ПОДСКАЗКА:
+    # 5. НИЖНИЕ КНОПКИ:
     draw_buttons(surf, battle._death_buttons, battle.app)
-    hint_txt = "Enter / Space / R — реванш с Re:Zero   ·   Esc — в главное меню"
-    hf = fm.current(12)
-    hw = hf.size(hint_txt)[0] + 28
-    h_rect = pygame.Rect(sw // 2 - hw // 2, 662, hw, 26)
-    draw_round_panel(surf, h_rect, fill=(20, 12, 28), border=(86, 52, 92), radius=13, width=1, shadow=False)
-    draw_text(surf, hf, hint_txt, h_rect.center, (216, 204, 234), anchor="center")
