@@ -8,8 +8,11 @@
   ходьба  — огромная карта 110×130 тайлов: реанимация, палаты, склад, кухня,
             катакомбы, библиотека, тюрьма, лабиринт, шахта, гараж, магазин;
             стрелки на карте ведут к выходу, редкие зелья лежат в комнатах
-  магазин — Алексей Навальный (assets/navalniy/) продаёт зелья за монеты,
-            под свой трек «привет-с-большого-бодуна»
+  магазин — Алексей Навальный (assets/navalniy/) продаёт способности и
+            улучшения за красные монеты (3 случайных предмета на витрине,
+            реролл за 100), под свой трек «привет-с-большого-бодуна»;
+            рядом у лестницы — гардероб (шкафчики 97–99, 70): там надетое
+            снаряжение перекладывается drag-and-drop по слотам
   выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
 
 Механика ровно как в превью карты (`game/map_editor.py::MapPreviewScene`):
@@ -34,10 +37,17 @@ from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
                              draw_text, draw_text_lines)
+from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
+                               RARITIES, SHOP_OFFER_COUNT, SHOP_REROLL_COST,
+                               UPGRADE_SLOT_COUNT,
+                               derive_stats as derive_loadout_stats,
+                               drop_item, ensure_shop_offers, inventory as loadout_inventory,
+                               item_by_id, loadout_state, reroll_shop_offers,
+                               buy_shop_offer)
 from game.data.story_day3 import (DAY3_FIRST_MEETING, DAY3_GOALS,
                                   SHOP_DECLINE_CHOICE)
 from game.game.dialogue_system import NAVALNIY_MOOD_ASSET, DialogueController
-from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, POTION_INFO, WORLD_TILE,
+from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, WORLD_TILE,
                              _blit_tiles, _draw_layer, _draw_sprite, _draw_tile, _fit,
                              _scaled_tiles, _solid_boxes, _tile_types, _tp_int, cell_blocked,
                              clamp_cam, shop_door_cells, draw_player, load_map_tiles,
@@ -64,6 +74,15 @@ QUEST_PANEL = pygame.Rect(856, 40, 408, 212)
 # магазина больше нет (раньше прямоугольник обрывался на y=79/x=98). За
 # пределами зоны в этом режиме нет ни ходьбы, ни зелий, ни дальних коллизий.
 SHOP_ENTRY_BOUNDS = (76, 66, 101, 88)   # (x0, y0, x1, y1), клетки включительно
+
+# Гардероб в магазине: три шкафчика у лестницы (тайл 348 «closet-closed» на
+# карте Дня 3, клетки уже стоят и твёрдые). Взаимодействие — клавиша E, когда
+# игрок в пределах одного тайла от любой клетки шкафчика: дальность честная
+# клеточная (Чебышёв) — соседняя клетка, в том числе по диагонали.
+WARDROBE_CELLS = ((97, 70), (98, 70), (99, 70))
+WARDROBE_RANGE = 1.0    # тайлов (по Чебышёву) от центра клетки шкафчика
+WARDROBE_TILE = 348     # closet-closed в tile_definitions.json
+FEMBOY_ULT_TILE = 770   # heart-emote: фиксированная ульта в панели снаряжения
 
 # В Дне 3 всегда играет L03, зацикленным треком. Старые слои остаются в
 # MusicDirector только как ассеты, но сцена не переключает их по расстоянию.
@@ -92,13 +111,10 @@ MEET_INSTANT_DIST = 2.7       # ближе этого идти незачем �
 MEET_FOLLOW_GAP = 2.5         # тайлы между Навальным и идущим за ним игроком
 MEET_LEAD_MIN = 1.5           # короче этого вести не стоит — разговор на месте
 
-SHOP_ITEMS = (
-    ("heart", "Зелье здоровья", "+20 HP", 12),
-    ("potion", "Зелье маны", "+26 маны", 10),
-    ("speed", "Скорость", "×1.45 на 8 с", 14),
-    ("rainbow", "Радужное", "+HP и маны постепенно", 30),
-    ("teleport", "Блинк", "телепорт без КД (в бою)", 22),
-)
+# Старого магазина зелий больше нет: витрина Навального — 3 случайных
+# предмета (способности и улучшения, см. game/data/loadout.py), покупка за
+# красные монеты, реролл за SHOP_REROLL_COST. Наземные зелья по комнатам
+# Дня 3 при этом остаются как были.
 
 
 def _game_consts() -> dict:
@@ -186,6 +202,11 @@ class StoryDay3Scene(BaseScene):
         self.done_goals: set[str] = set()
         self.goal_index = 0
         self.shop_opened = False
+        # Drag-and-drop снаряжения (магазин / гардероб): перетаскиваемый
+        # предмет {"kind","item_id","from_slot"} или None.
+        self._drag: dict | None = None
+        self._loadout_hover: str | None = None
+        self._item_icon_cache: dict = {}
         self.exit_done = False
         self._climb_t = 0.0
         self._climb_from: tuple[float, float] = (0.0, 0.0)
@@ -1241,6 +1262,11 @@ class StoryDay3Scene(BaseScene):
             self._frame_tail(dt)
             return
 
+        if self.phase == "wardrobe":
+            self._update_wardrobe(dt, inp)
+            self._frame_tail(dt)
+            return
+
         if inp.esc_pressed():
             self._open_pause()
             return
@@ -1382,6 +1408,15 @@ class StoryDay3Scene(BaseScene):
                     self._on_shop_dialogue({})
                 else:
                     self._start_dialog(lines, on_complete=self._on_shop_dialogue)
+                self._frame_tail(dt)
+                return
+
+        # Гардероб у шкафчиков (97–99, 70): один тайл — и E открывает
+        # панель снаряжения (способности/улучшения, drag-and-drop).
+        if self._near_wardrobe():
+            self.prompt = "[E] гардероб: способности и улучшения"
+            if inp.scancode_pressed(pygame.KSCAN_E):
+                self._open_wardrobe()
                 self._frame_tail(dt)
                 return
 
@@ -1613,36 +1648,236 @@ class StoryDay3Scene(BaseScene):
         self.phase = "black"
         self.black_t = 0.0
 
-    # ------------------------------------------------------------------ магазин
-    def _update_shop(self, dt: float, inp) -> None:
-        if inp.esc_pressed():
-            self._close_shop()
-            return
-        for i, (kind, _name, _desc, _price) in enumerate(SHOP_ITEMS):
-            key = getattr(pygame, f"KSCAN_{i + 1}", 0)
-            if key and inp.scancode_pressed(key):
-                self._buy(kind)
-                return
+    # ------------------------------------------------------------------ магазин и гардероб
+    # Общая панель снаряжения: в магазине сверху витрина (3 случайных
+    # предмета + реролл за 100), ниже — слоты и инвентарь; в гардеробе та же
+    # раскладка без витрины. Предметы перетаскиваются мышью между слотами
+    # (перестановка/замена) и инвентарём (снять/надеть), состояние пишется
+    # в профиль сразу (см. game/data/loadout.py).
+
+    @staticmethod
+    def _wardrobe_near(px: float, py: float) -> bool:
+        """Игрок в пределах одного тайла от шкафчика (Чебышёв, с диагональю)."""
+        for cx, cy in WARDROBE_CELLS:
+            if max(abs(px - (cx + 0.5)), abs(py - (cy + 0.5))) <= WARDROBE_RANGE:
+                return True
+        return False
+
+    def _near_wardrobe(self) -> bool:
+        return self._wardrobe_near(self.px, self.py)
+
+    def _loadout_profile(self):
+        return getattr(self.app, "profile", None)
+
+    def _save_loadout(self) -> None:
+        prof = self._loadout_profile()
+        if prof is not None and hasattr(prof, "save"):
+            try:
+                prof.save()
+            except Exception:
+                pass
 
     def _sync_coins_to_profile(self, *, save: bool = True) -> None:
         """Переписать кэш сцены `self.coins` в профиль (баланс — единый на игру)."""
-        set_red_coin_balance(getattr(self.app, "profile", None), self.coins, save=save)
+        set_red_coin_balance(self._loadout_profile(), self.coins, save=save)
 
-    def _buy(self, kind: str) -> None:
-        price = next((p for k, _n, _d, p in SHOP_ITEMS if k == kind), 0)
-        if self.coins < price:
-            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
-            self.push_toast(f"Не хватает монет: нужно {price}, есть {self.coins}")
+    def _refresh_coins(self) -> None:
+        self.coins = red_coin_balance(self._loadout_profile())
+
+    @staticmethod
+    def _inp_mouse_pressed(inp, button: int = 1) -> bool:
+        fn = getattr(inp, "mouse_pressed", None)
+        return bool(fn(button)) if callable(fn) else False
+
+    @staticmethod
+    def _inp_mouse_released(inp, button: int = 1) -> bool:
+        fn = getattr(inp, "mouse_released", None)
+        return bool(fn(button)) if callable(fn) else False
+
+    @staticmethod
+    def _inp_mouse_pos(inp) -> tuple[int, int]:
+        pos = getattr(inp, "mouse_pos", (0, 0)) or (0, 0)
+        try:
+            return int(pos[0]), int(pos[1])
+        except (TypeError, IndexError, ValueError):
+            return (0, 0)
+
+    # --- геометрия панели (одна на магазин и гардероб) ---------------------
+    def _loadout_panel(self, mode: str) -> pygame.Rect:
+        # Магазину нужна витрина сверху; гардероб ниже и компактнее.
+        return (pygame.Rect(90, 28, 1100, 664) if mode == "shop"
+                else pygame.Rect(140, 84, 1000, 552))
+
+    def _loadout_layout(self, mode: str) -> dict:
+        panel = self._loadout_panel(mode)
+        pad = 24
+        inner_x = panel.x + pad
+        inner_w = panel.w - pad * 2
+        state = loadout_state(self._loadout_profile())
+        lay: dict = {"panel": panel, "pad": pad, "offers": [], "buys": [],
+                     "reroll": None, "ability_slots": [], "upgrade_slots": [],
+                     "ult_slot": None, "inventory": [], "inventory_rect": None,
+                     "desc_y": 0, "ability_label_y": 0, "upgrade_label_y": 0,
+                     "inventory_label_y": 0}
+        slot = 60
+        if mode == "shop":
+            y = panel.y + 86
+            card_w = (inner_w - 32) // 3
+            for i in range(SHOP_OFFER_COUNT):
+                cx = inner_x + i * (card_w + 16)
+                card = pygame.Rect(cx, y, card_w, 124)
+                lay["offers"].append(card)
+                lay["buys"].append(pygame.Rect(cx + 14, card.bottom - 34,
+                                               card_w - 28, 28))
+            lay["reroll"] = pygame.Rect(panel.right - pad - 232, panel.y + 42, 232, 36)
+            y = y + 124 + 16
+        else:
+            y = panel.y + 108
+        lay["ability_label_y"] = y
+        for i in range(ABILITY_SLOT_COUNT):
+            lay["ability_slots"].append(
+                pygame.Rect(inner_x + i * (slot + 10), y + 26, slot, slot))
+        ux = inner_x + ABILITY_SLOT_COUNT * (slot + 10) + 18
+        lay["ult_slot"] = pygame.Rect(ux, y + 26, slot, slot)
+        y = y + 26 + slot + 38
+        lay["upgrade_label_y"] = y
+        for i in range(UPGRADE_SLOT_COUNT):
+            lay["upgrade_slots"].append(
+                pygame.Rect(inner_x + i * (slot + 10), y + 26, slot, slot))
+        y = y + 26 + slot + 38
+        lay["inventory_label_y"] = y
+        inv = loadout_inventory(state)
+        cell, gap, cols = 56, 8, 12
+        inv_x, inv_y = inner_x, y + 26
+        rows = max(1, (len(inv) + cols - 1) // cols)
+        lay["inventory_rect"] = pygame.Rect(inv_x, inv_y, cols * (cell + gap) - gap,
+                                            rows * (cell + gap) - gap)
+        for n, item_id in enumerate(inv):
+            cx = inv_x + (n % cols) * (cell + gap)
+            cy = inv_y + (n // cols) * (cell + gap)
+            lay["inventory"].append((item_id, pygame.Rect(cx, cy, cell, cell)))
+        lay["desc_y"] = inv_y + rows * (cell + gap) + 6
+        return lay
+
+    def _update_shop(self, dt: float, inp) -> None:
+        if inp.esc_pressed():
+            if self._drag is not None:
+                self._drag = None
+                return
+            self._close_shop()
             return
-        self.coins -= price
-        # Покупка тоже пишется в профиль сразу: закрыл игру в магазине —
-        # потраченные монеты не «вернутся» из старого сейва.
-        self._sync_coins_to_profile(save=True)
-        self._apply_potion(kind)
-        self.app.sounds.play_synth("ui_click", volume=0.8)
+        self._update_loadout_input(inp, "shop")
+
+    def _update_wardrobe(self, dt: float, inp) -> None:
+        if inp.esc_pressed():
+            if self._drag is not None:
+                self._drag = None
+                return
+            self._close_wardrobe()
+            return
+        self._update_loadout_input(inp, "wardrobe")
+
+    def _update_loadout_input(self, inp, mode: str) -> None:
+        lay = self._loadout_layout(mode)
+        mouse = self._inp_mouse_pos(inp)
+        state = loadout_state(self._loadout_profile())
+        # Подсказка по предмету под курсором (для строки описания внизу).
+        self._loadout_hover = self._hover_item_id(mouse, lay, state)
+
+        if mode == "shop":
+            if self._inp_mouse_pressed(inp, 1):
+                if lay["reroll"] is not None and lay["reroll"].collidepoint(mouse):
+                    self._reroll_shop()
+                    return
+                for i, rect in enumerate(lay["buys"]):
+                    if rect.collidepoint(mouse):
+                        self._buy_offer(i)
+                        return
+
+        # Начало перетаскивания — нажатие по предмету в слоте или инвентаре.
+        if self._drag is None and self._inp_mouse_pressed(inp, 1):
+            hit = self._hit_loadout_item(mouse, lay, state)
+            if hit is not None:
+                kind, item_id, from_slot = hit
+                self._drag = {"kind": kind, "item_id": item_id,
+                              "from_slot": from_slot}
+                try:
+                    self.app.sounds.play_synth("ui_click", volume=0.5, cooldown=0.1)
+                except Exception:
+                    pass
+            return
+
+        # Конец перетаскивания — отпускание над целью.
+        if self._drag is not None and self._inp_mouse_released(inp, 1):
+            drag, self._drag = self._drag, None
+            target = self._drop_target(mouse, lay, drag["kind"])
+            changed = drop_item(state, drag["kind"], drag["item_id"],
+                                drag["from_slot"], target)
+            if changed:
+                self._save_loadout()
+                try:
+                    self.app.sounds.play_synth("ui_click", volume=0.8, cooldown=0.05)
+                except Exception:
+                    pass
+
+    def _hit_loadout_item(self, mouse, lay, state) -> tuple[str, str, int | None] | None:
+        """Предмет под курсором: (kind, item_id, слот|None из инвентаря)."""
+        for kind, key in (("ability", "ability_slots"), ("upgrade", "upgrade_slots")):
+            slots = state.get(key) or []
+            for idx, rect in enumerate(lay[key]):
+                if rect.collidepoint(mouse) and idx < len(slots) and slots[idx]:
+                    return kind, slots[idx], idx
+        for item_id, rect in lay["inventory"]:
+            if rect.collidepoint(mouse):
+                it = item_by_id(item_id)
+                return (it["kind"], item_id, None) if it else None
+        return None
+
+    def _drop_target(self, mouse, lay, kind: str):
+        key = "ability_slots" if kind == "ability" else "upgrade_slots"
+        for idx, rect in enumerate(lay[key]):
+            if rect.collidepoint(mouse):
+                return idx
+        inv_rect = lay.get("inventory_rect")
+        if inv_rect is not None and inv_rect.collidepoint(mouse):
+            return "inventory"
+        return None
+
+    def _hover_item_id(self, mouse, lay, state) -> str | None:
+        hit = self._hit_loadout_item(mouse, lay, state)
+        if hit is not None:
+            return hit[1]
+        for rect, offer_id in zip(lay["offers"], state.get("shop_offers") or []):
+            if offer_id and rect.collidepoint(mouse):
+                return offer_id
+        return None
+
+    def _buy_offer(self, index: int) -> bool:
+        prof = self._loadout_profile()
+        ok, msg = buy_shop_offer(prof, int(index))
+        self._refresh_coins()
+        if ok:
+            self.push_toast(msg)
+            self.app.sounds.play_synth("ui_click", volume=0.8)
+        else:
+            self.push_toast(msg)
+            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+        return ok
+
+    def _reroll_shop(self) -> bool:
+        ok, msg = reroll_shop_offers(self._loadout_profile(), self.rng)
+        self._refresh_coins()
+        if ok:
+            self.push_toast(f"Реролл витрины: −{SHOP_REROLL_COST} монет")
+            self.app.sounds.play_synth("ui_click", volume=0.8)
+        else:
+            self.push_toast(msg)
+            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+        return ok
 
     def _close_shop(self) -> None:
         self.phase = "walk"
+        self._drag = None
         # Закрытие витрины музыку НЕ переключает — ни в обычном Дне 3, ни в
         # магазине из главного меню. Раньше здесь звался `_stop_shop_music()`
         # и L03 стартовал прямо посреди магазина (а в следующем кадре подход
@@ -1654,8 +1889,29 @@ class StoryDay3Scene(BaseScene):
     def _open_shop(self) -> None:
         if self.phase == "shop":
             return
+        # Витрина сохраняется: роллится один раз и лежит в профиле, пока не
+        # купят всё или не сделают платный реролл.
+        state = loadout_state(self._loadout_profile())
+        if not isinstance(state.get("shop_offers"), list):
+            ensure_shop_offers(state, self.rng)
+            self._save_loadout()
         self.phase = "shop"
+        self._drag = None
         self._start_shop_music()
+
+    def _open_wardrobe(self) -> None:
+        if self.phase == "wardrobe":
+            return
+        self.phase = "wardrobe"
+        self._drag = None
+        try:
+            self.app.sounds.play_synth("ui_click", volume=0.7)
+        except Exception:
+            pass
+
+    def _close_wardrobe(self) -> None:
+        self.phase = "walk"
+        self._drag = None
 
     # ------------------------------------------------------------------ цели
     def _complete_goal(self, key: str) -> None:
@@ -1939,9 +2195,14 @@ class StoryDay3Scene(BaseScene):
         if not ending:
             if not self.shop_entry:
                 self._draw_hud(surf, th)
-            self._draw_coin_counter(surf, th)
+            # В магазине/гардеробе баланс уже нарисован в самой панели —
+            # отдельный счётчик из-под неё только торчал бы углом.
+            if self.phase not in ("shop", "wardrobe"):
+                self._draw_coin_counter(surf, th)
         if self.phase == "shop":
             self._draw_shop(surf, th)
+        if self.phase == "wardrobe":
+            self._draw_wardrobe(surf, th)
         if self.dialog_ctrl.active:
             self.dialog_ctrl.draw(surf)
         if not ending:
@@ -2158,33 +2419,268 @@ class StoryDay3Scene(BaseScene):
             draw_text(surf, fm.current(19, bold=True), "Все дела сделаны ✓", (panel.x + pad, panel.y + 76),
                       (120, 220, 140))
 
+    # --- иконки предметов (тайлы kenney из tile_definitions.json) ----------
+    def _item_icon(self, tile_id: int, size: int = 48) -> pygame.Surface | None:
+        key = (int(tile_id), int(size))
+        if key in self._item_icon_cache:
+            return self._item_icon_cache[key]
+        surf = None
+        icons = getattr(self, "tile_icons", None) or []
+        if 0 <= int(tile_id) < len(icons):
+            base = icons[int(tile_id)]
+            try:
+                surf = (base if base.get_size() == (size, size)
+                        else pygame.transform.scale(base, (size, size)))
+            except (pygame.error, ValueError):
+                surf = None
+        self._item_icon_cache[key] = surf
+        return surf
+
+    def _draw_item_icon(self, surf, tile_id: int, center, size: int = 48) -> None:
+        im = self._item_icon(tile_id, size)
+        if im is not None:
+            surf.blit(im, im.get_rect(center=(int(center[0]), int(center[1]))))
+        else:
+            pygame.draw.circle(surf, (200, 200, 200),
+                               (int(center[0]), int(center[1])), size // 2)
+
+    @staticmethod
+    def _rarity_of(item: dict) -> dict:
+        return RARITIES.get(item.get("rarity", "common"), RARITIES["common"])
+
+    def _slot_key_label(self, action: str) -> str:
+        """Подпись клавиши слота по текущему бинду из настроек."""
+        try:
+            from game.core.input_state import InputState
+            blist = (self.app.settings.bindings or {}).get(action) or []
+            for b in blist:
+                lbl = InputState.describe_binding(b, compact=True)
+                if lbl:
+                    return lbl
+        except Exception:
+            pass
+        return {"dash": "Space", "slash": "ПКМ", "parry": "R",
+                "shield": "Q", "blink": "E", "ult": "F"}.get(action, action)
+
     def _draw_shop(self, surf: pygame.Surface, th: dict) -> None:
+        self._draw_loadout(surf, th, "shop")
+
+    def _draw_wardrobe(self, surf: pygame.Surface, th: dict) -> None:
+        self._draw_loadout(surf, th, "wardrobe")
+
+    def _draw_loadout(self, surf: pygame.Surface, th: dict, mode: str) -> None:
         fm = self.app.fonts
-        panel = pygame.Rect(CANVAS_W // 2 - 360, 150, 720, 420)
-        draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110), radius=16,
-                         width=3, shadow=True)
-        pad = 24
-        draw_text(surf, fm.current(26, bold=True), NAVALNIY_NAME, (panel.x + pad, panel.y + 18), (150, 230, 170))
-        draw_text(surf, fm.current(14), "«Привет, брат. Бери что нужно, монеты принимаю.»",
-                  (panel.x + pad, panel.y + 56), th["muted"])
-        # Монетные надписи в магазине — обязательно COIN_RED (#e6482e).
+        lay = self._loadout_layout(mode)
+        panel, pad = lay["panel"], lay["pad"]
+        state = loadout_state(self._loadout_profile())
+        draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110),
+                         radius=16, width=3, shadow=True)
+        if mode == "shop":
+            title = NAVALNIY_NAME
+            subtitle = "«Привет, брат. Способности и улучшения. Реролл — дело техники.»"
+        else:
+            title = "Гардероб"
+            subtitle = "Шкафчики у лестницы: перетаскивай способности и улучшения по слотам."
+        draw_text(surf, fm.current(25, bold=True), title,
+                  (panel.x + pad, panel.y + 16), (150, 230, 170))
+        draw_text(surf, fm.current(13), subtitle,
+                  (panel.x + pad, panel.y + 50), th["muted"])
+        # Монетные надписи — обязательно COIN_RED (#e6482e).
         draw_text(surf, fm.current(16, bold=True), f"Монет: {self.coins}",
-                  (panel.right - pad, panel.y + 22), COIN_RED, anchor="topright")
-        y = panel.y + 96
-        for i, (kind, name, desc, price) in enumerate(SHOP_ITEMS):
-            label, _letter, col = POTION_INFO.get(kind, ("Зелье", "?", (200, 200, 200)))
-            row = pygame.Rect(panel.x + pad, y, panel.w - pad * 2, 44)
-            pygame.draw.rect(surf, (24, 28, 42), row, border_radius=8)
-            pygame.draw.rect(surf, (70, 80, 110), row, 1, border_radius=8)
-            pygame.draw.circle(surf, col, (row.x + 22, row.centery), 11)
-            draw_text(surf, fm.current(11, bold=True), _letter, (row.x + 22, row.centery), (20, 22, 30),
-                      anchor="center")
-            draw_text(surf, fm.current(16, bold=True), name, (row.x + 46, row.y + 6), th["text"])
-            draw_text(surf, fm.current(12), desc, (row.x + 46, row.y + 26), th["muted"])
-            draw_text(surf, fm.current(15, bold=True), f"{price} монет",
-                      (row.right - 14, row.centery), COIN_RED, anchor="midright")
-            draw_text(surf, fm.current(12), f"[{i + 1}]", (row.right - 90, row.centery),
-                      th["muted"], anchor="midright")
-            y += 52
-        draw_text(surf, fm.current(13), "1–5 — купить · Esc — выйти из магазина",
-                  (panel.centerx, panel.bottom - 24), th["muted"], anchor="midbottom")
+                  (panel.right - pad, panel.y + 20), COIN_RED, anchor="topright")
+
+        if mode == "shop":
+            self._draw_shop_offers(surf, th, lay, state)
+        y = lay["ability_label_y"]
+
+        # --- Слоты способностей (+ фиксированная ульта фембоя) ---
+        draw_text(surf, fm.current(15, bold=True),
+                  "Способности  ·  перетащи любую на другую клавишу",
+                  (panel.x + pad, y + 4), th["text"])
+        for idx, rect in enumerate(lay["ability_slots"]):
+            item_id = (state.get("ability_slots") or [None] * ABILITY_SLOT_COUNT)[idx] \
+                if idx < len(state.get("ability_slots") or []) else None
+            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
+            draw_text(surf, fm.current(11, bold=True),
+                      self._slot_key_label(ABILITY_SLOT_ACTIONS[idx]),
+                      (rect.centerx, rect.bottom + 3), th["muted"], anchor="midtop")
+        ult_rect = lay["ult_slot"]
+        draw_round_panel(surf, ult_rect, fill=(52, 32, 52), border=(255, 150, 220),
+                         radius=10, width=2, shadow=False)
+        self._draw_item_icon(surf, FEMBOY_ULT_TILE, (ult_rect.centerx, ult_rect.centery - 4), 40)
+        draw_text(surf, fm.current(10, bold=True), "ФЕМБОЙ",
+                  (ult_rect.centerx, ult_rect.bottom - 15), (255, 190, 235), anchor="center")
+        draw_text(surf, fm.current(11, bold=True),
+                  f"{self._slot_key_label('ult')} · ульта",
+                  (ult_rect.centerx, ult_rect.bottom + 3), (255, 170, 225), anchor="midtop")
+
+        # --- Слоты улучшений (5 пассивных) ---
+        uy = lay["upgrade_label_y"]
+        draw_text(surf, fm.current(15, bold=True), "Улучшения  ·  5 пассивных слотов",
+                  (panel.x + pad, uy + 4), th["text"])
+        for idx, rect in enumerate(lay["upgrade_slots"]):
+            item_id = (state.get("upgrade_slots") or [None] * UPGRADE_SLOT_COUNT)[idx] \
+                if idx < len(state.get("upgrade_slots") or []) else None
+            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
+            draw_text(surf, fm.current(10), f"[{idx + 1}]",
+                      (rect.centerx, rect.bottom + 3), th["muted"], anchor="midtop")
+
+        # --- Инвентарь (купленное, но не надетое) ---
+        iy = lay["inventory_label_y"]
+        draw_text(surf, fm.current(15, bold=True), "Инвентарь  ·  отсюда тяни в слоты",
+                  (panel.x + pad, iy + 4), th["text"])
+        if not lay["inventory"]:
+            draw_text(surf, fm.current(13), "Пусто: купи что-нибудь в магазине у Навального.",
+                      (panel.x + pad, iy + 30), th["muted"])
+        for item_id, rect in lay["inventory"]:
+            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
+
+        # --- Строка описания (под курсором / перетаскиваемый предмет) ---
+        desc_item = None
+        if self._drag is not None:
+            desc_item = item_by_id(self._drag["item_id"])
+        elif getattr(self, "_loadout_hover", None):
+            desc_item = item_by_id(self._loadout_hover)
+        dy = lay["desc_y"]
+        if desc_item is not None:
+            rar = self._rarity_of(desc_item)
+            kind_lbl = "Способность" if desc_item["kind"] == "ability" else "Улучшение"
+            head = f"{desc_item['name']} · {kind_lbl} · {rar['label']}"
+            draw_text(surf, fm.current(13, bold=True), head,
+                      (panel.x + pad, dy), rar["color"])
+            draw_text_lines(surf, fm.current(12), desc_item["desc"],
+                            (panel.x + pad, dy + 20), panel.w - pad * 2,
+                            color=th["muted"], line_height=16, max_lines=2)
+        else:
+            # Пустое место под инвентарём — сводка надетого снаряжения.
+            stats = derive_loadout_stats(state)
+            lines = []
+            if stats["max_hp_bonus"]:
+                lines.append(f"макс. HP +{stats['max_hp_bonus']:.0f}")
+            if stats["move_speed_mult"] != 1.0:
+                lines.append(f"скорость ×{stats['move_speed_mult']:.2f}")
+            if stats["boss_dmg_mult"] != 1.0:
+                lines.append(f"урон по Сергею ×{stats['boss_dmg_mult']:.2f}")
+            if stats["damage_taken_mult"] != 1.0:
+                lines.append(f"входящий урон ×{stats['damage_taken_mult']:.2f}")
+            if stats["mana_regen_mult"] != 1.0:
+                lines.append(f"реген маны ×{stats['mana_regen_mult']:.2f}")
+            if stats["regen_hp_per_sec"]:
+                lines.append(f"+{stats['regen_hp_per_sec']:.0f} HP/сек")
+            if stats["mana_cost_mult"] != 1.0:
+                lines.append(f"стоимость способностей ×{stats['mana_cost_mult']:.2f}")
+            if stats["phoenix"]:
+                lines.append("феникс: воскрешение раз за бой")
+            if stats["femboy_duration_bonus"]:
+                lines.append(f"форма фембоя +{stats['femboy_duration_bonus']:.0f} c")
+            boosted = [item_by_id(a)["name"] for a in (state.get("ability_slots") or [])
+                       if a and item_by_id(a) and not item_by_id(a)["starter"]]
+            if boosted:
+                lines.append("усилено: " + ", ".join(boosted))
+            draw_text(surf, fm.current(13, bold=True), "Сейчас надето:",
+                      (panel.x + pad, dy), th["text"])
+            summary = "  ·  ".join(lines) if lines else "пока ничего — купи что-нибудь у Навального"
+            draw_text_lines(surf, fm.current(12), summary,
+                            (panel.x + pad, dy + 20), panel.w - pad * 2,
+                            color=th["muted"], line_height=16, max_lines=3)
+
+        hint = ("Клик по карточке — купить · тяни предметы между слотами и инвентарём · Esc — закрыть"
+                if mode == "shop" else
+                "Тяни предметы между слотами и инвентарём · Esc — закрыть гардероб")
+        draw_text(surf, fm.current(12), hint,
+                  (panel.centerx, panel.bottom - 14), th["muted"], anchor="midbottom")
+
+        # --- Перетаскиваемый предмет за курсором (поверх всего) ---
+        if self._drag is not None:
+            mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
+            drag_item = item_by_id(self._drag["item_id"])
+            if drag_item is not None:
+                im = self._item_icon(drag_item["icon"], 52)
+                if im is not None:
+                    ghost = im.copy()
+                    try:
+                        ghost.set_alpha(190)
+                    except Exception:
+                        pass
+                    surf.blit(ghost, ghost.get_rect(center=mouse))
+
+    def _draw_shop_offers(self, surf, th, lay, state) -> None:
+        fm = self.app.fonts
+        panel, pad = lay["panel"], lay["pad"]
+        offers = state.get("shop_offers") or [None] * SHOP_OFFER_COUNT
+        # Кнопка реролла (100 монет — красная цена обязательна).
+        rr = lay["reroll"]
+        if rr is not None:
+            affordable = int(self.coins) >= SHOP_REROLL_COST
+            fill = (74, 54, 34) if affordable else (40, 38, 44)
+            draw_round_panel(surf, rr, fill=fill, border=(255, 200, 110),
+                             radius=10, width=2, shadow=True)
+            fnt = fm.current(14, bold=True)
+            price_txt = f"{SHOP_REROLL_COST}"
+            label = "Реролл витрины · "
+            total_w = fnt.size(label)[0] + fnt.size(price_txt)[0]
+            x = rr.centerx - total_w // 2
+            draw_text(surf, fnt, label, (x, rr.centery), th["text"], anchor="midleft")
+            draw_text(surf, fnt, price_txt, (x + fnt.size(label)[0], rr.centery),
+                      COIN_RED, anchor="midleft")
+        for idx, card in enumerate(lay["offers"]):
+            offer_id = offers[idx] if idx < len(offers) else None
+            item = item_by_id(offer_id)
+            if item is None:
+                draw_round_panel(surf, card, fill=(24, 28, 42),
+                                 border=(90, 100, 125), radius=12, width=2, shadow=False)
+                draw_text(surf, fm.current(15, bold=True), "Куплено ✓" if offer_id is None else "—",
+                          (card.centerx, card.centery), th["muted"], anchor="center")
+                continue
+            rar = self._rarity_of(item)
+            draw_round_panel(surf, card, fill=(26, 30, 48), border=rar["color"],
+                             radius=12, width=3, shadow=True)
+            self._draw_item_icon(surf, item["icon"], (card.x + 40, card.y + 42), 52)
+            kind_lbl = "Способность" if item["kind"] == "ability" else "Улучшение"
+            draw_text(surf, fm.current(11, bold=True), kind_lbl.upper(),
+                      (card.x + 76, card.y + 10), th["muted"])
+            draw_text(surf, fm.current(16, bold=True), item["name"],
+                      (card.x + 76, card.y + 26), th["text"])
+            draw_text(surf, fm.current(12, bold=True), rar["label"],
+                      (card.x + 76, card.y + 48), rar["color"])
+            # На карточке — одна строка; полное описание — подсказка снизу при наведении.
+            draw_text_lines(surf, fm.current(12), item["desc"],
+                            (card.x + 76, card.y + 64), card.w - 92,
+                            color=th["muted"], line_height=14, max_lines=1)
+            buy = lay["buys"][idx]
+            affordable = int(self.coins) >= int(item["price"])
+            draw_round_panel(surf, buy, fill=(96, 44, 34) if affordable else (44, 40, 48),
+                             border=COIN_RED, radius=8, width=2, shadow=False)
+            # Цена — обязательно красная (#e6482e), как все монеты в магазине.
+            draw_text(surf, fm.current(14, bold=True), f"Купить · {item['price']} монет",
+                      (buy.centerx, buy.centery), COIN_RED, anchor="center")
+
+    def _draw_loadout_cell(self, surf, th, rect: pygame.Rect, item, dim_dragged: bool = False) -> None:
+        fm = self.app.fonts
+        if item is None:
+            draw_round_panel(surf, rect, fill=(20, 24, 38), border=(86, 98, 124),
+                             radius=10, width=2, shadow=False)
+            draw_text(surf, fm.current(18, bold=True), "+",
+                      (rect.centerx, rect.centery - 8), th["muted"], anchor="center")
+            draw_text(surf, fm.current(10), "пусто",
+                      (rect.centerx, rect.bottom - 14), th["muted"], anchor="center")
+            return
+        rar = self._rarity_of(item)
+        is_dragged = (dim_dragged and self._drag is not None
+                      and self._drag.get("item_id") == item["id"])
+        border = rar["color"]
+        draw_round_panel(surf, rect, fill=(28, 33, 52) if not is_dragged else (22, 24, 36),
+                         border=border, radius=10, width=2, shadow=True)
+        self._draw_item_icon(surf, item["icon"], (rect.centerx, rect.centery - 5), 38)
+        short = item.get("short") or item["name"]
+        # Длинные подписи («Тень-рывок») не должны вылезать за ячейку.
+        for _sz in (10, 9, 8):
+            _f = fm.current(_sz, bold=True)
+            if _f.size(short)[0] <= rect.w - 6:
+                break
+            if _sz == 8:
+                while len(short) > 3 and _f.size(short + "…")[0] > rect.w - 6:
+                    short = short[:-1]
+                short += "…"
+        draw_text(surf, fm.current(_sz, bold=True), short,
+                  (rect.centerx, rect.bottom - 12), th["text"], anchor="center")

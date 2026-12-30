@@ -216,11 +216,21 @@ def test_day3_ground_coins_and_spending_persist(app):
     assert red_coin_balance(reloaded) == value
     assert 0 in reloaded.data["coins"]["day3_collected"]
 
-    # Покупка в магазине тоже сразу пишется в профиль.
-    d2.coins = 100
-    d2._buy("heart")
-    assert red_coin_balance(app.profile) == 88
-    assert red_coin_balance(ProfileData(path=app.profile.path)) == 88
+    # Покупка в магазине тоже сразу пишется в профиль. Зелий больше нет:
+    # витрина — способности/улучшения за красные монеты (vital_core = 200).
+    from game.core.coin_rewards import set_red_coin_balance
+    from game.data.loadout import loadout_state
+    set_red_coin_balance(app.profile, 300)
+    d2.coins = 300
+    state = loadout_state(app.profile)
+    state["shop_offers"] = ["vital_core", None, None]
+    assert d2._buy_offer(0) is True
+    assert red_coin_balance(app.profile) == 100
+    assert "vital_core" in loadout_state(app.profile)["owned_upgrades"]
+    reloaded = ProfileData(path=app.profile.path)
+    assert red_coin_balance(reloaded) == 100
+    assert "vital_core" in reloaded.data["loadout"]["owned_upgrades"]
+    assert reloaded.data["loadout"]["shop_offers"][0] is None
 
 
 # ---------------------------------------------------------------------------

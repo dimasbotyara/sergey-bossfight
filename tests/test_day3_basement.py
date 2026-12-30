@@ -851,20 +851,33 @@ def test_day3_shop_music_does_not_restart_after_navalniy(app):
 
 
 def test_day3_shop_buy_potion(app):
+    # Зелий в магазине больше нет: витрина — способности/улучшения за
+    # красные монеты (vital_core стоит 200). Покупка пишет в профиль.
+    from game.core.coin_rewards import red_coin_balance, set_red_coin_balance
+    from game.core.save_manager import ProfileData
+    from game.data.loadout import loadout_state
     d = _day3(app)
-    d.coins = 100
+    set_red_coin_balance(app.profile, 300)
+    d.coins = 300
     d.phase = "shop"
-    d._buy("heart")
-    assert d.coins == 100 - 12
-    assert d.hp > 20
+    loadout_state(app.profile)["shop_offers"] = ["vital_core", None, None]
+    assert d._buy_offer(0) is True
+    assert d.coins == 300 - 200
+    assert red_coin_balance(app.profile) == 100
+    assert "vital_core" in ProfileData(path=app.profile.path).data["loadout"]["owned_upgrades"]
 
 
 def test_day3_shop_buy_not_enough_coins(app):
+    from game.core.coin_rewards import red_coin_balance, set_red_coin_balance
+    from game.data.loadout import loadout_state
     d = _day3(app)
+    set_red_coin_balance(app.profile, 1)
     d.coins = 1
-    before = d.coins
-    d._buy("rainbow")
-    assert d.coins == before
+    d.phase = "shop"
+    loadout_state(app.profile)["shop_offers"] = ["femboy_heart", None, None]
+    assert d._buy_offer(0) is False
+    assert d.coins == 1
+    assert red_coin_balance(app.profile) == 1
 
 
 # ---------------------------------------------------------------------------

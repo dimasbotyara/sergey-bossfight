@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .coin_rewards import sanitize_coin_state
 from .config import get_data_dir
+from game.data.loadout import sanitize_loadout_state
 from game.data.codex_data import CODEX_ID_MIGRATIONS
 
 PROFILE_FILENAME = "profile.json"
@@ -29,6 +30,7 @@ _STRUCTURED_PROFILE_KEYS = frozenset({
     "tiktok_last_seen",
     "tiktok_show_number",
     "coins",
+    "loadout",
 })
 
 
@@ -54,6 +56,9 @@ def _default_profile() -> dict:
         # Красные монеты: баланс кошелька, оплаченный прогресс за бой (режим|сложность),
         # серия анти-фарма, собранные наземные монеты Дня 3 и последняя награда боя.
         "coins": sanitize_coin_state(None),
+        # Снаряжение: купленные способности/улучшения, слоты гардероба и
+        # сохранённые 3 предмета витрины магазина Навального.
+        "loadout": sanitize_loadout_state(None),
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -177,6 +182,8 @@ class ProfileData:
                             fresh[k] = max(0, _safe_int(v))
                         elif k == "coins":
                             fresh["coins"] = sanitize_coin_state(v)
+                        elif k == "loadout":
+                            fresh["loadout"] = sanitize_loadout_state(v)
                         elif k in fresh and k != "version" and k not in _STRUCTURED_PROFILE_KEYS:
                             fresh[k] = v
         except (OSError, ValueError, TypeError, OverflowError) as exc:

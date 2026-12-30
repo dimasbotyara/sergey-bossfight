@@ -80,6 +80,9 @@ from game.core.utils import (
 )
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
+from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
+                               derive_stats as derive_loadout_stats,
+                               loadout_state)
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP, COMMON_CODEX_IDS
 from game.data.dialogue_lines import (
     COMPANION_ATTACK_LINES_ANYA,
@@ -413,10 +416,17 @@ class BattleScene:
         self.cheats_used = False
         if getattr(app, "achievements", None) is not None:
             app.achievements.unlock_battle_lock()
-        self.player_hp = float(PLAYER_MAX_HP)       # 140
-        self.max_player_hp = float(PLAYER_MAX_HP)
+        # Снаряжение из гардероба (game/data/loadout.py): купленные улучшения
+        # и расставленные способности. На свежем профиле это стартовые
+        # способности в родных слотах и ноль улучшений — бой как раньше.
+        self.loadout = loadout_state(getattr(app, "profile", None))
+        self._loadout_stats = derive_loadout_stats(self.loadout)
+        self.player_hp = float(PLAYER_MAX_HP) + float(self._loadout_stats["max_hp_bonus"])
+        self.max_player_hp = self.player_hp
         self.player_mana = float(PLAYER_MAX_MANA)   # 100
         self.max_player_mana = float(PLAYER_MAX_MANA)
+        self._phoenix_used = False   # «Перо феникса»: воскрешение раз за попытку
+        self._regen_hp_acc = 0.0     # «Тёплое сердце»: накопленная регенерация HP
         self.player_drunk = 0.0
         self._blackout_t: float | None = None   # отключачка: осталось секунд при трезвости 0 (None — не активна)
         self._drunk_velocity = pygame.Vector2()
@@ -986,7 +996,9 @@ class BattleScene:
     def _ability_cost(self, base: float) -> float:
         if getattr(self, "cheat_infinite_mana", False):
             return 0.0
-        return base + mana_surcharge(self.sobriety)
+        # «Руна экономии» из гардероба удешевляет всё (надбавка за хмель вкл.).
+        mult = float((getattr(self, "_loadout_stats", None) or {}).get("mana_cost_mult", 1.0))
+        return (base + mana_surcharge(self.sobriety)) * mult
 
     def _spend_ability(self, base: float) -> bool:
         cost = self._ability_cost(base)
@@ -995,6 +1007,26 @@ class BattleScene:
         self.player_mana -= cost
         self.mana_spent_total += cost
         return True
+
+    # --- Снаряжение: слоты способностей гардероба -------------------------
+    def _slot_ability(self, slot: int) -> dict | None:
+        """Определение способности в слоте гардероба (или None — пустой слот)."""
+        slots = (getattr(self, "loadout", None) or {}).get("ability_slots") or []
+        if not (0 <= int(slot) < len(slots)):
+            return None
+        aid = slots[int(slot)]
+        return ABILITY_BY_ID.get(aid) if isinstance(aid, str) else None
+
+    def _slot_base(self, slot: int) -> str | None:
+        """База способности слота: рывок/дуга/парир/щит/блинк выполняет именно
+        она, в какой бы слот гардероба её ни перетащили."""
+        ab = self._slot_ability(slot)
+        return ab["base"] if ab else None
+
+    def _ability_params(self, base: str) -> dict:
+        """Боевые параметры базы с учётом лучшей надетой версии (см. loadout)."""
+        stats = getattr(self, "_loadout_stats", None) or {}
+        return (stats.get("ability_params") or {}).get(base, {})
 
     def _tick_blackout(self, dt: float) -> bool:
         """Трезвость 0: запускает/тикает отключачку. Добил босса в срок — победа отменяет смерть.
@@ -1232,8 +1264,19 @@ class BattleScene:
             self.player_mana = self.max_player_mana
         else:
             fem_dt = min(max(0.0, self.femboy_timer), max(0.0, dt))
-            mana_gain = (dt - fem_dt) * PLAYER_MANA_REGEN + fem_dt * (self.max_player_mana * 0.10)
+            # «Мана-источник» ускоряет только пассивный реген, не фембой-долю.
+            regen_mult = float((getattr(self, "_loadout_stats", None) or {}).get("mana_regen_mult", 1.0))
+            mana_gain = ((dt - fem_dt) * PLAYER_MANA_REGEN * regen_mult
+                         + fem_dt * (self.max_player_mana * 0.10))
             self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
+        # «Тёплое сердце»: аккуратная регенерация HP целыми единицами.
+        _regen = float((getattr(self, "_loadout_stats", None) or {}).get("regen_hp_per_sec", 0.0))
+        if _regen > 0 and self.state == "fight" and self.player_hp > 0:
+            self._regen_hp_acc = float(getattr(self, "_regen_hp_acc", 0.0)) + _regen * dt
+            _whole = int(self._regen_hp_acc)
+            if _whole:
+                self._regen_hp_acc -= _whole
+                self.player_hp = min(self.max_player_hp, self.player_hp + _whole)
 
         self.shot_cd = max(0.0, self.shot_cd - dt)
         self.slash_cd = max(0.0, self.slash_cd - dt)
@@ -1274,17 +1317,19 @@ class BattleScene:
 
         input_guarded = (float(getattr(self, "_post_tiktok_grace", 0.0)) > 0.0
                          or bool(getattr(self, "_wait_attack_release", False)))
-        # Рывок (Space / Shift):
-        if (not input_guarded and inp.action_pressed(bindings, "dash")
-                and self.dash_cd <= 0.0 and self.dash_timer <= 0 and self._spend_ability(0)):
-            self.dash_timer = 0.15
-            self.dash_cd = 1.05
-            self.invuln_timer = max(self.invuln_timer, 0.26)
-            self._dozer_note_action()
-            self.dash_dir = mv.normalize() if moving else pygame.Vector2(0, -1)
-            self.app.sounds.play_synth("dash", volume=0.85)
+        # Рывок: срабатывает клавиша ТОГО слота, куда в гардеробе положили
+        # способность с базой dash («Теневой рывок» — быстрее и с меньшим КД).
+        if not input_guarded:
+            for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
+                if (self._slot_base(_slot) == "dash"
+                        and inp.action_pressed(bindings, _act)
+                        and self.dash_cd <= 0.0 and self.dash_timer <= 0
+                        and self._spend_ability(0)):
+                    self.do_dash(mv, moving)
+                    break
 
-        speed = PLAYER_SPEED * self.cheat_speed * (1.24 if self.femboy_timer > 0 else 1.0)
+        speed = (PLAYER_SPEED * self.cheat_speed * (1.24 if self.femboy_timer > 0 else 1.0)
+                 * float((getattr(self, "_loadout_stats", None) or {}).get("move_speed_mult", 1.0)))
         if self._speed_potion_timer > 0:
             speed *= SPEED_POTION_MULT
         if self._blackout_t is not None:
@@ -1299,7 +1344,8 @@ class BattleScene:
 
         if self.dash_timer > 0:
             self.dash_timer = max(0.0, self.dash_timer - dt)
-            self.player_pos += self.dash_dir * (980.0 * dt)
+            dash_power = float(self._ability_params("dash").get("power_mult", 1.0))
+            self.player_pos += self.dash_dir * (980.0 * dash_power * dt)
             self.player_moving = True
         else:
             self.player_pos += self._drunk_velocity * dt
@@ -1348,37 +1394,75 @@ class BattleScene:
         if inp.action_down(bindings, "attack") and not self._mouse_hits_companion(inp.mouse_pos):
             self.try_shoot_mana()
 
-        if inp.action_pressed(bindings, "slash"):
-            self.do_slash()
+        # Слоты гардероба: клавиша слота активирует стоящую в нём способность
+        # (любую — перетащил блинк на Space, и Space теперь блинкает). Рывок
+        # обрабатывается раньше (ему нужно движение в этом же кадре), блинк —
+        # ниже своим удержанием; здесь — дуга, парир и щит по нажатию.
+        for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
+            _base = self._slot_base(_slot)
+            if _base is None or _base in ("dash", "blink"):
+                continue
+            if not inp.action_pressed(bindings, _act):
+                continue
+            if _base == "slash":
+                self.do_slash()
+            elif _base == "parry":
+                self.do_parry()
+            elif _base == "shield":
+                self.do_shield()
 
-        if inp.action_pressed(bindings, "parry"):
-            self.do_parry()
-
-        if inp.action_pressed(bindings, "shield") and self.shield_timer <= 0.5 and self._spend_ability(20):
-            self.shield_timer = 3.5
-            self.shield_hp = 45.0
-            self._dozer_note_action()
-            self.app.sounds.play_synth("shield", volume=0.9)
-
-        # Блинк: зажал E — круг дальности виден (см. `_draw_blink_range`), отпустил — прыжок
-        # к курсору (дальше дальности — на максимальную ренжу). Тап в один кадр — прыжок тут же.
-        if inp.action_pressed(bindings, "blink") and self._blink_hold is None:
-            self._blink_hold = 0.0
-        if self._blink_hold is not None:
-            if inp.action_down(bindings, "blink"):
-                self._blink_hold += dt
-            else:
-                self._blink_hold = None
-                self.try_blink()
+        # Блинк: зажал клавишу слота с блинком — круг дальности виден
+        # (см. `_draw_blink_range`), отпустил — прыжок к курсору (дальше
+        # дальности — на максимальную ренжу). Тап в один кадр — прыжок тут же.
+        _blink_actions = [_act for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS)
+                          if self._slot_base(_slot) == "blink"]
+        for _act in _blink_actions:
+            if inp.action_pressed(bindings, _act) and self._blink_hold is None:
+                self._blink_hold = 0.0
+            if self._blink_hold is not None:
+                if inp.action_down(bindings, _act):
+                    self._blink_hold += dt
+                else:
+                    self._blink_hold = None
+                    self.try_blink()
+                break
 
         # Мягкое пассивное здоровье за пережитые окна дропов обрабатывается в `_update_music_drops`.
 
     # --- Публичные боевые действия игрока (можно вызывать и клавишами, и из тестов) ---
+    def do_dash(self, mv=None, moving: bool = False) -> bool:
+        """Рывок с неуязвимостью. Параметры — от лучшей надетой dash-версии."""
+        p = self._ability_params("dash")
+        self.dash_timer = 0.15
+        self.dash_cd = 1.05 * float(p.get("cd_mult", 1.0))
+        self.invuln_timer = max(self.invuln_timer, 0.26 * float(p.get("iframe_mult", 1.0)))
+        self._dozer_note_action()
+        if mv is not None and moving and mv.length_squared() > 0.01:
+            self.dash_dir = mv.normalize()
+        elif mv is not None and mv.length_squared() > 0.01:
+            self.dash_dir = mv.normalize()
+        else:
+            self.dash_dir = pygame.Vector2(0, -1)
+        self.app.sounds.play_synth("dash", volume=0.85)
+        return True
+
+    def do_shield(self) -> bool:
+        """Bubble-щит по нажатию клавиши слота с щитом (параметры — лучшей версии)."""
+        p = self._ability_params("shield")
+        if self.shield_timer > 0.5 or not self._spend_ability(float(p.get("cost_base", 20.0))):
+            return False
+        self.shield_timer = float(p.get("duration", 3.5))
+        self.shield_hp = float(p.get("hp", 45.0))
+        self._dozer_note_action()
+        self.app.sounds.play_synth("shield", volume=0.9)
+        return True
+
     def try_blink(self, target_pos: tuple[float, float] | None = None) -> bool:
         """Телепорт к курсору; если он дальше `BLINK_RANGE` — на всю дальность в его сторону."""
         if self.blink_cd > 0:
             return False
-        if not self._spend_ability(12):
+        _bp = self._ability_params("blink")
+        if not self._spend_ability(float(_bp.get("cost_base", 12.0))):
             # Маны нет: прыжок всё равно делаем (на полдальности), иначе кнопка
             # наживается «в пустоту» и игрок не понимает, почему не телепортируется.
             self.fx.damage_text(self.player_pos.x, self.player_pos.y - 50,
@@ -1386,10 +1470,12 @@ class BattleScene:
             self._blink_half = True
         else:
             self._blink_half = False
-        self.blink_cd = 0.0 if self._blink_no_cd_timer > 0 else 3.6
+        self.blink_cd = (0.0 if self._blink_no_cd_timer > 0
+                         else 3.6 * float(self._ability_params("blink").get("cd_mult", 1.0)))
         self._dozer_note_action()
         step = pygame.Vector2(target_pos or self.mouse_world_pos()) - self.player_pos
-        rng_range = BLINK_RANGE * 0.5 if getattr(self, "_blink_half", False) else BLINK_RANGE
+        _range = BLINK_RANGE * float(self._ability_params("blink").get("range_mult", 1.0))
+        rng_range = _range * 0.5 if getattr(self, "_blink_half", False) else _range
         if step.length() > rng_range:
             step.scale_to_length(rng_range)
         self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(90, 210, 255), count=18, speed=240)
@@ -1453,7 +1539,9 @@ class BattleScene:
     def do_slash(self) -> bool:
         if self.slash_cd > 0 or not self._spend_ability(0):
             return False
-        self.slash_cd = 0.42 if self.femboy_timer <= 0 else 2.5
+        _sp = self._ability_params("slash")
+        _cd = 0.42 if self.femboy_timer <= 0 else 2.5
+        self.slash_cd = _cd * float(_sp.get("cd_mult", 1.0)) if self.femboy_timer <= 0 else _cd
         self._dozer_note_action()
         self.app.profile.add_stat("melee_swings", 1, save=False)
         self.app.sounds.play_synth("slash", volume=0.9, cooldown=0.1)
@@ -1462,7 +1550,7 @@ class BattleScene:
         aim = pygame.Vector2(self.mouse_world_pos()) - self.player_pos
         aim = aim.normalize() if aim.length_squared() > 1 else self._facing_direction()
         ang = math.atan2(aim.y, aim.x)
-        reach = 150.0 if self.femboy_timer <= 0 else 235.0
+        reach = (150.0 if self.femboy_timer <= 0 else 235.0) * float(_sp.get("reach_mult", 1.0))
         half_cone = 1.05  # ~60 градусов в каждую сторону
         self.fx.slash_arc_fx(self.player_pos.x, self.player_pos.y - 24, ang, reach, color=(135, 230, 255) if self.femboy_timer <= 0 else (255, 130, 225))
         self.fx.hit_burst(self.player_pos.x + aim.x * 60, self.player_pos.y - 24 + aim.y * 60, color=(150, 230, 255), count=10, speed=180)
@@ -1478,19 +1566,19 @@ class BattleScene:
         for p in self.projectiles:
             if p.get("from_player") or not self._can_reflect(p):
                 continue
-            if reflected_any >= MAX_REFLECTIONS_PER_ACTION:
+            if reflected_any >= MAX_REFLECTIONS_PER_ACTION + int(_sp.get("reflect_bonus", 0)):
                 break
             pp = pygame.Vector2(p["x"], p["y"])
             v = pp - self.player_pos
             if v.length() <= reach and abs(self._ang_diff(math.atan2(v.y, v.x), ang)) <= half_cone + 0.2:
-                self._reflect_projectile(p, speed_mul=1.7, bonus_dmg=24.0, aim=aim)
+                self._reflect_projectile(p, speed_mul=1.7, bonus_dmg=24.0 * float(_sp.get("dmg_mult", 1.0)), aim=aim)
                 reflected_any += 1
         if reflected_any:
             self.app.sounds.play_synth("parry_ping", volume=0.95)
 
         # 3) Дуга бьёт Сергея и ломает ящики/бочки (ТОЛЬКО если не пытались бить компаньонку):
         if not comp_d:
-            dmg = 40.0 if self.femboy_timer <= 0 else 44.0
+            dmg = (40.0 if self.femboy_timer <= 0 else 44.0) * float(_sp.get("dmg_mult", 1.0))
             bp = self.boss_pos - self.player_pos
             if bp.length() <= reach + BOSS_RADIUS * 0.6 and abs(self._ang_diff(math.atan2(bp.y, bp.x), ang)) <= half_cone:
                 self.damage_boss(dmg, reflected=False, crit=False)
@@ -1500,10 +1588,11 @@ class BattleScene:
     def do_parry(self) -> bool:
         if self.parry_cd > 0 or not self._spend_ability(0):
             return False
-        self.parry_cd = 0.85
+        _pp = self._ability_params("parry")
+        self.parry_cd = 0.85 * float(_pp.get("cd_mult", 1.0))
         self._dozer_note_action()
-        self.parry_timer = 0.42
-        self._parry_reflections_left = MAX_REFLECTIONS_PER_ACTION
+        self.parry_timer = 0.42 * float(_pp.get("window_mult", 1.0))
+        self._parry_reflections_left = MAX_REFLECTIONS_PER_ACTION + int(_pp.get("reflect_bonus", 0))
         self.parry_flash = 0.42
         self.app.sounds.play_synth("parry_ping", volume=1.0)
         self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y - 24, 90, 0.32, (150, 240, 255), 5))
@@ -1513,7 +1602,7 @@ class BattleScene:
             if self._parry_reflections_left <= 0:
                 break
             if self._can_reflect(p) and math.hypot(p["x"] - self.player_pos.x, p["y"] - self.player_pos.y) <= 105.0:
-                if self._reflect_projectile(p, speed_mul=1.85, bonus_dmg=28.0):
+                if self._reflect_projectile(p, speed_mul=1.85, bonus_dmg=28.0 * float(_pp.get("dmg_mult", 1.0))):
                     self._parry_reflections_left -= 1
 
         # Если в этот момент Сергей занес руку для ближнего удара (melee_smack в стадии удара) — паррируем его!
@@ -1528,8 +1617,9 @@ class BattleScene:
     def try_femboy_ult(self) -> bool:
         if self.femboy_timer > 0.5 or self.ult_cd > 0.0 or not self._spend_ability(0):
             return False
-        self.femboy_timer = float(FEMBOY_DURATION)  # 16 секунд!
-        self.ult_cd = 25.0
+        _ls = getattr(self, "_loadout_stats", None) or {}
+        self.femboy_timer = float(FEMBOY_DURATION) + float(_ls.get("femboy_duration_bonus", 0.0))
+        self.ult_cd = 25.0 * float(_ls.get("ult_cd_mult", 1.0))
         self._dozer_note_action()
         self.app.profile.add_stat("femboy_ults", 1, save=True)
         self.app.achievements.grant("femboy_first")
@@ -1645,8 +1735,11 @@ class BattleScene:
             return False
 
         preset = self._preset()
+        # «Зеркальная броня» из гардероба режет входящий урон до щита/смерти.
+        _taken_mult = float((getattr(self, "_loadout_stats", None) or {}).get("damage_taken_mult", 1.0))
         dmg = (float(amount) * float(preset["damage"])
                * float(preset.get("player_damage_mult", 1.0))
+               * _taken_mult
                * float(getattr(self, "cheat_damage_taken_mult", 1.0)))
 
         # Пузырь-щит поглощает урон первым:
@@ -1683,6 +1776,18 @@ class BattleScene:
             if _voice_spec is not None and self.player_hp > 0.0:
                 self._play_sergey_voice(_voice_spec)
         if self.player_hp <= 0 and self.state == "fight":
+            # «Перо феникса»: смертельный удар один раз воскрешает с 30% HP
+            # вместо смерти (скриптованную смерть Дня 2 не отменяет).
+            _ls = getattr(self, "_loadout_stats", None) or {}
+            if (_ls.get("phoenix") and not getattr(self, "_phoenix_used", False)
+                    and not getattr(self, "scripted_death", False)):
+                self._phoenix_used = True
+                self.player_hp = max(1.0, self.max_player_hp * 0.30)
+                self.invuln_timer = max(self.invuln_timer, 2.0)
+                self.fx.damage_text(self.player_pos.x, self.player_pos.y - 70,
+                                    "ФЕНИКС!", (255, 196, 110), crit=True)
+                self.app.sounds.play_synth("achievement", volume=0.8)
+                return True
             self._death_cause = source
             self._enter_death()
         return True
@@ -4505,6 +4610,8 @@ class BattleScene:
         dmg = max(0.0, float(amount)) * float(getattr(self, "cheat_boss_dmg_mult", 1.0))
         if source in ("player", "projectile", "intercept"):
             dmg *= float(getattr(self, "cheat_player_dmg_mult", 1.0))
+            # «Острое мана-лезвие»/«Проклятие босса» из гардероба.
+            dmg *= float((getattr(self, "_loadout_stats", None) or {}).get("boss_dmg_mult", 1.0))
         if dmg <= 0.0:
             return 0.0
         self.boss_hp = max(0.0, self.boss_hp - dmg)
@@ -5478,6 +5585,8 @@ class BattleScene:
         self.anya_rush = None
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
+        self._phoenix_used = False  # новая попытка — феникс снова готов
+        self._regen_hp_acc = 0.0
         self.player_drunk = 0.0
         self._blackout_t = None
         self.check_trick_cards = 0  # новая жизнь — карты «Проверка» сгорели вместе со смертью
@@ -6524,7 +6633,10 @@ class BattleScene:
         if (self._blink_hold is None or self._blink_hold < BLINK_RING_DELAY
                 or self.state != "fight" or self.blink_cd > 0):
             return
-        reach = BLINK_RANGE * (0.5 if self.player_mana < self._ability_cost(12.0) else 1.0)
+        _bp = self._ability_params("blink")
+        _cost = float(_bp.get("cost_base", 12.0))
+        reach = (BLINK_RANGE * float(_bp.get("range_mult", 1.0))
+                 * (0.5 if self.player_mana < self._ability_cost(_cost) else 1.0))
         k = min(1.0, (self._blink_hold - BLINK_RING_DELAY) / 0.25)
         ease = 1.0 - (1.0 - k) ** 3
         r = int(round(reach * (0.88 + 0.12 * ease) * self.camera.zoom))
@@ -7391,7 +7503,8 @@ class BattleScene:
             surf.blit(ps, ps.get_rect(center=(px, int(round(py - 40 * z)))))
         if self.shield_timer > 0 and self.shield_hp > 0:
             rr = int(round((66 if not fem else 92) * z))
-            hp_k = max(0.25, min(1.0, self.shield_hp / 45.0))
+            _shield_max = float(self._ability_params("shield").get("hp", 45.0)) or 45.0
+            hp_k = max(0.25, min(1.0, self.shield_hp / _shield_max))
             sh = pygame.Surface((rr * 2 + 14, rr * 2 + 14), pygame.SRCALPHA)
             sc_x, sc_y = rr + 7, rr + 7
             pygame.draw.circle(sh, (86, 212, 255, int(26 + 34 * hp_k)), (sc_x, sc_y), rr)
@@ -7936,7 +8049,8 @@ class BattleScene:
         draw_text(surf, fm.current(14, bold=True), f"HP {int(math.ceil(self.player_hp))}/{int(self.max_player_hp)}", (bar_panel.centerx, bar_panel.y + 41), (255, 255, 255), anchor="center", outline=1)
         # Мана 100 (+3/с):
         draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 60, bar_panel.w - 24, 22), self.player_mana / max(1.0, self.max_player_mana), (78, 182, 255), (26, 36, 54), border=(180, 235, 255), radius=5)
-        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.player_mana)}/100 (+{'10' if self.femboy_timer > 0 else '3'}/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
+        _regen_lbl = "10" if self.femboy_timer > 0 else ("%g" % (PLAYER_MANA_REGEN * float((getattr(self, "_loadout_stats", None) or {}).get("mana_regen_mult", 1.0))))
+        draw_text(surf, fm.current(13, bold=True), f"Мана {int(self.player_mana)}/{int(self.max_player_mana)} (+{_regen_lbl}/с)", (bar_panel.centerx, bar_panel.y + 70), (255, 255, 255), anchor="center", outline=1)
         if self.mode == MODE_FAMSUL:
             value = self.sobriety
             draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 90, bar_panel.w - 24, 22), value / 100,
@@ -8018,9 +8132,16 @@ class BattleScene:
         # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактная панель навыков с иконками клавиш из Kenney! ---
         sk_panel = pygame.Rect(sw - 324, sh - 156, 310, 142)
         draw_round_panel(surf, sk_panel, fill=(22, 26, 44), border=(190, 148, 255), radius=12, width=2, shadow=True)
+        # Подписи слотов — фактическое снаряжение из гардероба: перетащил
+        # способность на другую клавишу — панель честно показывает её там.
+        def _slot_label(act):
+            if act in ABILITY_SLOT_ACTIONS:
+                ab = self._slot_ability(ABILITY_SLOT_ACTIONS.index(act))
+                return ab["short"] if ab else "— пусто"
+            return {"attack": "Мана", "ult": "ФЕМБОЙ (F)"}.get(act, act)
         acts = [
-            ("attack", "Мана"), ("slash", "Отражение"), ("parry", "Парирование [R]"),
-            ("shield", "Щит"), ("blink", "Блинк"), ("ult", "ФЕМБОЙ (F)"),
+            ("attack", "Мана"), ("slash", _slot_label("slash")), ("parry", _slot_label("parry")),
+            ("shield", _slot_label("shield")), ("blink", _slot_label("blink")), ("ult", "ФЕМБОЙ (F)"),
         ]
         bindings = self.app.settings.bindings
         for i, (act, lbl) in enumerate(acts):
@@ -8035,8 +8156,12 @@ class BattleScene:
                     pass
             short_lbl = lbl.replace(" [R]", "")
             draw_text(surf, fm.current(11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
-            cd = {"parry": self.parry_cd, "blink": self.blink_cd, "ult": self.ult_cd, "shield": self.shield_timer, "slash": self.slash_cd}.get(act, 0.0)
-            if act == "blink" and self._blink_no_cd_timer > 0.0:
+            _base_cd = {"dash": self.dash_cd, "parry": self.parry_cd, "blink": self.blink_cd,
+                        "shield": self.shield_timer, "slash": self.slash_cd}
+            _cd_base = (self._slot_base(ABILITY_SLOT_ACTIONS.index(act))
+                        if act in ABILITY_SLOT_ACTIONS else act)
+            cd = {"ult": self.ult_cd}.get(act, _base_cd.get(_cd_base, 0.0))
+            if _cd_base == "blink" and self._blink_no_cd_timer > 0.0:
                 draw_text(surf, fm.current(13, bold=True), "∞", (cell_x + 22, cell_y - 10), (220, 134, 255), outline=2)
             elif cd > 0.05 and act != "ult":
                 draw_text(surf, fm.current(11, bold=True), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
