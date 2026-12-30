@@ -78,6 +78,7 @@ from game.core.utils import (
     point_segment_distance,
 )
 from game.core.camera import Camera
+from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP, COMMON_CODEX_IDS
 from game.data.dialogue_lines import (
     COMPANION_ATTACK_LINES_ANYA,
@@ -143,6 +144,7 @@ from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
 from game.ui.modal_anim import ease_out_cubic
 from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
+from game.ui.coin_reward import draw_coin_reward_panel
 from game.ui.widgets import Button, draw_buttons, handle_buttons
 from game.video_player import VideoOverlay, TIKTOK_VIDEO_IDS, choose_tiktok_video, load_video_manifest
 from game.game.dialogue_system import DialogueController
@@ -458,7 +460,10 @@ class BattleScene:
 
         # --- Босс Сергей ---
         self.boss_pos = pygame.Vector2(150.0, -5.0)
-        self.boss_max_hp = float(difficulty_preset(app.settings.get("difficulty", "normal"))["boss_hp"])
+        # Сложность фиксируем в момент старта боя: награда монетами считается
+        # по ней, даже если игрок позже крутит настройки в консоли.
+        self.battle_difficulty = str(app.settings.get("difficulty", "normal"))
+        self.boss_max_hp = float(difficulty_preset(self.battle_difficulty)["boss_hp"])
         self.boss_hp = self.boss_max_hp
         self.boss_stem = "areyouserious"            # один из чистых 11 стикеров SERGEY_BODY_STICKERS
         self.boss_idle_stems = ["areyouserious", "nerd", "ohhiunderstanditnow", "shocked", "tryingnottolaugh", "areyouserious"]
@@ -602,6 +607,7 @@ class BattleScene:
         self._death_quote: Optional[str] = None
         self._sergey_death_spec = None      # выпавшая фраза Сергея после смерти (20%), если была
         self._death_snapshot: Optional[dict] = None
+        self._coin_reward: Optional[dict] = None  # награда текущей попытки (считается один раз на смерть/победу)
         self._run_stats_base: dict[str, float] = self._snapshot_run_stats_base()
         self._vhs_started = False
         self._disapp_started = False
@@ -4963,6 +4969,70 @@ class BattleScene:
     # ------------------------------------------------------------------
     # СМЕРТЬ, VHS, разочарованный Сергей и возвращение Re:Zero (по `death_timing.py`)
     # ------------------------------------------------------------------
+    def _battle_cheats_used(self) -> bool:
+        """Читы в текущем бою: защёлкнутый `cheats_used` консоли ИЛИ любой активный cheat_*.
+
+        Консоль ставит `cheats_used=True` навсегда до респавна (даже после
+        `resetcheats`), а тесты/прямые правки могут поднять только флаг —
+        для монет проверяем оба признака, чтобы читовая победа не платила.
+        """
+        if getattr(self, "cheats_used", False):
+            return True
+        if getattr(self, "cheat_god", False) or getattr(self, "cheat_noclip", False) \
+                or getattr(self, "cheat_infinite_mana", False):
+            return True
+        for attr in ("cheat_speed", "cheat_player_dmg_mult", "cheat_damage_taken_mult",
+                     "cheat_boss_dmg_mult", "cheat_proj_speed_mult"):
+            try:
+                if abs(float(getattr(self, attr, 1.0)) - 1.0) > 1e-9:
+                    return True
+            except (TypeError, ValueError):
+                return True
+        return False
+
+    def _award_battle_coins(self, *, win: bool, surrendered: bool = False) -> dict:
+        """Начислить красные монеты за завершённый бой — ровно один раз за попытку.
+
+        Повторные вызовы на той же смерти/победе возвращают уже посчитанную
+        награду. Сюжетные бои (включая скриптованную смерть Дня 2) монет не
+        платят: у них изолированный фальшивый профиль. Награда также кладётся
+        в `app._pending_coin_reward` — её покажет оверлей главного меню,
+        когда игрок выйдет туда после боя.
+        """
+        existing = getattr(self, "_coin_reward", None)
+        if isinstance(existing, dict):
+            return existing
+        boss_max = max(1.0, float(getattr(self, "boss_max_hp", 1.0) or 1.0))
+        boss_hp = max(0.0, float(getattr(self, "boss_hp", boss_max) or 0.0))
+        pct = 100.0 if win else max(0.0, min(100.0, (boss_max - boss_hp) / boss_max * 100.0))
+        difficulty = str(getattr(self, "battle_difficulty", "") or self.app.settings.get("difficulty", "normal"))
+        story = bool(getattr(self, "story_mode", False) or getattr(self, "scripted_death", False))
+        if story:
+            reward = compute_coin_reward(
+                mode=str(getattr(self, "mode", "")), difficulty=difficulty, win=win,
+                pct_dealt=pct, battle_time=float(getattr(self, "battle_time", 0.0) or 0.0),
+                cheats_used=self._battle_cheats_used(), surrendered=surrendered, story_mode=True)
+            self._coin_reward = reward
+            return reward
+        profile = getattr(self.app, "profile", None)
+        if profile is None:
+            reward = compute_coin_reward(
+                mode=str(getattr(self, "mode", "")), difficulty=difficulty, win=win,
+                pct_dealt=pct, battle_time=float(getattr(self, "battle_time", 0.0) or 0.0),
+                cheats_used=self._battle_cheats_used(), surrendered=surrendered)
+            self._coin_reward = reward
+            return reward
+        reward = award_battle_coin_reward(
+            profile, mode=str(getattr(self, "mode", "")), difficulty=difficulty, win=win,
+            pct_dealt=pct, battle_time=float(getattr(self, "battle_time", 0.0) or 0.0),
+            cheats_used=self._battle_cheats_used(), surrendered=surrendered)
+        self._coin_reward = reward
+        try:
+            self.app._pending_coin_reward = reward
+        except Exception:
+            pass
+        return reward
+
     def _snapshot_run_stats_base(self) -> dict[str, float]:
         prof = getattr(self.app, "profile", None)
         if prof is None:
@@ -5068,6 +5138,7 @@ class BattleScene:
             self.app.sounds.play_death_hit(self.death_variant)
             self.fx.shake(18, 0.4)
             self.emote_sys.clear()
+            self._award_battle_coins(win=False)  # сюжет: запишет нулевую награду, в профиль не платит
             return
         self.state = "dead"
         self.surrender_ask = False
@@ -5111,6 +5182,9 @@ class BattleScene:
             # 0–1 с: ОДИН из трёх заранее подготовленных звуков удара (`play_death_hit` играет на CH_DEATH):
             self.app.profile.add_stat("deaths", 1, save=True)
             self.app.session.mark_death()
+        # Монеты за попытку: считаются один раз здесь и уезжают и на экран
+        # смерти (снапшот ниже), и в оверлей главного меню после выхода.
+        self._award_battle_coins(win=False, surrendered=bool(surrendered))
         from game.ui.death_screen import build_death_snapshot
         self._death_snapshot = build_death_snapshot(self)
         self.app.achievements.refresh(silent=False)
@@ -5327,6 +5401,7 @@ class BattleScene:
         self.boss_stun = 0.0
         self._death_cause = ""
         self._death_snapshot = None
+        self._coin_reward = None  # новая попытка — награду посчитаем заново на её конце
         self._death_surrendered = False
         self.surrender_ask = False
         self._run_stats_base = self._snapshot_run_stats_base()
@@ -5496,6 +5571,7 @@ class BattleScene:
         self.app.music.stop()
         if getattr(self, "story_mode", False):
             # Сюжетный бой ничего не записывает в сохранения: никаких рекордов и достижений:
+            self._award_battle_coins(win=True)  # нулевая сюжетная награда (без записи в профиль)
             self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
             self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 60, "frag", scale=1.8)
             self.emote_sys.clear()
@@ -5521,6 +5597,8 @@ class BattleScene:
                 self.app.profile.add_stat("reflect_kills", 1, save=False)
             if self.mana_spent_total <= 40.0 + 1e-6:
                 self.app.achievements.grant("low_mana_win")
+        # Монеты за победу: один раз, с проверкой читов внутри формулы.
+        self._award_battle_coins(win=True)
         self.app.achievements.refresh(silent=False)
 
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
@@ -5609,6 +5687,11 @@ class BattleScene:
 
         draw_text_lines(surf, fm.current(15), "Теперь можно выбрать любую из 6 концовок этой истории — даже те, что звучат совсем не так, как ты ожидал! Нажми кнопку ниже:",
                         (panel.x + 34, panel.y + 280), panel.w - 68, color=(236, 242, 255), line_height=23, max_lines=2)
+
+        # Награда красными монетами за победу — с разбивкой «за что дали».
+        draw_coin_reward_panel(
+            surf, pygame.Rect(panel.x + 170, panel.y + 336, panel.w - 204, 58),
+            getattr(self, "_coin_reward", None), fm, max_lines=2)
 
         # В нижней свободной полосе панели: стикер Сергея слева и чёткая строка-призыв РЯДОМ с ним на одной высоте:
         si = a.sergey.get("areyouserious") or a.sergey.get("tryingnottolaugh") or a.sergey.get("chill2")

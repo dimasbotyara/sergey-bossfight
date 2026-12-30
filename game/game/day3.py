@@ -26,6 +26,9 @@ import pygame
 
 # Общие настройки зума также реэкспортируются здесь для старых вызовов Дня 3.
 from game.core.camera import ZOOM_OUT, ZOOM_SPEED, smooth_shift_zoom
+from game.core.coin_rewards import (collected_day3_coins,
+                                    mark_day3_coin_collected, red_coin_balance,
+                                    set_red_coin_balance)
 from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
@@ -237,7 +240,10 @@ class StoryDay3Scene(BaseScene):
         self.fired = set()
         self.inside = set()
         self.picked_potions = set()
-        self.picked_coins = set()
+        # Красные монеты Дня 3 больше не сгорают вместе со сценой: баланс и
+        # уже собранные наземные монеты берём из профиля (см. coin_rewards).
+        self.picked_coins = collected_day3_coins(getattr(self.app, "profile", None))
+        self.coins = red_coin_balance(getattr(self.app, "profile", None))
         self.prompt = ""
         self.floaters = []
         self.speed_timer = 0.0
@@ -842,8 +848,12 @@ class StoryDay3Scene(BaseScene):
         for i, c in enumerate(self.map.get("coins") or []):
             if i not in self.picked_coins and c["x"] == ptx and c["y"] == pty:
                 self.picked_coins.add(i)
-                self.coins += int(c.get("value", 5))
-                self._floater(f"+{int(c.get('value', 5))}", COIN_RED)
+                value = int(c.get("value", 5))
+                self.coins += value
+                # Сразу в профиль: монета собрана навсегда и баланс не сгорит.
+                mark_day3_coin_collected(getattr(self.app, "profile", None), i, save=False)
+                self._sync_coins_to_profile(save=True)
+                self._floater(f"+{value}", COIN_RED)
                 try:
                     self.app.sounds.play_synth("coin", volume=0.7)
                 except Exception:
@@ -1128,6 +1138,10 @@ class StoryDay3Scene(BaseScene):
                 self._buy(kind)
                 return
 
+    def _sync_coins_to_profile(self, *, save: bool = True) -> None:
+        """Переписать кэш сцены `self.coins` в профиль (баланс — единый на игру)."""
+        set_red_coin_balance(getattr(self.app, "profile", None), self.coins, save=save)
+
     def _buy(self, kind: str) -> None:
         price = next((p for k, _n, _d, p in SHOP_ITEMS if k == kind), 0)
         if self.coins < price:
@@ -1135,6 +1149,9 @@ class StoryDay3Scene(BaseScene):
             self.push_toast(f"Не хватает монет: нужно {price}, есть {self.coins}")
             return
         self.coins -= price
+        # Покупка тоже пишется в профиль сразу: закрыл игру в магазине —
+        # потраченные монеты не «вернутся» из старого сейва.
+        self._sync_coins_to_profile(save=True)
         self._apply_potion(kind)
         self.app.sounds.play_synth("ui_click", volume=0.8)
 

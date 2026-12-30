@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 
+from .coin_rewards import sanitize_coin_state
 from .config import get_data_dir
 from game.data.codex_data import CODEX_ID_MIGRATIONS
 
@@ -27,6 +28,7 @@ _STRUCTURED_PROFILE_KEYS = frozenset({
     "tiktok_videos_seen",
     "tiktok_last_seen",
     "tiktok_show_number",
+    "coins",
 })
 
 
@@ -49,6 +51,9 @@ def _default_profile() -> dict:
         "version": 1,
         # Прогресс сюжетной ветки «Дача димаса ботяры»: день, задания и пройденные дни.
         "story": {"day": 1, "done": [], "completed": []},
+        # Красные монеты: баланс кошелька, оплаченный прогресс за бой (режим|сложность),
+        # серия анти-фарма, собранные наземные монеты Дня 3 и последняя награда боя.
+        "coins": sanitize_coin_state(None),
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -170,6 +175,8 @@ class ProfileData:
                             }
                         elif k == "tiktok_show_number" and isinstance(v, (int, float)) and not isinstance(v, bool):
                             fresh[k] = max(0, _safe_int(v))
+                        elif k == "coins":
+                            fresh["coins"] = sanitize_coin_state(v)
                         elif k in fresh and k != "version" and k not in _STRUCTURED_PROFILE_KEYS:
                             fresh[k] = v
         except (OSError, ValueError, TypeError, OverflowError) as exc:

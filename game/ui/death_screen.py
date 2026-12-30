@@ -17,6 +17,7 @@ import pygame
 from game.core.config import DIFFICULTY_LABELS, MODE_LABELS
 from game.core.utils import draw_round_panel, draw_text, draw_text_lines, wrap_text
 from game.data.codex_data import CODEX_MAP
+from game.ui.coin_reward import draw_coin_reward_panel
 from game.ui.widgets import draw_buttons, fit_font, load_rpg_icon
 
 # Человекочитаемые названия особых источников смерти (всё остальное берём из CODEX_MAP).
@@ -351,6 +352,8 @@ def build_death_snapshot(battle) -> dict:
                          else max(1, int(prof.stat("deaths")))),
         "cause_label": ("Сдался" if getattr(battle, "_death_surrendered", False)
                         else humanize_death_cause(cause_raw)),
+        # Награда красными монетами за эту попытку (считает BattleScene в момент смерти).
+        "coin_reward": getattr(battle, "_coin_reward", None),
     }
 
 
@@ -499,7 +502,9 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     grid_y = hp_box.bottom + 18
     gap_x, gap_y = 14, 14
     card_w = (right_card.w - 48 - gap_x * 2) // 3
-    card_h = 98
+    # Карточки чуть ниже прежних (98), чтобы над нижними бейджами поместилась
+    # плашка награды красными монетами за попытку.
+    card_h = 76
 
     shots = snap["shots_fired"]
     ults = snap["ults"]
@@ -554,6 +559,13 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
         row = idx // 3
         cr = pygame.Rect(grid_x + col * (card_w + gap_x), grid_y + row * (card_h + gap_y), card_w, card_h)
         _draw_stat_card(surf, cr, ic_name, acc, lbl, val, sub, fm)
+
+    # Плашка красных монет за попытку: итог и главная строка «за что».
+    coin_reward = snap.get("coin_reward") if isinstance(snap, dict) else None
+    if isinstance(coin_reward, dict):
+        coin_rect = pygame.Rect(grid_x, grid_y + 2 * card_h + gap_y + 8,
+                                  right_card.w - 48, 42)
+        draw_coin_reward_panel(surf, coin_rect, coin_reward, fm, max_lines=1)
 
     # Нижняя строка бейджей с рекордом и доп. фактами:
     pill_y = right_card.bottom - 48
