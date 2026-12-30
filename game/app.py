@@ -198,6 +198,12 @@ class App:
                 self.sounds.load_chess_sound(_fn, max_duration=_md, gain=_gain)
         except Exception:
             pass
+        # Прогрев голосовых фраз Сергея (короткие .ogg клипы из манифеста) — чтобы первая
+        # фраза в бою не фризила кадр синхронным декодированием.
+        try:
+            self.sounds.preload_sergey_voices()
+        except Exception:
+            pass
         self._defer_cursor_to_present = False
         self.input = InputState()
         self._draw_startup_progress(0.98, "Запуск консоли и меню…")

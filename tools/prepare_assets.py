@@ -50,6 +50,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# Единый источник правды по голосовым фразам Сергея: ключи клипов, файлы
+# `assets/sergey/*.mp3` и срезы (например «ловушка» — 5 с) живут в игре,
+# а не дублируются здесь второй таблицей.
+from game.game.sergey_voice import SERGEY_VOICE_SPECS  # noqa: E402
+
 OUT = ROOT / "assets" / "generated"
 OUT_AUDIO = OUT / "audio"
 OUT_MEMES = OUT_AUDIO / "memes"
@@ -245,8 +250,14 @@ CLIPS_SPEC = [
     ("rezero", "re-zero-return-by-death_aevTUGH.mp3", 0.0, 0.0, -20.0, 0.0),  # С 0-й секунды!
     ("air_raid_hymn", "zvuki-demokratii.mp3", 0.0, 0.0, -18.0, 0.2),
     ("rocket_siren", "k-vam-letit-raketa-a-train-bez-nachalo.mp3", 0.0, 0.0, -18.0, 0.08),
-    # Голос Сергея при стане лежит отдельно от мемов: assets/sergey/stun.mp3.
-    ("sergey_stun", "stun.mp3", 0.0, 0.0, -18.0, 0.08),
+    # Голосовые фразы Сергея лежат отдельно от мемов в assets/sergey/*.mp3 и
+    # добавляются ниже из SERGEY_VOICE_SPECS (включая sergey_stun): все целиком
+    # с 0-й секунды, RMS -18 dBFS, fade-out 0.08 с; у «ловушки» срез 5.0 с в спеке.
+]
+
+CLIPS_SPEC += [
+    (spec.key, spec.filename, 0.0, float(spec.max_duration or 0.0), -18.0, 0.08)
+    for spec in SERGEY_VOICE_SPECS
 ]
 
 
@@ -254,9 +265,10 @@ def process_clips() -> dict[str, dict]:
     OUT_CLIPS.mkdir(parents=True, exist_ok=True)
     out: dict[str, dict] = {}
     for key, pat, st, dur, tdb, fo in CLIPS_SPEC:
-        # Отдельные голоса боссов живут не в общем мем-паке: для stun однозначно
-        # берём assets/sergey/stun.mp3, а остальные клипы ищем как раньше.
-        source_dir = ROOT / "assets" / ("sergey" if key == "sergey_stun" else "memes")
+        # Отдельные голоса боссов живут не в общем мем-паке: все sergey_*-клипы
+        # (стан и голосовые фразы атак) однозначно берём из assets/sergey/,
+        # а остальные клипы ищем как раньше в assets/memes/.
+        source_dir = ROOT / "assets" / ("sergey" if key.startswith("sergey_") else "memes")
         found = list(source_dir.glob(pat))
         if not found:
             raise FileNotFoundError(f"Не найден исходник для клипа {key}: {pat}")

@@ -754,6 +754,142 @@
    "rms_db": -17.99,
    "duration": 2.09,
    "bytes": 23775
+  },
+  "sergey_vortex_67": {
+   "file": "clips/sergey_vortex_67.ogg",
+   "source": "67.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.04,
+   "duration": 0.692,
+   "bytes": 11087
+  },
+  "sergey_death_petukh200": {
+   "file": "clips/sergey_death_petukh200.ogg",
+   "source": "200, петух 200.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.2,
+   "duration": 1.657,
+   "bytes": 20809
+  },
+  "sergey_death_kym_karandash200": {
+   "file": "clips/sergey_death_kym_karandash200.ogg",
+   "source": "ооооо братан кым карандаш 200.mp3",
+   "source_start": 0.0,
+   "rms_db": -17.99,
+   "duration": 2.904,
+   "bytes": 32482
+  },
+  "sergey_death_ezi": {
+   "file": "clips/sergey_death_ezi.ogg",
+   "source": "изи и смеётся.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.55,
+   "duration": 3.146,
+   "bytes": 35459
+  },
+  "sergey_death_lih_prosto": {
+   "file": "clips/sergey_death_lih_prosto.ogg",
+   "source": "да ты лих просто.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.01,
+   "duration": 1.066,
+   "bytes": 15934
+  },
+  "sergey_death_pipets_lih": {
+   "file": "clips/sergey_death_pipets_lih.ogg",
+   "source": "пипец ты лих.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.34,
+   "duration": 0.631,
+   "bytes": 10578
+  },
+  "sergey_botinyok_40": {
+   "file": "clips/sergey_botinyok_40.ogg",
+   "source": "КАПЕЦ ТЫ БОТИНОК какой нафик 40 я тебе дал я тебе дал 38 и потом ещё 2 патрона попал.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.21,
+   "duration": 5.275,
+   "bytes": 56408
+  },
+  "sergey_alien_gambit": {
+   "file": "clips/sergey_alien_gambit.ogg",
+   "source": "alien gambit.mp3",
+   "source_start": 0.0,
+   "rms_db": -17.98,
+   "duration": 1.387,
+   "bytes": 18170
+  },
+  "sergey_hitboxes": {
+   "file": "clips/sergey_hitboxes.ogg",
+   "source": "а что с хитбоксами.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.56,
+   "duration": 1.924,
+   "bytes": 23865
+  },
+  "sergey_hurt_normalno": {
+   "file": "clips/sergey_hurt_normalno.ogg",
+   "source": "а, нормально.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.26,
+   "duration": 0.87,
+   "bytes": 13146
+  },
+  "sergey_hurt_kapets": {
+   "file": "clips/sergey_hurt_kapets.ogg",
+   "source": "капец.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.0,
+   "duration": 0.958,
+   "bytes": 13449
+  },
+  "sergey_hurt_oyoyoy": {
+   "file": "clips/sergey_hurt_oyoyoy.ogg",
+   "source": "ой-ой-ой-ой нет нет нет.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.26,
+   "duration": 2.879,
+   "bytes": 31963
+  },
+  "sergey_neuro_orbs_tyssh": {
+   "file": "clips/sergey_neuro_orbs_tyssh.ogg",
+   "source": "такой сейчас возьму просто тыщ-тыщ-тыщ-тыщ.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.43,
+   "duration": 2.593,
+   "bytes": 30821
+  },
+  "sergey_femboy_abilka": {
+   "file": "clips/sergey_femboy_abilka.ogg",
+   "source": "он же реально потратил абилку, которая 30 секунд КДшится на меня.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.26,
+   "duration": 4.086,
+   "bytes": 43599
+  },
+  "sergey_taran_svo": {
+   "file": "clips/sergey_taran_svo.ogg",
+   "source": "потенциальная отправка на СВО, опа я вижу одного уже.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.08,
+   "duration": 3.136,
+   "bytes": 34119
+  },
+  "sergey_aura_crit": {
+   "file": "clips/sergey_aura_crit.ogg",
+   "source": "аурный, АУРНЫЙ КРИТ, оп-оп-оп-оп.mp3",
+   "source_start": 0.0,
+   "rms_db": -18.35,
+   "duration": 2.474,
+   "bytes": 28557
+  },
+  "sergey_trap": {
+   "file": "clips/sergey_trap.ogg",
+   "source": "ооооо братан это ловушка была.mp3",
+   "source_start": 0.0,
+   "rms_db": -17.95,
+   "duration": 5.0,
+   "bytes": 38914
   }
  },
  "music": {

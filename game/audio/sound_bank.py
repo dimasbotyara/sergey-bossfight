@@ -144,6 +144,18 @@ class SoundBank:
         for rel in self._clips_rel.values():
             self._load_rel(rel)
 
+    def preload_sergey_voices(self) -> None:
+        """Прогрев голосовых клипов Сергея (`sergey_*` в манифесте) — как прогрев шахмат в `App`.
+
+        Короткие человеческие фразы декодируются синхронно при первом проигрывании;
+        без прогрева это давало бы заметный фриз ровно в момент атаки/фразы.
+        """
+        if not self.available:
+            return
+        for key, rel in self._clips_rel.items():
+            if str(key).startswith("sergey_"):
+                self._load_rel(rel)
+
     def _category_vol(self, category: str) -> float:
         s = self.settings
         if s is None:
@@ -405,6 +417,52 @@ class SoundBank:
         if self.available:
             ch.stop()
         return self.play_clip(key, volume=1.0, channel_idx=CH_DISAPP)
+
+    def play_sergey_voice(
+        self,
+        key: str,
+        *,
+        volume: float = 1.0,
+        cooldown: float = 0.0,
+        channel_idx: int | None = None,
+    ) -> pygame.mixer.Channel | None:
+        """Голосовая фраза Сергея из подготовленных клипов (`sergey_*` в манифесте клипов).
+
+        Исходники лежат в `assets/sergey/*.mp3`, в рантайме играют офлайн `.ogg`
+        (нормализация и срез — на этапе `tools/prepare_assets.py`, как у `sergey_stun`).
+        Громкость — по категории «мем» (`master * meme_volume`), как у мем-звуков боя.
+        `channel_idx` — только для фразы смерти (выделенный CH_DISAPP разочарования).
+        """
+        key = str(key)
+        if cooldown > 0.0 and self._cooldowns.get("sergey:" + key, 0.0) > 0.0:
+            return None
+        rel = self._clips_rel.get(key)
+        snd = self._load_rel(rel) if rel else None
+        if snd is None:
+            return None
+        ch = self._chan(channel_idx) if channel_idx is not None else self._pool_chan(True)
+        if ch is None:
+            return None
+        self._untrack_paused(ch)
+        ch.set_volume(max(0.0, min(1.0, float(volume) * self._category_vol("meme"))))
+        ch.play(snd)
+        if channel_idx is None:
+            self._sfx_chans.append(ch)
+        self.last_played_meme = key
+        self.last_played_clip = key
+        if cooldown > 0.0:
+            self._cooldowns["sergey:" + key] = cooldown
+        return ch
+
+    def play_sergey_disappointed(self, key: str) -> pygame.mixer.Channel | None:
+        """Фраза Сергея на фазе разочарования — тот же канал CH_DISAPP, что у `play_disappointed`.
+
+        Поэтому существующие стопы при retry (`stop_synth_on(4)`) гасят и её.
+        """
+        ch = self._chan(CH_DISAPP)
+        if self.available:
+            ch.stop()
+        return self.play_sergey_voice(key, volume=1.0, channel_idx=CH_DISAPP)
 
     def start_vhs_noise(self) -> None:
         """Тихий шум VHS на 1.0–3.5с смерти (~ -43 dBFS файла!)."""

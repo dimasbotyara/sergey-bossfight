@@ -129,6 +129,15 @@ from game.game.death_timing import (
     retry_ui_glow_at,
     white_alpha_at,
 )
+from game.game.sergey_voice import (
+    VOICE_ALIEN_GAMBIT,
+    VOICE_FEMBOY_ABILKA,
+    VOICE_HITBOXES,
+    VOICE_NEURO_ORBS,
+    VOICE_TARAN_SVO,
+    VOICE_VORTEX_67,
+    SergeyVoiceDirector,
+)
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
@@ -378,6 +387,12 @@ class BattleScene:
         self.auto_music = auto_music
 
         self.rng = random.Random()
+        # Голосовые фразы Сергея (assets/sergey/*.mp3 -> офлайн .ogg): отдельный RNG,
+        # чтобы их броски (20% смерть / 10% «ботиночок» / 30% аура) не двигали общий
+        # генератор сцены и шанс-мемы на `_meme_rng`. Директор здесь же бросает
+        # 10% «помечен ли этот бой» на «ботиночную» фразу за суммарные 40 урона.
+        self._sergey_voice_rng = random.Random()
+        self._sergey_voices = SergeyVoiceDirector(self._sergey_voice_rng)
         self.time = 0.0                 # общее время жизни сцены (для анимаций и мерцаний UI)
         self.battle_time = 0.0          # ЧАСЫ БОЯ — замораживаются в паузе, шот-рулетке, ТикТоке и смерти!
         self.boss_clock = 0.0           # ЧАСЫ БОССА — синхронны с battle_time (отдельное поле для ясности тестов)
@@ -585,6 +600,7 @@ class BattleScene:
         self._zone_hint_surfs: dict[tuple[int, int, int], pygame.Surface] = {}
         self._death_surrendered = False     # текущий экран смерти — «СДАЛСЯ», а не «ПОРАЖЕНИЕ»
         self._death_quote: Optional[str] = None
+        self._sergey_death_spec = None      # выпавшая фраза Сергея после смерти (20%), если была
         self._death_snapshot: Optional[dict] = None
         self._run_stats_base: dict[str, float] = self._snapshot_run_stats_base()
         self._vhs_started = False
@@ -706,6 +722,14 @@ class BattleScene:
 
     def say(self, who: str, text: str, emotes=None, life: float = 4.2) -> None:
         self.bubbles[who] = {"text": text, "life": life, "max_life": life, "emotes": list(emotes or [])}
+
+    def _play_sergey_voice(self, spec_or_key, *, volume: float = 1.0, cooldown: float = 0.0):
+        """Проиграть голосовую фразу Сергея по спецификации/ключу (тихо None у заглушек звуков в тестах)."""
+        fn = getattr(getattr(self.app, "sounds", None), "play_sergey_voice", None)
+        if fn is None:
+            return None
+        key = getattr(spec_or_key, "key", spec_or_key)
+        return fn(str(key), volume=volume, cooldown=cooldown)
 
     def _spawn_boss_emotes(self, emotes, count: int = 7) -> None:
         names = [e for e in (emotes or []) if e in self.app.assets.emotes]
@@ -1505,6 +1529,8 @@ class BattleScene:
         self.app.achievements.refresh(silent=False)
         self.app.sounds.play_synth("achievement", volume=0.8)
         self.app.sounds.play_synth("sonic_boom", volume=0.7)
+        # Всегда при превращении в фембой-форму — фраза Сергея про потраченную на него абилку.
+        self._play_sergey_voice(VOICE_FEMBOY_ABILKA)
         self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y, 280, 0.6, (255, 120, 220), 10))
         self.fx.shake(14, 0.4)
         self.emote_sys.emit_burst(["eyes-hearts", "inloved", "wink", "kiss"], self.player_pos.x, self.player_pos.y - 75,
@@ -1640,6 +1666,15 @@ class BattleScene:
         self.app.sounds.play_synth("hurt", volume=0.9, cooldown=0.15)
         self._spawn_player_emotes(["hurt", "scared"], count=3)
         self._blood_on_hit(dmg)
+        # Голос Сергея по урону игрока: суммарные 40 за бой («ботиночок», 10% помеченных
+        # боёв, один раз) и фронт окна 40 HP за 3 с (30% на аура/ловушку). Считаем только
+        # фактический урон по HP (`dmg` уже после щита); на смертельном ударе фразу не
+        # запускаем — её тут же заглушит hush-фаза смерти, а решение директора уже принято.
+        _voices = getattr(self, "_sergey_voices", None)
+        if _voices is not None:
+            _voice_spec = _voices.note_player_damage(dmg, self.battle_time)
+            if _voice_spec is not None and self.player_hp > 0.0:
+                self._play_sergey_voice(_voice_spec)
         if self.player_hp <= 0 and self.state == "fight":
             self._death_cause = source
             self._enter_death()
@@ -3049,6 +3084,8 @@ class BattleScene:
                 "dir": dirv, "start_pos": pygame.Vector2(b), "hit_done": False, "done_missed": False,
             }
             self.app.sounds.play_synth("warn_beep", volume=0.9)
+            # Таран «Сергей на звуке»: поверх предупреждений — фраза про отправку на СВО.
+            self._play_sergey_voice(VOICE_TARAN_SVO)
 
         elif att_id == "bullet_ring":
             self.boss_stem = "areyouserious"
@@ -3149,6 +3186,8 @@ class BattleScene:
                 "homing": (1.05, 1.25, 1.50)[max(0, min(2, self.boss_phase - 1))],
             }
             self.app.sounds.play_meme("rezultaty-po-zaprosu-robloks", volume=0.45, cooldown=3.0)
+            # Нейро-орбы короля нейронки: поверх мем-звука — «тыщ-тыщ-тыщ-тыщ» Сергея.
+            self._play_sergey_voice(VOICE_NEURO_ORBS)
             self.say("Сергей", "Король нейронки запустил самонаводящиеся орбы. Нейронка не заменит... рикошет от твоего парирования!", ["nerd", "evil"], life=3.2)
 
         elif att_id == "split_orbs":
@@ -3200,6 +3239,7 @@ class BattleScene:
                     "r": VORTEX_RADIUS, "dmg": 20.0, "exploded": False,
                 })
             self.app.sounds.play_synth("sonic_boom", volume=0.75)
+            self._play_sergey_voice(VOICE_VORTEX_67)
             self.fx.notice("ВИХРЬ «67»!", (190, 130, 255), duration=1.6, sub="Пешком не выйти — рывок и блинк за круг!")
             self.say("Сергей", "67! Окакъ! Вихрем вокруг этой дачи!", ["SOshocked", "evil"], life=3.2)
 
@@ -3308,6 +3348,8 @@ class BattleScene:
             from game.game.chess_attack import CHESS_DURATION, ChessAttack
             chess_atk = ChessAttack(anchor=pygame.Vector2(p), rng=self.rng, duration=CHESS_DURATION)
             chess_atk.start_audio(self.app.sounds)
+            # Появление шахмат: поверх шахматного интро — «alien gambit» Сергея.
+            self._play_sergey_voice(VOICE_ALIEN_GAMBIT)
             self.boss_stem = "nerd"
             self.fx.notice(
                 "ШАХМАТЫ С СЕРГЕЕМ!",
@@ -3868,7 +3910,7 @@ class BattleScene:
             self._beam_tick_t = 0.0
 
     def _boss_melee_missed(self, parried_by_parry: bool = False) -> None:
-        """При промахе ближнего удара Сергея — звук `parry-ultrakill` (+20% шанс `deko-ono-ne-regaet`) и статы!"""
+        """При промахе ближнего удара Сергея — звук `parry-ultrakill` (+20% шанс `deko-ono-ne-regaet`), голос «а что с хитбоксами» и статы!"""
         self.app.profile.add_stat("sergey_melee_misses", 1, save=False)
         self.app.profile.add_stat("parries_on_misses", 1, save=False)
         self.app.achievements.refresh(silent=False)
@@ -3877,6 +3919,8 @@ class BattleScene:
         # +20% шанс дополнительного `deko-ono-ne-regaet` («Оно не регает!»):
         if self.rng.random() < 0.20:
             self.app.sounds.play_meme("deko-ono-ne-regaet", volume=1.0, cooldown=1.2)
+        # Промах ближней атакой: поверх мемов парирования — «а что с хитбоксами» Сергея.
+        self._play_sergey_voice(VOICE_HITBOXES, cooldown=2.5)
         self.fx.shake(6, 0.2)
         if self.miss_banners_cd <= 0.0:
             self.miss_banners_cd = 7.0
@@ -4455,6 +4499,13 @@ class BattleScene:
             if not is_intercept:
                 self.app.sounds.play_synth("hit_crit" if (crit or reflected) else "hit_mana", volume=0.7, cooldown=0.07)
             self._spawn_boss_emotes(["shocked"] if dmg < 45 else ["VERYangry", "shocked"], count=3)
+        # Сергей получил много урона за короткое время (окно 120 за 3 с, откат 12 с) —
+        # случайная фраза боли. На добивающем ударе не играем: сразу победа/диалог финала.
+        _voices = getattr(self, "_sergey_voices", None)
+        if _voices is not None:
+            _voice_spec = _voices.note_boss_damage(dmg, self.battle_time)
+            if _voice_spec is not None and self.boss_hp > 0.0 and self.state == "fight":
+                self._play_sergey_voice(_voice_spec)
         if self.boss_hp <= 0.0 and self.state == "fight":
             self._enter_victory(reflected=reflected, by_femboy=self.femboy_timer > 0)
         return dmg
@@ -5135,13 +5186,17 @@ class BattleScene:
         if ph == "disappointed":
             if not self._disapp_started:
                 self._disapp_started = True
+                self._sergey_death_spec = None
                 # Три офлайн-клипа: disapp_pepsi до конца, disapp_mimimi, disapp_domoi (уже офлайн с 9-й секунды до конца!):
                 self.disapp_key = self.rng.choice(["disapp_pepsi", "disapp_mimimi", "disapp_domoi"])
                 # «я очень устал, босс» — ровно после VHS. Если выпал, он заменяет голос
                 # разочарованного Сергея: две озвучки одновременно — каша.
                 self._ustal_meme_ch = self._maybe_play_ustal_meme()
                 if self._ustal_meme_ch is None:
-                    self.app.sounds.play_disappointed(self.disapp_key)
+                    # 20% вместо мем-клипа разочарования — фраза Сергея (цитата на экране
+                    # смерти меняется на расшифровку из названия её файла):
+                    if self._maybe_play_sergey_death_phrase() is None:
+                        self.app.sounds.play_disappointed(self.disapp_key)
                 self.boss_stem = "areyouserious"
                 self.boss_pos.update(self.player_pos.x + 145.0, self.player_pos.y)
                 self.say("Сергей", self.rng_disappointed_quote(), life=9.0)
@@ -5184,6 +5239,38 @@ class BattleScene:
             return None                        # звука нет — единственный шанс не сжигаем
         sess.claim_ustal_meme()
         return ch
+
+    def _maybe_play_sergey_death_phrase(self):
+        """Шанс 20% после VHS: фраза Сергея вместо мем-клипа разочарования.
+
+        Вызывается только если «я очень устал, босс» не выпал (один голос за раз).
+        Фраза всегда случайная из пяти; её расшифровка из названия файла становится
+        цитатой Сергея на экране смерти (`_death_quote`). Сдача и сюжетный бой —
+        не смерть в этом смысле: шанс не бросается (как у мема «устал»).
+        Возвращает спецификацию, если фраза реально зазвучала, иначе None —
+        тогда вызывающий код играет обычный разочарованный клип.
+        """
+        if getattr(self, "story_mode", False):
+            return None
+        if getattr(self, "_death_surrendered", False):
+            return None
+        voices = getattr(self, "_sergey_voices", None)
+        if voices is None:
+            return None
+        spec = voices.roll_death_phrase()
+        if spec is None:
+            return None
+        sounds = getattr(self.app, "sounds", None)
+        fn = getattr(sounds, "play_sergey_disappointed", None)
+        if fn is not None:
+            ch = fn(spec.key)
+        else:
+            ch = self._play_sergey_voice(spec)
+        if ch is None:
+            return None  # звука нет — цитату не меняем, пусть играет обычный клип
+        self._sergey_death_spec = spec
+        self._death_quote = spec.quote_text
+        return spec
 
     def press_retry(self) -> None:
         """Нажатие «Попробовать ещё раз»: белый экран + Re:Zero с 0-й секунды файла."""
@@ -5251,6 +5338,11 @@ class BattleScene:
         self._post_tiktok_grace = 0.0
         self._wait_attack_release = False
         self._virus_count = 0
+        # Окна голосовых фраз Сергея сбрасываем (часы боя сейчас обнулятся ниже),
+        # а «ботиночную» пометку/суммарный урон за весь бой не трогаем — одна за бой.
+        _voices = getattr(self, "_sergey_voices", None)
+        if _voices is not None:
+            _voices.reset_windows()
         self._song_loop_idx = 0
         self._song_loop_prev_raw = None
         self._poison_dmg_left = 0.0
