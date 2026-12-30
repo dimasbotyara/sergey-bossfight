@@ -4,9 +4,11 @@
 
 Скип (Esc/Tab/кнопка) больше не бросает игрока в конец диалога, если по
 сценарию впереди есть выбор: он ведёт на ближайшую реплику-выбор, а выбор
-игрок делает сам. Катсцена: Навальный сам идёт от лавки к димасу, диалог
-первой встречи (два выбора, первый — с ветками реплик димаса), финальный
-выбор «Посмотреть ассортимент» / «Не сейчас» решает, откроется ли витрина.
+игрок делает сам. Катсцена: Навальный сам идёт от лавки к димасу у входа,
+здоровается («О, явился!..» + «Проходи!»), ведёт его автопилотом следом
+за собой к лавке — и основной диалог первой встречи (два выбора, первый —
+с ветками реплик димаса; финальный «Посмотреть ассортимент» / «Не сейчас»
+решает, откроется ли витрина) идёт уже там, а не на пороге.
 """
 from __future__ import annotations
 
@@ -65,10 +67,17 @@ def _drive_until_dialogue(d, limit=600):
     raise AssertionError("катсцена встречи не дошла до диалога")
 
 
-def _finish_dialogue(d, middle=0, final=0, limit=600):
-    """Прокликать активный диалог до конца, выбирая заданные варианты."""
+def _finish_dialogue(d, middle=0, final=0, limit=900):
+    """Прокликать активный диалог до конца, выбирая заданные варианты.
+
+    Умеет проходить и автопилот «Проходи!» (`meet_lead`) между приветствием
+    у входа и основным диалогом у лавки: кадры ходьбы просто крутятся.
+    """
     for _ in range(limit):
         if not d.dialog_ctrl.active:
+            if d.phase in ("meet_lead", "nav_walk"):
+                d.update(0.05, _FakeInp())
+                continue
             return
         ctrl = d.dialog_ctrl
         if ctrl.choice_labels:
@@ -80,6 +89,21 @@ def _finish_dialogue(d, middle=0, final=0, limit=600):
             ctrl.visible_chars = float(ctrl.current_full_len)
             ctrl.advance()
     raise AssertionError("диалог не завершился")
+
+
+def _drive_to_main_meeting(d, limit=900):
+    """Довести катсцену до основного диалога у лавки (мимо приветствия и автопилота)."""
+    for _ in range(limit):
+        if d.dialog_ctrl.active and d.dialog_ctrl.current_line is not None \
+                and "кто этот мужик" in d.dialog_ctrl.current_line.get("text", ""):
+            return
+        if d.dialog_ctrl.active:
+            ctrl = d.dialog_ctrl
+            ctrl.visible_chars = float(ctrl.current_full_len)
+            ctrl.advance()
+        else:
+            d.update(0.05, _FakeInp())
+    raise AssertionError("основной диалог у лавки не начался")
 
 
 def _drive_frames(d, until, limit=800):
@@ -192,7 +216,10 @@ def test_first_meeting_script_shape_and_choices(app):
     assert prompts[0]["choices"] == ["Твоё лицо кажется знакомым", "Я не знаю тебя"]
     assert prompts[1]["choices"] == [SHOP_OPEN_CHOICE, SHOP_DECLINE_CHOICE]
     assert texts[0].startswith("О, явился!")
-    assert any("кто этот мужик" in t for t in texts)
+    # Второй репликой Навальный зовёт игрока за собой вглубь магазина —
+    # основной разговор идёт уже у лавки, а не на пороге (сегменты режет сцена).
+    assert lines[1]["who"] == "Алексей Навальный" and texts[1] == "Проходи!"
+    assert "кто этот мужик" in texts[2], "мысль димаса — уже после автопилота внутрь"
     assert any(t == "Так кто ты такой?" for t in texts)
     assert any("кэшбек" in t for t in texts)
     # Ветки первого выбора — разные реплики димаса, а после вопроса идёт
@@ -255,11 +282,82 @@ def test_walk_cutscene_can_be_skipped_with_esc(app):
     assert d.dialog_ctrl.current_line["text"].startswith("О, явился!")
 
 
+def test_prohodi_autopilot_leads_player_inside_shop(app):
+    """После «Проходи!» игрок идёт автопилотом следом за Навальным к лавке."""
+    from game.game.day3 import MEET_FOLLOW_GAP
+    d = _day3(app)
+    d.px, d.py = 97.5, 87.5
+    player_start = (d.px, d.py)
+    d.update(0.016, _FakeInp())
+    assert d.phase == "nav_walk"
+    _drive_until_dialogue(d)
+    assert d.dialog_ctrl.current_line["text"].startswith("О, явился!")
+
+    # Докликиваем приветствие: «О, явился!..» -> «Проходи!» -> автопилот.
+    for _ in range(10):
+        if d.phase == "meet_lead":
+            break
+        assert d.dialog_ctrl.active
+        d.dialog_ctrl.visible_chars = float(d.dialog_ctrl.current_full_len)
+        d.dialog_ctrl.advance()
+    assert d.phase == "meet_lead", "после «Проходи!» димас идёт сам за Навальным"
+    assert not d.dialog_ctrl.active
+
+    home = d._navalniy_home()
+    player_positions = []
+    gaps = []
+    for _ in range(600):
+        if d.phase != "meet_lead":
+            break
+        d.update(0.05, _FakeInp())
+        player_positions.append((d.px, d.py))
+        nav = d._navalniy_pos()
+        gaps.append(math.hypot(nav[0] - d.px, nav[1] - d.py))
+    assert len(player_positions) > 10, "игрок реально шёл автопилотом, а не телепортировался"
+    assert player_positions[0] != player_start
+    dist_home = [math.hypot(x - home[0], y - home[1]) for x, y in player_positions]
+    assert dist_home[-1] < dist_home[0] - 5.0, "игрок заметно продвинулся вглубь к лавке"
+    assert max(gaps) == pytest.approx(MEET_FOLLOW_GAP, abs=0.6), \
+        "игрок держался следом за Навальным на заданной дистанции"
+    for x, y in player_positions:
+        assert not d._cell_blocked(int(math.floor(x)), int(math.floor(y))), \
+            f"автопилот провёл игрока сквозь стену в клетку {(x, y)}"
+    # Основной диалог начался уже у лавки, а не на пороге у дверей.
+    assert d.dialog_ctrl.active
+    assert "кто этот мужик" in d.dialog_ctrl.current_line["text"]
+    assert d._navalniy_pos() == home
+    assert math.hypot(d.px - player_start[0], d.py - player_start[1]) > 8.0
+
+
+def test_lead_autopilot_can_be_skipped_with_esc(app):
+    d = _day3(app)
+    d.px, d.py = 97.5, 87.5
+    d.update(0.016, _FakeInp())
+    _drive_until_dialogue(d)
+    # Скип приветствия (выборов в нём нет) сразу запускает автопилот...
+    assert d.dialog_ctrl.skip_all() is True
+    assert d.phase == "meet_lead"
+    # ...а Esc уже в ходьбе доводит обоих до лавки и начинает основной диалог.
+    d.update(0.016, _FakeInp(pressed=(pygame.KSCAN_ESCAPE,)))
+    assert d.dialog_ctrl.active
+    assert "кто этот мужик" in d.dialog_ctrl.current_line["text"]
+    assert d._navalniy_pos() == d._navalniy_home()
+    assert math.hypot(d.px - 97.5, d.py - 87.5) > 8.0, "игрок оказался в глубине магазина"
+
+
 def test_meeting_accept_opens_shop_and_returns_navalniy_home(app):
     d = _day3(app)
     d.px, d.py = 97.5, 87.5
     d.update(0.016, _FakeInp())
     _drive_until_dialogue(d)
+    # Приветствие у входа: «О, явился!..» + «Проходи!» — и только потом,
+    # после автопилота к лавке, основной разговор.
+    assert d.dialog_ctrl.current_line["text"].startswith("О, явился!")
+    _drive_to_main_meeting(d)
+    home = d._navalniy_home()
+    assert d._navalniy_pos() == home, "к основному диалогу Навальный уже у лавки"
+    assert math.hypot(d.px - home[0], d.py - home[1]) < 6.0, \
+        "игрок автопилотом дошёл вглубь магазина, а не остался на пороге"
 
     # Скип в середине диалога ведёт на первый выбор, а не закрывает катсцену.
     assert d.dialog_ctrl.skip_all() is False
