@@ -36,9 +36,10 @@ from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
                               PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
                               PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
-                             draw_text, draw_text_lines)
+                             draw_text, draw_text_lines, format_num)
 from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
-                               RARITIES, SHOP_OFFER_COUNT, SHOP_REROLL_COST,
+                               PURCHASABLE_ITEMS, RARITIES, SHOP_OFFER_COUNT,
+                               SHOP_REROLL_COST,
                                UPGRADE_SLOT_COUNT,
                                derive_stats as derive_loadout_stats,
                                drop_item, ensure_shop_offers, inventory as loadout_inventory,
@@ -83,6 +84,25 @@ WARDROBE_CELLS = ((97, 70), (98, 70), (99, 70))
 WARDROBE_RANGE = 1.0    # тайлов (по Чебышёву) от центра клетки шкафчика
 WARDROBE_TILE = 348     # closet-closed в tile_definitions.json
 FEMBOY_ULT_TILE = 770   # heart-emote: фиксированная ульта в панели снаряжения
+
+# Пиксельная сетка Pixeloid — 9 px. Кегли 9 / 18 / 27 — это родная сетка и её
+# точные ×2 / ×3, каждый штрих целого числа пикселей. Любые «промежуточные»
+# запросы (10..16, 20..26) snap_pixel_size всё равно округляет до этих же трёх
+# кеглей, поэтому в меню магазина и гардероба используем только их: вёрстка
+# считается по реальной ширине/высоте шрифта и ничего не вылезает за рамки.
+PX_SMALL = 9            # служебные подписи, подписи клавиш, подсказки
+PX_BODY = 18            # основной текст, названия, кнопки, описания
+PX_TITLE = 27           # заголовок панели
+
+
+def _draw_fit_px(surf: pygame.Surface, fm, text: str, max_w: int,
+                 pos: tuple[float, float], size: int, color,
+                 bold: bool = False, anchor: str = "topleft") -> pygame.Rect:
+    """Рисует строку точным пиксельным кеглем, обрезая её с «…» при нехватке места."""
+    font = fm.current(size, bold=bold)
+    line = _fit(font, str(text), max(1, int(max_w)))
+    return draw_text(surf, font, line, pos, color, anchor=anchor)
+
 
 # В Дне 3 всегда играет L03, зацикленным треком. Старые слои остаются в
 # MusicDirector только как ассеты, но сцена не переключает их по расстоянию.
@@ -1704,59 +1724,154 @@ class StoryDay3Scene(BaseScene):
 
     # --- геометрия панели (одна на магазин и гардероб) ---------------------
     def _loadout_panel(self, mode: str) -> pygame.Rect:
-        # Магазину нужна витрина сверху; гардероб ниже и компактнее.
-        return (pygame.Rect(90, 28, 1100, 664) if mode == "shop"
-                else pygame.Rect(140, 84, 1000, 552))
+        # Обе панели рассчитаны на холст 1280×720 с запасом по краям: у магазина
+        # сверху витрина, гардероб компактнее и отцентрирован по экрану.
+        return (pygame.Rect(28, 8, 1224, 704) if mode == "shop"
+                else pygame.Rect(48, 72, 1184, 576))
+
+    def _loadout_metrics(self) -> dict:
+        """Реальные метрики кеглей 9 / 18 / 27 для текущей гарнитуры.
+
+        Pixeloid отдаёт 11 / 22 / 33 px, векторная Fira Code — 12 / 24 / 36 px.
+        Вёрстка считается по этим числам, поэтому текст не вылезает из панелей
+        ни в пиксельном, ни в векторном шрифте, и при этом размеры кеглей
+        НЕ уменьшаются: 9 / 18 / 27 — родная сетка Pixeloid.
+        """
+        fm = self.app.fonts
+        f_title = fm.current(PX_TITLE, bold=True)
+        f_body = fm.current(PX_BODY)
+        f_small = fm.current(PX_SMALL, bold=True)
+        f_small_reg = fm.current(PX_SMALL)
+        small_h = max(f_small.get_height(), f_small_reg.get_height())
+        body_h = f_body.get_height()
+        title_h = f_title.get_height()
+        # Ячейки: ширина под самую длинную подпись (сначала жирный кегль 9,
+        # затем обычный того же кегля) + воздух по краям.
+        cap_bold = max(f_small.size(it["short"])[0] for it in PURCHASABLE_ITEMS)
+        cap_reg = max(f_small_reg.size(it["short"])[0] for it in PURCHASABLE_ITEMS)
+        slot = max(72, cap_bold + 14)
+        cell = max(60, cap_reg + 10)
+        return {"title_h": title_h, "body_h": body_h, "small_h": small_h,
+                "slot": slot, "cell": cell,
+                "label_h": body_h, "bar_h": body_h + 12,
+                "card": self._offer_metrics()}
+
+    def _offer_metrics(self) -> dict:
+        """Внутренние смещения карточки витрины (шапка + 3 строки описания + кнопка)."""
+        fm = self.app.fonts
+        small_h = fm.current(PX_SMALL, bold=True).get_height()
+        body_h = fm.current(PX_BODY).get_height()
+        m = {"pad": 6, "small_h": small_h, "body_h": body_h, "desc_lines": 3,
+             "desc_lh": body_h + 1, "buy_h": body_h + 10}
+        m["kind_y"] = m["pad"]
+        m["name_y"] = m["kind_y"] + small_h + 3
+        m["rar_y"] = m["name_y"] + body_h + 3
+        m["div_y"] = m["rar_y"] + small_h + 5
+        m["desc_y"] = m["div_y"] + 6
+        m["buy_y"] = m["desc_y"] + m["desc_lines"] * m["desc_lh"] + 8
+        m["h"] = m["buy_y"] + m["buy_h"] + 6
+        return m
 
     def _loadout_layout(self, mode: str) -> dict:
         panel = self._loadout_panel(mode)
-        pad = 24
+        pad = 26
         inner_x = panel.x + pad
         inner_w = panel.w - pad * 2
+        right = panel.right - pad
         state = loadout_state(self._loadout_profile())
+        met = self._loadout_metrics()
+        slot, slot_gap = int(met["slot"]), 12
+        label_h, cell = int(met["label_h"]), int(met["cell"])
+        card_m = met["card"]
+        card_h, bar_h = int(card_m["h"]), int(met["bar_h"])
+        title_h, body_h = int(met["title_h"]), int(met["body_h"])
         lay: dict = {"panel": panel, "pad": pad, "offers": [], "buys": [],
                      "reroll": None, "ability_slots": [], "upgrade_slots": [],
                      "ult_slot": None, "inventory": [], "inventory_rect": None,
-                     "desc_y": 0, "ability_label_y": 0, "upgrade_label_y": 0,
-                     "inventory_label_y": 0}
-        slot = 60
+                     "ability_label_y": 0, "upgrade_label_y": 0,
+                     "inventory_label_y": 0, "ability_key_y": 0,
+                     "upgrade_key_y": 0, "hint_y": 0,
+                     "metrics": met, "card_metrics": card_m,
+                     "title_y": panel.y + 10,
+                     "subtitle_y": panel.y + 10 + title_h + 4}
+        lay["divider_y"] = lay["subtitle_y"] + body_h + 12
+        # Полоса подсказок — всегда у нижней кромки панели, с равным отступом.
+        hint_bar = pygame.Rect(inner_x, panel.bottom - pad - bar_h, inner_w, bar_h)
+        lay["hint_bar"] = hint_bar
+        lay["hint_y"] = hint_bar.centery
+
+        # Блоки идут сверху вниз; свободную высоту раздаём равными промежутками,
+        # поэтому меню заполняет панель и в магазине, и в гардеробе без дыр.
+        top = lay["divider_y"] + 12
+        blocks = ([("offers", card_h)] if mode == "shop" else []) + [
+            ("ability_label", label_h), ("ability_slots", slot),
+            ("upgrade_label", label_h), ("upgrade_slots", slot),
+            ("inventory_label", label_h), ("inventory_cells", cell)]
+        used = sum(h for _k, h in blocks)
+        free = (hint_bar.y - 10) - top
+        gap = int(clamp((free - used) // max(1, len(blocks)), 6, 24))
+        pos: dict[str, int] = {}
+        y = top
+        for key, h in blocks:
+            pos[key] = y
+            y += h + gap
+
         if mode == "shop":
-            y = panel.y + 86
+            y = pos["offers"]
             card_w = (inner_w - 32) // 3
             for i in range(SHOP_OFFER_COUNT):
                 cx = inner_x + i * (card_w + 16)
-                card = pygame.Rect(cx, y, card_w, 124)
+                card = pygame.Rect(cx, y, card_w, card_h)
                 lay["offers"].append(card)
-                lay["buys"].append(pygame.Rect(cx + 14, card.bottom - 34,
-                                               card_w - 28, 28))
-            lay["reroll"] = pygame.Rect(panel.right - pad - 232, panel.y + 42, 232, 36)
-            y = y + 124 + 16
-        else:
-            y = panel.y + 108
-        lay["ability_label_y"] = y
+                lay["buys"].append(pygame.Rect(cx + 12, card.y + card_m["buy_y"],
+                                               card.w - 24, card_m["buy_h"]))
+            rr_w, rr_h = 236, body_h + 14
+            # Кнопка реролла — над разделителем шапки, не наезжая на монеты.
+            lay["reroll"] = pygame.Rect(right - rr_w,
+                                        max(lay["title_y"] + body_h + 10,
+                                            lay["divider_y"] - 6 - rr_h),
+                                        rr_w, rr_h)
+
+        # Способности (+ отдельная ульта фембоя); клавиши — бейджи внутри ячеек.
+        lay["ability_label_y"] = pos["ability_label"]
+        sy = pos["ability_slots"]
         for i in range(ABILITY_SLOT_COUNT):
             lay["ability_slots"].append(
-                pygame.Rect(inner_x + i * (slot + 10), y + 26, slot, slot))
-        ux = inner_x + ABILITY_SLOT_COUNT * (slot + 10) + 18
-        lay["ult_slot"] = pygame.Rect(ux, y + 26, slot, slot)
-        y = y + 26 + slot + 38
-        lay["upgrade_label_y"] = y
+                pygame.Rect(inner_x + i * (slot + slot_gap), sy, slot, slot))
+        ux = inner_x + ABILITY_SLOT_COUNT * (slot + slot_gap) + 16
+        lay["ult_slot"] = pygame.Rect(ux, sy, slot, slot)
+        lay["ability_key_y"] = sy + slot
+
+        # Пассивные улучшения.
+        lay["upgrade_label_y"] = pos["upgrade_label"]
+        sy = pos["upgrade_slots"]
         for i in range(UPGRADE_SLOT_COUNT):
             lay["upgrade_slots"].append(
-                pygame.Rect(inner_x + i * (slot + 10), y + 26, slot, slot))
-        y = y + 26 + slot + 38
-        lay["inventory_label_y"] = y
+                pygame.Rect(inner_x + i * (slot + slot_gap), sy, slot, slot))
+        lay["upgrade_key_y"] = sy + slot
+
+        # Инвентарь: столько колонок, сколько влезает в панель (все 15 покупных
+        # предметов помещаются в один ряд без прокрутки).
+        lay["inventory_label_y"] = pos["inventory_label"]
         inv = loadout_inventory(state)
-        cell, gap, cols = 56, 8, 12
-        inv_x, inv_y = inner_x, y + 26
+        cell_gap = 6
+        cols = max(8, (inner_w + cell_gap) // (cell + cell_gap))
+        inv_x, inv_y = inner_x, pos["inventory_cells"]
         rows = max(1, (len(inv) + cols - 1) // cols)
-        lay["inventory_rect"] = pygame.Rect(inv_x, inv_y, cols * (cell + gap) - gap,
-                                            rows * (cell + gap) - gap)
+        lay["inventory_rect"] = pygame.Rect(inv_x, inv_y,
+                                            cols * (cell + cell_gap) - cell_gap,
+                                            rows * (cell + cell_gap) - cell_gap)
         for n, item_id in enumerate(inv):
-            cx = inv_x + (n % cols) * (cell + gap)
-            cy = inv_y + (n // cols) * (cell + gap)
+            cx = inv_x + (n % cols) * (cell + cell_gap)
+            cy = inv_y + (n // cols) * (cell + cell_gap)
             lay["inventory"].append((item_id, pygame.Rect(cx, cy, cell, cell)))
-        lay["desc_y"] = inv_y + rows * (cell + gap) + 6
+        # Справа от слотов остаётся свободная колонка — отдаём её под крупную
+        # карточку «О предмете» / сводку бонусов надетого снаряжения.
+        dx = lay["ult_slot"].right + 28
+        dw = right - dx
+        dy0 = lay["ability_label_y"]
+        lay["details"] = pygame.Rect(dx, dy0, max(200, dw),
+                                     lay["upgrade_key_y"] - dy0)
         return lay
 
     def _update_shop(self, dt: float, inp) -> None:
@@ -2468,10 +2583,23 @@ class StoryDay3Scene(BaseScene):
     def _draw_wardrobe(self, surf: pygame.Surface, th: dict) -> None:
         self._draw_loadout(surf, th, "wardrobe")
 
+    def _draw_section_label(self, surf, fm, y: int, label: str, hint: str,
+                            th: dict, x: int, width: int) -> None:
+        """Заголовок раздела 18 px + подсказка 9 px справа: никогда не наезжают."""
+        f_lbl = fm.current(PX_BODY, bold=True)
+        draw_text(surf, f_lbl, label, (x, y), th["text"])
+        avail = width - f_lbl.size(label)[0] - 24
+        if avail >= 72:
+            f_hint = fm.current(PX_SMALL, bold=True)
+            draw_text(surf, f_hint, _fit(f_hint, hint, avail),
+                      (x + width, y + 6), th["muted"], anchor="topright")
+
     def _draw_loadout(self, surf: pygame.Surface, th: dict, mode: str) -> None:
         fm = self.app.fonts
         lay = self._loadout_layout(mode)
         panel, pad = lay["panel"], lay["pad"]
+        inner_x = panel.x + pad
+        inner_w = panel.w - pad * 2
         state = loadout_state(self._loadout_profile())
         draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110),
                          radius=16, width=3, shadow=True)
@@ -2481,114 +2609,88 @@ class StoryDay3Scene(BaseScene):
         else:
             title = "Гардероб"
             subtitle = "Шкафчики у лестницы: перетаскивай способности и улучшения по слотам."
-        draw_text(surf, fm.current(25, bold=True), title,
-                  (panel.x + pad, panel.y + 16), (150, 230, 170))
-        draw_text(surf, fm.current(13), subtitle,
-                  (panel.x + pad, panel.y + 50), th["muted"])
+        # Шапка: заголовок слева, монеты справа, подзаголовок и реролл под ними.
+        # Ширина заголовка ограничена левой половиной шапки, чтобы он никогда
+        # не дотянулся до «Монет: …» (между ними минимум 24 px воздуха).
+        coins_w = fm.current(PX_BODY, bold=True).size(
+            f"Монет: {format_num(self.coins)}")[0]
+        _draw_fit_px(surf, fm, title,
+                     inner_w - coins_w - 48, (inner_x, lay["title_y"]),
+                     PX_TITLE, (150, 230, 170), bold=True)
+        _draw_fit_px(surf, fm, subtitle, inner_w, (inner_x, lay["subtitle_y"]),
+                     PX_BODY, th["muted"])
         # Монетные надписи — обязательно COIN_RED (#e6482e).
-        draw_text(surf, fm.current(16, bold=True), f"Монет: {self.coins}",
-                  (panel.right - pad, panel.y + 20), COIN_RED, anchor="topright")
+        _draw_fit_px(surf, fm, f"Монет: {format_num(self.coins)}",
+                     inner_w // 2, (panel.right - pad, lay["title_y"] + 2),
+                     PX_BODY, COIN_RED, bold=True, anchor="topright")
+        pygame.draw.line(surf, th["border"], (inner_x, lay["divider_y"]),
+                         (panel.right - pad, lay["divider_y"]), 2)
 
         if mode == "shop":
             self._draw_shop_offers(surf, th, lay, state)
         y = lay["ability_label_y"]
 
         # --- Слоты способностей (+ фиксированная ульта фембоя) ---
-        draw_text(surf, fm.current(15, bold=True),
-                  "Способности  ·  перетащи любую на другую клавишу",
-                  (panel.x + pad, y + 4), th["text"])
+        self._draw_section_label(surf, fm, y, "Способности",
+                                 "перетащи любую на другую клавишу",
+                                 th, inner_x, inner_w)
         for idx, rect in enumerate(lay["ability_slots"]):
             item_id = (state.get("ability_slots") or [None] * ABILITY_SLOT_COUNT)[idx] \
                 if idx < len(state.get("ability_slots") or []) else None
-            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
-            draw_text(surf, fm.current(11, bold=True),
-                      self._slot_key_label(ABILITY_SLOT_ACTIONS[idx]),
-                      (rect.centerx, rect.bottom + 3), th["muted"], anchor="midtop")
+            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id),
+                                    dim_dragged=True,
+                                    badge=self._slot_key_label(ABILITY_SLOT_ACTIONS[idx]))
         ult_rect = lay["ult_slot"]
         draw_round_panel(surf, ult_rect, fill=(52, 32, 52), border=(255, 150, 220),
                          radius=10, width=2, shadow=False)
-        self._draw_item_icon(surf, FEMBOY_ULT_TILE, (ult_rect.centerx, ult_rect.centery - 4), 40)
-        draw_text(surf, fm.current(10, bold=True), "ФЕМБОЙ",
-                  (ult_rect.centerx, ult_rect.bottom - 15), (255, 190, 235), anchor="center")
-        draw_text(surf, fm.current(11, bold=True),
-                  f"{self._slot_key_label('ult')} · ульта",
-                  (ult_rect.centerx, ult_rect.bottom + 3), (255, 170, 225), anchor="midtop")
+        small_h = fm.current(PX_SMALL, bold=True).get_height()
+        ult_icon = int(clamp(ult_rect.h - small_h - 14, 24, 40))
+        self._draw_item_icon(surf, FEMBOY_ULT_TILE,
+                             (ult_rect.centerx, ult_rect.y + (ult_rect.h - small_h) // 2 - 2),
+                             ult_icon)
+        _draw_fit_px(surf, fm, "ФЕМБОЙ", ult_rect.w - 12,
+                     (ult_rect.centerx, ult_rect.bottom - 4), PX_SMALL,
+                     (255, 190, 235), bold=True, anchor="midbottom")
+        _draw_fit_px(surf, fm, self._slot_key_label("ult"),
+                     ult_rect.w // 2 - 10, (ult_rect.x + 6, ult_rect.y + 4),
+                     PX_SMALL, (255, 170, 225), bold=True)
 
         # --- Слоты улучшений (5 пассивных) ---
-        uy = lay["upgrade_label_y"]
-        draw_text(surf, fm.current(15, bold=True), "Улучшения  ·  5 пассивных слотов",
-                  (panel.x + pad, uy + 4), th["text"])
+        self._draw_section_label(surf, fm, lay["upgrade_label_y"], "Улучшения",
+                                 "5 пассивных слотов", th, inner_x, inner_w)
         for idx, rect in enumerate(lay["upgrade_slots"]):
             item_id = (state.get("upgrade_slots") or [None] * UPGRADE_SLOT_COUNT)[idx] \
                 if idx < len(state.get("upgrade_slots") or []) else None
-            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
-            draw_text(surf, fm.current(10), f"[{idx + 1}]",
-                      (rect.centerx, rect.bottom + 3), th["muted"], anchor="midtop")
+            self._draw_loadout_cell(surf, th, rect, item_by_id(item_id),
+                                    dim_dragged=True, badge=f"[{idx + 1}]")
 
         # --- Инвентарь (купленное, но не надетое) ---
-        iy = lay["inventory_label_y"]
-        draw_text(surf, fm.current(15, bold=True), "Инвентарь  ·  отсюда тяни в слоты",
-                  (panel.x + pad, iy + 4), th["text"])
+        self._draw_section_label(surf, fm, lay["inventory_label_y"], "Инвентарь",
+                                 "отсюда тяни в слоты", th, inner_x, inner_w)
         if not lay["inventory"]:
-            draw_text(surf, fm.current(13), "Пусто: купи что-нибудь в магазине у Навального.",
-                      (panel.x + pad, iy + 30), th["muted"])
+            _draw_fit_px(surf, fm, "Пусто: купи что-нибудь в магазине у Навального.",
+                         inner_w, (inner_x, lay["inventory_label_y"] + 28),
+                         PX_BODY, th["muted"])
         for item_id, rect in lay["inventory"]:
             self._draw_loadout_cell(surf, th, rect, item_by_id(item_id), dim_dragged=True)
 
-        # --- Строка описания (под курсором / перетаскиваемый предмет) ---
+        # --- Правая колонка: описание предмета под курсором или сводка статов ---
         desc_item = None
         if self._drag is not None:
             desc_item = item_by_id(self._drag["item_id"])
         elif getattr(self, "_loadout_hover", None):
             desc_item = item_by_id(self._loadout_hover)
-        dy = lay["desc_y"]
-        if desc_item is not None:
-            rar = self._rarity_of(desc_item)
-            kind_lbl = "Способность" if desc_item["kind"] == "ability" else "Улучшение"
-            head = f"{desc_item['name']} · {kind_lbl} · {rar['label']}"
-            draw_text(surf, fm.current(13, bold=True), head,
-                      (panel.x + pad, dy), rar["color"])
-            draw_text_lines(surf, fm.current(12), desc_item["desc"],
-                            (panel.x + pad, dy + 20), panel.w - pad * 2,
-                            color=th["muted"], line_height=16, max_lines=2)
-        else:
-            # Пустое место под инвентарём — сводка надетого снаряжения.
-            stats = derive_loadout_stats(state)
-            lines = []
-            if stats["max_hp_bonus"]:
-                lines.append(f"макс. HP +{stats['max_hp_bonus']:.0f}")
-            if stats["move_speed_mult"] != 1.0:
-                lines.append(f"скорость ×{stats['move_speed_mult']:.2f}")
-            if stats["boss_dmg_mult"] != 1.0:
-                lines.append(f"урон по Сергею ×{stats['boss_dmg_mult']:.2f}")
-            if stats["damage_taken_mult"] != 1.0:
-                lines.append(f"входящий урон ×{stats['damage_taken_mult']:.2f}")
-            if stats["mana_regen_mult"] != 1.0:
-                lines.append(f"реген маны ×{stats['mana_regen_mult']:.2f}")
-            if stats["regen_hp_per_sec"]:
-                lines.append(f"+{stats['regen_hp_per_sec']:.0f} HP/сек")
-            if stats["mana_cost_mult"] != 1.0:
-                lines.append(f"стоимость способностей ×{stats['mana_cost_mult']:.2f}")
-            if stats["phoenix"]:
-                lines.append("феникс: воскрешение раз за бой")
-            if stats["femboy_duration_bonus"]:
-                lines.append(f"форма фембоя +{stats['femboy_duration_bonus']:.0f} c")
-            boosted = [item_by_id(a)["name"] for a in (state.get("ability_slots") or [])
-                       if a and item_by_id(a) and not item_by_id(a)["starter"]]
-            if boosted:
-                lines.append("усилено: " + ", ".join(boosted))
-            draw_text(surf, fm.current(13, bold=True), "Сейчас надето:",
-                      (panel.x + pad, dy), th["text"])
-            summary = "  ·  ".join(lines) if lines else "пока ничего — купи что-нибудь у Навального"
-            draw_text_lines(surf, fm.current(12), summary,
-                            (panel.x + pad, dy + 20), panel.w - pad * 2,
-                            color=th["muted"], line_height=16, max_lines=3)
+        self._draw_loadout_details(surf, th, lay, state, desc_item)
 
+        # --- Нижняя строка подсказок: читаемый 18 px, приклеена к низу панели ---
         hint = ("Клик по карточке — купить · тяни предметы между слотами и инвентарём · Esc — закрыть"
                 if mode == "shop" else
                 "Тяни предметы между слотами и инвентарём · Esc — закрыть гардероб")
-        draw_text(surf, fm.current(12), hint,
-                  (panel.centerx, panel.bottom - 14), th["muted"], anchor="midbottom")
+        bar = lay["hint_bar"]
+        draw_round_panel(surf, bar, fill=(18, 22, 36), border=th["border"],
+                         radius=10, width=1, shadow=False)
+        _draw_fit_px(surf, fm, hint, bar.w - 24, bar.center,
+                     PX_BODY, th["muted"], anchor="center")
 
         # --- Перетаскиваемый предмет за курсором (поверх всего) ---
         if self._drag is not None:
@@ -2604,83 +2706,213 @@ class StoryDay3Scene(BaseScene):
                         pass
                     surf.blit(ghost, ghost.get_rect(center=mouse))
 
+    def _draw_loadout_details(self, surf, th, lay, state, desc_item) -> None:
+        """Правая карточка: полное описание предмета под курсором или бонусы надетого."""
+        fm = self.app.fonts
+        box = lay.get("details")
+        if box is None:
+            return
+        draw_round_panel(surf, box, fill=(18, 22, 36), border=th["border"],
+                         radius=12, width=2, shadow=False)
+        f_cap = fm.current(PX_SMALL, bold=True)
+        f_body = fm.current(PX_BODY)
+        f_head = fm.current(PX_BODY, bold=True)
+        f_title = fm.current(PX_TITLE, bold=True)
+        small_h = f_cap.get_height()
+        body_h = f_body.get_height()
+        title_h = f_title.get_height()
+        lh = body_h + 1
+        x, w = box.x + 16, box.w - 32
+        y = box.y + 10
+        draw_text(surf, f_cap, "О ПРЕДМЕТЕ" if desc_item is not None else "СНАРЯЖЕНИЕ",
+                  (x, y), th["muted"])
+        y += small_h + 7
+        pygame.draw.line(surf, th["border"], (x, y), (x + w, y), 1)
+        y += 9
+        if desc_item is not None:
+            rar = self._rarity_of(desc_item)
+            kind_lbl = "Способность" if desc_item["kind"] == "ability" else "Улучшение"
+            self._draw_item_icon(surf, desc_item["icon"], (box.x + 46, y + 34), 56)
+            tx, tw = box.x + 88, box.right - box.x - 104
+            _draw_fit_px(surf, fm, desc_item["name"], tw, (tx, y),
+                         PX_TITLE, rar["color"], bold=True)
+            _draw_fit_px(surf, fm, f"{kind_lbl} · {rar['label']}", tw,
+                         (tx, y + title_h + 2), PX_SMALL, th["muted"], bold=True)
+            y += max(title_h + small_h + 12, 76)
+            max_lines = max(2, (box.bottom - y - 12) // lh)
+            draw_text_lines(surf, f_body, desc_item["desc"], (x, y), w,
+                            color=th["text"], line_height=lh, max_lines=max_lines)
+            return
+        draw_text(surf, f_head, "Сейчас надето:", (x, y), th["text"])
+        y += body_h + 8
+        stats = derive_loadout_stats(state)
+        lines = []
+        if stats["max_hp_bonus"]:
+            lines.append(f"макс. HP +{stats['max_hp_bonus']:.0f}")
+        if stats["move_speed_mult"] != 1.0:
+            lines.append(f"скорость ×{stats['move_speed_mult']:.2f}")
+        if stats["boss_dmg_mult"] != 1.0:
+            lines.append(f"урон по Сергею ×{stats['boss_dmg_mult']:.2f}")
+        if stats["damage_taken_mult"] != 1.0:
+            lines.append(f"входящий урон ×{stats['damage_taken_mult']:.2f}")
+        if stats["mana_regen_mult"] != 1.0:
+            lines.append(f"реген маны ×{stats['mana_regen_mult']:.2f}")
+        if stats["regen_hp_per_sec"]:
+            lines.append(f"+{stats['regen_hp_per_sec']:.0f} HP/сек")
+        if stats["mana_cost_mult"] != 1.0:
+            lines.append(f"стоимость способностей ×{stats['mana_cost_mult']:.2f}")
+        if stats["phoenix"]:
+            lines.append("феникс: воскрешение раз за бой")
+        if stats["femboy_duration_bonus"]:
+            lines.append(f"форма фембоя +{stats['femboy_duration_bonus']:.0f} c")
+        boosted = [item_by_id(a)["name"] for a in (state.get("ability_slots") or [])
+                   if a and item_by_id(a) and not item_by_id(a)["starter"]]
+        if boosted:
+            lines.append("усилено: " + ", ".join(boosted))
+        summary = "  ·  ".join(lines) if lines else "пока ничего — купи что-нибудь у Навального"
+        max_lines = max(2, (box.bottom - y - small_h - 22) // lh)
+        used_h = draw_text_lines(surf, f_body, summary, (x, y), w,
+                                 color=th["muted"], line_height=lh,
+                                 max_lines=max_lines)
+        # Оставшееся место не оставляем пустым: короткая памятка по управлению.
+        tips = ["клик по карточке — купить",
+                "перетащи предмет в слот или обратно",
+                "реролл обновляет всю витрину"]
+        ty = y + used_h + 14
+        room = (box.bottom - 22 - ty) // (small_h + 6)
+        if room >= len(tips):
+            draw_text(surf, f_cap, "КАК ПОЛЬЗОВАТЬСЯ", (x, ty), th["muted"])
+            ty += small_h + 7
+            for tip in tips:
+                _draw_fit_px(surf, fm, f"· {tip}", w, (x, ty), PX_SMALL, th["text"])
+                ty += small_h + 6
+        # Подсказка живёт только в этом (пустом) состоянии карточки, чтобы
+        # не мешать полному описанию предмета под курсором.
+        _draw_fit_px(surf, fm, "наведи курсор на предмет — покажу полное описание",
+                     w, (x, box.bottom - 10), PX_SMALL, th["muted"],
+                     anchor="midbottom")
+
     def _draw_shop_offers(self, surf, th, lay, state) -> None:
         fm = self.app.fonts
-        panel, pad = lay["panel"], lay["pad"]
         offers = state.get("shop_offers") or [None] * SHOP_OFFER_COUNT
+        mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
         # Кнопка реролла (100 монет — красная цена обязательна).
         rr = lay["reroll"]
         if rr is not None:
             affordable = int(self.coins) >= SHOP_REROLL_COST
-            fill = (74, 54, 34) if affordable else (40, 38, 44)
+            fill = ((96, 70, 42) if rr.collidepoint(mouse) else (74, 54, 34)) if affordable else (40, 38, 44)
             draw_round_panel(surf, rr, fill=fill, border=(255, 200, 110),
                              radius=10, width=2, shadow=True)
-            fnt = fm.current(14, bold=True)
-            price_txt = f"{SHOP_REROLL_COST}"
-            label = "Реролл витрины · "
-            total_w = fnt.size(label)[0] + fnt.size(price_txt)[0]
-            x = rr.centerx - total_w // 2
-            draw_text(surf, fnt, label, (x, rr.centery), th["text"], anchor="midleft")
-            draw_text(surf, fnt, price_txt, (x + fnt.size(label)[0], rr.centery),
+            f = fm.current(PX_BODY, bold=True)
+            price_txt = format_num(SHOP_REROLL_COST)
+            price_w = f.size(price_txt)[0]
+            label = _fit(f, "Реролл · ", max(0, rr.w - 20 - price_w))
+            label_w = f.size(label)[0]
+            x = rr.centerx - (label_w + price_w) // 2
+            draw_text(surf, f, label, (x, rr.centery), th["text"], anchor="midleft")
+            draw_text(surf, f, price_txt, (x + label_w, rr.centery),
                       COIN_RED, anchor="midleft")
         for idx, card in enumerate(lay["offers"]):
             offer_id = offers[idx] if idx < len(offers) else None
             item = item_by_id(offer_id)
             if item is None:
-                draw_round_panel(surf, card, fill=(24, 28, 42),
-                                 border=(90, 100, 125), radius=12, width=2, shadow=False)
-                draw_text(surf, fm.current(15, bold=True), "Куплено ✓" if offer_id is None else "—",
-                          (card.centerx, card.centery), th["muted"], anchor="center")
+                # Проданная ячейка витрины: спокойная плашка без текста «в никуда».
+                draw_round_panel(surf, card, fill=(20, 24, 34),
+                                 border=(78, 88, 112), radius=12, width=2, shadow=False)
+                draw_text(surf, fm.current(PX_TITLE, bold=True), "✓",
+                          (card.centerx, card.centery - 16), (120, 200, 140),
+                          anchor="center")
+                _draw_fit_px(surf, fm, "Куплено", card.w - 20,
+                             (card.centerx, card.centery + 16), PX_BODY,
+                             th["muted"], bold=True, anchor="center")
+                _draw_fit_px(surf, fm, "или сделай реролл витрины", card.w - 20,
+                             (card.centerx, card.bottom - 12), PX_SMALL,
+                             th["muted"], anchor="midbottom")
                 continue
             rar = self._rarity_of(item)
-            draw_round_panel(surf, card, fill=(26, 30, 48), border=rar["color"],
-                             radius=12, width=3, shadow=True)
-            self._draw_item_icon(surf, item["icon"], (card.x + 40, card.y + 42), 52)
+            hov = card.collidepoint(mouse)
+            draw_round_panel(surf, card, fill=(32, 37, 58) if hov else (26, 30, 48),
+                             border=rar["color"], radius=12, width=3, shadow=True)
+            m = lay["card_metrics"]
+            # Шапка карточки: иконка + вид/название/редкость справа от неё.
+            self._draw_item_icon(surf, item["icon"],
+                                 (card.x + 34, card.y + m["name_y"] + m["body_h"] // 2),
+                                 44)
+            tx = card.x + 64
+            tw = card.right - tx - 12
             kind_lbl = "Способность" if item["kind"] == "ability" else "Улучшение"
-            draw_text(surf, fm.current(11, bold=True), kind_lbl.upper(),
-                      (card.x + 76, card.y + 10), th["muted"])
-            draw_text(surf, fm.current(16, bold=True), item["name"],
-                      (card.x + 76, card.y + 26), th["text"])
-            draw_text(surf, fm.current(12, bold=True), rar["label"],
-                      (card.x + 76, card.y + 48), rar["color"])
-            # На карточке — одна строка; полное описание — подсказка снизу при наведении.
-            draw_text_lines(surf, fm.current(12), item["desc"],
-                            (card.x + 76, card.y + 64), card.w - 92,
-                            color=th["muted"], line_height=14, max_lines=1)
+            _draw_fit_px(surf, fm, kind_lbl.upper(), tw, (tx, card.y + m["kind_y"]),
+                         PX_SMALL, th["muted"], bold=True)
+            _draw_fit_px(surf, fm, item["name"], tw, (tx, card.y + m["name_y"]),
+                         PX_BODY, th["text"], bold=True)
+            _draw_fit_px(surf, fm, rar["label"], tw, (tx, card.y + m["rar_y"]),
+                         PX_SMALL, rar["color"], bold=True)
+            pygame.draw.line(surf, th["border"], (card.x + 14, card.y + m["div_y"]),
+                             (card.right - 14, card.y + m["div_y"]), 1)
+            # Описание — во всю ширину карточки (352 px), поэтому даже самое
+            # длинное (79 символов) укладывается в три строки без «…».
+            f_desc = fm.current(PX_BODY)
+            draw_text_lines(surf, f_desc, item["desc"],
+                            (card.x + 14, card.y + m["desc_y"]),
+                            card.w - 28, color=th["muted"],
+                            line_height=m["desc_lh"], max_lines=m["desc_lines"])
             buy = lay["buys"][idx]
             affordable = int(self.coins) >= int(item["price"])
-            draw_round_panel(surf, buy, fill=(96, 44, 34) if affordable else (44, 40, 48),
+            fill_buy = ((128, 56, 40) if buy.collidepoint(mouse) else (96, 44, 34)) if affordable else (44, 40, 48)
+            draw_round_panel(surf, buy, fill=fill_buy,
                              border=COIN_RED, radius=8, width=2, shadow=False)
             # Цена — обязательно красная (#e6482e), как все монеты в магазине.
-            draw_text(surf, fm.current(14, bold=True), f"Купить · {item['price']} монет",
-                      (buy.centerx, buy.centery), COIN_RED, anchor="center")
+            _draw_fit_px(surf, fm, f"Купить · {format_num(item['price'])} монет",
+                         buy.w - 16, buy.center, PX_BODY, COIN_RED,
+                         bold=True, anchor="center")
 
-    def _draw_loadout_cell(self, surf, th, rect: pygame.Rect, item, dim_dragged: bool = False) -> None:
+    def _draw_loadout_cell(self, surf, th, rect: pygame.Rect, item,
+                           dim_dragged: bool = False, badge: str | None = None) -> None:
+        """Ячейка слота/инвентаря: клавиша-бейдж, иконка, короткое имя 9 px.
+
+        Ширина ячейки считается по самой длинной подписи («Тень-рывок» —
+        70 px жирным кеглем 9 для Pixeloid), а иконка и подпись делят высоту
+        по реальной высоте кегля, поэтому ничего не обрезается и не наезжает.
+        """
         fm = self.app.fonts
+        hovered = rect.collidepoint(self._inp_mouse_pos(getattr(self.app, "input", None)))
+        small_h = fm.current(PX_SMALL, bold=True).get_height()
+        # Иконка и подпись делят ячейку по реальной высоте кегля 9 — они не
+        # пересекаются ни в 84 px слоте, ни в 60–68 px ячейке инвентаря.
+        icon_sz = int(clamp(rect.h - small_h - 14, 24, 40))
+        icon_cy = rect.y + (rect.h - small_h) // 2 - 2
         if item is None:
-            draw_round_panel(surf, rect, fill=(20, 24, 38), border=(86, 98, 124),
+            draw_round_panel(surf, rect, fill=(20, 24, 38),
+                             border=(96, 110, 138) if not hovered else (130, 150, 186),
                              radius=10, width=2, shadow=False)
-            draw_text(surf, fm.current(18, bold=True), "+",
-                      (rect.centerx, rect.centery - 8), th["muted"], anchor="center")
-            draw_text(surf, fm.current(10), "пусто",
-                      (rect.centerx, rect.bottom - 14), th["muted"], anchor="center")
+            draw_text(surf, fm.current(PX_BODY, bold=True), "+",
+                      (rect.centerx, rect.centery - 4), th["muted"], anchor="center")
+            _draw_fit_px(surf, fm, "пусто", rect.w - 8,
+                         (rect.centerx, rect.bottom - 4), PX_SMALL,
+                         th["muted"], anchor="midbottom")
+            if badge:
+                _draw_fit_px(surf, fm, badge, rect.w - 12,
+                             (rect.x + 6, rect.y + 4), PX_SMALL, th["muted"], bold=True)
             return
         rar = self._rarity_of(item)
         is_dragged = (dim_dragged and self._drag is not None
                       and self._drag.get("item_id") == item["id"])
         border = rar["color"]
-        draw_round_panel(surf, rect, fill=(28, 33, 52) if not is_dragged else (22, 24, 36),
-                         border=border, radius=10, width=2, shadow=True)
-        self._draw_item_icon(surf, item["icon"], (rect.centerx, rect.centery - 5), 38)
+        fill = (22, 24, 36) if is_dragged else ((36, 42, 64) if hovered else (28, 33, 52))
+        draw_round_panel(surf, rect, fill=fill, border=border,
+                         radius=10, width=2, shadow=not hovered)
+        self._draw_item_icon(surf, item["icon"], (rect.centerx, icon_cy), icon_sz)
         short = item.get("short") or item["name"]
-        # Длинные подписи («Тень-рывок») не должны вылезать за ячейку.
-        for _sz in (10, 9, 8):
-            _f = fm.current(_sz, bold=True)
-            if _f.size(short)[0] <= rect.w - 6:
+        # Короткое название в родном кегле 9 px: сначала жирным, а если не
+        # влезает — обычным начертанием той же сетки (оно уже на ~15%),
+        # и только в крайнем случае — многоточие по реальной ширине шрифта.
+        cap_w = rect.w - 8
+        for cap_bold in (True, False):
+            f_cap = fm.current(PX_SMALL, bold=cap_bold)
+            if f_cap.size(short)[0] <= cap_w:
                 break
-            if _sz == 8:
-                while len(short) > 3 and _f.size(short + "…")[0] > rect.w - 6:
-                    short = short[:-1]
-                short += "…"
-        draw_text(surf, fm.current(_sz, bold=True), short,
-                  (rect.centerx, rect.bottom - 12), th["text"], anchor="center")
+        draw_text(surf, f_cap, _fit(f_cap, short, cap_w),
+                  (rect.centerx, rect.bottom - 4), th["text"], anchor="midbottom")
+        if badge:
+            _draw_fit_px(surf, fm, badge, rect.w - 12,
+                         (rect.x + 6, rect.y + 4), PX_SMALL, th["muted"], bold=True)
