@@ -227,6 +227,18 @@ class StoryDay3Scene(BaseScene):
         self._drag: dict | None = None
         self._loadout_hover: str | None = None
         self._item_icon_cache: dict = {}
+        # --- Улучшения магазина и гардероба ---
+        # Анимация открытия: 0 → 1 за _menu_anim_dur секунд (slide-in + fade).
+        self._menu_anim_t: float = 1.0
+        self._menu_anim_dur: float = 0.28
+        # Частицы покупки/реролла: список {x, y, vx, vy, life, color, size}.
+        self._shop_particles: list[dict] = []
+        # Фильтр магазина: "all", "ability", "upgrade".
+        self._shop_filter: str = "all"
+        # Подтверждение дорогой покупки: {item_id, index} или None.
+        self._shop_confirm: dict | None = None
+        # Время для пульсации/свечения (глобальный таймер анимаций меню).
+        self._menu_time: float = 0.0
         self.exit_done = False
         self._climb_t = 0.0
         self._climb_from: tuple[float, float] = (0.0, 0.0)
@@ -1872,18 +1884,249 @@ class StoryDay3Scene(BaseScene):
         dy0 = lay["ability_label_y"]
         lay["details"] = pygame.Rect(dx, dy0, max(200, dw),
                                      lay["upgrade_key_y"] - dy0)
+        # Кнопки фильтра магазина (Все / Способности / Улучшения) — в шапке,
+        # под разделителем рядом с рероллом.
+        lay["filter_buttons"] = []
+        if mode == "shop":
+            fb_y = lay["divider_y"] + 4
+            fb_h = int(label_h * 0.85)
+            fb_w = 110
+            fb_gap = 8
+            filters = [("all", "Все"), ("ability", "Способности"), ("upgrade", "Улучшения")]
+            fb_x = inner_x
+            for filt, label in filters:
+                rect = pygame.Rect(fb_x, fb_y, fb_w, fb_h)
+                lay["filter_buttons"].append((rect, filt, label))
+                fb_x += fb_w + fb_gap
         return lay
 
+    # --- Улучшения магазина и гардероба: частицы, анимации, фильтры ----------
+
+    def _spawn_shop_particles(self, cx: int, cy: int, color, count: int = 18) -> None:
+        """Спавн искр/блёсток в точке (cx, cy) — эффект покупки/реролла."""
+        for _ in range(count):
+            angle = random.random() * math.tau
+            speed = 40 + random.random() * 120
+            self._shop_particles.append({
+                "x": float(cx), "y": float(cy),
+                "vx": math.cos(angle) * speed,
+                "vy": math.sin(angle) * speed - 30,
+                "life": 0.5 + random.random() * 0.5,
+                "max_life": 0.5 + random.random() * 0.5,
+                "color": tuple(color),
+                "size": 2 + random.random() * 3,
+            })
+
+    def _update_shop_particles(self, dt: float) -> None:
+        for p in self._shop_particles:
+            p["x"] += p["vx"] * dt
+            p["y"] += p["vy"] * dt
+            p["vy"] += 180 * dt  # лёгкая гравитация
+            p["life"] -= dt
+        self._shop_particles = [p for p in self._shop_particles if p["life"] > 0]
+
+    def _draw_shop_particles(self, surf: pygame.Surface) -> None:
+        for p in self._shop_particles:
+            alpha = max(0, min(255, int(255 * p["life"] / max(0.01, p["max_life"]))))
+            r = max(1, int(p["size"] * (p["life"] / max(0.01, p["max_life"]))))
+            c = p["color"]
+            # Свечение: полупрозрачный большой круг + яркий маленький.
+            glow = pygame.Surface((r * 4, r * 4), pygame.SRCALPHA)
+            pygame.draw.circle(glow, (*c, alpha // 3), (r * 2, r * 2), r * 2)
+            surf.blit(glow, (int(p["x"]) - r * 2, int(p["y"]) - r * 2))
+            pygame.draw.circle(surf, (*c, alpha), (int(p["x"]), int(p["y"])), r)
+
+    def _menu_anim_factor(self) -> float:
+        """Фактор анимации открытия 0..1 (ease-out back)."""
+        t = clamp(self._menu_anim_t / max(0.01, self._menu_anim_dur), 0, 1)
+        # ease-out-back: лёгкий «отскок» в конце.
+        c1 = 1.70158
+        c3 = c1 + 1
+        return 1 + c3 * ((t - 1) ** 3) + c1 * ((t - 1) ** 2)
+
+    def _rarity_glow(self, rarity: str, t: float) -> tuple[int, int, int]:
+        """Пульсирующий цвет свечения по редкости предмета."""
+        base = RARITIES.get(rarity, RARITIES["common"])["color"]
+        pulse = 0.5 + 0.5 * math.sin(t * 3.0)
+        return tuple(int(c * (0.7 + 0.3 * pulse)) for c in base)
+
+    def _stat_preview_lines(self, item: dict, state: dict) -> list[tuple[str, tuple]]:
+        """Строки превью статов «что изменится» при надевании предмета.
+
+        Возвращает список (текст, цвет) — зелёный для улучшений, красный
+        для ухудшений, серый для нейтральных.
+        """
+        if item is None:
+            return []
+        # Считаем статы ДО и ПОСЛЕ гипотетического надевания.
+        before = derive_loadout_stats(state)
+        # Копия состояния для гипотетического надевания.
+        after_state = {k: list(v) if isinstance(v, list) else v
+                       for k, v in state.items()}
+        kind = item["kind"]
+        slots_key = "ability_slots" if kind == "ability" else "upgrade_slots"
+        slots = after_state.get(slots_key, [])
+        if not isinstance(slots, list):
+            return []
+        # Найти первый пустой слот (или заменить первый).
+        target = None
+        for i, s in enumerate(slots):
+            if s is None:
+                target = i
+                break
+        if target is None:
+            target = 0
+        old_id = slots[target]
+        slots[target] = item["id"]
+        after_state[slots_key] = slots
+        after = derive_loadout_stats(after_state)
+        # Сравниваем ключевые метрики.
+        lines: list[tuple[str, tuple]] = []
+        good = (120, 230, 140)
+        bad = (230, 120, 120)
+        neutral = (180, 180, 200)
+        def _diff(key: str, label: str, fmt: str = "+.0f", mult: bool = False):
+            a, b = after.get(key, 0), before.get(key, 0)
+            if mult:
+                if abs(a - b) < 0.001:
+                    return
+                delta = (a - 1) * 100 if a != 1 else 0
+                lines.append((f"{label}: {delta:+.0f}%", good if delta > 0 else bad if delta < 0 else neutral))
+            else:
+                d = a - b
+                if abs(d) < 0.01:
+                    return
+                lines.append((f"{label}: {d:+.0f}", good if d > 0 else bad if d < 0 else neutral))
+        _diff("max_hp_bonus", "макс. HP")
+        _diff("move_speed_mult", "скорость", mult=True)
+        _diff("boss_dmg_mult", "урон", mult=True)
+        _diff("damage_taken_mult", "вх. урон", mult=True)
+        _diff("mana_regen_mult", "реген маны", mult=True)
+        _diff("mana_cost_mult", "стоимость", mult=True)
+        _diff("regen_hp_per_sec", "HP/сек")
+        if after.get("phoenix") and not before.get("phoenix"):
+            lines.append(("+феникс (воскрешение)", good))
+        if after.get("femboy_duration_bonus") != before.get("femboy_duration_bonus"):
+            d = after["femboy_duration_bonus"] - before["femboy_duration_bonus"]
+            lines.append((f"ульта: {d:+.0f}c", good if d > 0 else bad))
+        return lines
+
+    def _draw_filter_buttons(self, surf, lay, fm, th) -> list[tuple[pygame.Rect, str]]:
+        """Кнопки фильтра магазина: Все / Способности / Улучшения. Возвращает rects."""
+        if lay.get("filter_buttons") is None:
+            return []
+        mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
+        buttons = []
+        for rect, filt, label in lay["filter_buttons"]:
+            active = self._shop_filter == filt
+            hov = rect.collidepoint(mouse)
+            fill = (60, 50, 80) if active else ((40, 36, 56) if hov else (28, 26, 42))
+            border = (200, 180, 255) if active else th["border"]
+            draw_round_panel(surf, rect, fill=fill, border=border,
+                             radius=8, width=2 if active else 1, shadow=False)
+            f = fm.current(PX_SMALL, bold=True)
+            draw_text(surf, f, label, rect.center,
+                      (255, 255, 255) if active else th["muted"], anchor="center")
+            buttons.append((rect, filt))
+        return buttons
+
+    def _draw_confirm_dialog(self, surf, th) -> None:
+        """Оверлей подтверждения дорогой покупки (>500 монет)."""
+        if self._shop_confirm is None:
+            return
+        fm = self.app.fonts
+        item = item_by_id(self._shop_confirm.get("item_id"))
+        if item is None:
+            self._shop_confirm = None
+            return
+        sw, sh = surf.get_size()
+        # Полупрозрачная вуаль.
+        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 140))
+        surf.blit(veil, (0, 0))
+        # Панель подтверждения.
+        pw, ph = 460, 220
+        panel = pygame.Rect((sw - pw) // 2, (sh - ph) // 2, pw, ph)
+        draw_round_panel(surf, panel, fill=(22, 26, 44), border=(255, 200, 110),
+                         radius=16, width=3, shadow=True)
+        rar = self._rarity_of(item)
+        # Иконка + название.
+        self._draw_item_icon(surf, item["icon"], (panel.x + 50, panel.y + 50), 48)
+        _draw_fit_px(surf, fm, item["name"], pw - 130,
+                     (panel.x + 88, panel.y + 24), PX_BODY, rar["color"], bold=True)
+        _draw_fit_px(surf, fm, f"Цена: {item['price']} монет", pw - 130,
+                     (panel.x + 88, panel.y + 52), PX_SMALL, COIN_RED, bold=True)
+        _draw_fit_px(surf, fm, "Подтвердить покупку?", pw - 40,
+                     (panel.x + 20, panel.y + 90), PX_BODY, th["text"])
+        # Кнопки Да / Нет.
+        bw, bh = 160, 44
+        gap = 24
+        yes_rect = pygame.Rect(panel.centerx - bw - gap // 2, panel.y + ph - bh - 20, bw, bh)
+        no_rect = pygame.Rect(panel.centerx + gap // 2, panel.y + ph - bh - 20, bw, bh)
+        mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
+        # Да.
+        fill_yes = (60, 140, 80) if yes_rect.collidepoint(mouse) else (40, 100, 60)
+        draw_round_panel(surf, yes_rect, fill=fill_yes, border=(120, 230, 140),
+                         radius=10, width=2, shadow=False)
+        draw_text(surf, fm.current(PX_BODY, bold=True), "Да, купить",
+                  yes_rect.center, (220, 255, 220), anchor="center")
+        # Нет.
+        fill_no = (140, 60, 60) if no_rect.collidepoint(mouse) else (100, 40, 40)
+        draw_round_panel(surf, no_rect, fill=fill_no, border=(230, 120, 120),
+                         radius=10, width=2, shadow=False)
+        draw_text(surf, fm.current(PX_BODY, bold=True), "Отмена",
+                  no_rect.center, (255, 220, 220), anchor="center")
+        self._shop_confirm["yes_rect"] = yes_rect
+        self._shop_confirm["no_rect"] = no_rect
+
     def _update_shop(self, dt: float, inp) -> None:
+        self._menu_time += dt
+        self._menu_anim_t += dt
+        self._update_shop_particles(dt)
+        # Подтверждение дорогой покупки перехватывает весь ввод.
+        if self._shop_confirm is not None:
+            if inp.esc_pressed():
+                self._shop_confirm = None
+                return
+            if self._inp_mouse_pressed(inp, 1):
+                mouse = self._inp_mouse_pos(inp)
+                yes = self._shop_confirm.get("yes_rect")
+                no = self._shop_confirm.get("no_rect")
+                if yes and yes.collidepoint(mouse):
+                    idx = self._shop_confirm["index"]
+                    item_id = self._shop_confirm["item_id"]
+                    self._shop_confirm = None
+                    self._do_buy_offer(idx, item_id)
+                    return
+                if no and no.collidepoint(mouse):
+                    self._shop_confirm = None
+                    return
+                # Клик вне диалога — тоже отмена.
+                self._shop_confirm = None
+            return
         if inp.esc_pressed():
             if self._drag is not None:
                 self._drag = None
                 return
             self._close_shop()
             return
+        # Фильтры магазина.
+        if self._inp_mouse_pressed(inp, 1):
+            lay = self._loadout_layout("shop")
+            for rect, filt, _label in (lay.get("filter_buttons") or []):
+                if rect.collidepoint(self._inp_mouse_pos(inp)):
+                    self._shop_filter = filt
+                    try:
+                        self.app.sounds.play_synth("ui_click", volume=0.4, cooldown=0.1)
+                    except Exception:
+                        pass
+                    return
         self._update_loadout_input(inp, "shop")
 
     def _update_wardrobe(self, dt: float, inp) -> None:
+        self._menu_time += dt
+        self._menu_anim_t += dt
+        self._update_shop_particles(dt)
         if inp.esc_pressed():
             if self._drag is not None:
                 self._drag = None
@@ -1906,7 +2149,7 @@ class StoryDay3Scene(BaseScene):
                     return
                 for i, rect in enumerate(lay["buys"]):
                     if rect.collidepoint(mouse):
-                        self._buy_offer(i)
+                        self._try_buy_offer(i)
                         return
 
         # Начало перетаскивания — нажатие по предмету в слоте или инвентаре.
@@ -1968,15 +2211,57 @@ class StoryDay3Scene(BaseScene):
         return None
 
     def _buy_offer(self, index: int) -> bool:
+        """Купить предмет витрины напрямую (используется тестами и программно)."""
+        state = loadout_state(self._loadout_profile())
+        offers = state.get("shop_offers") or []
+        if not (0 <= int(index) < len(offers)) or offers[index] is None:
+            return False
+        item = item_by_id(offers[index])
+        if item is None:
+            return False
+        return self._do_buy_offer(int(index), item["id"])
+
+    def _try_buy_offer(self, index: int) -> bool:
+        """Попытка покупки из UI: для дорогих (>500) — показать подтверждение."""
+        state = loadout_state(self._loadout_profile())
+        offers = state.get("shop_offers") or []
+        if not (0 <= int(index) < len(offers)) or offers[index] is None:
+            return False
+        item = item_by_id(offers[index])
+        if item is None:
+            return False
+        # Дорогие предметы (>500) — с подтверждением, чтобы не потратить случайно.
+        if int(item["price"]) > 500:
+            self._shop_confirm = {"item_id": item["id"], "index": int(index)}
+            return False
+        return self._do_buy_offer(int(index), item["id"])
+
+    def _do_buy_offer(self, index: int, item_id: str) -> bool:
+        """Собственно покупка + частицы и звук."""
         prof = self._loadout_profile()
         ok, msg = buy_shop_offer(prof, int(index))
         self._refresh_coins()
         if ok:
             self.push_toast(msg)
-            self.app.sounds.play_synth("ui_click", volume=0.8)
+            try:
+                self.app.sounds.play_synth("ui_click", volume=0.8)
+            except Exception:
+                pass
+            # Частицы в центре карточки витрины.
+            try:
+                lay = self._loadout_layout("shop")
+                card = lay["offers"][int(index)]
+                item = item_by_id(item_id)
+                color = RARITIES.get(item["rarity"], RARITIES["common"])["color"] if item else (255, 200, 110)
+                self._spawn_shop_particles(card.centerx, card.centery, color, count=24)
+            except Exception:
+                pass
         else:
             self.push_toast(msg)
-            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            try:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            except Exception:
+                pass
         return ok
 
     def _reroll_shop(self) -> bool:
@@ -1984,10 +2269,24 @@ class StoryDay3Scene(BaseScene):
         self._refresh_coins()
         if ok:
             self.push_toast(f"Реролл витрины: −{SHOP_REROLL_COST} монет")
-            self.app.sounds.play_synth("ui_click", volume=0.8)
+            try:
+                self.app.sounds.play_synth("ui_click", volume=0.8)
+            except Exception:
+                pass
+            # Частицы на кнопке реролла.
+            try:
+                lay = self._loadout_layout("shop")
+                rr = lay.get("reroll")
+                if rr:
+                    self._spawn_shop_particles(rr.centerx, rr.centery, (255, 200, 110), count=16)
+            except Exception:
+                pass
         else:
             self.push_toast(msg)
-            self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            try:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            except Exception:
+                pass
         return ok
 
     def _close_shop(self) -> None:
@@ -2012,6 +2311,9 @@ class StoryDay3Scene(BaseScene):
             self._save_loadout()
         self.phase = "shop"
         self._drag = None
+        self._shop_confirm = None
+        self._menu_anim_t = 0.0   # запускаем анимацию открытия
+        self._shop_particles.clear()
         self._start_shop_music()
 
     def _open_wardrobe(self) -> None:
@@ -2019,6 +2321,8 @@ class StoryDay3Scene(BaseScene):
             return
         self.phase = "wardrobe"
         self._drag = None
+        self._menu_anim_t = 0.0   # запускаем анимацию открытия
+        self._shop_particles.clear()
         try:
             self.app.sounds.play_synth("ui_click", volume=0.7)
         except Exception:
@@ -2585,14 +2889,29 @@ class StoryDay3Scene(BaseScene):
 
     def _draw_section_label(self, surf, fm, y: int, label: str, hint: str,
                             th: dict, x: int, width: int) -> None:
-        """Заголовок раздела 18 px + подсказка 9 px справа: никогда не наезжают."""
+        """Заголовок раздела 18 px + подсказка 9 px справа + декоративная линия."""
         f_lbl = fm.current(PX_BODY, bold=True)
+        lbl_w = f_lbl.size(label)[0]
         draw_text(surf, f_lbl, label, (x, y), th["text"])
-        avail = width - f_lbl.size(label)[0] - 24
+        avail = width - lbl_w - 24
         if avail >= 72:
             f_hint = fm.current(PX_SMALL, bold=True)
-            draw_text(surf, f_hint, _fit(f_hint, hint, avail),
+            hint_text = _fit(f_hint, hint, avail)
+            hint_w = f_hint.size(hint_text)[0]
+            draw_text(surf, f_hint, hint_text,
                       (x + width, y + 6), th["muted"], anchor="topright")
+        else:
+            hint_w = 0
+        # Декоративная линия от конца заголовка до начала подсказки.
+        line_x0 = x + lbl_w + 12
+        line_x1 = x + width - hint_w - 12
+        if line_x1 > line_x0 + 16:
+            mid_y = y + f_lbl.get_height() // 2
+            # Тонкая градиентная линия (рисуется двумя сегментами — ярче слева).
+            pygame.draw.line(surf, (80, 76, 100), (line_x0, mid_y),
+                             ((line_x0 + line_x1) // 2, mid_y), 1)
+            pygame.draw.line(surf, (50, 48, 68), ((line_x0 + line_x1) // 2, mid_y),
+                             (line_x1, mid_y), 1)
 
     def _draw_loadout(self, surf: pygame.Surface, th: dict, mode: str) -> None:
         fm = self.app.fonts
@@ -2601,8 +2920,31 @@ class StoryDay3Scene(BaseScene):
         inner_x = panel.x + pad
         inner_w = panel.w - pad * 2
         state = loadout_state(self._loadout_profile())
-        draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110),
+        # Анимация открытия: slide-up + scale + fade.
+        anim = self._menu_anim_factor()
+        if anim < 1.0:
+            # Полупрозрачная вуаль рисуется с учётом прогресса.
+            veil_alpha = int(176 * clamp(anim, 0, 1))
+            veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+            veil.fill((12, 14, 28, veil_alpha))
+            surf.blit(veil, (0, 0))
+            # Сдвигаем панель вниз и чуть уменьшаем.
+            slide_y = int(24 * (1 - clamp(anim, 0, 1)))
+            scale = 0.92 + 0.08 * clamp(anim, 0, 1)
+            pw, ph = int(panel.w * scale), int(panel.h * scale)
+            draw_panel = pygame.Rect(
+                panel.centerx - pw // 2, panel.centery - ph // 2 + slide_y, pw, ph)
+        else:
+            draw_panel = panel
+        # Основная панель с золотой рамкой + лёгкое внутреннее свечение.
+        draw_round_panel(surf, draw_panel, fill=th["panel"], border=(255, 200, 110),
                          radius=16, width=3, shadow=True)
+        # Декоративная внутренняя линия (тонкая) — двойная рамка.
+        inner_border = draw_panel.inflate(-12, -12)
+        try:
+            pygame.draw.rect(surf, (50, 48, 70), inner_border, 1, border_radius=12)
+        except Exception:
+            pass
         if mode == "shop":
             title = NAVALNIY_NAME
             subtitle = "«Привет, брат. Способности и улучшения. Реролл — дело техники.»"
@@ -2692,19 +3034,41 @@ class StoryDay3Scene(BaseScene):
         _draw_fit_px(surf, fm, hint, bar.w - 24, bar.center,
                      PX_BODY, th["muted"], anchor="center")
 
+        # --- Фильтры магазина (кнопки под разделителем шапки) ---
+        if mode == "shop":
+            self._draw_filter_buttons(surf, lay, fm, th)
+
         # --- Перетаскиваемый предмет за курсором (поверх всего) ---
         if self._drag is not None:
             mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
             drag_item = item_by_id(self._drag["item_id"])
             if drag_item is not None:
+                # Тень под предметом.
+                shadow = pygame.Surface((60, 20), pygame.SRCALPHA)
+                pygame.draw.ellipse(shadow, (0, 0, 0, 80), shadow.get_rect())
+                surf.blit(shadow, (mouse[0] - 30, mouse[1] + 22))
                 im = self._item_icon(drag_item["icon"], 52)
                 if im is not None:
                     ghost = im.copy()
                     try:
-                        ghost.set_alpha(190)
+                        ghost.set_alpha(210)
                     except Exception:
                         pass
-                    surf.blit(ghost, ghost.get_rect(center=mouse))
+                    # Лёгкое «парение» — синусоидальное смещение по Y.
+                    bob = math.sin(self._menu_time * 6.0) * 3
+                    surf.blit(ghost, ghost.get_rect(center=(mouse[0], int(mouse[1] + bob))))
+                    # Свечение редкости вокруг предмета.
+                    rar = self._rarity_of(drag_item)
+                    glow_c = self._rarity_glow(drag_item.get("rarity", "common"), self._menu_time)
+                    glow_surf = pygame.Surface((72, 72), pygame.SRCALPHA)
+                    pygame.draw.circle(glow_surf, (*glow_c, 60), (36, 36), 36)
+                    surf.blit(glow_surf, (mouse[0] - 36, int(mouse[1] + bob) - 36))
+
+        # --- Частицы покупки/реролла (поверх всего, кроме диалога) ---
+        self._draw_shop_particles(surf)
+
+        # --- Диалог подтверждения покупки (самый верхний слой) ---
+        self._draw_confirm_dialog(surf, th)
 
     def _draw_loadout_details(self, surf, th, lay, state, desc_item) -> None:
         """Правая карточка: полное описание предмета под курсором или бонусы надетого."""
@@ -2739,9 +3103,21 @@ class StoryDay3Scene(BaseScene):
             _draw_fit_px(surf, fm, f"{kind_lbl} · {rar['label']}", tw,
                          (tx, y + title_h + 2), PX_SMALL, th["muted"], bold=True)
             y += max(title_h + small_h + 12, 76)
-            max_lines = max(2, (box.bottom - y - 12) // lh)
-            draw_text_lines(surf, f_body, desc_item["desc"], (x, y), w,
-                            color=th["text"], line_height=lh, max_lines=max_lines)
+            # Превью статов «что изменится» — рисуется ПОСЛЕ описания.
+            preview = self._stat_preview_lines(desc_item, state)
+            preview_h = len(preview) * (small_h + 4) + (small_h + 8 if preview else 0)
+            desc_max = max(2, (box.bottom - y - 12 - preview_h) // lh)
+            used_h = draw_text_lines(surf, f_body, desc_item["desc"], (x, y), w,
+                                     color=th["text"], line_height=lh, max_lines=desc_max)
+            # Превью статов: заголовок + цветные строки.
+            if preview:
+                py_ = y + used_h + 8
+                draw_text(surf, f_cap, "ИЗМЕНЕНИЕ СТАТОВ", (x, py_), (180, 170, 200))
+                py_ += small_h + 5
+                for line_text, line_color in preview:
+                    _draw_fit_px(surf, fm, line_text, w, (x, py_),
+                                 PX_SMALL, line_color, bold=True)
+                    py_ += small_h + 4
             return
         draw_text(surf, f_head, "Сейчас надето:", (x, y), th["text"])
         y += body_h + 8
@@ -2800,7 +3176,13 @@ class StoryDay3Scene(BaseScene):
         rr = lay["reroll"]
         if rr is not None:
             affordable = int(self.coins) >= SHOP_REROLL_COST
-            fill = ((96, 70, 42) if rr.collidepoint(mouse) else (74, 54, 34)) if affordable else (40, 38, 44)
+            hov_rr = rr.collidepoint(mouse)
+            fill = ((96, 70, 42) if hov_rr else (74, 54, 34)) if affordable else (40, 38, 44)
+            # Лёгкое свечение при hover.
+            if hov_rr and affordable:
+                glow = pygame.Surface((rr.w + 12, rr.h + 12), pygame.SRCALPHA)
+                pygame.draw.rect(glow, (255, 200, 110, 50), glow.get_rect(), border_radius=14)
+                surf.blit(glow, (rr.x - 6, rr.y - 6))
             draw_round_panel(surf, rr, fill=fill, border=(255, 200, 110),
                              radius=10, width=2, shadow=True)
             f = fm.current(PX_BODY, bold=True)
@@ -2815,6 +3197,14 @@ class StoryDay3Scene(BaseScene):
         for idx, card in enumerate(lay["offers"]):
             offer_id = offers[idx] if idx < len(offers) else None
             item = item_by_id(offer_id)
+            # Фильтр: скрыть предметы, не подходящие под выбранный тип.
+            if item is not None and self._shop_filter != "all" and item["kind"] != self._shop_filter:
+                draw_round_panel(surf, card, fill=(18, 20, 32),
+                                 border=(60, 64, 84), radius=12, width=1, shadow=False)
+                _draw_fit_px(surf, fm, "скрыто фильтром", card.w - 20,
+                             (card.centerx, card.centery), PX_SMALL,
+                             th["muted"], anchor="center")
+                continue
             if item is None:
                 # Проданная ячейка витрины: спокойная плашка без текста «в никуда».
                 draw_round_panel(surf, card, fill=(20, 24, 34),
@@ -2831,6 +3221,12 @@ class StoryDay3Scene(BaseScene):
                 continue
             rar = self._rarity_of(item)
             hov = card.collidepoint(mouse)
+            # Пульсирующее свечение редкости за карточкой (при hover — ярче).
+            glow_c = self._rarity_glow(item.get("rarity", "common"), self._menu_time)
+            glow_alpha = 100 if hov else 45
+            glow = pygame.Surface((card.w + 20, card.h + 20), pygame.SRCALPHA)
+            pygame.draw.rect(glow, (*glow_c, glow_alpha), glow.get_rect(), border_radius=16)
+            surf.blit(glow, (card.x - 10, card.y - 10))
             draw_round_panel(surf, card, fill=(32, 37, 58) if hov else (26, 30, 48),
                              border=rar["color"], radius=12, width=3, shadow=True)
             m = lay["card_metrics"]
@@ -2899,8 +3295,14 @@ class StoryDay3Scene(BaseScene):
                       and self._drag.get("item_id") == item["id"])
         border = rar["color"]
         fill = (22, 24, 36) if is_dragged else ((36, 42, 64) if hovered else (28, 33, 52))
+        # Свечение при hover: мягкий ореол редкости за ячейкой.
+        if hovered and not is_dragged:
+            glow_c = self._rarity_glow(item.get("rarity", "common"), self._menu_time)
+            glow = pygame.Surface((rect.w + 16, rect.h + 16), pygame.SRCALPHA)
+            pygame.draw.rect(glow, (*glow_c, 70), glow.get_rect(), border_radius=14)
+            surf.blit(glow, (rect.x - 8, rect.y - 8))
         draw_round_panel(surf, rect, fill=fill, border=border,
-                         radius=10, width=2, shadow=not hovered)
+                         radius=10, width=3 if hovered else 2, shadow=not hovered)
         self._draw_item_icon(surf, item["icon"], (rect.centerx, icon_cy), icon_sz)
         short = item.get("short") or item["name"]
         # Короткое название в родном кегле 9 px: сначала жирным, а если не
