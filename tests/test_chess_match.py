@@ -61,29 +61,41 @@ def test_reroll_cost_is_1000():
 # Конфигурация движка и запасной игрок
 # ---------------------------------------------------------------------------
 
-def test_engine_config_uses_skill_level_for_low_elo():
-    """UCI_Elo у Stockfish начинается с 1320 — для 400 Эло берём Skill Level."""
+def test_engine_config_depth_zero_is_current_power():
+    """Сейчас сила зажата в пол: Эло 400, а глубина 0 — движок не ищет вовсе."""
+    from game.core.config import CHESS_ENGINE_DEPTH
+    assert CHESS_ENGINE_DEPTH == 0
+    assert CHESS_ENGINE_ELO == 400
     from game.game.chess_match import choose_engine_config
+    lines, depth = choose_engine_config(
+        {"Skill Level": "type spin default 20 min 0 max 20"}, 400)
+    assert depth == 0 and lines == [], "глубина 0 — конфиг не поднимает силу"
+
+
+def test_engine_config_uses_skill_level_for_low_elo(monkeypatch):
+    """При поднятом потолке глубины для 400 Эло берём Skill Level и глубину 1."""
+    from game.game import chess_match as cm
+    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)  # как было до «глубины 0»
     options = {"Skill Level": "type spin default 20 min 0 max 20"}
-    lines, depth = choose_engine_config(options, 400)
+    lines, depth = cm.choose_engine_config(options, 400)
     assert any("Skill Level value" in ln for ln in lines)
     assert not any("UCI_Elo" in ln for ln in lines)
     assert depth == 1, "низкий Эло — глубина 1: иначе движок слишком крепко играет"
-    assert CHESS_ENGINE_ELO == 400
     # 600 Эло — уже глубина 2 (порог 500).
-    _lines600, depth600 = choose_engine_config(options, 600)
+    _lines600, depth600 = cm.choose_engine_config(options, 600)
     assert depth600 == 2
 
 
-def test_engine_config_uses_uci_elo_when_range_supports_it():
-    from game.game.chess_match import choose_engine_config
+def test_engine_config_uses_uci_elo_when_range_supports_it(monkeypatch):
+    from game.game import chess_match as cm
+    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)
     options = {"UCI_Elo": "type spin default 1320 min 0 max 3190"}
-    lines, _depth = choose_engine_config(options, 500)
+    lines, _depth = cm.choose_engine_config(options, 500)
     assert "setoption name UCI_LimitStrength value true" in lines
     assert "setoption name UCI_Elo value 500" in lines
     # Диапазон не поддерживает 500 — конфиг не врёт про UCI_Elo.
     narrow = {"UCI_Elo": "type spin default 1320 min 1320 max 3190"}
-    lines2, _ = choose_engine_config(narrow, 500)
+    lines2, _ = cm.choose_engine_config(narrow, 500)
     assert not any("UCI_Elo" in ln for ln in lines2)
 
 
@@ -138,17 +150,40 @@ def test_player_mate_pays_like_story_win(app, match):
 def test_engine_mate_is_loss_pays_little(app, match, monkeypatch):
     from game.game import chess_match as cm
     monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)  # зевок не сорвёт мат
+    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)  # включаем путь поиска
     m, results = match
     # После «раздумий» движок ставит мат в 1 (Qe1# — back-rank).
     m.board = chess.Board("6k1/4q1pp/8/8/8/8/5PPP/6K1 b - - 0 1")
     m._engine.moves.append("e7e1")  # ход, который вернёт «движок»
     m._start_engine_move()
     assert m.thinking
+    assert m._engine.submitted, "при глубине > 0 позиция ушла в движок"
     # Докручиваем кадры: FakeEngine отдал ход сразу, применяется после MIN_THINK.
     for _ in range(20):
         m.update(0.05, _FakeInp())
     assert m.finished and m.outcome == "loss"
     assert results == ["loss"]
+
+
+def test_depth_zero_engine_never_searches(app, match, monkeypatch):
+    """«Глубина 0»: стокфишу не уходит ни одна позиция — играет запасной."""
+    from game.game import chess_match as cm
+    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)  # детерминизм
+    m, results = match
+    m.board = chess.Board()
+    m.board.push(chess.Move.from_uci("e2e4"))  # ход чёрных
+    m._engine.moves.append("e7e5")             # «движок» готов, но его не спросят
+    assert m.depth_for_engine() == 0
+    m._start_engine_move()
+    assert m.thinking
+    assert m._pending_engine_move == cm.FALLBACK_MOVE_TOKEN
+    assert m._engine.submitted == [], "при глубине 0 стокфиш не получает позиций"
+    # После MIN_THINK ход применён запасным игроком, а не «движком».
+    for _ in range(20):
+        m.update(0.05, _FakeInp())
+    assert len(m.move_log) == 1
+    assert m.board.peek() != chess.Move.from_uci("e7e5"), "ход движка не должен был пройти"
+    assert not m.finished
 
 
 def test_blunder_chance_replaces_engine_move_randomly(app, match, monkeypatch):
