@@ -142,16 +142,24 @@ class Button:
         if not hasattr(Button, "_icons"):
             Button._icons = {}
         icon_px = min(28, max(12, self.rect.h - 10), max(12, self.rect.w // 5)) if icon_name else 0
+        # Для иконки без подписи (например, кнопки закрытия) не оставляем её
+        # прижатой к левому краю: центрируем и используем доступное место.
+        icon_only = bool(icon_name and not self.text)
+        if icon_only:
+            icon_px = min(28, max(12, self.rect.h - 10), max(12, self.rect.w - 12))
         icon = load_rpg_icon(icon_name, icon_px, folder="32x32") if icon_name else None
         if icon_name:
             Button._icons[icon_name] = icon
         if icon is None:
             icon_px = 0
-        gap = icon_px + 12 if icon_px else 0
+            icon_only = False
+        gap = icon_px + 12 if icon_px and not icon_only else 0
         if icon is not None:
-            surf.blit(icon, icon.get_rect(midleft=(self.rect.x + 10, self.rect.centery)))
-        f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 20), bold=self.style in ("primary", "accent"))
-        draw_text(surf, f, self.text, (self.rect.centerx + gap // 2, self.rect.centery), text_col, anchor="center")
+            icon_rect = icon.get_rect(center=self.rect.center) if icon_only else icon.get_rect(midleft=(self.rect.x + 10, self.rect.centery))
+            surf.blit(icon, icon_rect)
+        if not icon_only:
+            f = fit_font(app.fonts, self.text, self.font_size, max(1, self.rect.w - gap - 20), bold=self.style in ("primary", "accent"))
+            draw_text(surf, f, self.text, (self.rect.centerx + gap // 2, self.rect.centery), text_col, anchor="center")
 
 
 def draw_buttons(surf: pygame.Surface, buttons: list[Button], app) -> None:
