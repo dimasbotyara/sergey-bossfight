@@ -124,13 +124,18 @@ def test_seek_pm10_and_clamps(app):
 def test_listen_time_counts_only_audible_volume(app):
     player = AsmrPlayer(app)
     player.play(0)
-    app.settings.set("master_volume", 0.0)     # всё выключено — время НЕ идёт
-    player.update(3.0)
-    assert app.profile.stat(GUNSLOP_STAT_KEY) == 0
-    app.settings.set("master_volume", 0.85)
-    player.set_volume(0.5)                     # 42.5% — слышно, время идёт
+    # Общая и музыкальная громкости игры на плеер mommy НЕ влияют:
+    # при master=0/music=0, но слышимом плеере время идёт:
+    app.settings.set("master_volume", 0.0)
+    app.settings.set("music_volume", 0.0)
+    player.set_volume(0.5)                     # 50% плеера — слышно, время идёт
     player.update(2.0)
     assert app.profile.stat(GUNSLOP_STAT_KEY) == pytest.approx(2.0)
+    player.set_volume(0.0)                     # сам плеер выключен — время НЕ идёт
+    player.update(3.0)
+    assert app.profile.stat(GUNSLOP_STAT_KEY) == pytest.approx(2.0)
+    app.settings.set("master_volume", 0.85)
+    player.set_volume(0.5)
     player.pause()
     player.update(5.0)                         # на паузе время не идёт
     assert app.profile.stat(GUNSLOP_STAT_KEY) == pytest.approx(2.0)
@@ -141,11 +146,22 @@ def test_listen_time_counts_only_audible_volume(app):
     assert reloaded.stat(GUNSLOP_STAT_KEY) == pytest.approx(2.0, abs=0.01)
 
 
+def test_asmr_volume_independent_of_master_volume(app):
+    # Громкость mommy зависит только от своего ползунка, а не от общих настроек игры:
+    player = AsmrPlayer(app)
+    player.set_volume(0.4)
+    for master, music in ((0.0, 0.0), (0.5, 0.62), (1.0, 1.0)):
+        app.settings.set("master_volume", master)
+        app.settings.set("music_volume", music)
+        assert player.effective_volume() == pytest.approx(0.4)
+        assert app.music.effective_music_volume("asmr") == pytest.approx(0.4)
+
+
 def test_volume_setting_persists(app):
     player = AsmrPlayer(app)
     player.set_volume(0.3)
     assert app.settings.get("asmr_volume") == pytest.approx(0.3)
-    assert player.effective_volume() == pytest.approx(0.85 * 0.3)
+    assert player.effective_volume() == pytest.approx(0.3)
     from game.core.settings import SettingsManager
     reloaded = SettingsManager(path=app.settings.path, autosave=False)
     assert reloaded.get("asmr_volume") == pytest.approx(0.3)

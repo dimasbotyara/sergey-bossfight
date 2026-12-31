@@ -11,8 +11,8 @@ Opus и точный seek `play(start=...)`), поэтому музыка гла
 файла в память.
 
 Ачивка «Гунслоп»: секунды прослушивания копятся в статистике профиля
-`mommy_asmr_seconds` за ВСЕ сессии суммарно, но только когда слышимая
-громкость (master × asmr) не ниже 1%.
+`mommy_asmr_seconds` за ВСЕ сессии суммарно, но только когда громкость
+самого плеера не ниже 1% (общая громкость игры на плеер не влияет).
 """
 from __future__ import annotations
 
@@ -134,9 +134,12 @@ class AsmrPlayer:
         self.settings.set("asmr_volume", round(v, 3), save=save)
 
     def effective_volume(self) -> float:
-        """Слышимая громкость: master × asmr (именно она решает зачёт ачивки)."""
-        master = max(0.0, min(1.0, float(self.settings.get("master_volume", 0.85))))
-        return master * self.volume
+        """Слышимая громкость: только громкость плеера (именно она решает зачёт ачивки).
+
+        Общая громкость игры (`master_volume`) намеренно НЕ влияет на mommy:
+        плеер регулируется исключительно своим ползунком `asmr_volume`.
+        """
+        return self.volume
 
     @property
     def current_path(self) -> Path | None:
