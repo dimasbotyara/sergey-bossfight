@@ -23,6 +23,9 @@ from game.ui.widgets import fit_font
 
 _COIN_DARK = (34, 16, 14)
 _TEXT_DIM = (214, 196, 198)
+_TEXT_MAIN = (246, 236, 240)
+_ROW_FILL = (38, 20, 27)
+_ROW_BORDER = (92, 42, 48)
 
 # Тайл «coins» (иконка монеты) из kenney 1-bit pack: номер — в
 # `assets/kenney_1-bit-pack/tile_definitions.json` (tiles["237"].name == "coins",
@@ -129,49 +132,63 @@ def draw_coin_reward_panel(
     *,
     max_lines: int = 2,
 ) -> None:
-    """Компактная плашка награды: заголовок с итогом + первые строки разбивки.
+    """Плашка награды: заголовок с итогом, баланс и 1–2 строки причины выплаты.
 
-    Полная разбивка — в оверлее главного меню; здесь помещаются одна-две
-    самые важные строки причины выплаты.
+    Все шрифты в плашке — одного пиксельного кегля (высота строки 22 px),
+    позиции считаются от реальной высоты шрифта, поэтому строки не
+    накладываются друг на друга и не вылезают за рамку. Короткая строка
+    причины (например, «x0 Читерский бой») рисуется полным размером, а не
+    сжимается `fit_font` до нечитаемых 10–11 px.
     """
     if rect.w < 120 or rect.h < 36:
         return
     lines = reward_lines(reward)
     draw_round_panel(surf, rect, fill=_COIN_DARK, border=COIN_RED, radius=12, width=2, shadow=False)
-    draw_coin_icon(surf, (rect.x + 22, rect.y + rect.h // 2), radius=max(7, min(12, rect.h // 3)))
+
+    pad = 14
+    icon_r = max(8, min(14, rect.h // 5))
+    draw_coin_icon(surf, (rect.x + pad + icon_r, rect.centery), radius=icon_r)
+    left_x = rect.x + pad + icon_r * 2 + 10
+    right_pad = 14
 
     balance_after = reward.get("balance_after") if isinstance(reward, dict) else None
     balance_txt = f"Баланс: {_fmt(int(balance_after))}" if balance_after is not None else ""
+    balance_f = None
+    balance_w = 0
+    if balance_txt:
+        balance_f = fit_font(fm, balance_txt, 15, max(104, min(210, rect.w // 3)), bold=True)
+        balance_w = balance_f.size(balance_txt)[0]
+
     title = reward_title(reward)
-    title_f = fit_font(fm, title, 16, max(120, rect.w - 210), bold=True)
+    title_max = max(80, rect.w - (left_x - rect.x) - (balance_w + 22 if balance_w else 0) - right_pad)
+    title_f = fit_font(fm, title, 17, title_max, bold=True)
     title_h = title_f.get_height()
 
-    # Вторая строка («за что дали») — только если она ЦЕЛИКОМ помещается
-    # в плашку. Раньше обе строки рисовались по жёстким смещениям +7/+27/+30
-    # при высоте плашки 42 px, а высота строки пиксельного шрифта — 22 px:
-    # заголовок и разбивка накладывались друг на друга, а разбивка вылезала
-    # за нижнюю рамку плашки. Теперь позиции считаются от реальной высоты
-    # шрифта, а не поместившаяся строка просто не рисуется (заголовок
-    # центрируется по вертикали) — переполнения за рамку больше нет.
-    detail = ""
-    detail_f = None
-    detail_y = rect.y
-    if lines:
-        shown = lines[:max(1, int(max_lines))]
-        detail = "  ·  ".join(f"{label}: +{_fmt(amount)}" if amount else label
-                              for label, amount in shown)
-        detail_f = fit_font(fm, detail, 12, rect.w - 58)
-        detail_y = rect.y + 6 + title_h + 2
-    show_detail = bool(detail) and detail_f is not None \
-        and detail_y + detail_f.get_height() <= rect.bottom - 4
+    detail_size = 15
+    detail_line_h = fm.current(detail_size).get_height()
+    # Сколько строк причины реально влезает в высоту плашки (без наложения):
+    want = max(0, min(int(max_lines), len(lines)))
+    shown = 0
+    for k in range(want, 0, -1):
+        if title_h + 2 + k * detail_line_h <= rect.h - 8:
+            shown = k
+            break
+    total_h = title_h + (2 + shown * detail_line_h if shown else 0)
+    top = rect.y + max(4, (rect.h - total_h) // 2)
 
-    title_y = rect.y + 6 if show_detail else rect.y + max(0, (rect.h - title_h) // 2)
-    draw_text(surf, title_f, title, (rect.x + 44, title_y), COIN_RED)
-    if balance_txt:
-        bf = fit_font(fm, balance_txt, 13, 170, bold=True)
-        draw_text(surf, bf, balance_txt, (rect.right - 14, title_y), (255, 196, 178), anchor="topright")
-    if show_detail and detail_f is not None:
-        draw_text(surf, detail_f, detail, (rect.x + 44, detail_y), _TEXT_DIM)
+    draw_text(surf, title_f, title, (left_x, top), COIN_RED)
+    if balance_f is not None and balance_txt:
+        draw_text(surf, balance_f, balance_txt, (rect.right - right_pad, top),
+                  (255, 196, 178), anchor="topright")
+    if shown:
+        detail_max_w = max(80, rect.w - (left_x - rect.x) - right_pad * 2)
+        y = top + title_h + 2
+        for label, amount in lines[:shown]:
+            text = f"{label}: +{_fmt(amount)}" if amount else label
+            df = fit_font(fm, text, detail_size, detail_max_w)
+            draw_text(surf, df, text, (left_x, y),
+                      (255, 214, 200) if amount else _TEXT_DIM)
+            y += detail_line_h
 
 
 def draw_coin_reward_breakdown(
@@ -180,18 +197,42 @@ def draw_coin_reward_breakdown(
     reward: dict | None,
     fm,
 ) -> None:
-    """Полная разбивка награды строками «за что — сколько» (оверлей главного меню)."""
+    """Полная разбивка награды строками «за что — сколько» (оверлей главного меню).
+
+    Строки выровнены по одной сетке: слева маркер и подпись, справа жирная
+    сумма (для нулевых строк сумма не дублируется — всё сказано в подписи).
+    """
     lines = reward_lines(reward)
     if not lines:
         draw_text(surf, fit_font(fm, "Монеты в этом бою не начислены.", 16, rect.w - 40),
                   "Монеты в этом бою не начислены.", (rect.x + 20, rect.y + 16), _TEXT_DIM)
         return
-    row_h = 26
-    y = rect.y + 18
+    n = len(lines)
+    gap = 4
+    row_h = min(32, max(24, (rect.h - 12 - (n - 1) * gap) // max(1, n)))
+    total_h = n * row_h + (n - 1) * gap
+    y = rect.y + max(4, (rect.h - total_h) // 2)
+    row_size = 16
     for label, amount in lines:
-        amt = f"+{_fmt(amount)}" if amount else "0"
-        lf = fit_font(fm, label, 15, max(120, rect.w - 190))
-        draw_text(surf, lf, label, (rect.x + 22, y), (240, 232, 236))
-        af = fm.current(15, bold=True)
-        draw_text(surf, af, amt, (rect.right - 22, y), COIN_RED if amount else _TEXT_DIM, anchor="topright")
-        y += row_h
+        row = pygame.Rect(rect.x, y, rect.w, row_h)
+        draw_round_panel(surf, row, fill=_ROW_FILL, border=_ROW_BORDER,
+                         radius=8, width=1, shadow=False)
+        if amount > 0:
+            draw_coin_icon(surf, (row.x + 18, row.centery), radius=8)
+            tx = row.x + 34
+            label_col = _TEXT_MAIN
+        else:
+            pygame.draw.circle(surf, _TEXT_DIM, (row.x + 18, row.centery), 4)
+            tx = row.x + 34
+            label_col = _TEXT_DIM
+        amt_txt = f"+{_fmt(amount)}" if amount > 0 else ""
+        amt_w = 0
+        if amt_txt:
+            af = fit_font(fm, amt_txt, row_size, max(72, min(160, row.w // 3)), bold=True)
+            amt_w = af.size(amt_txt)[0] + 28
+            draw_text(surf, af, amt_txt, (row.right - 16, row.centery), COIN_RED,
+                      anchor="midright")
+        label_max = max(80, row.w - (tx - row.x) - amt_w - 12)
+        lf = fit_font(fm, label, row_size, label_max, bold=bool(amount > 0))
+        draw_text(surf, lf, label, (tx, row.centery), label_col, anchor="midleft")
+        y += row_h + gap

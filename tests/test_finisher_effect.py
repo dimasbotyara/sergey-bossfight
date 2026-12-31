@@ -12,6 +12,7 @@ from game.fx.finisher import (
     SHARD_COUNT,
     SHARD_SHAKE_MAX,
     SHARD_SHAKE_MIN,
+    SHARD_SPREAD_MAX,
     RUSH_END_SPEED,
     RUSH_START_SPEED,
     MENU_ANIM_DURATION,
@@ -113,7 +114,8 @@ def test_finisher_victory_has_no_dialogue_and_timeline_constants(app):
     assert f.stand_at == pytest.approx(f.drop_time - PRE_DROP_APPEAR_DELAY) == pytest.approx(4.0)
     assert f.white_at == pytest.approx(f.drop_time - PRE_DROP_WHITEN_DELAY) == pytest.approx(4.9)
     assert f.invert_end == pytest.approx(f.drop_time + INVERT_DURATION) == pytest.approx(5.2)
-    assert f.shatter_at == pytest.approx(f.invert_end + SHATTER_DELAY) == pytest.approx(5.7)
+    assert f.shatter_at == pytest.approx(f.drop_time) == pytest.approx(5.0)
+    assert SHATTER_DELAY == 0.0
     assert f.menu_at == pytest.approx(f.drop_time + MENU_DELAY_AFTER_DROP) == pytest.approx(10.0)
     assert MENU_DELAY_AFTER_DROP == 5.0
     # Финальный диалог победы не рисуется ни на одном кадре добивания:
@@ -127,10 +129,10 @@ def test_finisher_player_rushes_through_boss_and_camera_focuses_on_boss(app):
     b = _win(app, song_key="dark_aura_funk")
     f = b.finisher
     boss = pygame.Vector2(b.boss_pos)
-    # Камера отдалена умеренно (не слишком далеко) и сфокусирована на Сергее.
-    assert 0.8 <= FINISHER_ZOOM <= 0.95
+    # Камера совсем близко к Сергею и сфокусирована на нём.
+    assert 0.95 <= FINISHER_ZOOM <= 1.05
     assert b.camera.zoom_factor == pytest.approx(FINISHER_ZOOM)
-    assert b.camera.zoom < 0.95
+    assert b.camera.zoom < 1.05
     assert b.camera.center.distance_to(boss) < 30.0
     min_dist = 1e9
     headings = set()
@@ -203,25 +205,30 @@ def test_finisher_white_world_black_silhouettes_then_invert_0_2s_then_back(app, 
     assert _dark_pixel_count(app.canvas, brect) > 100
 
 
-def test_finisher_boss_shatters_after_0_5s_and_shards_tremble_in_place(app):
+def test_finisher_boss_shatters_on_drop_and_shards_spread_smoothly(app):
     b = _win(app, song_key="dark_aura_funk")
     f = b.finisher
-    # До 5.7 с Сергей цел.
+    # До дропа Сергей цел.
     _set_finisher_time(app, b, f.shatter_at - 0.02)
     assert f.shattered is False
     assert f.shards == []
 
-    # Через 0.5 с после эффектов (5.7 с) Сергей рассыпается на стеклянные осколки.
+    # Прямо на дропе (5.0 с) Сергей рассыпается на стеклянные осколки.
     _set_finisher_time(app, b, f.shatter_at + 0.02)
     assert f.shattered is True
     assert len(f.shards) == SHARD_COUNT
     assert all(SHARD_SHAKE_MIN <= sh["amp"] <= SHARD_SHAKE_MAX for sh in f.shards)
     assert len(b.fx.sparks) == 0  # цветной мусор от взрыва убран
+    assert f.invert_active is True
+    assert f.shard_spread == pytest.approx(1.0, abs=0.05)
+
+    # После инверсии мир снова белый, осколки чёрные и мелко трясутся.
+    _set_finisher_time(app, b, f.shatter_at + 0.25)
+    assert f.invert_active is False and f.bw_active is True
     brect = pygame.Rect(f._bw_boss_rect)
     assert brect.w > 0 and brect.h > 0
     count0 = _dark_pixel_count(app.canvas, brect.inflate(24, 24))
     assert count0 > 80
-    # Осколки мелко трясутся: картинка в области Сергея меняется от кадра к кадру.
     region = brect.inflate(24, 24).clip(app.canvas.get_rect())
     snap0 = pygame.image.tostring(app.canvas.subsurface(region), "RGB")
     b.time += 0.07
@@ -230,17 +237,22 @@ def test_finisher_boss_shatters_after_0_5s_and_shards_tremble_in_place(app):
     snap1 = pygame.image.tostring(app.canvas.subsurface(region), "RGB")
     assert snap1 != snap0
 
-    # Осколки не улетают и не исчезают: через секунды (до меню) они на месте и лишь мелко трясутся.
+    # Осколки плавно отлетают дальше друг от друга, но не разлетаются совсем и не исчезают.
     offsets0 = [tuple(sh["offset"]) for sh in f.shards]
+    spread_early = f.shard_spread
     _set_finisher_time(app, b, f.shatter_at + 2.5)
     assert f.bw_active is True
     assert len(f.shards) == SHARD_COUNT
-    assert [tuple(sh["offset"]) for sh in f.shards] == offsets0
-    count1 = _dark_pixel_count(app.canvas, brect.inflate(24, 24))
+    assert [tuple(sh["offset"]) for sh in f.shards] == offsets0  # базовые смещения не меняются
+    assert f.shard_spread > spread_early + 0.3
+    assert f.shard_spread <= 1.0 + SHARD_SPREAD_MAX + 1e-6
+    count1 = _dark_pixel_count(app.canvas, brect.inflate(240, 240))
     assert count1 > 80
-    assert abs(count1 - count0) < max(30, count0 * 0.35)
     # За пределами окрестности Сергея осколков нет (никуда не разлетелись).
     assert _dark_pixel_count(app.canvas, pygame.Rect(0, 0, 100, 100)) == 0
+    # Ещё позже разлёт замедляется и остаётся ограниченным.
+    _set_finisher_time(app, b, f.shatter_at + 4.5)
+    assert f.shard_spread == pytest.approx(1.0 + SHARD_SPREAD_MAX, abs=0.05)
 
 
 def test_finisher_victory_menu_appears_5s_after_effect_and_bw_until_leave(app):
@@ -269,7 +281,7 @@ def test_finisher_victory_menu_appears_5s_after_effect_and_bw_until_leave(app):
     assert "ПОБЕДА! СЕРГЕЙ ПОВЕРЖЕН!" in joined
     assert "Красные монеты" in joined
     assert app.canvas.get_at((2, 2))[:3] == (255, 255, 255)  # мир всё ещё бело-чёрный
-    assert _dark_pixel_count(app.canvas, pygame.Rect(f._bw_boss_rect).inflate(24, 24)) > 80
+    assert _dark_pixel_count(app.canvas, pygame.Rect(f._bw_boss_rect).inflate(240, 240)) > 80
     assert len(b._win_buttons) == 3
 
     # Выход из меню победы («В главное меню») — эффект сбрасывается, музыка добивания не играет.

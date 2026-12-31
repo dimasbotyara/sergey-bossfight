@@ -6639,17 +6639,20 @@ class BattleScene:
         ]
         for i, (k, v, col) in enumerate(stats_cards):
             cx_i, row_i = i % 3, i // 3
-            cr = pygame.Rect(126 + cx_i * 350, panel.y + 64 + row_i * 102, 330, 88)
+            cr = pygame.Rect(126 + cx_i * 350, panel.y + 58 + row_i * 96, 330, 86)
             draw_round_panel(surf, cr, fill=(18, 22, 38), border=(70, 92, 138), radius=12, width=1, shadow=False)
-            draw_text(surf, fm.current(14), k, (cr.centerx, cr.y + 10), (186, 204, 236), anchor="midtop")
-            draw_text(surf, fit_font_v(fm, v, 22, cr.w - 20, bold=True), v, (cr.centerx, cr.y + 40), col, anchor="midtop")
+            draw_text(surf, fm.current(14), k, (cr.centerx, cr.y + 9), (186, 204, 236), anchor="midtop")
+            draw_text(surf, fit_font_v(fm, v, 22, cr.w - 20, bold=True), v, (cr.centerx, cr.y + 39), col, anchor="midtop")
 
         draw_text_lines(surf, fm.current(15), "Теперь можно выбрать любую из 6 концовок этой истории — даже те, что звучат совсем не так, как ты ожидал! Нажми кнопку ниже:",
-                        (panel.x + 34, panel.y + 280), panel.w - 68, color=(236, 242, 255), line_height=23, max_lines=2)
+                        (panel.x + 34, panel.y + 252), panel.w - 68, color=(236, 242, 255), line_height=22, max_lines=2)
 
         # Награда красными монетами за победу — с разбивкой «за что дали».
+        # Плашка выше (78 px), чтобы заголовок, баланс и две строки разбивки
+        # шли ровными рядами без наложений; нижняя полоса панели под призыв и
+        # плашку читов начинается ниже неё.
         draw_coin_reward_panel(
-            surf, pygame.Rect(panel.x + 170, panel.y + 336, panel.w - 204, 58),
+            surf, pygame.Rect(panel.x + 146, panel.y + 302, panel.w - 180, 78),
             getattr(self, "_coin_reward", None), fm, max_lines=2)
 
         # В нижней свободной полосе панели: стикер Сергея слева и чёткая строка-призыв РЯДОМ с ним на одной высоте:
@@ -6660,10 +6663,10 @@ class BattleScene:
             surf.blit(im2, im2.get_rect(midbottom=(panel.x + 76, panel.bottom - 16)))
         f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
         has_cheats = getattr(self, "cheats_used", False)
-        prompt_y = panel.bottom - 80 if has_cheats else panel.bottom - 62
+        prompt_y = panel.bottom - 72 if has_cheats else panel.bottom - 40
         draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, prompt_y), (255, 218, 136), anchor="midleft")
         if has_cheats:
-            ch_v = pygame.Rect(panel.x + 146, panel.bottom - 52, 430, 34)
+            ch_v = pygame.Rect(panel.x + 146, panel.bottom - 50, 430, 34)
             draw_round_panel(surf, ch_v, fill=(56, 20, 26), border=(255, 108, 114), radius=10, width=2, shadow=False)
             draw_text(surf, fm.current(13, bold=True), "Читы: без достижений и рекордов", ch_v.center, (255, 156, 156), anchor="center")
         draw_buttons(surf, self._win_buttons, self.app)

@@ -254,10 +254,9 @@ def compute_coin_reward(
 
     if cheats_used:
         base["reason"] = "cheats"
-        base["lines"] = [
-            {"label": f"Снесено {pct:.1f}% HP Сергея, но бой был с читами", "amount": 0},
-            {"label": "За читерский бой монеты не начисляются", "amount": 0},
-        ]
+        # Одна короткая строка вместо двух длинных: в плашке награды она не
+        # сжимается в нечитаемый мелкий шрифт и не дублирует мысль про читы.
+        base["lines"] = [{"label": "x0 Читерский бой", "amount": 0}]
         return base
 
     empty = pct < COIN_MIN_PCT - 1e-6

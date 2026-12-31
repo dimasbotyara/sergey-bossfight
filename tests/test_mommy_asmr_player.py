@@ -28,6 +28,8 @@ def _open_player(app):
     scene.author_btn.callback()
     assert scene.tab == AUTHOR_TAB_INDEX
     btn = next(b for b in scene.body_buttons if b.id == "author_asmr_player")
+    scene.scrollbar.target_y = scene.scrollbar.scroll_y = scene.scrollbar.max_scroll
+    scene._apply_scroll()
     click_pos(app, btn.rect.center)
     assert scene.asmr_overlay is not None
     return scene, scene.asmr_overlay
@@ -101,6 +103,27 @@ def test_stop_without_play_keeps_menu_music(app):
     assert app.music.current_track == "menu" and app.music.playing
 
 
+def test_menu_music_restored_after_long_playback_past_track_length(app):
+    """Меню-трек зациклен, а song_time растёт дальше длины файла (45 с).
+    Возврат из mommy не должен пытаться стартовать Sketchbook с секунды
+    больше длительности (иначе SDL_mixer молчит и музыка меню пропадает)."""
+    step(app, 30)
+    assert app.music.current_track == "menu" and app.music.playing
+    dur = float(app.music.menu_duration)
+    assert dur > 10.0
+    app.music.song_time = dur + 17.5           # условно «второй-третий луп» меню
+    player = AsmrPlayer(app)
+    player.play(0)
+    assert app.music.current_track == "asmr"
+    player.update(2.0)
+    player.stop()
+    assert app.music.current_track == "menu" and app.music.playing
+    assert 0.0 <= app.music.song_time < dur
+    assert app.music.song_time == pytest.approx(17.5, abs=0.2)
+    if pygame.mixer.get_init():
+        assert pygame.mixer.music.get_busy(), "меню-музыка должна реально играть после возврата"
+
+
 def test_seek_pm10_and_clamps(app):
     player = AsmrPlayer(app)
     player.play(0)
@@ -172,7 +195,9 @@ def test_author_tab_card_and_overlay_open_close(app):
     scene, ov = _open_player(app)
     btn = next(b for b in scene.body_buttons if b.id == "author_asmr_player")
     assert btn.base_rect == pygame.Rect(WORK_X, ASMR_CARD_Y, WORK_W, ASMR_CARD_H)
-    assert btn.base_rect.bottom <= 686         # влезает в свободное место под ссылками
+    assert scene.scrollbar.max_scroll > 0      # до карточки докручиваем вниз
+    assert scene.scrollbar.scroll_y > 0
+    assert btn.rect.bottom <= 696              # после прокрутки карточка целиком видна
     step(app, 20)                              # анимация открытия + кадры плеера
     with capture_rendered_texts() as texts:
         scene.draw(app.canvas)

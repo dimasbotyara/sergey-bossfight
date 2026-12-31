@@ -188,15 +188,16 @@ BODY_VIEW = pygame.Rect(WORK_X - 6, 112, WORK_W + 12, 584)
 SCROLL_TRACK = pygame.Rect(1250, 118, 8, 572)
 # Ниже этой отметки контент не считается «выходящим за экран», полоска не появляется:
 BODY_BASE_BOTTOM = 686
-# Вкладка «Другие мои игры»: шапка и карточки ссылок (всё без прокрутки):
-AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 96
-AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 256, 78, 88
-# Карточка «Mommy ASMR плеер» — в свободном месте под ссылками автора
-# (последняя ссылка кончается на 510, низ рабочего поля — 686):
-ASMR_CARD_Y, ASMR_CARD_H = 548, 80
-# Карточка «Суперсекретный музей аниме девочек» — компактная, сразу под плеером
-# (низ 686 — ровно низ рабочего поля, прокрутка не нужна):
-MUSEUM_CARD_Y, MUSEUM_CARD_H = 636, 50
+# Вкладка «Другие мои игры»: просторные карточки, которые прокручиваются вниз.
+# Шапка и карточки ссылок:
+AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 112
+AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 270, 96, 110
+# Карточка «Mommy ASMR плеер» — под ссылками автора (последняя кончается на 586):
+ASMR_CARD_Y, ASMR_CARD_H = 640, 98
+# Карточка «Суперсекретный музей аниме девочек» — сразу под плеером:
+MUSEUM_CARD_Y, MUSEUM_CARD_H = 770, 72
+# Нижний отступ под последней карточкой, чтобы её было удобно докрутить до верха:
+AUTHOR_BOTTOM_PAD = 26
 
 
 # ---------------------------------------------------------------------------
@@ -645,15 +646,15 @@ class SettingsScene(BaseScene):
         # Плашка «dimasbotyara / Другие мои игры» — ТРЕТЬЯ С КОНЦА в сайдбаре:
         # под обычными вкладками, но НАД «Сбросить вкладку» и «Назад» (снизу вверх:
         # «Назад» — последняя, «Сбросить вкладку» — вторая, плашка автора — третья).
-        # Раскладка нижнего блока без дырок и нахлёстов (зазор 10px между плашками,
-        # низ блока на прежнем месте — 696, до низа сайдбара 8px):
-        #   автор   506–588 (h=82: бейдж краба 44px + шрифты 16/12, как у вкладок)
+        # Геометрия и внутренние отступы — как у обычной вкладки (250×66, бейдж
+        # 40×40, шрифты 16/12), чтобы плашка не выбивалась из ряда:
+        #   автор   506–572 (h=66)
         #   сброс   598–640 (h=42)
         #   назад   650–696 (h=46)
         # Клик открывает вкладку автора; иконка краба анимируется при наведении
         # (см. TAB_HOVER_ANIMATIONS).
         self.author_btn = Button(
-            (30, 506, 250, 82),
+            (30, 506, 250, 66),
             "dimasbotyara",
             self._make_tab_cb(AUTHOR_TAB_INDEX),
             style="normal",
@@ -965,6 +966,9 @@ class SettingsScene(BaseScene):
                 font_size=16,
                 button_id="author_anime_museum",
             ))
+            # Просторная вёрстка вкладки не помещается целиком в 720p — включаем
+            # плавную прокрутку и оставляем запас под последней карточкой.
+            self._extra_body_bottom = self._museum_card_y() + MUSEUM_CARD_H + AUTHOR_BOTTOM_PAD
 
         self._remember_body_layout()
 
@@ -1515,6 +1519,8 @@ class SettingsScene(BaseScene):
             self.difficulty_overlay is not None
             or self.resolution_overlay is not None
             or self.link_dialog is not None
+            or self.asmr_overlay is not None
+            or self.anime_museum_overlay is not None
             or any(d.is_open for d in self.dropdowns)
         )
         for i, tb in enumerate(self.tab_buttons):
@@ -1585,33 +1591,28 @@ class SettingsScene(BaseScene):
         draw_round_panel(surf, ab.rect, fill=a_fill, border=a_border, radius=12, width=2 if (a_active or a_hov) else 1, shadow=a_active)
         if a_active:
             pygame.draw.rect(surf, a_accent, (ab.rect.x + 4, ab.rect.y + 11, 5, ab.rect.h - 22), border_radius=3)
-        # Бейдж краба 44x44 (спрайт 11px x4 = 44px — ровно в бейдж) и БЕЗ сдвига
-        # у активной плашки: так текст начинается на той же колонке x=94, что у
-        # обычных вкладок, и ему хватает ширины под полный размер шрифта.
-        # Со старым бейджем 48px + сдвигом оставалось 152px < 158px ника «dimasbotyara»
-        # (и 166px < 172px подзаголовка) — fit_font срывал пиксель-шрифт на половинный кэш.
-        aib = pygame.Rect(ab.rect.x + 12, ab.rect.centery - 22, 44, 44)
+        # Бейдж краба — ровно как у обычных вкладок: 40×40 со сдвигом на 3px
+        # у активной, спрайт краба вписывается в бейдж целым пиксельным масштабом.
+        aib = pygame.Rect(ab.rect.x + (15 if a_active else 12), ab.rect.centery - 20, 40, 40)
         _draw_icon_badge_bg(surf, aib, th, accent=a_accent)
         if not draw_tab_hover_animation(surf, aib, AUTHOR_TAB_ID, a_hov, self.time):
             # Запасной вариант, если спрайты краба не загрузились: сердечко пака.
-            heart = load_rpg_icon("heart", 26)
+            heart = load_rpg_icon("heart", 24)
             if heart is not None:
                 surf.blit(heart, heart.get_rect(center=aib.center))
-        # Зазор 8px (у обычных вкладок 12px при бейдже 40px): текст начинается на той же
-        # колонке x=94, иначе ширина под заголовок/подзаголовок снова ниже порога шрифта.
-        atx = aib.right + 8
+        atx = aib.right + 12
         draw_text(
             surf,
             fit_font(fm, "dimasbotyara", 16, ab.rect.right - atx - 26, bold=True),
             "dimasbotyara",
-            (atx, ab.rect.y + 16),
+            (atx, ab.rect.y + 13),
             th["text"] if (a_active or a_hov) else _blend(th["text"], th["muted"], 0.2),
         )
         draw_text(
             surf,
             fit_font(fm, "Другие мои игры!", 12, ab.rect.right - atx - 12),
             "Другие мои игры!",
-            (atx, ab.rect.y + 44),
+            (atx, ab.rect.y + 37),
             a_accent if a_active else th["muted"],
         )
         if a_active:
@@ -1685,28 +1686,42 @@ class SettingsScene(BaseScene):
             panel_s = apply_alpha_safe(panel_s, int(255 * alpha_k))
         surf.blit(panel_s, nr.topleft)
 
+    def _body_mouse_pos(self) -> tuple[int, int]:
+        """Позиция мыши в координатах буфера тела вкладки (с учётом прокрутки).
+
+        Тело рисуется в базовых координатах и затем блитится со сдвигом scroll,
+        поэтому экранная точка (mx, my) внутри BODY_VIEW соответствует точке
+        буфера (mx, my + scroll). Вне области тела возвращаем заведомо внешнюю
+        точку — чтобы прокрученные/скрытые элементы не подсвечивались под курсором.
+        """
+        mx, my = self.app.input.mouse_pos
+        if not BODY_VIEW.collidepoint((mx, my)):
+            return (-10000, -10000)
+        scroll = int(round(self.scrollbar.scroll_y))
+        return (int(mx), int(my) + scroll)
+
     # --- Вкладка автора: «Другие мои игры» ------------------------------
     def _draw_games_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
 
         # Шапка вкладки: приветствие и ходячий краб (анимация всегда живёт здесь):
         hero = pygame.Rect(WORK_X, AUTHOR_HERO_Y, WORK_W, AUTHOR_HERO_H)
         draw_round_panel(surf, hero, fill=_blend(th["bg"], (255, 170, 80), 0.12), border=(255, 170, 80), radius=14, width=2, shadow=False)
-        crab_badge = pygame.Rect(hero.x + 16, hero.y + 16, 64, 64)
+        crab_badge = pygame.Rect(hero.x + 18, hero.centery - 34, 68, 68)
         _draw_icon_badge_bg(surf, crab_badge, th, accent=(255, 170, 80))
         draw_tab_hover_animation(surf, crab_badge, AUTHOR_TAB_ID, True, self.time)
-        draw_text(surf, fm.current(18, bold=True), "Привет! Я — dimasbotyara, автор этой игры", (hero.x + 96, hero.y + 16), th["text"])
+        draw_text(surf, fm.current(18, bold=True), "Привет! Я — dimasbotyara, автор этой игры", (hero.x + 102, hero.y + 18), th["text"])
         draw_text(
             surf,
-            fit_font(fm, "Свежие релизы, исходники и моя визитка — всё в одном месте!", 12, hero.w - 120),
+            fit_font(fm, "Свежие релизы, исходники и моя визитка — всё в одном месте!", 12, hero.w - 126),
             "Свежие релизы, исходники и моя визитка — всё в одном месте!",
-            (hero.x + 96, hero.y + 44), th["muted"],
+            (hero.x + 102, hero.y + 48), th["muted"],
         )
         draw_text(
             surf,
             fm.current(12, bold=True),
             "Нажимай на карточки ниже!",
-            (hero.x + 96, hero.y + 66), (255, 205, 140),
+            (hero.x + 102, hero.y + 74), (255, 205, 140),
         )
 
         # Карточки ссылок (кликабельные hit-области — кнопки из _rebuild_body):
@@ -1722,10 +1737,10 @@ class SettingsScene(BaseScene):
                 border=accent if hov else _blend(th["border"], accent, 0.45),
                 radius=12, width=2 if hov else 1, shadow=False,
             )
-            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.centery - 23, 46, 46), link["icon"], th, accent=accent, icon_size=28)
-            draw_text(surf, fit_font(fm, link["title"], 16, r.w - 320, bold=True), link["title"], (r.x + 74, r.y + 11), th["text"])
-            draw_text(surf, fit_font(fm, link["display"], 14, r.w - 320, bold=True), link["display"], (r.x + 74, r.y + 34), accent)
-            draw_text(surf, fit_font(fm, link["desc"], 12, r.w - 320), link["desc"], (r.x + 74, r.y + 55), th["muted"])
+            _draw_icon_badge(surf, pygame.Rect(r.x + 16, r.centery - 25, 50, 50), link["icon"], th, accent=accent, icon_size=30)
+            draw_text(surf, fit_font(fm, link["title"], 16, r.w - 320, bold=True), link["title"], (r.x + 82, r.y + 12), th["text"])
+            draw_text(surf, fit_font(fm, link["display"], 14, r.w - 320, bold=True), link["display"], (r.x + 82, r.y + 38), accent)
+            draw_text(surf, fit_font(fm, link["desc"], 12, r.w - 320), link["desc"], (r.x + 82, r.y + 63), th["muted"])
             # Подсказка справа: клик открывает выбор «копировать / открыть»:
             hint = "клик → выбор"
             hf = fm.current(12, bold=True)
@@ -1742,7 +1757,7 @@ class SettingsScene(BaseScene):
         # плеер недоступен, поэтому карточка не рисуется вовсе.
         if not self.from_battle:
             from game.ui.asmr_player import ASMR_ACCENT
-            draw_text(surf, fm.current(13, bold=True), "MOMMY ASMR", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
+            draw_text(surf, fm.current(13, bold=True), "Гунслоп", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
             r = pygame.Rect(WORK_X, ASMR_CARD_Y, WORK_W, ASMR_CARD_H)
             hov = r.collidepoint((mx, my))
             draw_round_panel(
@@ -1751,13 +1766,13 @@ class SettingsScene(BaseScene):
                 border=ASMR_ACCENT if hov else _blend(th["border"], ASMR_ACCENT, 0.45),
                 radius=12, width=2 if hov else 1, shadow=False,
             )
-            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.centery - 23, 46, 46), "music_play", th, accent=ASMR_ACCENT, icon_size=28)
+            _draw_icon_badge(surf, pygame.Rect(r.x + 16, r.centery - 26, 52, 52), "music_play", th, accent=ASMR_ACCENT, icon_size=30)
             title = "Mommy ASMR плеер"
-            draw_text(surf, fm.current(16, bold=True), title, (r.x + 74, r.y + 11), th["text"])
+            draw_text(surf, fm.current(16, bold=True), title, (r.x + 82, r.y + 14), th["text"])
             draw_text(surf, fit_font(fm, "assets/гунбейт/mommy-asmr · плейлист, ±10 сек и громкость", 14, r.w - 320, bold=True),
-                      "assets/гунбейт/mommy-asmr · плейлист, ±10 сек и громкость", (r.x + 74, r.y + 34), ASMR_ACCENT)
+                      "assets/гунбейт/mommy-asmr · плейлист, ±10 сек и громкость", (r.x + 82, r.y + 42), ASMR_ACCENT)
             draw_text(surf, fit_font(fm, "Пока играет mommy, музыка меню заглушена. Ачивка «Гунслоп»!", 12, r.w - 320),
-                      "Пока играет mommy, музыка меню заглушена. Ачивка «Гунслоп»!", (r.x + 74, r.y + 55), th["muted"])
+                      "Пока играет mommy, музыка меню заглушена. Ачивка «Гунслоп»!", (r.x + 82, r.y + 68), th["muted"])
             hint = "клик → плеер"
             hf = fm.current(12, bold=True)
             hw = hf.size(hint)[0] + 56
@@ -1780,18 +1795,18 @@ class SettingsScene(BaseScene):
             border=MUSEUM_ACCENT if hov else _blend(th["border"], MUSEUM_ACCENT, 0.5),
             radius=12, width=2 if hov else 1, shadow=False,
         )
-        icon = old_map_icon(30)
-        icon_rect = pygame.Rect(r.x + 14, r.centery - 15, 30, 30)
+        icon = old_map_icon(34)
+        icon_rect = pygame.Rect(r.x + 16, r.centery - 17, 34, 34)
         if icon is not None:
             surf.blit(icon, icon.get_rect(center=icon_rect.center))
         else:
-            _draw_icon_badge(surf, pygame.Rect(r.x + 10, r.centery - 19, 38, 38), "map", th,
-                             accent=MUSEUM_ACCENT, icon_size=24)
+            _draw_icon_badge(surf, pygame.Rect(r.x + 12, r.centery - 21, 42, 42), "map", th,
+                             accent=MUSEUM_ACCENT, icon_size=26)
         title = ANIME_MUSEUM_TITLE
         draw_text(surf, fit_font(fm, title, 15, r.w - 360, bold=True), title,
-                  (r.x + 54, r.y + 6), th["text"])
+                  (r.x + 62, r.y + 11), th["text"])
         draw_text(surf, fit_font(fm, ANIME_MUSEUM_DESC, 12, r.w - 360), ANIME_MUSEUM_DESC,
-                  (r.x + 54, r.y + 27), th["muted"])
+                  (r.x + 62, r.y + 38), th["muted"])
         # Сколько уже открыто — прямо на карточке, без захода в музей:
         try:
             from game.data.anime_museum import museum_stats
@@ -1843,7 +1858,7 @@ class SettingsScene(BaseScene):
 
     # --- Вкладка 0: Звук ------------------------------------------------
     def _draw_sound_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
         for i, (key, label, desc, ic_name) in enumerate(VOL_CHANNELS):
             y = 120 + i * 78
             card = pygame.Rect(WORK_X, y, WORK_W, 70)
@@ -1885,7 +1900,7 @@ class SettingsScene(BaseScene):
 
     # --- Вкладка 1: Управление ------------------------------------------
     def _draw_controls_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
         draw_text(surf, fm.current(12, bold=True), "ДЕЙСТВИЕ В БОЮ", (WORK_X + 46, 117), th["accent2"])
         draw_text(surf, fm.current(12, bold=True), "ОСНОВНАЯ КЛАВИША", (564, 117), th["accent2"])
         draw_text(surf, fm.current(12, bold=True), "ДОП. / МЫШЬ", (744, 117), th["accent2"])
@@ -1943,7 +1958,7 @@ class SettingsScene(BaseScene):
 
     # --- Вкладка 2: Геймплей --------------------------------------------
     def _draw_gameplay_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
         any_dd = any(d.is_open for d in self.dropdowns)
 
         # Карточка сложности босса
@@ -1992,7 +2007,7 @@ class SettingsScene(BaseScene):
         draw_text(surf, fm.current(12), "Масштаб текста песни EN/RU в бою с Фам Суль.", (sub_r.x + 70, sub_r.y + 42), th["muted"])
 
         for dd in self.dropdowns:
-            dd.draw(surf, self.app)
+            dd.draw(surf, self.app, mouse_pos=(mx, my))
 
         # Подсказка внизу
         note_r = pygame.Rect(WORK_X, GAMEPLAY_NOTE_Y, WORK_W, GAMEPLAY_NOTE_H)
@@ -2008,7 +2023,7 @@ class SettingsScene(BaseScene):
 
     # --- Вкладка 3: Графика ---------------------------------------------
     def _draw_graphics_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
         any_dd = any(d.is_open for d in self.dropdowns)
         mode = self.app.settings.get("display_mode", "windowed")
 
@@ -2090,7 +2105,7 @@ class SettingsScene(BaseScene):
             _draw_toggle_pill(surf, pygame.Rect(r.right - 140, r.y, 122, r.h), on, th, fm, hovered=hov)
 
         for dd in self.dropdowns:
-            dd.draw(surf, self.app)
+            dd.draw(surf, self.app, mouse_pos=(mx, my))
 
         # Подсказка внизу
         desktop = self.app._desktop_size(fallback=self.app.screen.get_size())
@@ -2107,7 +2122,7 @@ class SettingsScene(BaseScene):
 
     # --- Вкладка 4: Тема ----------------------------------------
     def _draw_theme_tab(self, surf: pygame.Surface, th: dict, fm) -> None:
-        mx, my = self.app.input.mouse_pos
+        mx, my = self._body_mouse_pos()
         any_dd = any(d.is_open for d in self.dropdowns)
         cur_tid = self.app.settings.get("ui_theme", "bar")
 
@@ -2159,7 +2174,7 @@ class SettingsScene(BaseScene):
         _draw_toggle_pill(surf, pygame.Rect(cur_card.right - 134, cur_card.y + 8, 118, 36), cur_on, th, fm, hovered=cur_hov)
 
         for dd in self.dropdowns:
-            dd.draw(surf, self.app)
+            dd.draw(surf, self.app, mouse_pos=(mx, my))
 
         # Живое превью темы и шрифта с мини-HUD
         prev = pygame.Rect(WORK_X, 464, WORK_W, 214)

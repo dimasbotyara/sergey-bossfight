@@ -5,7 +5,7 @@ from __future__ import annotations
 import pygame
 
 from game.core.input_state import InputState
-from game.scenes.settings_menu import BODY_VIEW, SCROLL_TRACK
+from game.scenes.settings_menu import BODY_VIEW, SCROLL_TRACK, AUTHOR_TAB_INDEX
 from game.ui.widgets import Button
 
 
@@ -105,3 +105,39 @@ def test_scrollbar_visible_only_when_content_overflows(app):
     assert scene.scrollbar.max_scroll > 0
     assert SCROLL_TRACK.right <= 1262          # полоска внутри панели настроек
     scene.draw(app.canvas)                     # рисуется без ошибок
+
+
+def test_scrolled_body_hover_matches_visible_card_under_cursor(app):
+    """После прокрутки ховер считается в координатах буфера: подсвечивается
+    именно видимая под курсором карточка, а не карточка со старыми координатами."""
+    scene = app.open_section("settings")
+    scene.author_btn.callback()
+    assert scene.tab == AUTHOR_TAB_INDEX
+    scene.scrollbar.target_y = scene.scrollbar.scroll_y = scene.scrollbar.max_scroll
+    scene._apply_scroll()
+    assert scene.scrollbar.scroll_y > 100.0
+
+    museum = next(b for b in scene.body_buttons if b.id == "author_anime_museum")
+    asmr = next(b for b in scene.body_buttons if b.id == "author_asmr_player")
+    assert BODY_VIEW.contains(museum.rect) and BODY_VIEW.contains(asmr.rect)
+
+    region = museum.rect.inflate(6, 6).clip(app.canvas.get_rect())
+
+    def frame_at(pos):
+        app.input.mouse_pos = (int(pos[0]), int(pos[1]))
+        scene.draw(app.canvas)
+        return pygame.image.tostring(app.canvas.subsurface(region), "RGB")
+
+    no_hover = frame_at((5, 5))                    # курсор вне тела вкладки
+    over_museum = frame_at(museum.rect.center)     # курсор на видимой карточке музея
+    over_asmr = frame_at(asmr.rect.center)
+    assert over_museum != no_hover, "видимая карточка музея не подсвечивается после прокрутки"
+    assert over_museum != over_asmr
+
+    # Вспомогательная проверка координат: экранная точка внутри BODY_VIEW
+    # переводится в точку буфера с прибавкой текущей прокрутки.
+    app.input.mouse_pos = (BODY_VIEW.x + 50, BODY_VIEW.y + 40)
+    bx, by = scene._body_mouse_pos()
+    assert (bx, by) == (BODY_VIEW.x + 50, BODY_VIEW.y + 40 + int(round(scene.scrollbar.scroll_y)))
+    app.input.mouse_pos = (BODY_VIEW.x - 10, BODY_VIEW.y + 40)
+    assert scene._body_mouse_pos() == (-10000, -10000)

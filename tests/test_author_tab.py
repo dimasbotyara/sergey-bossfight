@@ -7,6 +7,8 @@ import pytest
 import pygame
 
 import game.scenes.settings_menu as sm
+from game.core.input_state import InputState
+from tests.helpers import capture_rendered_texts
 from game.scenes.settings_menu import (
     AUTHOR_LINKS,
     AUTHOR_TAB_ID,
@@ -50,6 +52,13 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     sidebar_btns = [*scene.tab_buttons, scene.author_btn, scene.reset_tab_btn, scene.back_btn]
     by_y = sorted(sidebar_btns, key=lambda b: b.rect.y)
     assert by_y[-3:] == [scene.author_btn, scene.reset_tab_btn, scene.back_btn]
+    # Плашка автора — точно как обычная вкладка по размеру/ширине/высоте,
+    # а нижний блок сайдбара остаётся пришвартован к низу (низ «Назад» = 696).
+    normal_tab = scene.tab_buttons[0].rect
+    assert scene.author_btn.rect.size == normal_tab.size == (250, 66)
+    assert scene.author_btn.rect.x == normal_tab.x == 30
+    assert scene.author_btn.rect == pygame.Rect(30, 506, 250, 66)
+    assert scene.back_btn.rect.bottom == 696
     # Вёрстка без багов: все плашки внутри сайдбара и не налезают друг на друга.
     for b in sidebar_btns:
         assert sm.SIDEBAR_RECT.contains(b.rect)
@@ -62,8 +71,46 @@ def test_author_tab_registered_and_opens_via_plashka(app):
         "author_asmr_player",   # карточка «Mommy ASMR плеер» под ссылками (вне боя)
         "author_anime_museum",  # «Суперсекретный музей аниме девочек» под плеером
     ]
-    assert scene.scrollbar.max_scroll <= 0.5  # вкладка автора не прокручивается
-    scene.draw(app.canvas)  # рисуется без ошибок
+    # Вкладка автора прокручивается: просторные карточки не сжимаются под 720p.
+    assert scene.scrollbar.max_scroll > 100.0
+    with capture_rendered_texts() as texts:
+        scene.draw(app.canvas)  # рисуется без ошибок
+    # Заголовок группы плеера — «Гунслоп» (а не «MOMMY ASMR»).
+    assert "Гунслоп" in texts
+    assert "MOMMY ASMR" not in texts
+
+
+def test_author_tab_scrolls_to_bottom_cards_and_keeps_them_clickable(app):
+    scene = _open_author_tab(app)
+    links = [next(b for b in scene.body_buttons if b.id == f"author_link_{i}")
+             for i in ("telegram", "github", "site")]
+    asmr = next(b for b in scene.body_buttons if b.id == "author_asmr_player")
+    museum = next(b for b in scene.body_buttons if b.id == "author_anime_museum")
+    # Карточки не сжаты и не налезают друг на друга:
+    assert all(b.base_rect.h >= 90 for b in links)
+    assert all(a.base_rect.bottom + 8 <= b.base_rect.top for a, b in zip(links, links[1:]))
+    assert links[-1].base_rect.bottom + 8 <= asmr.base_rect.top
+    assert asmr.base_rect.bottom + 8 <= museum.base_rect.top
+    # Нижние карточки изначально ниже видимой области — до них надо прокрутить.
+    assert asmr.base_rect.bottom > sm.BODY_VIEW.bottom
+    assert museum.base_rect.top > sm.BODY_VIEW.bottom
+
+    inp = InputState()
+    inp.mouse_pos = (sm.BODY_VIEW.centerx, sm.BODY_VIEW.centery)
+    inp.wheel_y = -40
+    scene.update(1.0 / 60.0, inp)
+    for _ in range(90):
+        scene.update(1.0 / 60.0, InputState())
+    assert scene.scrollbar.scroll_y > 100.0
+    # Прокрутили до самого низа: музей полностью виден и кликабелен там, где нарисован.
+    assert scene.scrollbar.scroll_y == pytest.approx(scene.scrollbar.max_scroll, abs=1.0)
+    assert asmr.rect.top >= sm.BODY_VIEW.top and asmr.rect.bottom <= sm.BODY_VIEW.bottom
+    assert museum.rect.top >= sm.BODY_VIEW.top and museum.rect.bottom <= sm.BODY_VIEW.bottom
+    _click(app, scene, museum.rect.center)
+    assert scene.anime_museum_overlay is not None
+    scene.anime_museum_overlay.close()
+    scene.anime_museum_overlay = None
+    scene.draw(app.canvas)
 
 
 def test_crab_sprites_and_hover_animation():

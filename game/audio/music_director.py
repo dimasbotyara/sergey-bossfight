@@ -37,6 +37,10 @@ class MusicDirector:
     def __init__(self, settings=None) -> None:
         self.settings = settings
         self.menu_path = asset("mainmenu", "Sketchbook 2024-08-01_EXTENDED.ogg")
+        # Длина меню-трека нужна, чтобы возвращать его с сохранённой секунды
+        # корректно даже после нескольких пройденных лупов (song_time растёт
+        # без ограничения, а SDL_mixer не умеет start >= длительности файла).
+        self.menu_duration = self._probe_audio_duration(self.menu_path, fallback=45.0)
         self.tutorial_path = asset("Sketchbook 2024-02-07.ogg")
         if not self.tutorial_path.exists():
             self.tutorial_path = asset("mainmenu", "Sketchbook 2024-02-07.ogg")
@@ -259,7 +263,16 @@ class MusicDirector:
                 self.resume()
             self._apply_volume()
             return
-        self._do_load_and_play("menu", start_offset=max(0.0, float(start_offset)), loops=-1)
+        offset = max(0.0, float(start_offset))
+        dur = float(getattr(self, "menu_duration", 0.0) or 0.0)
+        if dur > 0.0:
+            # Меню зациклено: saved-секунда может быть больше длины файла после
+            # нескольких лупов. Берём позицию внутри текущего лупа, иначе
+            # music.play(start=offset) падает с ошибкой и меню замолкает.
+            offset = offset % dur
+            if offset >= dur - 0.05:
+                offset = 0.0
+        self._do_load_and_play("menu", start_offset=offset, loops=-1)
 
     def start_asmr(self, path, start_offset: float = 0.0, loops: int = 0) -> bool:
         """Mommy ASMR из плейлиста: занимает канал music (меню заглушается), один прогон.

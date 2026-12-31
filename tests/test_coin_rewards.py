@@ -80,6 +80,8 @@ def test_new_progress_delta_pays_full_after_repeat_portion():
 def test_cheats_pay_zero_even_on_win():
     r = _reward(difficulty="nightmare", win=True, pct_dealt=100.0, cheats_used=True)
     assert r["total"] == 0 and r["reason"] == "cheats"
+    # Одна короткая понятная строка вместо двух дублирующих фраз про читы.
+    assert r["lines"] == [{"label": "x0 Читерский бой", "amount": 0}]
 
 
 def test_surrender_repeat_pays_nothing_but_new_progress_pays():
@@ -357,3 +359,50 @@ def test_main_menu_shows_coin_reward_overlay_after_battle(app):
     menu.update(0.016, _FakeInp(pressed={pygame.KSCAN_ESCAPE}))
     assert menu.coin_reward is None
     assert getattr(app, "_pending_coin_reward", None) is None
+
+
+def test_cheat_reward_renders_single_clear_line_without_overlap(app):
+    """В плашке победы и в оверлее главного меню читы — одна строка
+    «x0 Читерский бой», без дублей и без наезда на призыв/плашку читов."""
+    b = _battle(app)
+    b.battle_time = 300.0
+    b.cheats_used = True
+    b.cheat_god = True
+    b.boss_hp = 1.0
+    b._enter_victory()
+    b.finisher = None
+    reward = b._coin_reward
+    assert reward["lines"] == [{"label": "x0 Читерский бой", "amount": 0}]
+
+    from tests.helpers import capture_draw_calls
+
+    with capture_draw_calls() as calls:
+        b._draw_victory_overlay(app.canvas)
+    texts = [t for t, _ in calls]
+    joined = " | ".join(texts)
+    assert "x0 Читерский бой" in texts
+    assert "Снесено" not in joined and "За читерский бой" not in joined
+
+    by_text = dict(calls)
+    title_y = by_text["Красные монеты: 0"][1]
+    detail_y = by_text["x0 Читерский бой"][1]
+    prompt_y = next(pos[1] for t, pos in calls if t.startswith("Финал на выбор игрока"))
+    cheat_y = next(pos[1] for t, pos in calls if t.startswith("Читы:"))
+    # Заголовок и разбивка идут друг под другом (шрифт 22 px), а разбивка
+    # заканчивается выше призыва и плашки читов — ничего не налезает.
+    assert detail_y >= title_y + 22
+    assert detail_y + 22 <= prompt_y - 11
+    assert prompt_y + 11 < cheat_y
+
+    # Тот же результат в оверлее главного меню после возврата из боя.
+    menu = app.return_to_main_menu()
+    menu.dismiss_font_setup()
+    menu.dismiss_tutorial()
+    menu.coin_reward = dict(reward)
+    menu.coin_reward["balance_after"] = 0
+    with capture_rendered_texts() as menu_texts:
+        app.draw(app.canvas)
+    mjoined = " | ".join(menu_texts)
+    assert "x0 Читерский бой" in menu_texts
+    assert "Снесено" not in mjoined and "За читерский бой" not in mjoined
+    assert "Красные монеты за бой" in mjoined

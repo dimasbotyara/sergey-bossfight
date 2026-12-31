@@ -12,11 +12,10 @@
 - 4.9 с (за 0.1 с до дропа): весь мир становится белым, игрок и Сергей —
   чёрными силуэтами.
 - 5.0 с (момент дропа): мир мгновенно инвертируется (чёрный фон, белые
-  силуэты) на 0.2 с.
-- 5.2 с: возврат к «белый мир, чёрные игрок и Сергей».
-- 5.7 с (через 0.5 с после окончания эффектов): Сергей рассыпается на
-  стеклянные осколки. Осколки мелко трясутся на месте, не улетают и не
-  исчезают.
+  силуэты) на 0.2 с; в этот же момент Сергей рассыпается на стеклянные
+  осколки. Осколки плавно и недалеко отлетают друг от друга, мелко трясутся,
+  не разлетаются совсем и не исчезают.
+- 5.2 с: возврат к «белый мир, чёрные игрок и Сергей» (осколки — чёрные).
 - 10.0 с (через 5 с после эффекта): меню победы появляется с плавной
   анимацией (всплытие + проявление). Чёрно-белый мир остаётся до выхода
   игрока из меню победы (сцена покидается).
@@ -50,7 +49,7 @@ INVERT_DURATION = FINISHER_INVERT_DURATION
 SHATTER_DELAY = FINISHER_SHATTER_DELAY
 MENU_DELAY_AFTER_DROP = FINISHER_MENU_AFTER_DROP
 
-FINISHER_ZOOM = 0.85             # лёгкое отдаление камеры во время добивания
+FINISHER_ZOOM = 1.0              # камера вплотную к Сергею во время добивания
 RUSH_RADIUS = 430.0              # радиус, по которому игрок проносится сквозь Сергея
 RUSH_START_SPEED = 1150.0        # стартовая мировая скорость «быстро-быстро» (px/с)
 RUSH_END_SPEED = 3400.0          # скорость к моменту, когда пора вставать слева от Сергея
@@ -61,6 +60,8 @@ SHARD_SHAKE_MIN = 0.25           # лёгкая дрожь осколков (px)
 SHARD_SHAKE_MAX = 0.7
 SHARD_SPIN_MIN = 0.4
 SHARD_SPIN_MAX = 0.75
+SHARD_SPREAD_MAX = 0.85          # насколько далеко (доля от радиуса) осколки отлетают друг от друга
+SHARD_SPREAD_TAU = 0.75          # плавность разлёта (секунды)
 COMPANION_FLEE_START_SPEED = 230.0  # компаньонка сбегает вниз (px/с)
 COMPANION_FLEE_END_SPEED = 560.0
 MENU_ANIM_DURATION = 0.55        # длительность появления меню победы (секунды)
@@ -154,13 +155,14 @@ class FinisherState:
         self.stand_at = self.drop_time - FINISHER_STAND_BEFORE_DROP
         self.white_at = self.drop_time - FINISHER_WHITE_BEFORE_DROP
         self.invert_end = self.drop_time + FINISHER_INVERT_DURATION
-        self.shatter_at = self.invert_end + FINISHER_SHATTER_DELAY
+        self.shatter_at = self.drop_time   # Сергей рассыпается прямо в момент дропа
         self.menu_at = self.drop_time + FINISHER_MENU_AFTER_DROP
 
         self.elapsed = 0.0
         self.time = 0.0
         self.bw_active = False
         self.shattered = False
+        self.shard_spread = 1.0
         self.menu_visible = False
         self.invert_active = False
 
@@ -263,9 +265,10 @@ class FinisherState:
         self.bw_active = self.elapsed >= self.white_at
         self.invert_active = self.drop_time <= self.elapsed < self.invert_end
 
-        # Осколки — через 0.5 с после окончания эффектов инверсии.
+        # Осколки появляются прямо на дропе и плавно отлетают друг от друга.
         if not self.shattered and self.elapsed >= self.shatter_at:
             self._shatter()
+        self.shard_spread = self._current_shard_spread()
 
         self.menu_visible = self.elapsed >= self.menu_at
         self._apply_camera(dt=None)
@@ -287,6 +290,13 @@ class FinisherState:
         comp.x += math.sin(self.elapsed * 5.0) * 14.0 * dt
         self.companion_flee_travelled += dy
         b.companion_hiding = False
+
+    def _current_shard_spread(self) -> float:
+        """Плавный разлёт осколков: стремится к 1 + SHARD_SPREAD_MAX и не улетает бесконечно."""
+        if not self.shattered:
+            return 1.0
+        t = max(0.0, self.elapsed - self.shatter_at)
+        return 1.0 + SHARD_SPREAD_MAX * (1.0 - math.exp(-t / max(1e-6, SHARD_SPREAD_TAU)))
 
     def _next_rush_angle(self) -> float:
         # Золотой угол + небольшой случайный разброс: каждый проход с новой стороны.
@@ -413,8 +423,8 @@ class FinisherState:
         # Нет альфа-канала — считаем всю поверхность непрозрачной.
         return np.full(surf.get_size(), 255, dtype=np.uint8)
 
-    def _make_piece_surface(self, src_alpha, poly: list[tuple[float, float]],
-                            color: tuple[int, int, int]) -> tuple[pygame.Surface, tuple[float, float]] | None:
+    def _make_piece_surface(self, src_alpha, poly: list[tuple[float, float]]) -> tuple[pygame.Surface, pygame.Surface, tuple[float, float]] | None:
+        """Создаёт пару (чёрный, белый) вариантов осколка для обычного и инвертированного мира."""
         xs = [p[0] for p in poly]
         ys = [p[1] for p in poly]
         x0 = max(0, int(math.floor(min(xs))))
@@ -434,22 +444,24 @@ class FinisherState:
             comb = ((src_crop.astype(np.uint16) * mask_a.astype(np.uint16)) // 255).astype(np.uint8)
             if int((comb > 8).sum()) < 3:
                 return None
-            piece = pygame.Surface((bw, bh), pygame.SRCALPHA)
-            piece.fill((int(color[0]), int(color[1]), int(color[2]), 255))
-            pa = pygame.surfarray.pixels_alpha(piece)
-            pa[:, :] = comb
-            del pa
+            def _tinted(rgb: tuple[int, int, int]) -> pygame.Surface:
+                pc = pygame.Surface((bw, bh), pygame.SRCALPHA)
+                pc.fill((rgb[0], rgb[1], rgb[2], 255))
+                pa = pygame.surfarray.pixels_alpha(pc)
+                pa[:, :] = comb
+                del pa
+                return pc
+            dark = _tinted((0, 0, 0))
+            light = _tinted((255, 255, 255))
         except Exception:
-            # Fallback без numpy: обрезаем прямоугольником и рисуем полигон.
-            piece = pygame.Surface((bw, bh), pygame.SRCALPHA)
-            piece.fill((int(color[0]), int(color[1]), int(color[2]), 255))
-            try:
-                pygame.draw.polygon(piece, (0, 0, 0, 0), pts, 0)
-            except Exception:
-                pass
+            # Fallback без numpy: прямоугольные осколки.
+            dark = pygame.Surface((bw, bh), pygame.SRCALPHA)
+            dark.fill((0, 0, 0, 255))
+            light = pygame.Surface((bw, bh), pygame.SRCALPHA)
+            light.fill((255, 255, 255, 255))
         center = (x0 + bw * 0.5 - src_alpha.shape[0] * 0.5,
                   y0 + bh * 0.5 - src_alpha.shape[1] * 0.5)
-        return piece, center
+        return dark, light, center
 
     def _shatter(self) -> None:
         if self.shattered:
@@ -464,15 +476,15 @@ class FinisherState:
             alpha = self._alpha_array(scaled)
             w, h = scaled.get_size()
             polys = self._split_rect_polygons(float(w), float(h), SHARD_COUNT)
-            color = (0, 0, 0)   # осколки появляются уже в белом мире => чёрные
             pieces: list[dict] = []
             for poly in polys:
-                made = self._make_piece_surface(alpha, poly, color)
+                made = self._make_piece_surface(alpha, poly)
                 if made is None:
                     continue
-                piece, center = made
+                piece, piece_inv, center = made
                 pieces.append({
                     "surface": piece,
+                    "surface_inv": piece_inv,
                     "offset": center,
                     "phase": self.rng.uniform(0.0, math.tau),
                     "amp": self.rng.uniform(SHARD_SHAKE_MIN, SHARD_SHAKE_MAX),
@@ -491,8 +503,11 @@ class FinisherState:
                 pw, ph = max(3, w // 4), max(3, h // 3)
                 piece = pygame.Surface((pw, ph), pygame.SRCALPHA)
                 piece.fill((0, 0, 0, 255))
+                piece_inv = pygame.Surface((pw, ph), pygame.SRCALPHA)
+                piece_inv.fill((255, 255, 255, 255))
                 self.shards.append({
                     "surface": piece,
+                    "surface_inv": piece_inv,
                     "offset": (px + pw / 2 - w / 2, py + ph / 2 - h / 2),
                     "phase": self.rng.uniform(0.0, math.tau),
                     "amp": self.rng.uniform(SHARD_SHAKE_MIN, SHARD_SHAKE_MAX),
@@ -554,8 +569,11 @@ class FinisherState:
             anchor_cx = float(sx)
             anchor_cy = float(sy) - im_h * 0.5
             t = b.time
+            spread = float(getattr(self, "shard_spread", 1.0) or 1.0)
             for sh in self.shards:
-                piece = sh["surface"]
+                piece = sh.get("surface_inv") if inverted else sh["surface"]
+                if piece is None:
+                    piece = sh["surface"]
                 phase = sh["phase"]
                 amp = sh["amp"]
                 jx = math.sin(t * 41.0 + phase) * amp
@@ -564,8 +582,8 @@ class FinisherState:
                 draw_piece = piece
                 if abs(ang) > 0.05:
                     draw_piece = pygame.transform.rotate(piece, ang)
-                cx = int(round(anchor_cx + sh["offset"][0] + jx))
-                cy = int(round(anchor_cy + sh["offset"][1] + jy))
+                cx = int(round(anchor_cx + sh["offset"][0] * spread + jx))
+                cy = int(round(anchor_cy + sh["offset"][1] * spread + jy))
                 surf.blit(draw_piece, draw_piece.get_rect(center=(cx, cy)))
             self._bw_boss_rect = pygame.Rect(int(anchor_cx - im_w * 0.5), int(anchor_cy - im_h * 0.5),
                                              int(im_w), int(im_h))

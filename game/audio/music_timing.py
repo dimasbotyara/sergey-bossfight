@@ -145,6 +145,6 @@ FINISHER_LEAD = 5.0              # музыка стартует за 5 с до 
 FINISHER_STAND_BEFORE_DROP = 1.0  # за 1 с до дропа «димас ботяра» встаёт слева от Сергея
 FINISHER_WHITE_BEFORE_DROP = 0.1  # за 0.1 с до дропа мир белый, герои чёрные
 FINISHER_INVERT_DURATION = 0.2    # инверсия мира в момент дропа
-FINISHER_SHATTER_DELAY = 0.5      # через 0.5 с после эффектов Сергей рассыпается стеклом
+FINISHER_SHATTER_DELAY = 0.0      # осколки появляются прямо в момент дропа
 FINISHER_MENU_AFTER_DROP = 5.0    # через 5 с после эффекта появляется меню победы
 

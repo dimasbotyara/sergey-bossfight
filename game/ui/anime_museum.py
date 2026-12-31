@@ -25,7 +25,9 @@ MUSEUM_ACCENT = (255, 186, 92)
 PANEL_RECT = pygame.Rect(150, 54, 980, 612)
 
 TILE_W, TILE_H, TILE_GAP = 100, 118, 10
-GRID_COLS = 5
+# 4 колонки в сетке: справа остаётся заметно больше места под крупное
+# превью выбранного фото (и оно грузится из исходника, а не из миниатюры).
+GRID_COLS = 4
 ROW_PITCH = TILE_H + 10
 COL_PITCH = TILE_W + TILE_GAP
 
@@ -164,10 +166,10 @@ class AnimeMuseumOverlay:
 
         self.header_icon_rect = pygame.Rect(px + 22, py + 16, 54, 54)
         self.stats_rect = pygame.Rect(px + 22, py + 78, self.panel_rect.w - 44, 44)
-        self.grid_view = pygame.Rect(px + 22, py + 168, GRID_COLS * COL_PITCH - TILE_GAP, 378)
+        self.grid_view = pygame.Rect(px + 22, py + 156, GRID_COLS * COL_PITCH - TILE_GAP, 414)
         self.grid_track = pygame.Rect(self.grid_view.right + 8, self.grid_view.y, 8, self.grid_view.h)
         self.preview_rect = pygame.Rect(
-            px + 22 + GRID_COLS * COL_PITCH + 22, py + 168,
+            px + 22 + GRID_COLS * COL_PITCH + 22, py + 156,
             self.panel_rect.right - 22 - (px + 22 + GRID_COLS * COL_PITCH + 22),
             self.grid_view.h,
         )
@@ -177,6 +179,18 @@ class AnimeMuseumOverlay:
             style="dark", font_size=14, button_id="museum_close", icon="arrow_left",
         )
         self.buttons = [self.close_btn]
+        # Полноэкранный просмотр выбранного фото (открывается кликом по
+        # превью справа или кнопкой «На весь экран»).
+        self.fullscreen = False
+        self.expand_btn = Button(
+            (self.preview_rect.right - 170, self.preview_rect.bottom - 46, 154, 32),
+            "На весь экран", self.open_fullscreen,
+            style="normal", font_size=12, button_id="museum_expand", icon="fullscreen",
+        )
+        self.fullscreen_close_btn = Button(
+            (1280 - 22 - 176, 18, 176, 38), "Закрыть · Esc", self.close_fullscreen,
+            style="dark", font_size=14, button_id="museum_fullscreen_close", icon="arrow_left",
+        )
 
         self.scrollbar = SmoothScrollbar(self.grid_view, self.grid_track, wheel_step=ROW_PITCH * 1.2,
                                          key_step=ROW_PITCH)
@@ -197,18 +211,48 @@ class AnimeMuseumOverlay:
     def close(self) -> None:
         if not self.closed:
             self.closed = True
+            self.fullscreen = False
             self.app.sounds.play_synth("ui_back", volume=0.7)
+
+    def open_fullscreen(self) -> None:
+        if self.selected and museum.image_path(self.selected) is not None:
+            self.fullscreen = True
+            self.app.sounds.play_synth("ui_tab", volume=0.75)
+
+    def close_fullscreen(self) -> None:
+        if self.fullscreen:
+            self.fullscreen = False
+            self.app.sounds.play_synth("ui_back", volume=0.65)
 
     # ------------------------------------------------------------------
     def update(self, inp, dt: float = 1.0 / 60.0) -> None:
         dt = max(0.0, float(dt))
         self.open_t = min(self.open_duration + 1.0, self.open_t + dt)
+        if self.fullscreen:
+            # Полноэкранный просмотр — отдельный верхний слой: первый Esc/клик
+            # закрывает только его, не закрывая сам музей.
+            if inp.esc_pressed():
+                self.close_fullscreen()
+                return
+            if handle_buttons([self.fullscreen_close_btn], self.app):
+                return
+            if inp.mouse_pressed(1) or inp.mouse_pressed(3):
+                self.close_fullscreen()
+                return
+            return
         if inp.esc_pressed():
             self.close()
             return
         mp = inp.mouse_pos
         if handle_buttons(self.buttons, self.app):
             return
+        has_photo = bool(self.selected and museum.image_path(self.selected) is not None)
+        if has_photo:
+            if handle_buttons([self.expand_btn], self.app):
+                return
+            if inp.mouse_pressed(1) and self.preview_rect.collidepoint(mp):
+                self.open_fullscreen()
+                return
         if inp.mouse_pressed(1) and self.grid_view.collidepoint(mp):
             idx = self._tile_index_at(mp)
             if 0 <= idx < len(self.images):
@@ -313,8 +357,8 @@ class AnimeMuseumOverlay:
                 "Оглуши Сергея в бою — и с шансом 10% из его кармана выпадет карта музея!",
                 (self.grid_view.x, self.grid_view.bottom + 10), (255, 196, 110),
             )
-        draw_text(surf, fm.current(12),
-                  "Колёсико — листать галерею · клик по картинке — открыть · Esc — закрыть",
+        hint = "Колёсико — листать · клик по плитке — выбрать · клик по фото — на весь экран · Esc — закрыть"
+        draw_text(surf, fit_font(fm, hint, 12, pr.w - 44), hint,
                   (px + 22, pr.bottom - 24), th["muted"])
         draw_buttons(surf, self.buttons, self.app)
 
@@ -357,23 +401,56 @@ class AnimeMuseumOverlay:
                       "Открой карту — и здесь появится фото из коллекции",
                       (r.centerx, r.y + 236), th["muted"], anchor="center")
             return
-        img = museum_preview(path, r.w - 24, r.h - 76)
+        # Превью — из полноразмерного исходника (smoothscale), максимально
+        # большой по высоте: подпись и кнопка полноэкранного режима внизу.
+        img = museum_preview(path, r.w - 24, r.h - 66)
         if img is not None:
-            surf.blit(img, img.get_rect(midtop=(r.centerx, r.y + 12)))
+            surf.blit(img, img.get_rect(midtop=(r.centerx, r.y + 8)))
         else:
             draw_text(surf, fm.current(14), "Файл картинки недоступен",
                       (r.centerx, r.y + 40), th["muted"], anchor="center")
-        draw_text(surf, fit_font(fm, f"Фото №{path.stem}", 15, r.w - 24, bold=True),
-                  f"Фото №{path.stem}", (r.centerx, r.bottom - 42), MUSEUM_ACCENT, anchor="center")
-        draw_text(surf, fit_font(fm, f"assets/гунбейт/{path.name}", 11, r.w - 24),
-                  f"assets/гунбейт/{path.name}", (r.centerx, r.bottom - 22), th["muted"], anchor="center")
+        self.expand_btn.rect = pygame.Rect(r.right - 170, r.bottom - 46, 154, 32)
+        self.expand_btn.draw(surf, self.app)
+        cap_w = max(80, r.w - 206)
+        draw_text(surf, fit_font(fm, f"Фото №{path.stem}", 15, cap_w, bold=True),
+                  f"Фото №{path.stem}", (r.x + 16, r.bottom - 46), MUSEUM_ACCENT, anchor="midleft")
+        draw_text(surf, fit_font(fm, f"assets/гунбейт/{path.name}", 11, cap_w),
+                  f"assets/гунбейт/{path.name}", (r.x + 16, r.bottom - 22), th["muted"], anchor="midleft")
 
     # ------------------------------------------------------------------
+    def _draw_fullscreen(self, surf: pygame.Surface) -> None:
+        th = current_theme(self.app.settings)
+        fm = self.app.fonts
+        path = museum.image_path(self.selected) if self.selected else None
+        if path is None:
+            self.fullscreen = False
+            return
+        sw, sh = surf.get_size()
+        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        veil.fill((8, 5, 12, 238))
+        surf.blit(veil, (0, 0))
+        max_w, max_h = max(160, sw - 72), max(150, sh - 104)
+        img = museum_preview(path, max_w, max_h)
+        if img is not None:
+            r = img.get_rect(center=(sw // 2, sh // 2))
+            draw_round_panel(surf, r.inflate(16, 16), fill=th["panel"],
+                             border=MUSEUM_ACCENT, radius=14, width=3, shadow=True)
+            surf.blit(img, r)
+        draw_text(surf, fm.current(16, bold=True), f"Фото №{path.stem}",
+                  (24, 22), MUSEUM_ACCENT)
+        self.fullscreen_close_btn.rect = pygame.Rect(sw - 22 - 176, 18, 176, 38)
+        self.fullscreen_close_btn.draw(surf, self.app)
+        hint = "Клик в любом месте или Esc — закрыть полноэкранный просмотр"
+        draw_text(surf, fit_font(fm, hint, 13, sw - 80), hint,
+                  (sw // 2, sh - 14), th["muted"], anchor="midbottom")
+
     def draw(self, surf: pygame.Surface) -> None:
         draw_animated_panel(
             surf, self.panel_rect, self.open_t, self.open_duration, self._draw_body,
             veil_alpha=190, veil_color=(14, 8, 4), start_scale=0.92, slide_y=16.0,
         )
+        if self.fullscreen:
+            self._draw_fullscreen(surf)
 
 
 def _mix(a, b, t: float) -> tuple[int, int, int]:

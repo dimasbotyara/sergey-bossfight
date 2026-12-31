@@ -154,7 +154,10 @@ def test_museum_card_opens_gallery_from_author_tab(app):
     assert (btn.text, ANIME_MUSEUM_TITLE) == (ANIME_MUSEUM_TITLE, "Суперсекретный музей аниме девочек")
     assert ANIME_MUSEUM_DESC == "У Сергея вечно что-то выпадает из карманов"
     assert btn.base_rect == pygame.Rect(WORK_X, MUSEUM_CARD_Y, WORK_W, MUSEUM_CARD_H)
-    assert btn.base_rect.bottom <= 686        # влезает без прокрутки
+    assert scene.scrollbar.max_scroll > 0      # вкладка автора прокручивается
+    assert btn.base_rect.bottom > 686          # карточка ниже видимой области
+    scene.scrollbar.target_y = scene.scrollbar.scroll_y = scene.scrollbar.max_scroll
+    scene._apply_scroll()
 
     museum.unlock_random_image(app.profile)
     click_pos(app, btn.rect.center)
@@ -167,7 +170,24 @@ def test_museum_card_opens_gallery_from_author_tab(app):
     assert ANIME_MUSEUM_TITLE in joined
     assert ANIME_MUSEUM_DESC in joined
     assert "Открыто 1 из 63" in joined
+    # Справа — крупное превью из исходника под выбранное фото.
+    assert overlay.preview_rect.w >= 450 and overlay.preview_rect.h >= 400
+    assert overlay.expand_btn.rect.right <= overlay.preview_rect.right
 
+    # Клик по фото (или кнопке «На весь экран») открывает полноэкранный просмотр.
+    click_pos(app, overlay.expand_btn.rect.center)
+    assert overlay.fullscreen is True and overlay.closed is False
+    step(app, 2)                              # полноэкранный слой рисуется без ошибок
+    # Первый Esc закрывает только полноэкранный просмотр, музей остаётся.
+    press_key(app, pygame.KSCAN_ESCAPE)
+    assert scene.anime_museum_overlay is overlay
+    assert overlay.fullscreen is False and overlay.closed is False
+    # Повторное открытие кликом по превью и закрытие кликом в любом месте.
+    click_pos(app, overlay.preview_rect.center)
+    assert overlay.fullscreen is True
+    click_pos(app, (20, 20))
+    assert scene.anime_museum_overlay is overlay and overlay.fullscreen is False
+    # Теперь Esc закрывает уже сам музей.
     press_key(app, pygame.KSCAN_ESCAPE)
     step(app, 3)
     assert scene.anime_museum_overlay is None
@@ -179,4 +199,7 @@ def test_museum_card_opens_gallery_from_author_tab(app):
     assert not any(b.id == "author_asmr_player" for b in pause.body_buttons)
     pause_btn = next(b for b in pause.body_buttons if b.id == "author_anime_museum")
     assert pause_btn.base_rect.y == ASMR_CARD_Y
-    assert pause_btn.base_rect.bottom <= 686
+    assert pause.scrollbar.max_scroll > 0
+    pause.scrollbar.target_y = pause.scrollbar.scroll_y = pause.scrollbar.max_scroll
+    pause._apply_scroll()
+    assert pause_btn.rect.bottom <= 696         # после прокрутки карточка целиком видна

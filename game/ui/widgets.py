@@ -288,10 +288,16 @@ class Dropdown:
             return True
         return False
 
-    def draw(self, surf: pygame.Surface, app) -> None:
-        """Рисует закрытое/активное поле выпадающего списка (сама панель — через draw_popup)."""
+    def draw(self, surf: pygame.Surface, app, mouse_pos: tuple[int, int] | None = None) -> None:
+        """Рисует закрытое/активное поле выпадающего списка (сама панель — через draw_popup).
+
+        `mouse_pos` — позиция мыши в координатах поверхности `surf`; нужна, когда
+        поле рисуется в буфер прокручиваемой вкладки (координаты буфера отличаются
+        от экранных на величину прокрутки).
+        """
         th = current_theme(app.settings)
-        hov = self.rect.collidepoint(app.input.mouse_pos) or self.is_open
+        pos = app.input.mouse_pos if mouse_pos is None else mouse_pos
+        hov = self.rect.collidepoint(pos) or self.is_open
         fill = th["panel_hover"] if hov else th["bg"]
         border = th["accent"] if self.is_open else (th["accent2"] if hov else th["border"])
         draw_round_panel(surf, self.rect, fill=fill, border=border, radius=10, width=2, shadow=True)
