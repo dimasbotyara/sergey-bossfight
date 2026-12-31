@@ -20,6 +20,8 @@ DEFAULT_SETTINGS: dict = {
     "meme_volume": 0.78,
     "ui_volume": 0.72,
     "video_volume": 0.78,
+    # Громкость плеера Mommy ASMR (вкладка автора в настройках):
+    "asmr_volume": 0.8,
     # Шрифт и субтитры (по умолчанию Pixeloid!)
     "font_id": "pixeloid",
     "ui_scale": 1.0,
@@ -146,7 +148,7 @@ class SettingsManager:
         # Санитизация значений
         for key in (
             "master_volume", "music_volume", "sfx_volume", "meme_volume",
-            "ui_volume", "video_volume", "emote_density",
+            "ui_volume", "video_volume", "asmr_volume", "emote_density",
         ):
             merged[key] = max(0.0, min(1.0, _safe_float(merged.get(key, DEFAULT_SETTINGS[key]), DEFAULT_SETTINGS[key])))
         merged["tiktok_intensity"] = max(0.5, min(2.5, _safe_float(merged.get("tiktok_intensity", 1.0), 1.0)))

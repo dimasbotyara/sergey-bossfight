@@ -77,7 +77,11 @@ class MusicDirector:
         self.shop_path = asset("music", "привет-с-большого-бодуна.ogg")
         self.shop_duration = self._probe_audio_duration(self.shop_path, fallback=120.0)
 
-        self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | None
+        # Mommy ASMR (плеер на вкладке автора): произвольный файл из плейлиста,
+        # играет в том же канале music — поэтому меню на это время заглушается.
+        self.asmr_path: Path | None = None
+
+        self.current_track: str | None = None   # 'menu' | 'anya' | 'famsul' | 'splash' | 'asmr' | None
         self.playing: bool = False
         self.paused: bool = False
         self.song_time: float = 0.0             # время внутри текущей песни (секунды файла)
@@ -127,6 +131,10 @@ class MusicDirector:
             return self.basement_paths[track]
         if track == "shop":
             return self.shop_path
+        if track == "asmr":
+            if self.asmr_path is None:
+                raise ValueError("Трек 'asmr' запрошен без файла (start_asmr не вызывался)")
+            return self.asmr_path
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     # Индивидуальное усиление треков: файлы сведены с разной громкостью,
@@ -141,11 +149,19 @@ class MusicDirector:
     }
 
     def effective_music_volume(self, track: str | None = None) -> float:
+        track = track or self.current_track or ""
+        if track == "asmr":
+            # Своя громкость плеера (ползунок в плеере); music_volume меню не влияет:
+            if self.settings is None:
+                base = 0.8
+            else:
+                base = float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("asmr_volume", 0.8))
+            return max(0.0, min(1.0, base))
         if self.settings is None:
             base = 0.62
         else:
             base = float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("music_volume", 0.62))
-        gain = self.TRACK_GAIN.get(track or self.current_track or "", 1.0)
+        gain = self.TRACK_GAIN.get(track, 1.0)
         return max(0.0, min(1.0, base * gain))
 
     def _apply_volume(self) -> None:
@@ -204,14 +220,27 @@ class MusicDirector:
     # ------------------------------------------------------------------
     # Публичное управление треками
     # ------------------------------------------------------------------
-    def start_menu_music(self, force: bool = False) -> None:
-        """Запускает `Sketchbook` в меню (не перезапускает его при меню->настройки->диалоги!)."""
+    def start_menu_music(self, force: bool = False, start_offset: float = 0.0) -> None:
+        """Запускает `Sketchbook` в меню (не перезапускает его при меню->настройки->диалоги!).
+
+        `start_offset` — с какой секунды вернуть трек (плеер mommy asmr возвращает
+        музыку меню ровно с той секунды, на которой заглушил её).
+        """
         if self.current_track == "menu" and self.playing and not force:
             if self.paused:
                 self.resume()
             self._apply_volume()
             return
-        self._do_load_and_play("menu", start_offset=0.0, loops=-1)
+        self._do_load_and_play("menu", start_offset=max(0.0, float(start_offset)), loops=-1)
+
+    def start_asmr(self, path, start_offset: float = 0.0, loops: int = 0) -> bool:
+        """Mommy ASMR из плейлиста: занимает канал music (меню заглушается), один прогон.
+
+        SDL_mixer умеет Opus и точный seek `play(start=...)` — этим пользуются
+        кнопки ±10 секунд и полоска перемотки плеера.
+        """
+        self.asmr_path = Path(path)
+        return self._do_load_and_play("asmr", start_offset=max(0.0, float(start_offset)), loops=int(loops))
 
     def start_splash_jingle(self) -> None:
         """Трек заставки — один раз, без лупа; меню потом само включит Sketchbook."""

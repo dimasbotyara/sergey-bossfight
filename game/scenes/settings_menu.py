@@ -186,6 +186,9 @@ BODY_BASE_BOTTOM = 686
 # Вкладка «Другие мои игры»: шапка и карточки ссылок (всё без прокрутки):
 AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 96
 AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 256, 78, 88
+# Карточка «Mommy ASMR плеер» — в свободном месте под ссылками автора
+# (последняя ссылка кончается на 510, низ рабочего поля — 686):
+ASMR_CARD_Y, ASMR_CARD_H = 548, 80
 
 
 # ---------------------------------------------------------------------------
@@ -613,6 +616,8 @@ class SettingsScene(BaseScene):
         self._vol_base: dict[str, pygame.Rect] = {}
         # Диалог выбора действия со ссылкой («Скопировать / Открыть / Отмена»):
         self.link_dialog: dict | None = None
+        # Оверлей «Mommy ASMR плеер» с вкладки автора (только вне боя):
+        self.asmr_overlay = None
 
         # Обычные вкладки — все, кроме вкладки автора (она открывается плашкой снизу):
         for i, (nm, _sub, ic, _desc) in enumerate(TABS[:-1]):
@@ -676,6 +681,9 @@ class SettingsScene(BaseScene):
         self.listening = None
         self._dragging_vol = None
         self.link_dialog = None
+        if self.asmr_overlay is not None:
+            self.asmr_overlay.close()   # остановить mommy, досчитать ачивку, вернуть музыку меню
+            self.asmr_overlay = None
         for dd in self.dropdowns:
             dd.close()
 
@@ -917,6 +925,18 @@ class SettingsScene(BaseScene):
                     style="normal",
                     font_size=15,
                     button_id=f"author_link_{link['id']}",
+                ))
+            # Плеер Mommy ASMR — снизу в свободном месте под ссылками. Из боя
+            # (пауза) плеер недоступен: он занимает канал музыки, а боевой трек
+            # завязан на часы song_time — прерывать его нельзя.
+            if not self.from_battle:
+                self.body_buttons.append(Button(
+                    (WORK_X, ASMR_CARD_Y, WORK_W, ASMR_CARD_H),
+                    "Mommy ASMR плеер",
+                    self._open_asmr_player,
+                    style="normal",
+                    font_size=16,
+                    button_id="author_asmr_player",
                 ))
 
         self._remember_body_layout()
@@ -1182,6 +1202,13 @@ class SettingsScene(BaseScene):
     def _link_dialog_rect() -> pygame.Rect:
         return pygame.Rect(380, 210, 520, 300)
 
+    def _open_asmr_player(self) -> None:
+        """Карточка «Mommy ASMR плеер» на вкладке автора: открывает оверлей плеера."""
+        from game.ui.asmr_player import AsmrPlayerOverlay
+        if self.asmr_overlay is None:
+            self.asmr_overlay = AsmrPlayerOverlay(self.app)
+        self.app.sounds.play_synth("ui_toggle", volume=0.9)
+
     def _open_link_choice_cb(self, link: dict):
         def _run() -> None:
             self._open_link_choice(link)
@@ -1245,6 +1272,11 @@ class SettingsScene(BaseScene):
             self.resolution_overlay.update(inp, dt=dt)
             if self.resolution_overlay.closed:
                 self.resolution_overlay = None
+            return
+        if self.asmr_overlay is not None:
+            self.asmr_overlay.update(inp, dt=dt)
+            if self.asmr_overlay.closed:
+                self.asmr_overlay = None
             return
 
         # 0) Диалог выбора действия со ссылкой — модалка, ловит события первым!
@@ -1401,6 +1433,8 @@ class SettingsScene(BaseScene):
             self.resolution_overlay.draw(surf)
         if self.link_dialog is not None:
             self._draw_link_dialog(surf, th, fm)
+        if self.asmr_overlay is not None:
+            self.asmr_overlay.draw(surf)
 
     def _body_buffer(self, w: int, h: int) -> pygame.Surface:
         """Буфер тела вкладки переиспользуется между кадрами (пересоздаётся только при смене размера)."""
@@ -1655,6 +1689,37 @@ class SettingsScene(BaseScene):
             draw_text(surf, hf, hint, (hr.x + 14, hr.centery), accent, anchor="midleft")
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+
+        # Карточка «Mommy ASMR плеер» — снизу в свободном месте под ссылками
+        # (хит-область — кнопка author_asmr_player из _rebuild_body). Из боя
+        # плеер недоступен, поэтому карточка не рисуется вовсе.
+        if not self.from_battle:
+            from game.ui.asmr_player import ASMR_ACCENT
+            draw_text(surf, fm.current(13, bold=True), "MOMMY ASMR", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
+            r = pygame.Rect(WORK_X, ASMR_CARD_Y, WORK_W, ASMR_CARD_H)
+            hov = r.collidepoint((mx, my))
+            draw_round_panel(
+                surf, r,
+                fill=th["panel_hover"] if hov else _blend(th["bg"], ASMR_ACCENT, 0.10),
+                border=ASMR_ACCENT if hov else _blend(th["border"], ASMR_ACCENT, 0.45),
+                radius=12, width=2 if hov else 1, shadow=False,
+            )
+            _draw_icon_badge(surf, pygame.Rect(r.x + 14, r.centery - 23, 46, 46), "music_play", th, accent=ASMR_ACCENT, icon_size=28)
+            title = "Mommy ASMR плеер"
+            draw_text(surf, fm.current(16, bold=True), title, (r.x + 74, r.y + 11), th["text"])
+            draw_text(surf, fit_font(fm, "assets/гунбейт/mommy-asmr · плейлист, ±10 сек и громкость", 14, r.w - 320, bold=True),
+                      "assets/гунбейт/mommy-asmr · плейлист, ±10 сек и громкость", (r.x + 74, r.y + 34), ASMR_ACCENT)
+            draw_text(surf, fit_font(fm, "Пока играет mommy, музыка меню заглушена. Ачивка «Гунслоп»!", 12, r.w - 320),
+                      "Пока играет mommy, музыка меню заглушена. Ачивка «Гунслоп»!", (r.x + 74, r.y + 55), th["muted"])
+            hint = "клик → плеер"
+            hf = fm.current(12, bold=True)
+            hw = hf.size(hint)[0] + 56
+            hr = pygame.Rect(r.right - hw - 14, r.centery - 17, hw, 34)
+            pygame.draw.rect(surf, _blend(th["bg"], ASMR_ACCENT, 0.18), hr, border_radius=17)
+            pygame.draw.rect(surf, _blend(th["border"], ASMR_ACCENT, 0.5), hr, width=1, border_radius=17)
+            draw_text(surf, hf, hint, (hr.x + 14, hr.centery), ASMR_ACCENT, anchor="midleft")
+            cx, cy = hr.right - 16, hr.centery
+            pygame.draw.lines(surf, ASMR_ACCENT, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
     def _draw_link_dialog(self, surf: pygame.Surface, th: dict, fm) -> None:
         """Модалка «Скопировать / Открыть / Отмена» поверх вкладки автора."""
