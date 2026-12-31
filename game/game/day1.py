@@ -202,7 +202,7 @@ class StoryDay1Scene(BaseScene):
 
     # ------------------------------------------------------------------ цикл
     def enter(self) -> None:
-        self.app.music.start_story_calm_music()
+        self.app.music.start_story_day1_music()
         self.app.cursor_ctrl.mode = "menu"
 
     def leave(self) -> None:

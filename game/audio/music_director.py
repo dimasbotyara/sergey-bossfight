@@ -46,6 +46,9 @@ class MusicDirector:
         self.forest_path = asset("music", "clutterfunk-verity-cryforme.mp3")
         self.story_calm_path = asset("music", "accelerada-x-earthbounce.mp3")
         self.story_fight_path = asset("music", "интерны-главная-тема.mp3")
+        # Сюжетная музыка Дня 1 — свой трек (The-Party-Troll), чтобы не менять
+        # музыку Дня 2, которая тоже использует story_calm.
+        self.story_day1_path = asset("music", "The-Party-Troll.mp3")
         # Гонка на питбайке (День 2 сюжета): «ГАЗЯВА». Играемый файл — .ogg:
         # SDL_mixer НЕ декодирует AAC внутри .m4a (ошибка загрузки бэкенда),
         # поэтому рядом лежит конвертированный ГАЗЯВА.ogg (тот же звук, Vorbis),
@@ -114,6 +117,8 @@ class MusicDirector:
             return self.forest_path
         if track == "story_calm":
             return self.story_calm_path
+        if track == "story_day1":
+            return self.story_day1_path
         if track == "story_fight":
             return self.story_fight_path
         if track == "gazyava":
@@ -221,6 +226,15 @@ class MusicDirector:
         if not restart and self.current_track == "story_calm" and self.playing:
             return
         self._do_load_and_play("story_calm", start_offset=0.0, loops=-1)
+
+    def start_story_day1_music(self, restart: bool = False) -> None:
+        """Сюжетная музыка Дня 1 — The-Party-Troll, зацикленная."""
+        if not restart and self.current_track == "story_day1" and self.playing:
+            if self.paused:
+                self.resume()
+            self._apply_volume()
+            return
+        self._do_load_and_play("story_day1", start_offset=0.0, loops=-1)
 
     def start_story_fight_music(self, restart: bool = True) -> None:
         """Боевая музыка сюжетки."""
