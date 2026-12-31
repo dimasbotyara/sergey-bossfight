@@ -2,8 +2,8 @@
 """Новые способности магазина: «Подкоп Навального», «Щит-колючка», «Разрез маной».
 
 Проверяем поведение в бою:
-- «Подкоп Навального» (база `dig`, бесплатный подарок витрины, клавиша слота
-  или отдельная привязка «Подкоп» = G): 20 маны, откат 50 с, 1.5 с корня → яма
+- «Подкоп Навального» (база `dig`, бесплатный подарок витрины, только
+  клавиша слота): 20 маны, откат 50 с, 1.5 с корня → яма
   до 15 с; в яме −80% входящего урона, +3 HP/с, −2 маны/с (пассивный реген маны
   молчит), урон «сквозь Сергея» через `pass_dps`, выход по нулю маны/времени/
   повторному нажатию, форма фембоя слетает.
@@ -325,29 +325,6 @@ def test_cleave_in_femboy_still_uses_cleave_damage(app):
     hp0 = b.boss_hp
     assert b.do_slash() is True
     assert hp0 - b.boss_hp == pytest.approx(18.0 * 0.8, rel=0.01)
-
-
-def test_dig_binding_triggers_equipped_dig_and_requires_equip(app):
-    """Клавиша «Подкоп» (G) работает, если подкоп надет, и молчит, если нет."""
-    from game.core.input_state import make_default_bindings
-    assert "dig" in make_default_bindings()
-
-    # Не надет — клавиша ничего не делает.
-    b = app.start_battle(MODE_ANYA, skip_intro=True)
-    b.player_mana = 100.0
-    app.input.pressed_scancodes.add(pygame.KSCAN_G)
-    b._update_player(1.0 / 60.0, app.input)
-    app.input.pressed_scancodes.discard(pygame.KSCAN_G)
-    assert not b._dig_busy() and b.player_mana == pytest.approx(100.0)
-
-    # Надет — та же клавиша запускает подкоп.
-    b2 = _dig_battle(app)
-    b2.player_mana = 100.0
-    app.input.pressed_scancodes.add(pygame.KSCAN_G)
-    b2._update_player(1.0 / 60.0, app.input)
-    app.input.pressed_scancodes.discard(pygame.KSCAN_G)
-    assert b2._dig_busy()
-    assert b2.player_mana < 100.0
 
 
 def test_no_invented_passives_in_catalog(app):
