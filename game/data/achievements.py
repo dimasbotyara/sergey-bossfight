@@ -43,6 +43,10 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Музыка и дропы", emote="smileupsidedown", secret=False, target=5, reward="Любитель радуги в глазах"),
     dict(id="drop_finale", title="Дотянул до финального рейва", desc="Дожить под музыкой Фам Суль до финального дропа после 3:38.",
          category="Музыка и дропы", emote="yay", secret=True, target=1, reward="Дожил до аутро!"),
+    # Плеер Mommy ASMR (настройки → вкладка dimasbotyara): время копится за ВСЕ
+    # сессии суммарно (статистика `mommy_asmr_seconds`), но только при громкости ≥ 1%.
+    dict(id="gunslop", title="Гунслоп", desc="Прослушайте 10м mommy asmr на хотя бы 1% громкости",
+         category="Музыка и дропы", emote="inloved", secret=False, target=600, reward="Гунслушатель"),
     dict(id="drink_win_1", title="Минимум крепости", desc="Выбрать самый слабый напиток в шот-рулетке.",
          category="Выпивка", emote="nerd", secret=False, target=1, reward="Тайный сомелье"),
     dict(id="drink_lose_1", title="Перепутал бутылочку", desc="Ошибиться в шот-рулетке и испытать на себе крепкий напиток.",
@@ -153,6 +157,7 @@ STAT_ACHIEVEMENTS = {
     "burger_dodge": ("burgers_dodged", None),
     "tiktok_1": ("tiktoks_watched", None),
     "seconds_600": ("battle_seconds", None),
+    "gunslop": ("mommy_asmr_seconds", None),
     # Скрытая сестра/двойник: та же статистика чистого геймплея (`battle_seconds` растёт
     # только в активном бою — паузы, рулетка, ТикТок и экраны смерти её не двигают):
     "moral_decay_600": ("battle_seconds", None),

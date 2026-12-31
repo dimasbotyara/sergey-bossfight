@@ -15,7 +15,7 @@ This is a game where:
 - 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **47 moves from the Codex**;
 - 🍸 **Фам Суль** meets you in the **«Пандемониум»** bar to the track **DEMON'S-SHOT** (`126 BPM`, `255.28 s` ≈ `4:15`, **6 drops**, **EN/RU subtitles** and **shot roulette** in the spirit of *Drunken Goddess Reflux*), and you have a **sobriety** scale that really makes the world spin;
 - 📺 **TikTok literally invades the battle** (honestly freezing the battle and song clocks!), **Влад from the voice chat** bursts in on the `V` key with the legendary loud `z.mp4` and hits Sergey with red sound waves, and death turns into a three-act play with a resurrection to **Re:Zero**;
-- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **52 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
+- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **53 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
 - 💻 The **in-game console** (`Ё` key) with autocomplete, history search, `wipedata` (with confirmation dialog), detailed help — plus **`F12` screenshots** and an **FPS counter**.
 
 > 📚 **This README is the short version.** The full, very detailed documentation lives in topic files in [`docs/`](docs/) — see the [documentation map](#-documentation-map-full-details) below. Every topic exists in English and Russian.
@@ -76,7 +76,7 @@ This is a game where:
 | ![Settings gameplay dropdown](docs/images/25_settings_gameplay_dropdown.png)<br>**3 · Settings — Gameplay & dropdown menu** | ![Settings graphics](docs/images/02_settings_graphics.png)<br>**4 · Settings — Graphics tab** |
 | ![Settings theme font](docs/images/03_settings_theme_font.png)<br>**5 · Settings — Theme & font** | ![Museums overlay](docs/images/26_museums_overlay.png)<br>**6 · Museums overlay** |
 | ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (47 moves)** |
-| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (52)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
+| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (53)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
 | ![Tutorial](docs/images/09_tutorial.png)<br>**11 · Tutorial with Sergey (22 stages)** | ![Battle Anya](docs/images/10_battle_anya_meadow.png)<br>**12 · Battle «Сергей + Аня» — air raid under the anthem** |
 | ![Battle Famsul drop](docs/images/11_battle_famsul_drop.png)<br>**13 · Battle «Сергей + Фам Суль» — song drop** | ![Famsul lyrics](docs/images/12_famsul_lyrics.png)<br>**14 · Song subtitles & sobriety** |
 | ![Shot roulette](docs/images/13_shot_roulette.png)<br>**15 · Shot roulette of the Goddess Pandemonium** | ![TikTok invasion](docs/images/14_tiktok_invasion.png)<br>**16 · TikTok invasion mid-battle** |
@@ -102,7 +102,7 @@ This is a game where:
 - 🎤 **DEMON'S-SHOT (126 BPM).** 6 drops, 8 song-scripted attacks, EN/RU subtitles flying with the lyrics — and drop practice to rehearse any second of the track. → [Subtitles](docs/bar.md#sec-subtitles) · [Drop practice](docs/menus.md#sec-museums)
 - 📺 **TikTok invasions** freeze the battle and the song while memes play right in the arena. → [TikTok invasions](docs/gameplay.md#sec-tiktok)
 - 💀 **Death is a three-act play:** the body on the grass, VHS interference, disappointed Sergey — then **Re:Zero** and you retry. Victory leads to dialogue, stat cards and a choice of **6 endings**. → [Death & victory](docs/death-and-victory.md#sec-death)
-- 🏆 **Around the fight:** 52 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
+- 🏆 **Around the fight:** 53 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
 - 💻 **Developer console on `Ё`:** 55 commands, 25 settings, `Tab` autocomplete, `Ctrl+R` history search, RU/EN messages, `F12` screenshots and an FPS counter. → [Console](docs/console.md#sec-console)
 
 ---
