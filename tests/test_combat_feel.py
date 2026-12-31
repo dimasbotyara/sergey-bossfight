@@ -330,7 +330,7 @@ def test_death_and_victory_screens_have_no_emotes(app, ending):
     for frame in range(240):                  # все фазы смерти / реплики победного диалога
         app.step(1 / 30)
         assert not app.emote_sys.particles, frame
-        if ending == "victory" and frame % 40 == 39:
+        if ending == "victory" and frame % 40 == 39 and b.dialogue is not None:
             b.dialogue.advance()
     assert b.state == ("dead" if ending == "death" else "victory")
 

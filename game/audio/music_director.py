@@ -26,7 +26,10 @@ from pathlib import Path
 
 import pygame
 
-from game.audio.music_timing import DEMONS_DURATION, DROP_WINDOWS, beat_pulse, in_drop
+from game.audio.music_timing import (
+    DEMONS_DURATION, DROP_WINDOWS, FINISHER_DROP_TIMING, FINISHER_LEAD,
+    beat_pulse, in_drop,
+)
 from game.core.config import MODE_ANYA, MODE_FAMSUL, asset
 
 
@@ -76,6 +79,22 @@ class MusicDirector:
         # Магазин Алексея Навального (День 3) — своя песня.
         self.shop_path = asset("music", "привет-с-большого-бодуна.ogg")
         self.shop_duration = self._probe_audio_duration(self.shop_path, fallback=120.0)
+
+        # --- Добивание Сергея после победы (ULTRA SUPER EPIC FINISHER) ---
+        # В репозитории лежат исходники .m4a, но SDL_mixer не декодирует AAC,
+        # поэтому рядом лежат сконвертированные .ogg (тот же звук, Vorbis).
+        # Если .ogg вдруг отсутствует — пробуем .m4a как fallback.
+        finish_dir = asset("music", "FINISH")
+        self.finisher_paths: dict[str, Path] = {}
+        for _key, _stem in (
+            ("dark_aura_funk", "DARK AURA FUNK (Super Slowed)"),
+            ("montagem_piranha", "MONTAGEM PIRANHA - Slowed"),
+        ):
+            _ogg = finish_dir / f"{_stem}.ogg"
+            self.finisher_paths[_key] = _ogg if _ogg.exists() else finish_dir / f"{_stem}.m4a"
+        self.finisher_song_key: str | None = None
+        self.finisher_drop_time_song: float = 0.0
+        self.finisher_start_offset: float = 0.0
 
         # Mommy ASMR (плеер на вкладке автора): произвольный файл из плейлиста,
         # играет в том же канале music — поэтому меню на это время заглушается.
@@ -135,6 +154,14 @@ class MusicDirector:
             if self.asmr_path is None:
                 raise ValueError("Трек 'asmr' запрошен без файла (start_asmr не вызывался)")
             return self.asmr_path
+        if track == "finisher_dark_aura":
+            return self.finisher_paths["dark_aura_funk"]
+        if track == "finisher_montagem":
+            return self.finisher_paths["montagem_piranha"]
+        if track == "finisher_dark_aura_funk":
+            return self.finisher_paths["dark_aura_funk"]
+        if track == "finisher_montagem_piranha":
+            return self.finisher_paths["montagem_piranha"]
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     # Индивидуальное усиление треков: файлы сведены с разной громкостью,
@@ -325,6 +352,55 @@ class MusicDirector:
             return
         # Трек погони играет ОДИН раз (не зациклен): если песня закончилась — Святой вас «перегнал».
         self._do_load_and_play("sahur", start_offset=float(start_offset), loops=0)
+
+    # ------------------------------------------------------------------
+    # Добивание Сергея после победы
+    # ------------------------------------------------------------------
+    FINISHER_ALIASES: dict[str, str] = {
+        "dark_aura": "dark_aura_funk",
+        "dark_aura_funk": "dark_aura_funk",
+        "montagem": "montagem_piranha",
+        "montagem_piranha": "montagem_piranha",
+    }
+
+    @classmethod
+    def normalize_finisher_song(cls, song_key: str | None) -> str | None:
+        """Приводит имя песни добивания к каноническому ключу."""
+        if song_key is None:
+            return None
+        return cls.FINISHER_ALIASES.get(str(song_key).strip().lower())
+
+    def start_finisher_music(
+        self,
+        song_key: str = "random",
+        *,
+        lead: float = FINISHER_LEAD,
+        rng=None,
+        start_offset: float | None = None,
+    ) -> str:
+        """Запускает песню добивания ЗА `lead` секунд до её дропа (один раз, без лупа).
+
+        Возвращает канонический ключ выбранной песни. Для DARK AURA FUNK
+        (дроп 9.975 с) старт идёт с 4.975 с, для MONTAGEM PIRANHA (дроп 8.90 с) —
+        с 3.90 с, поэтому дроп в игре звучит ровно через 5 секунд после победы.
+        """
+        if song_key is None or str(song_key).lower() == "random":
+            import random as _random
+            picker = rng if rng is not None else _random
+            key = picker.choice(list(FINISHER_DROP_TIMING.keys()))
+        else:
+            key = self.normalize_finisher_song(song_key)
+            if key is None:
+                key = "dark_aura_funk"
+        drop_in_song = float(FINISHER_DROP_TIMING[key])
+        offset = drop_in_song - float(lead) if start_offset is None else float(start_offset)
+        offset = max(0.0, offset)
+        track = "finisher_dark_aura" if key == "dark_aura_funk" else "finisher_montagem"
+        self.finisher_song_key = key
+        self.finisher_drop_time_song = drop_in_song
+        self.finisher_start_offset = offset
+        self._do_load_and_play(track, start_offset=offset, loops=0)
+        return key
 
     def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
         """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""

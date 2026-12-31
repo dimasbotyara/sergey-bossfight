@@ -160,11 +160,12 @@ def test_victory_overlay_after_dialogue_shows_stats_and_buttons(app):
     step(app, 60)
     b.damage_boss(b.boss_hp + 100)
     assert b.state == "victory"
-    # Во время победного диалога рисуется золотая лента и сам диалог:
+    # Победный диалог Сергея убран — вместо него идёт добивание с музыкой.
+    assert b.dialogue is None and b.finisher is not None
     b.draw(app.canvas)
-    # Пропускаем диалог — появляется панель статистики и 3 кнопки:
-    if b.dialogue is not None and b.dialogue.active:
-        b.dialogue.finish({})
+    # Меню победы появляется через 5 секунд после эффекта добивания:
+    b.finisher.elapsed = b.finisher.menu_at
+    b._update_finisher(0.0, app.input)
     b._on_victory_dialogue_done({})
     for _ in range(4):
         app.step(1 / 60.0)

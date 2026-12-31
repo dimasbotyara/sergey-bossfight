@@ -276,7 +276,8 @@ def test_battle_victory_awards_and_shows_breakdown(app):
     assert reward["total"] > 3000  # победа на «Честном 67» — тысячи, не десятки
     assert red_coin_balance(app.profile) == reward["total"]
 
-    b.dialogue.stop()
+    if b.dialogue is not None:
+        b.dialogue.stop()
     with capture_rendered_texts() as texts:
         b._draw_victory_overlay(app.canvas)
     joined = " ".join(texts)

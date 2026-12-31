@@ -130,3 +130,21 @@ def next_drop_info(song_time: float) -> tuple[float, dict] | None:
     # в текущем цикле дропов больше не будет до повтора песни (если индекс кончается рано)
     w = DROP_WINDOWS[0]
     return (DEMONS_DURATION - t) + w["start"], w
+
+# ---------------------------------------------------------------------------
+# Добивание Сергея после победы (ULTRA SUPER EPIC FINISHER)
+# ---------------------------------------------------------------------------
+# Точки дропа в исходных песнях (секунды от начала файла). Обе песни запускаются
+# не с нуля, а за FINISHER_LEAD секунд до дропа (start = drop - lead), поэтому
+# дроп в сцене наступает ровно через FINISHER_LEAD секунд после победы.
+FINISHER_DROP_TIMING: dict[str, float] = {
+    "dark_aura_funk": 9.975,   # DARK AURA FUNK (Super Slowed)
+    "montagem_piranha": 8.90,  # MONTAGEM PIRANHA - Slowed
+}
+FINISHER_LEAD = 5.0              # музыка стартует за 5 с до дропа
+FINISHER_STAND_BEFORE_DROP = 1.0  # за 1 с до дропа «димас ботяра» встаёт слева от Сергея
+FINISHER_WHITE_BEFORE_DROP = 0.1  # за 0.1 с до дропа мир белый, герои чёрные
+FINISHER_INVERT_DURATION = 0.2    # инверсия мира в момент дропа
+FINISHER_SHATTER_DELAY = 0.5      # через 0.5 с после эффектов Сергей рассыпается стеклом
+FINISHER_MENU_AFTER_DROP = 5.0    # через 5 с после эффекта появляется меню победы
+

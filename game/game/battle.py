@@ -80,6 +80,7 @@ from game.core.utils import (
 )
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
+from game.fx.finisher import FinisherState
 from game.data import anime_museum as anime_museum_data
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
                                DIG_MAX_DURATION,
@@ -683,6 +684,11 @@ class BattleScene:
         self.retry_respawned = False
         self.victory_t = 0.0
         self._enter_victory_done = False
+        # Эффект добивания Сергея после победы (см. game/fx/finisher.py).
+        # `finisher_song_choice` можно задать заранее (None = случайная из двух песен).
+        self.finisher: Optional[FinisherState] = None
+        self.finisher_song_choice: Optional[str] = None
+        self._victory_menu_visible = False
 
         # Кэши для быстрого рендера пиксельных снарядов и вращающихся голов:
         self._bullet_surf_cache: dict[tuple[int, int], pygame.Surface] = {}
@@ -770,6 +776,10 @@ class BattleScene:
             self.tiktok = None
         self.roulette = None
         self.emote_sys.clear()
+        # Чёрно-белый эффект добивания живёт только пока открыто меню победы
+        # в этой сцене: при любом выходе из боя (меню/концовки/реплей) сбрасываем его.
+        self.finisher = None
+        self._victory_menu_visible = False
         # Смерть, Re:Zero, салют, VHS, гимн, видео, мемы, эхо — ничего из боя не должно доигрывать в меню:
         self.app.sounds.stop_battle_audio()
         self.app.music.stop()
@@ -829,7 +839,9 @@ class BattleScene:
         dt = max(0.0, float(dt))
         self.time += dt
         self.camera.setup_surface(self.app.canvas)
-        self.camera.update_zoom(dt, inp)
+        if not (self.state == "victory" and getattr(self, "finisher", None) is not None):
+            # Во время добивания камера сама отдаляется и держит фокус на Сергее.
+            self.camera.update_zoom(dt, inp)
         self._sync_difficulty()
 
         # Обновление звуковой плавности в сцене боя:
@@ -6455,6 +6467,8 @@ class BattleScene:
         self.perf = None
         self.boss_hp = 0.0
         self.boss_stem = "shocked"
+        self._victory_menu_visible = False
+        self.finisher = None
 
         if self.roulette is not None:
             self.roulette.close("boss_defeated")
@@ -6512,16 +6526,25 @@ class BattleScene:
         self.app.sounds.play_synth("achievement", volume=1.0)
         self.emote_sys.clear()
 
+        # Кнопки победы создаём заранее (как и раньше), но меню появляется только
+        # через 5 секунд после эффекта добивания — до этого они не рисуются/не кликаются.
         self._win_buttons = [
             Button((150, 610, 370, 56), "Выбрать концовку истории!", self._open_endings_from_win, style="primary", font_size=21, button_id="win_endings"),
             Button((542, 610, 290, 56), "Ещё разок в бой!", self._replay_after_win, font_size=20, button_id="win_replay"),
             Button((852, 610, 270, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="win_menu"),
         ]
-        # Диалог после победы — Сергей признаёт поражение, компаньонка «бежит в Турцию»:
-        self.dialogue = DialogueController(self.app)
-        runaway = VICTORY_RUNAWAY_ANYA if self.mode == MODE_ANYA else VICTORY_RUNAWAY_FAMSUL
-        script = [dict(x) for x in VICTORY_FINALE_SCRIPT] + [dict(x) for x in runaway]
-        self.dialogue.start(script, on_complete=self._on_victory_dialogue_done, allow_skip=True, allow_choices=False)
+        # Финальный диалог победы убран по ТЗ: вместо него — музыкальное добивание.
+        self.dialogue = None
+        # Отменяем подкоп, чтобы игрок не «бежал» из ямы во время добивания.
+        self.dig_timer = 0.0
+        self._dig_enter_t = 0.0
+        self.finisher = FinisherState(
+            self,
+            song_key=self.finisher_song_choice,
+            rng=self.rng,
+        )
+        self.finisher.begin()
+        self.app.music.start_finisher_music(self.finisher.song_key, rng=self.rng)
 
     def _open_endings_from_win(self) -> None:
         if hasattr(self.app, "open_ending_choice"):
@@ -6535,6 +6558,13 @@ class BattleScene:
     def _on_victory_dialogue_done(self, info: dict) -> None:
         self._victory_dialogue_done = True
 
+    def _update_finisher(self, dt: float, inp=None) -> None:
+        """Обновляет таймлайн добивания (движение игрока, камера, осколки, меню)."""
+        if self.finisher is None:
+            return
+        self.finisher.update(dt)
+        self._victory_menu_visible = bool(self.finisher.menu_visible)
+
     def _update_victory(self, dt: float, inp) -> None:
         if getattr(self, "story_mode", False):
             self.victory_t += dt
@@ -6544,6 +6574,11 @@ class BattleScene:
             return
         self.victory_t += dt
         self.app.music.update(dt)
+        if self.finisher is not None:
+            self._update_finisher(dt, inp)
+            # До появления меню победы (через 5 с после эффекта) ввод не активен.
+            if not self.finisher.menu_visible:
+                return
         if getattr(self, "dialogue", None) is not None and self.dialogue.active:
             self.dialogue.update(dt, inp)
             return
@@ -6688,7 +6723,11 @@ class BattleScene:
                 self._draw_state_layers(surf, hud_done=True)
         else:
             self._world_freeze = None
-            self._draw_world(surf)
+            if self.finisher is not None and self.finisher.bw_active:
+                # Бело-чёрный мир добивания (обычный или инвертированный на 0.2 с).
+                self.finisher.draw_world(surf)
+            else:
+                self._draw_world(surf)
             self._draw_state_layers(surf, hud_done=False)
 
     def _world_freeze_active(self) -> bool:
@@ -6835,7 +6874,10 @@ class BattleScene:
                         hud = apply_alpha_safe(hud, ui_alpha)
                         surf.blit(hud, (0, 0))
         elif self.state == "victory":
-            self._draw_victory_overlay(surf)
+            # Пока идёт добивание (до 5 с после эффекта), меню победы ещё не появилось:
+            # на экране только мир/осколки. После появления меню мир остаётся ч/б.
+            if self.finisher is None or self.finisher.menu_visible:
+                self._draw_victory_overlay(surf)
             if getattr(self, "dialogue", None) is not None and self.dialogue.active:
                 self.dialogue.draw(surf)
         else:
