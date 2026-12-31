@@ -27,7 +27,7 @@ from game.ui.blood_setup import BloodSetupOverlay
 from game.ui.difficulty import DifficultyOverlay
 from game.ui.font_setup import FontSetupOverlay
 from game.ui.coin_reward import draw_coin_reward_breakdown, reward_title
-from game.ui.modal_anim import draw_animated_panel
+from game.ui.modal_anim import draw_animated_panel, draw_modal_veil
 from game.ui.museums_overlay import MuseumsOverlay
 from game.ui.widgets import Button, Dropdown, current_theme, draw_buttons, fit_font, handle_buttons
 
@@ -167,6 +167,19 @@ class MainMenuScene(BaseScene):
         self.chance_rng = random.Random()
         self.difficulty_overlay: DifficultyOverlay | None = None
         self.museums_overlay: MuseumsOverlay | None = None
+        # Esc и кнопка закрытия не выходят из игры сразу: сначала спрашиваем
+        # подтверждение, а «Нет»/Esc просто возвращают в главное меню.
+        self.exit_confirm_open = False
+        self.exit_confirm_panel = pygame.Rect(380, 230, 520, 260)
+        self.exit_yes = Button(
+            (420, 410, 210, 52), "Да", self.confirm_exit,
+            style="danger", font_size=20, button_id="exit_yes", icon="delete",
+        )
+        self.exit_no = Button(
+            (650, 410, 210, 52), "Нет", self.cancel_exit,
+            style="primary", font_size=20, button_id="exit_no", icon="arrow_left",
+        )
+        self.exit_buttons = [self.exit_yes, self.exit_no]
         want_tutorial = not app.settings.get("tutorial_completed", False) and not app._tutorial_prompt_seen
         want_audio_setup = (
             not app.settings.get("audio_setup_done", False)
@@ -279,15 +292,18 @@ class MainMenuScene(BaseScene):
             )
             self.grid_buttons.append(b)
 
-        # Выбор сложности в правой части шапки:
-        # Pixeloid переключается между размерами сетки: узкая кнопка заставляла
-        # fit_font() опускать длинные названия до крошечного 10 px. Шире кнопка,
-        # но правый край остаётся на месте — длинные «окакъ»/«лох пузатый» читаются.
+        # Выбор сложности в правой части шапки. Слева от него оставляем место
+        # для отдельной кнопки закрытия игры в правом верхнем углу.
         self.difficulty_btn = Button(
-            (792, 20, 460, 44), "", self.toggle_difficulty,
+            (700, 20, 496, 44), "", self.toggle_difficulty,
             style="dark", font_size=15, button_id="quick_diff",
         )
-        self.all_buttons = [self.story_btn, self.companion_btn] + self.grid_buttons + [self.difficulty_btn]
+        self.close_btn = Button(
+            (1208, 20, 44, 44), "", self.open_exit_confirm,
+            style="dark", font_size=15, button_id="menu_close",
+            tooltip="Выйти из игры", icon="delete",
+        )
+        self.all_buttons = [self.story_btn, self.companion_btn] + self.grid_buttons + [self.difficulty_btn, self.close_btn]
 
         # Правая сцена с кликабельным Сергеем (x=800..1252, y=128..608):
         self.sergey_stem = "areyouserious"
@@ -551,6 +567,74 @@ class MainMenuScene(BaseScene):
     def toggle_difficulty(self) -> None:
         self.difficulty_overlay = DifficultyOverlay(self.app)
 
+    # -------------------------------------------------- подтверждение выхода
+    def _other_menu_overlay_open(self) -> bool:
+        """Есть ли поверх меню окно, которому Esc должен принадлежать первым делом."""
+        return any((
+            self.audio_setup_overlay is not None,
+            self.font_setup_overlay is not None,
+            self.blood_setup_overlay is not None,
+            self.tutorial_prompt,
+            self.difficulty_overlay is not None,
+            self.museums_overlay is not None,
+            self.coin_reward is not None,
+            self.companion_dropdown.is_open,
+        ))
+
+    def open_exit_confirm(self) -> None:
+        """Открыть вопрос «Выйти из игры?» только из чистого главного меню."""
+        if self.exit_confirm_open or self._other_menu_overlay_open():
+            return
+        self.exit_confirm_open = True
+        self.app.sounds.play_synth("ui_click", volume=0.75, category="ui")
+
+    def _update_exit_confirm(self, inp) -> None:
+        # Y/Enter подтверждают, а Esc/N отменяют — как в других модальных окнах.
+        if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_N):
+            self.cancel_exit()
+            return
+        if inp.scancode_pressed(pygame.KSCAN_Y) or inp.enter_pressed():
+            self.confirm_exit()
+            return
+        handle_buttons(self.exit_buttons, self.app)
+
+    def cancel_exit(self) -> None:
+        if not self.exit_confirm_open:
+            return
+        self.exit_confirm_open = False
+        self.app.sounds.play_synth("ui_back", volume=0.8, category="ui")
+
+    def confirm_exit(self) -> None:
+        """«Да»: штатно останавливаем цикл; App.run/quit сохранит данные и закроет звук."""
+        if not self.exit_confirm_open:
+            return
+        self.exit_confirm_open = False
+        self.app.running = False
+        self.app.input.quit_requested = True
+
+    def _draw_exit_confirm(self, surf: pygame.Surface, th: dict, fm) -> None:
+        draw_modal_veil(surf, 185, 1.0, color=(6, 8, 18))
+        panel = self.exit_confirm_panel
+        draw_round_panel(
+            surf, panel, fill=th["panel"], border=(255, 132, 150),
+            radius=18, width=3, shadow=True,
+        )
+        draw_text(
+            surf, fm.current(28, bold=True), "Выйти из игры?",
+            (panel.centerx, panel.y + 28), (255, 198, 210),
+            anchor="midtop", shadow=True,
+        )
+        draw_text_lines(
+            surf, fm.current(17), "Вы уверены, что хотите закрыть «Сергей Боссфайт»?",
+            (panel.x + 40, panel.y + 88), panel.w - 80,
+            color=th["text"], line_height=24, max_lines=2,
+        )
+        draw_text(
+            surf, fm.current(13), "Y / Enter — да   ·   Esc / N — нет",
+            (panel.centerx, panel.y + 150), th["muted"], anchor="midtop",
+        )
+        draw_buttons(surf, self.exit_buttons, self.app)
+
     # ------------------------------------------------------------------
     def poke_sergey(self) -> None:
         self.app.profile.add_stat("menu_sergey_pokes", 1, save=False)
@@ -665,6 +749,11 @@ class MainMenuScene(BaseScene):
         self.poke_flash = max(0.0, self.poke_flash - dt * 2.5)
         self.okak_banner_t = max(0.0, self.okak_banner_t - dt)
 
+        # Пока открыто подтверждение выхода, остальное меню не получает ввод.
+        if self.exit_confirm_open:
+            self._update_exit_confirm(inp)
+            return
+
         # Блокировка «Свободного боя»: имена компаньонов меняются раз в секунду,
         # кадры «серой штуковины» — каждые 0.5 сек.
         if not self.day3_completed:
@@ -719,7 +808,15 @@ class MainMenuScene(BaseScene):
         if self.companion_dropdown.handle(inp, self.app.sounds):
             return
 
+        # Esc работает только когда ни один оверлей не перехватил его выше.
+        if inp.esc_pressed():
+            self.open_exit_confirm()
+            return
+
         handle_buttons(self.all_buttons, self.app)
+        if self.exit_confirm_open:
+            # Кнопка закрытия тоже открывает подтверждение, а не выходит сразу.
+            return
 
         if inp.mouse_pressed(1) and self.poke_rect.collidepoint(inp.mouse_pos):
             self.poke_sergey()
@@ -995,5 +1092,7 @@ class MainMenuScene(BaseScene):
             draw_text(surf, fm.current(30, bold=True), "СЕКРЕТ ПОЙМАН: «ОКАКЪ»!", (640, 150), (255, 232, 120), anchor="midtop")
             draw_text(surf, fm.current(16), "Открыто секретное достижение! Сергей в шоке.", (640, 196), (255, 236, 255), anchor="midtop")
 
-        # Чек награды за последний бой — самый верхний слой меню.
+        # Чек награды за последний бой — верхний слой обычного меню.
         self._draw_coin_reward_overlay(surf, th, fm)
+        if self.exit_confirm_open:
+            self._draw_exit_confirm(surf, th, fm)

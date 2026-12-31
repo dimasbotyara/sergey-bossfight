@@ -20,6 +20,7 @@ from game.scenes.settings_menu import (
     ASMR_CARD_H,
     ASMR_CARD_Y,
     AUTHOR_TAB_INDEX,
+    GUNSLOP_CARD_GAP,
     MUSEUM_CARD_H,
     MUSEUM_CARD_Y,
     WORK_W,
@@ -95,8 +96,8 @@ def test_profile_state_sanitizes_and_unlocks_unique_images(app):
 def test_museum_card_sits_in_gunslop_group_below_asmr():
     """Карточка музея внутри группы «Гунслоп»: сразу под карточкой Mommy ASMR,
     а сетка галереи оставлена 3-колонной, чтобы справа было крупное HD-превью."""
-    # Музей — в группе под плеером (между карточками ровно 32 px, как раньше).
-    assert MUSEUM_CARD_Y == ASMR_CARD_Y + ASMR_CARD_H + 32
+    # Музей — в группе под плеером (между карточками заданный отступ группы).
+    assert MUSEUM_CARD_Y == ASMR_CARD_Y + ASMR_CARD_H + GUNSLOP_CARD_GAP
 
 
 def test_preview_area_is_wide_and_hd_supersampled(app):

@@ -10,13 +10,18 @@ import game.scenes.settings_menu as sm
 from game.core.input_state import InputState
 from tests.helpers import capture_rendered_texts
 from game.scenes.settings_menu import (
+    ASMR_CARD_H,
+    ASMR_CARD_Y,
+    AUTHOR_BTN_H,
+    AUTHOR_BTN_Y,
     AUTHOR_LINKS,
-    AUTHOR_PIN_BOTTOM,
-    AUTHOR_PIN_H,
     AUTHOR_PIN_SEPARATOR_Y,
-    AUTHOR_PIN_Y,
     AUTHOR_TAB_ID,
     AUTHOR_TAB_INDEX,
+    GUNSLOP_CARD_GAP,
+    MUSEUM_CARD_Y,
+    SIDEBAR_BTN_GAP,
+    SIDEBAR_RECT,
     TAB_HOVER_ANIMATIONS,
     TABS,
     TAB_NAMES,
@@ -51,22 +56,26 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     assert [b.id for b in scene.tab_buttons] == [f"set_tab_{i}" for i in range(5)]
     assert scene.author_btn.id == "set_author"
     assert scene.author_btn.font_size == 16  # обычный размер шрифта, как у вкладок
-    # Плашка автора ЗАКРЕПЛЕНА (pin) внизу сайдбара: сверху вниз идут обычные
-    # вкладки → «Сбросить вкладку» → «Назад» → закреплённая «dimasbotyara»
-    # (порядок остальных кнопок не меняется).
+    # Плашка автора — третья с конца в сайдбаре, но вся нижняя группа
+    # (dimasbotyara → Сбросить вкладку → Назад) пришвартована к низу сайдбара
+    # с равным шагом 10 px: порядок кнопок сохраняется, а плашка автора больше
+    # не «висит» посредине между «Тема» и «Сбросить вкладку».
     sidebar_btns = [*scene.tab_buttons, scene.author_btn, scene.reset_tab_btn, scene.back_btn]
     by_y = sorted(sidebar_btns, key=lambda b: b.rect.y)
-    assert by_y[-3:] == [scene.reset_tab_btn, scene.back_btn, scene.author_btn]
+    assert by_y[-3:] == [scene.author_btn, scene.reset_tab_btn, scene.back_btn]
     # Плашка автора — точно как обычная вкладка по размеру/ширине/высоте,
-    # пришвартована к низу сайдбара (низ плашки у края панели = 696).
+    # а вся нижняя группа пришвартована к низу сайдбара с равным шагом 10 px:
+    # «Тема» → (отступ побольше) → «dimasbotyara» → «Сбросить вкладку» → «Назад».
     normal_tab = scene.tab_buttons[0].rect
-    assert scene.author_btn.rect.size == normal_tab.size == (250, 66)
+    assert scene.author_btn.rect.size == normal_tab.size == (250, AUTHOR_BTN_H)
     assert scene.author_btn.rect.x == normal_tab.x == 30
-    assert scene.author_btn.rect == pygame.Rect(30, AUTHOR_PIN_Y, 250, AUTHOR_PIN_H)
-    assert scene.author_btn.rect.bottom == AUTHOR_PIN_BOTTOM == 696
-    assert scene.back_btn.rect.bottom < scene.author_btn.rect.y
-    # Линия-разделитель лежит между «Назад» и закреплённым блоком.
-    assert scene.back_btn.rect.bottom < AUTHOR_PIN_SEPARATOR_Y < scene.author_btn.rect.y
+    assert scene.author_btn.rect == pygame.Rect(30, AUTHOR_BTN_Y, 250, AUTHOR_BTN_H)
+    assert scene.reset_tab_btn.rect.y - scene.author_btn.rect.bottom == SIDEBAR_BTN_GAP
+    assert scene.back_btn.rect.y - scene.reset_tab_btn.rect.bottom == SIDEBAR_BTN_GAP
+    assert scene.tab_buttons[-1].rect.bottom + 3 * SIDEBAR_BTN_GAP < scene.author_btn.rect.y
+    assert SIDEBAR_RECT.bottom - scene.back_btn.rect.bottom == 8
+    # Линия-разделитель лежит между последней вкладкой и закреплённой группой.
+    assert scene.tab_buttons[-1].rect.bottom < AUTHOR_PIN_SEPARATOR_Y < scene.author_btn.rect.y
     # Вёрстка без багов: все плашки внутри сайдбара и не налезают друг на друга.
     for b in sidebar_btns:
         assert sm.SIDEBAR_RECT.contains(b.rect)
@@ -86,6 +95,32 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     # Заголовок группы плеера — «Гунслоп» (а не «MOMMY ASMR»).
     assert "Гунслоп" in texts
     assert "MOMMY ASMR" not in texts
+
+
+def test_gunslop_group_has_asmr_and_museum_with_scroll(app):
+    """Обе карточки («Mommy ASMR» и музей) стоят подряд в группе «Гунслоп»,
+    скролл вкладки сохранён, из боя группа тоже подписана."""
+    scene = _open_author_tab(app)
+    assert MUSEUM_CARD_Y == ASMR_CARD_Y + ASMR_CARD_H + GUNSLOP_CARD_GAP
+    asmr = next(b for b in scene.body_buttons if b.id == "author_asmr_player")
+    museum = next(b for b in scene.body_buttons if b.id == "author_anime_museum")
+    assert asmr.base_rect.y == ASMR_CARD_Y
+    assert museum.base_rect.y == MUSEUM_CARD_Y
+    assert museum.base_rect.bottom > sm.BODY_VIEW.bottom
+    assert scene.scrollbar.max_scroll > 100.0
+    # Обе карточки целиком видны после прокрутки до низа:
+    scene.scrollbar.target_y = scene.scrollbar.scroll_y = scene.scrollbar.max_scroll
+    scene._apply_scroll()
+    assert sm.BODY_VIEW.contains(asmr.rect) and sm.BODY_VIEW.contains(museum.rect)
+
+    # В паузе боя mommy нет, но музей остаётся в группе «Гунслоп»:
+    pause = sm.SettingsScene(app, from_battle=True)
+    pause.tab = AUTHOR_TAB_INDEX
+    pause._rebuild_body()
+    with capture_rendered_texts() as texts:
+        pause.draw(app.canvas)
+    assert "Гунслоп" in texts
+    assert pause.scrollbar.max_scroll > 0
 
 
 def test_author_tab_scrolls_to_bottom_cards_and_keeps_them_clickable(app):
