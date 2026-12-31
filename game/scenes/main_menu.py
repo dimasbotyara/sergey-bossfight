@@ -61,6 +61,50 @@ POKE_PHRASES = (
 # анимация из «серой штуковины» (каждый кадр каждые 0.5 сек).
 RANDOM_NAME_POOL = "?#"
 SERYAG_FRAME_INTERVAL = 0.5   # интервал смены кадра «серой штуковины» (сек)
+# В заблокированном состоянии имя и «шифр» — две части одной маскировки.
+# Держим их одинаковой длины, чтобы маскировка не выдавала длину реального имени.
+LOCKED_CIPHER_LENGTH = 12
+FREE_BATTLE_LABEL = "Свободный бой"
+
+
+def _strip_seryag_black_background(im: pygame.Surface) -> pygame.Surface:
+    """Сделать чёрный фон JPEG «серой штуковины» прозрачным.
+
+    Это не PNG с альфа-каналом, поэтому просто `convert_alpha()` не помогает:
+    чёрный остаётся непрозрачным. JPEG также оставляет тёмные пиксели вокруг
+    линий, поэтому порог не ровно по `(0, 0, 0)`, а плавный: фон исчезает, а
+    антииалиас не превращается в чёрную обводку.
+    """
+    src = im.convert_alpha()
+    try:
+        import numpy as np
+
+        rgb = pygame.surfarray.pixels3d(src).copy()
+        old_alpha = pygame.surfarray.pixels_alpha(src).copy()
+        # Уже прозрачный кадр не обрабатываем вторично (loader и кэш кадра
+        # могут вызывать эту функцию повторно).
+        if np.any(old_alpha < 255):
+            return src
+        lum = rgb.max(axis=2).astype(np.float32)
+        alpha = np.clip((lum - 24.0) * (255.0 / 40.0), 0, 255).astype(np.uint8)
+        rgb[alpha == 0] = 0
+        rgb_view = pygame.surfarray.pixels3d(src)
+        alpha_view = pygame.surfarray.pixels_alpha(src)
+        rgb_view[:] = rgb
+        alpha_view[:] = alpha
+        del rgb_view, alpha_view
+        return src
+    except (ImportError, ValueError, pygame.error):
+        # NumPy необязателен на старых CPU. Медленный, но надёжный fallback.
+        out = pygame.Surface(src.get_size(), pygame.SRCALPHA)
+        for y in range(src.get_height()):
+            for x in range(src.get_width()):
+                r, g, b, old_a = src.get_at((x, y))
+                lum = max(r, g, b)
+                a = int(max(0.0, min(255.0, (lum - 24.0) * (255.0 / 40.0))))
+                a = a * old_a // 255
+                out.set_at((x, y), (r, g, b, a) if a else (0, 0, 0, 0))
+        return out
 
 
 def _load_seryag_frames() -> list[pygame.Surface]:
@@ -74,15 +118,15 @@ def _load_seryag_frames() -> list[pygame.Surface]:
         for p in paths:
             try:
                 im = pygame.image.load(str(p)).convert_alpha()
-                frames.append(im)
+                frames.append(_strip_seryag_black_background(im))
             except pygame.error:
                 continue
     except OSError:
         frames = []
     if not frames:
-        # Фолбэк: если ассеты не загрузились — чёрный квадрат.
+        # Фолбэк тоже прозрачный: отсутствие ассета не должно рисовать чёрный квадрат.
         s = pygame.Surface((64, 64), pygame.SRCALPHA)
-        s.fill((0, 0, 0))
+        s.fill((0, 0, 0, 0))
         frames = [s]
     _load_seryag_frames._cache = frames
     return frames
@@ -270,8 +314,9 @@ class MainMenuScene(BaseScene):
         self._locked_name_t = 0.0
         self._seryag_t = 0.0
         self._darkened_seryag_cache: dict[int, pygame.Surface] = {}
-        self._companion_locked_name = _random_glyph_name(self.rng, 3)
-        self._free_battle_text = _random_letters(self.rng, 12)
+        self._dark_companion_cache: dict[pygame.Surface, pygame.Surface] = {}
+        self._hide_companion_name = False
+        self._reroll_locked_text()
         # Пересчитываем при каждом enter() — прогресс может измениться между визитами.
         self.refresh_lock_state()
 
@@ -282,9 +327,38 @@ class MainMenuScene(BaseScene):
         )
 
     def enter(self) -> None:
+        self._hide_companion_name = False
         self.app.music.start_menu_music()
         self.app.cursor_ctrl.mode = "menu"
         self.refresh_lock_state()
+
+    def leave(self) -> None:
+        # После выхода меню больше не должно участвовать в отрисовке с именем.
+        self._hide_companion_name = True
+
+    def _sync_locked_dropdown(self) -> None:
+        """Сразу маскировать и выпадающий список, а не ждать первого тика."""
+        length = max(1, len(self._free_battle_text))
+        if len(self._companion_locked_name) != length:
+            self._companion_locked_name = _random_glyph_name(self.rng, length)
+        if len(self._companion_locked_name_alt) != length:
+            self._companion_locked_name_alt = _random_glyph_name(self.rng, length)
+        self.companion_dropdown.options = [
+            (MODE_ANYA, self._companion_locked_name),
+            (MODE_FAMSUL, self._companion_locked_name_alt),
+        ]
+
+    def _reroll_locked_text(self) -> None:
+        """Обновить имя и шифр одновременно, сохраняя одинаковую длину."""
+        self._free_battle_text = _random_letters(self.rng, LOCKED_CIPHER_LENGTH)
+        length = len(self._free_battle_text)
+        self._companion_locked_name = _random_glyph_name(self.rng, length)
+        self._companion_locked_name_alt = _random_glyph_name(self.rng, length)
+        self._sync_locked_dropdown()
+
+    def _set_companion_name_hidden(self, hidden: bool) -> None:
+        """Скрыть реальное имя только в снимке для анимации перехода."""
+        self._hide_companion_name = bool(hidden)
 
     def refresh_lock_state(self) -> None:
         """Пересчитывает, доступен ли «Свободный бой» (зависит от прохождения Дня 3).
@@ -294,6 +368,12 @@ class MainMenuScene(BaseScene):
         тёмные, а вместо анимации Фам Суль крутится «серая штуковина».
         """
         self.day3_completed = bool(self.app.is_story_day_completed(3))
+        if self.day3_completed:
+            self.companion_dropdown.options = [(MODE_ANYA, "Аня"), (MODE_FAMSUL, "Фам Суль")]
+        else:
+            # Важный момент: до первого update() список ещё может содержать
+            # настоящие имена. Маскируем его сразу при создании и при enter().
+            self._sync_locked_dropdown()
 
     def start_anya_story(self) -> None:
         self.app.start_battle(MODE_ANYA)
@@ -319,8 +399,8 @@ class MainMenuScene(BaseScene):
         self.app.settings.set("companion_choice", self.companion_choice)
         if not self.day3_completed:
             # «Свободный бой» недоступен до прохождения Дня 3: ничем не реагируем
-            # (кнопка уже показывает рандомные буквы вместо текста).
-            self._free_battle_text = _random_letters(self.rng, 12)
+            # (кнопка уже показывает рандомные символы вместо имени).
+            self._reroll_locked_text()
             return
         self.app.start_battle(self.companion_choice)
 
@@ -513,12 +593,11 @@ class MainMenuScene(BaseScene):
         return True
 
     def _darkened_seryag_frame(self) -> pygame.Surface:
-        """Полностью тёмный спрайт компаньона с наложенной «серой штуковиной».
+        """Прозрачный кадр «серой штуковины» для наложения на компаньона.
 
         Кадры «серой штуковины» сменяются каждые 0.5 сек (через `_seryag_t`).
-        Результат — потемневший кадр, рисуемый вместо обычного спрайта компаньона.
-        Каждый кадр кэшируется: раньше новый surface и его масштабирование
-        создались заново каждый кадр меню, а кэш спрайтов постоянно очищался.
+        Здесь больше нет непрозрачного чёрного фона: поверх тёмного силуэта
+        компаньона виден только сам рисунок и фон меню.
         """
         frames = self.seryag_frames
         idx = int(self._seryag_t / SERYAG_FRAME_INTERVAL) % len(frames) if frames else 0
@@ -527,20 +606,35 @@ class MainMenuScene(BaseScene):
             return cached
         if not frames:
             dark = pygame.Surface((128, 128), pygame.SRCALPHA)
-            dark.fill((0, 0, 0))
+            dark.fill((0, 0, 0, 0))
             self._darkened_seryag_cache[idx] = dark
             return dark
         base = frames[idx]
-        # Полностью тёмный фон — «затемнённый» спрайт компаньона.
         w, h = base.get_size()
         dark = pygame.Surface((w, h), pygame.SRCALPHA)
-        dark.fill((0, 0, 0))
-        # Накладываем «серую штуковину» поверх тёмного фона.
+        dark.fill((0, 0, 0, 0))
+        # Накладываем только прозрачные пиксели «серой штуковины».
         try:
             dark.blit(base, (0, 0))
         except pygame.error:
             pass
         self._darkened_seryag_cache[idx] = dark
+        return dark
+
+    def _darkened_companion_frame(self, source: pygame.Surface) -> pygame.Surface:
+        """Тёмный силуэт выбранного компаньона под «серой штуковиной»."""
+        cached = self._dark_companion_cache.get(source)
+        if cached is not None:
+            return cached
+        dark = pygame.Surface(source.get_size(), pygame.SRCALPHA)
+        dark.blit(source, (0, 0))
+        # Умножаем RGB, но сохраняем альфа-канал спрайта: получается тень,
+        # а не чёрный прямоугольник вокруг компании.
+        dark.fill((24, 24, 32, 255), special_flags=pygame.BLEND_RGB_MULT)
+        dark.set_alpha(230)
+        if len(self._dark_companion_cache) >= 32:
+            self._dark_companion_cache.clear()
+        self._dark_companion_cache[source] = dark
         return dark
 
     def _check_okak_typing(self, inp) -> None:
@@ -577,13 +671,7 @@ class MainMenuScene(BaseScene):
             self._locked_name_t += dt
             if self._locked_name_t >= 1.0:
                 self._locked_name_t = 0.0
-                self._companion_locked_name = _random_glyph_name(self.rng, 3)
-                self._free_battle_text = _random_letters(self.rng, 12)
-                # Выпадающий список тоже показывает рандомные имена компаньонов.
-                self.companion_dropdown.options = [
-                    (MODE_ANYA, self._companion_locked_name),
-                    (MODE_FAMSUL, _random_glyph_name(self.rng, 3)),
-                ]
+                self._reroll_locked_text()
             # Не сбрасываем таймер на каждом интервале: иначе индекс кадра
             # всегда остаётся нулевым. Храним время внутри полного цикла анимации.
             cycle = SERYAG_FRAME_INTERVAL * max(1, len(self.seryag_frames))
@@ -677,19 +765,30 @@ class MainMenuScene(BaseScene):
         pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)
 
         # --- ЛЕВАЯ ЗОНА: ДВЕ ПРОСТОРНЫЕ КАРТОЧКИ БОССОВ ---
-        # До прохождения Дня 3 «Свободный бой» заблокирован: имя компаньона и
-        # подпись «Свободный бой» — рандомные символы/буквы.
+        # Даже если тест/внешний код поменял day3_completed напрямую, выпадающий
+        # список не должен на один кадр показывать настоящие имена.
+        if not self.day3_completed:
+            self._sync_locked_dropdown()
+        # Название режима остаётся читаемым даже на заблокированной карточке;
+        # имя компаньона по-прежнему скрыто, а шифр остаётся отдельной строкой.
+        free_battle_cipher = None
         if self.day3_completed:
             companion_lbl = "Аня" if self.companion_choice == MODE_ANYA else "Фам Суль"
-            free_battle_sub = "Свободный бой"
+            free_battle_sub = FREE_BATTLE_LABEL
         else:
             companion_lbl = self._companion_locked_name
-            free_battle_sub = self._free_battle_text
+            free_battle_sub = FREE_BATTLE_LABEL
+            free_battle_cipher = self._free_battle_text
+        if self._hide_companion_name:
+            # Снимок для перехода не должен содержать ни реального, ни случайно
+            # подставленного имени: иначе оно всё равно мелькнёт во время выхода.
+            companion_lbl = "?" * max(1, len(self._free_battle_text))
+            free_battle_cipher = None
         cards = [
-            (pygame.Rect(28, 128, 360, 316), "Сюжет", "Дача димаса ботяры · защити её", MODE_ANYA, (255, 232, 118)),
-            (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", free_battle_sub, self.companion_choice, (236, 122, 236)),
+            (pygame.Rect(28, 128, 360, 316), "Сюжет", "Дача димаса ботяры · защити её", None, MODE_ANYA, (255, 232, 118)),
+            (pygame.Rect(410, 128, 360, 316), f"Сергей + {companion_lbl}", free_battle_sub, free_battle_cipher, self.companion_choice, (236, 122, 236)),
         ]
-        for r, title, sub, mode, col in cards:
+        for r, title, sub, cipher, mode, col in cards:
             hov = r.collidepoint(mx, my)
             draw_round_panel(
                 surf, r,
@@ -701,6 +800,8 @@ class MainMenuScene(BaseScene):
             )
             draw_text(surf, fit_font_menu(fm, title, 22, r.w - 28, bold=True), title, (r.centerx, r.y + 16), col, anchor="midtop")
             draw_text(surf, fm.current(13), sub, (r.centerx, r.y + 46), th["muted"], anchor="midtop")
+            if cipher:
+                draw_text(surf, fm.current(11), cipher, (r.centerx, r.y + 66), th["muted"], anchor="midtop")
 
             # Постамент под спрайтами (кэш)
             plat = getattr(self, "_plat_cache", None)
@@ -718,10 +819,11 @@ class MainMenuScene(BaseScene):
                 sim = a.sergey.get("tryingnottolaugh")
                 cim = a.famsul_sprite_frame(self.time)
 
-            # Блокировка «Свободного боя»: спрайты компаньонов становятся
-            # полностью тёмными, а вместо анимации (особенно Фам Суль) крутится
-            # «серая штуковина» (каждый кадр каждые 0.5 сек).
+            # Блокировка «Свободного боя»: под прозрачной «серой штуковиной»
+            # остаётся отдельный тёмный слой с выбранным компаньоном.
+            locked_companion = None
             if not self.day3_completed:
+                locked_companion = cim
                 cim = self._darkened_seryag_frame()
 
             sprite_cache = getattr(self, "_sprite_scale_cache", None)
@@ -739,6 +841,19 @@ class MainMenuScene(BaseScene):
                     s_scaled = pygame.transform.smoothscale(sim, (sw, sh))
                     sprite_cache[skey] = s_scaled
                 surf.blit(s_scaled, (r.centerx - 62 - sw // 2, band_bottom - sh))
+            if locked_companion is not None:
+                shadow = self._darkened_companion_frame(locked_companion)
+                sc = min(108.0 / max(1, shadow.get_width()), 128.0 / max(1, shadow.get_height()))
+                sw, sh = max(1, int(shadow.get_width() * sc)), max(1, int(shadow.get_height() * sc))
+                shadow_key = (shadow, sw, sh)
+                shadow_scaled = sprite_cache.get(shadow_key)
+                if shadow_scaled is None:
+                    if len(sprite_cache) >= 64:
+                        sprite_cache.clear()
+                    shadow_scaled = pygame.transform.smoothscale(shadow, (sw, sh))
+                    sprite_cache[shadow_key] = shadow_scaled
+                # Тень рисуем ПЕРВОЙ, поэтому серая анимация остаётся верхним слоем.
+                surf.blit(shadow_scaled, (r.centerx + 64 - sw // 2, band_bottom - sh))
             if cim is not None:
                 sc = min(108.0 / max(1, cim.get_width()), 128.0 / max(1, cim.get_height()))
                 cw, ch = max(1, int(cim.get_width() * sc)), max(1, int(cim.get_height() * sc))
@@ -833,8 +948,9 @@ class MainMenuScene(BaseScene):
 
         # --- ВСЕ КНОПКИ ПОВЕРХ ПАНЕЛЕЙ ---
         draw_buttons(surf, self.all_buttons, self.app)
-        self.companion_dropdown.draw(surf, self.app)
-        self.companion_dropdown.draw_popup(surf, self.app)
+        if not self._hide_companion_name:
+            self.companion_dropdown.draw(surf, self.app)
+            self.companion_dropdown.draw_popup(surf, self.app)
 
         # --- МОДАЛЬНЫЕ ОВЕРЛЕИ ---
         if self.difficulty_overlay is not None:
