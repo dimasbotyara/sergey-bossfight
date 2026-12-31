@@ -77,6 +77,14 @@ class MusicDirector:
         self.shop_path = asset("music", "привет-с-большого-бодуна.ogg")
         self.shop_duration = self._probe_audio_duration(self.shop_path, fallback=120.0)
 
+        # Треки добивания Сергея (ULTRA SUPER EPIC FINISHER!)
+        # WAV файлы — SDL_mixer поддерживает их напрямую
+        self.finisher_dark_aura_path = asset("music", "FINISH", "DARK AURA FUNK (Super Slowed).wav")
+        self.finisher_montagem_path = asset("music", "FINISH", "MONTAGEM PIRANHA - Slowed.wav")
+        # m4a оригиналы — fallback если wav нет
+        self.finisher_dark_aura_m4a = asset("music", "FINISH", "DARK AURA FUNK (Super Slowed).m4a")
+        self.finisher_montagem_m4a = asset("music", "FINISH", "MONTAGEM PIRANHA - Slowed.m4a")
+
         # Mommy ASMR (плеер на вкладке автора): произвольный файл из плейлиста,
         # играет в том же канале music — поэтому меню на это время заглушается.
         self.asmr_path: Path | None = None
@@ -135,6 +143,15 @@ class MusicDirector:
             if self.asmr_path is None:
                 raise ValueError("Трек 'asmr' запрошен без файла (start_asmr не вызывался)")
             return self.asmr_path
+        if track == "finisher_dark_aura":
+            # WAV (SDL_mixer поддерживает), fallback на m4a
+            if self.finisher_dark_aura_path.exists():
+                return self.finisher_dark_aura_path
+            return self.finisher_dark_aura_m4a
+        if track == "finisher_montagem":
+            if self.finisher_montagem_path.exists():
+                return self.finisher_montagem_path
+            return self.finisher_montagem_m4a
         raise ValueError(f"Неизвестный трек MusicDirector: {track}")
 
     # Индивидуальное усиление треков: файлы сведены с разной громкостью,
@@ -325,6 +342,38 @@ class MusicDirector:
             return
         # Трек погони играет ОДИН раз (не зациклен): если песня закончилась — Святой вас «перегнал».
         self._do_load_and_play("sahur", start_offset=float(start_offset), loops=0)
+
+    def start_finisher_music(self, song_choice: str = "random", start_offset: float = 0.0) -> None:
+        """Трек добивания Сергея — ULTRA SUPER EPIC FINISHER!
+
+        `song_choice`:
+        - "random" (по умолчанию) — случайная песня
+        - "dark_aura" — DARK AURA FUNK (Super Slowed)
+        - "montagem" — MONTAGEM PIRANHA - Slowed
+
+        Тайминги дропов:
+        - DARK AURA FUNK: 9.975 сек
+        - MONTAGEM PIRANHA: 8.90 сек
+        """
+        choices = {
+            "dark_aura": ("finisher_dark_aura", 9.975),
+            "montagem": ("finisher_montagem", 8.90),
+            "random": None,
+        }
+
+        if song_choice == "random":
+            import random
+            song_choice = random.choice(["dark_aura", "montagem"])
+
+        track, drop_time = choices.get(song_choice, (None, 0.0))
+        if track is None:
+            # fallback на случайную
+            import random as _r
+            track, drop_time = choices[_r.choice(["dark_aura", "montagem"])]
+
+        # Музыка играет с начала, тайминг дропа учитывается в логике отображения
+        self._do_load_and_play(track, start_offset=max(0.0, float(start_offset)), loops=-1)
+        self.finisher_drop_time = drop_time
 
     def start_battle_music(self, mode: str, start_offset: float = 0.0, restart: bool = True) -> None:
         """ВХОД В БОЙ: обрывает музыку меню и включает трек выбранного режима."""

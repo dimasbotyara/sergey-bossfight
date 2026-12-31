@@ -78,6 +78,7 @@ from game.core.utils import (
     point_segment_distance,
     zoom_scaled,
 )
+from game.fx.finisher import FinisherState
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
@@ -676,6 +677,10 @@ class BattleScene:
         self.victory_t = 0.0
         self._enter_victory_done = False
 
+        # Эффект ультрасупер-эпичного добивания (ULTRA SUPER EPIC FINISHER!)
+        self.finisher: FinisherState | None = None
+        self.finisher_song_choice: str | None = None  # None = random, "dark_aura" или "montagem"
+
         # Кэши для быстрого рендера пиксельных снарядов и вращающихся голов:
         self._bullet_surf_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._ship_rot_cache: dict[tuple[int, int], pygame.Surface] = {}
@@ -762,6 +767,8 @@ class BattleScene:
         # Смерть, Re:Zero, салют, VHS, гимн, видео, мемы, эхо — ничего из боя не должно доигрывать в меню:
         self.app.sounds.stop_battle_audio()
         self.app.music.stop()
+        # Очищаем эффект добивания
+        self.finisher = None
 
     # ------------------------------------------------------------------
     # Кодекс, реплики и эмоции
@@ -842,6 +849,12 @@ class BattleScene:
 
         if self.state == "victory":
             self._update_victory(dt, inp)
+            self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y - 40))
+            self.fx.update(dt)
+            return
+
+        if self.state == "finisher":
+            self._update_finisher(dt, inp)
             self.emote_sys.update(dt, (self.player_pos.x, self.player_pos.y - 40))
             self.fx.update(dt)
             return
@@ -6328,14 +6341,13 @@ class BattleScene:
     # ПОБЕДА и 6 концовок
     # ------------------------------------------------------------------
     def _enter_victory(self, reflected: bool = False, by_femboy: bool = False) -> None:
-        if self.state == "victory":
+        if self.state == "victory" or self.state == "finisher":
             return
         if self.state == "retry":
             self.state = "fight"
-        self.state = "victory"
-        self.victory_t = 0.0
-        self.paused = False
-        self.perf = None
+
+        # Сохраняем, что победа была
+        self._victory_triggered = True
         self.boss_hp = 0.0
         self.boss_stem = "shocked"
 
@@ -6357,17 +6369,7 @@ class BattleScene:
         self.projectiles.clear()
         self.hazards.clear()
 
-        self.app.music.stop()
-        if getattr(self, "story_mode", False):
-            # Сюжетный бой ничего не записывает в сохранения: никаких рекордов и достижений:
-            self._award_battle_coins(win=True)  # нулевая сюжетная награда (без записи в профиль)
-            self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
-            self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 60, "frag", scale=1.8)
-            self.emote_sys.clear()
-            self._win_buttons = []
-            self.state = "victory"
-            self.victory_t = 0.0
-            return
+        # СЧЁТЧИКИ И ДОСТИЖЕНИЯ (проверяем читы)
         cheated = bool(getattr(self, "cheats_used", False))
         if not cheated:
             self.app.profile.record_win(self.mode, self.battle_time, self.damage_taken)
@@ -6390,21 +6392,60 @@ class BattleScene:
         self._award_battle_coins(win=True)
         self.app.achievements.refresh(silent=False)
 
+        # ЭФФЕКТЫ ПОБЕДЫ (конфетти и взрыв)
         self.fx.waves.append(_make_wave(self.boss_pos.x, self.boss_pos.y - 60, 340, 0.8, (255, 225, 110), 12))
         self.fx.explosion(self.boss_pos.x, self.boss_pos.y - 60, "frag", scale=1.8)
         self.app.sounds.play_synth("achievement", volume=1.0)
         self.emote_sys.clear()
 
-        self._win_buttons = [
-            Button((150, 610, 370, 56), "Выбрать концовку истории!", self._open_endings_from_win, style="primary", font_size=21, button_id="win_endings"),
-            Button((542, 610, 290, 56), "Ещё разок в бой!", self._replay_after_win, font_size=20, button_id="win_replay"),
-            Button((852, 610, 270, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="win_menu"),
-        ]
+        # Если сюжетный бой — сразу экрана победы
+        if getattr(self, "story_mode", False):
+            self._win_buttons = []
+            self.state = "victory"
+            self.victory_t = 0.0
+            return
+
+        # УЛТРАСУПЕР ЭПИЧНОЕ ДОБИВАНИЕ!
+        # Создаём состояние финального эффекта
+        self.finisher = FinisherState(self.app, self.mode)
+        if self.finisher_song_choice is None:
+            self.finisher_song_choice = "random"
+        self.finisher.setup(self.finisher_song_choice)
+        self.finisher.start(self.time)
+
+        # Запускаем музыку добивания (с начала, тайминг рассчитывается в finisher)
+        self.app.music.stop()
+        self.app.music.start_finisher_music(
+            song_choice=self.finisher.song_choice,
+            start_offset=0.0
+        )
+
+        # Запоминаем оригинальный zoom_factor камеры для восстановления
+        self.finisher.original_zoom_factor = self.camera.zoom_factor
+
+        # Меняем состояние на "finisher" — специальная фаза добивания
+        self.state = "finisher"
+        self.victory_t = 0.0
+        self.paused = False
+        self._win_buttons = []  # Кнопки пока не показываем
+
         # Диалог после победы — Сергей признаёт поражение, компаньонка «бежит в Турцию»:
-        self.dialogue = DialogueController(self.app)
-        runaway = VICTORY_RUNAWAY_ANYA if self.mode == MODE_ANYA else VICTORY_RUNAWAY_FAMSUL
-        script = [dict(x) for x in VICTORY_FINALE_SCRIPT] + [dict(x) for x in runaway]
-        self.dialogue.start(script, on_complete=self._on_victory_dialogue_done, allow_skip=True, allow_choices=False)
+        # (будет запущен после завершения добивания)
+        self._finisher_dialogue_script = None
+        # Placeholder для диалога (атрибут должен существовать для тестов)
+        self.dialogue = None
+
+    def set_finisher_song(self, song: str | None = None) -> None:
+        """Выбрать песню для добивания Сергея.
+
+        Parameters
+        ----------
+        song : str | None
+            - None или "random" — случайная песня
+            - "dark_aura" — DARK AURA FUNK (Super Slowed)
+            - "montagem" — MONTAGEM PIRANHA - Slowed
+        """
+        self.finisher_song_choice = song if song else "random"
 
     def _open_endings_from_win(self) -> None:
         if hasattr(self.app, "open_ending_choice"):
@@ -6418,6 +6459,65 @@ class BattleScene:
     def _on_victory_dialogue_done(self, info: dict) -> None:
         self._victory_dialogue_done = True
 
+    def _update_finisher(self, dt: float, inp) -> None:
+        """Обновление эффекта ультрасупер-эпичного добивания."""
+        if self.finisher is None:
+            return
+
+        # Обновляем музыку
+        self.app.music.update(dt)
+
+        # Обновляем эффект
+        self.finisher.update(dt, self.time)
+
+        # В фазе "shattering" и далее — показываем кнопки
+        if self.finisher.phase in ("shattering", "done"):
+            # После завершения эффекта показываем кнопки победы
+            if not self._win_buttons:
+                self._win_buttons = [
+                    Button((150, 610, 370, 56), "Выбрать концовку истории!", self._open_endings_from_win, style="primary", font_size=21, button_id="win_endings"),
+                    Button((542, 610, 290, 56), "Ещё разок в бой!", self._replay_after_win, font_size=20, button_id="win_replay"),
+                    Button((852, 610, 270, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="win_menu"),
+                ]
+                # Диалог после победы
+                runaway = VICTORY_RUNAWAY_ANYA if self.mode == MODE_ANYA else VICTORY_RUNAWAY_FAMSUL
+                script = [dict(x) for x in VICTORY_FINALE_SCRIPT] + [dict(x) for x in runaway]
+                self.dialogue = DialogueController(self.app)
+                self.dialogue.start(script, on_complete=self._on_victory_dialogue_done, allow_skip=True, allow_choices=False)
+
+            # Обрабатываем диалог если активен
+            if getattr(self, "dialogue", None) is not None and self.dialogue.active:
+                self.dialogue.update(dt, inp)
+                return
+
+            # Обрабатываем кнопки
+            handle_buttons(self._win_buttons, self.app)
+
+            # Если финализатор завершил фазу — меняем состояние на victory для обычного поведения
+            if self.finisher.phase == "done":
+                self.state = "victory"
+
+        # Двигаем игрока во время добивания (фазу waiting/pre_shatter)
+        if self.finisher.phase in ("waiting", "pre_shatter", "white_flash", "invert", "post_invert"):
+            # Камера отдаляется и фокусируется на Сергее
+            if self.finisher.phase in ("waiting", "pre_shatter"):
+                # Плавно отдаляем камеру (значение из finisher.py)
+                target_zoom = 0.35  # CAMERA_ZOOM_FACTOR
+                current_zoom = self.camera.zoom_factor
+                k = 1.0 - math.exp(-7.0 * dt)
+                self.camera.zoom_factor = current_zoom + (target_zoom - current_zoom) * k
+                # Фокусируем камеру на Сергее
+                self.camera.follow(self.boss_pos, dt, stiffness=3.0)
+
+            # Двигаем игрока вокруг Сергея
+            if self.finisher.phase in ("waiting", "pre_shatter"):
+                target_pos = self.finisher.get_player_target_pos()
+                # Плавно двигаем игрока к целевой позиции
+                move_speed = PLAYER_SPEED * 5.0 * dt  # PLAYER_SPEED_MULT = 5.0
+                direction = (target_pos - self.player_pos).normalize()
+                new_pos = self.player_pos + direction * min(move_speed, target_pos.distance_to(self.player_pos))
+                self.player_pos = clamp_to_arena(new_pos, ARENA_SAFE_RADIUS)
+
     def _update_victory(self, dt: float, inp) -> None:
         if getattr(self, "story_mode", False):
             self.victory_t += dt
@@ -6425,6 +6525,12 @@ class BattleScene:
             if self.victory_t > 1.6 and getattr(self, "story_day1", None) is not None:
                 self.app._story_fight_exit(self.story_day1, "win")
             return
+
+        # Если мы в фазе финального добивания — используем его логику
+        if self.state == "finisher":
+            self._update_finisher(dt, inp)
+            return
+
         self.victory_t += dt
         self.app.music.update(dt)
         if getattr(self, "dialogue", None) is not None and self.dialogue.active:
@@ -6687,6 +6793,14 @@ class BattleScene:
             self._draw_sobriety_effect(surf)
 
 
+    def _draw_finisher_overlay(self, surf: pygame.Surface) -> None:
+        """Рисует эффекты добивания поверх мира."""
+        if self.finisher is None:
+            return
+
+        # Рисуем эффекты финализатора
+        self.finisher.draw_overlay(surf)
+
     def _draw_state_layers(self, surf: pygame.Surface, hud_done: bool = False) -> None:
         """Слои состояния (смерть, победа, пауза, рулетка, ТикТок, вспышки) — рисуются каждый кадр."""
         sw, sh = surf.get_size()
@@ -6718,6 +6832,11 @@ class BattleScene:
                         surf.blit(hud, (0, 0))
         elif self.state == "victory":
             self._draw_victory_overlay(surf)
+            if getattr(self, "dialogue", None) is not None and self.dialogue.active:
+                self.dialogue.draw(surf)
+        elif self.state == "finisher":
+            # В фазе добивания сначала рисуем мир, потом эффекты поверх
+            self._draw_finisher_overlay(surf)
             if getattr(self, "dialogue", None) is not None and self.dialogue.active:
                 self.dialogue.draw(surf)
         else:

@@ -80,7 +80,8 @@ def test_all_six_endings_reachable_after_victory_with_full_text_rendered_and_gal
         b.invuln_timer = 9999.0
         # Честное нанесение летального урона Сергею:
         b.damage_boss(b.boss_hp + 500.0)
-        assert b.state == "victory", f"при 0 HP босс должен переходить в state='victory' (получили {b.state})"
+        # Состояние победы: "victory" или "finisher" (с новым эффектом добивания)
+        assert b.state in ("victory", "finisher"), f"при 0 HP босс должен переходить в state='victory' или 'finisher' (получили {b.state})"
 
         # Проверяем экран победы (и с диалогом, и после него):
         b.draw(app.canvas)
