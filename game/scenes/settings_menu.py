@@ -170,6 +170,18 @@ CURSOR_SCALE_OPTIONS = [
 
 # Геометрия макета 1280×720:
 SIDEBAR_RECT = pygame.Rect(18, 16, 274, 688)
+# Нижняя группа сайдбара («dimasbotyara» → «Сбросить вкладку» → «Назад»)
+# пришвартована к низу панели и отсчитывается снизу вверх с тем же шагом 10 px,
+# что и между обычными вкладками: порядок кнопок сохраняется, но плашка автора
+# больше не «висит» посредине между «Тема» и «Сбросить вкладку».
+SIDEBAR_BTN_GAP = 10
+SIDEBAR_BOTTOM_MARGIN = 8
+BACK_BTN_H = 46
+RESET_BTN_H = 42
+AUTHOR_BTN_H = 66
+BACK_BTN_Y = SIDEBAR_RECT.bottom - SIDEBAR_BOTTOM_MARGIN - BACK_BTN_H
+RESET_BTN_Y = BACK_BTN_Y - SIDEBAR_BTN_GAP - RESET_BTN_H
+AUTHOR_BTN_Y = RESET_BTN_Y - SIDEBAR_BTN_GAP - AUTHOR_BTN_H
 CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
 WORK_X = 328
 # Вкладка «Геймплей»: 5 тумблеров подряд (кровь добавилась третьей строкой). Шаг строк и высоты
@@ -192,10 +204,11 @@ BODY_BASE_BOTTOM = 686
 # Шапка и карточки ссылок:
 AUTHOR_HERO_Y, AUTHOR_HERO_H = 120, 112
 AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 270, 96, 110
-# Карточка «Mommy ASMR плеер» — под ссылками автора (последняя кончается на 586):
+# Группа «Гунслоп»: Mommy ASMR плеер и Суперсекретный музей аниме девочек
+# стоят подряд под одной шапкой (последняя ссылка кончается на 586):
 ASMR_CARD_Y, ASMR_CARD_H = 640, 98
-# Карточка «Суперсекретный музей аниме девочек» — сразу под плеером:
-MUSEUM_CARD_Y, MUSEUM_CARD_H = 770, 72
+GUNSLOP_CARD_GAP = 10
+MUSEUM_CARD_Y, MUSEUM_CARD_H = ASMR_CARD_Y + ASMR_CARD_H + GUNSLOP_CARD_GAP, 72
 # Нижний отступ под последней карточкой, чтобы её было удобно докрутить до верха:
 AUTHOR_BOTTOM_PAD = 26
 
@@ -646,15 +659,16 @@ class SettingsScene(BaseScene):
         # Плашка «dimasbotyara / Другие мои игры» — ТРЕТЬЯ С КОНЦА в сайдбаре:
         # под обычными вкладками, но НАД «Сбросить вкладку» и «Назад» (снизу вверх:
         # «Назад» — последняя, «Сбросить вкладку» — вторая, плашка автора — третья).
-        # Геометрия и внутренние отступы — как у обычной вкладки (250×66, бейдж
-        # 40×40, шрифты 16/12), чтобы плашка не выбивалась из ряда:
-        #   автор   506–572 (h=66)
+        # Вся нижняя группа привязана к низу панели с равным шагом 10 px:
+        #   автор   522–588 (h=66)
         #   сброс   598–640 (h=42)
         #   назад   650–696 (h=46)
+        # Геометрия и внутренние отступы — как у обычной вкладки (250×66, бейдж
+        # 40×40, шрифты 16/12), чтобы плашка не выбивалась из ряда.
         # Клик открывает вкладку автора; иконка краба анимируется при наведении
         # (см. TAB_HOVER_ANIMATIONS).
         self.author_btn = Button(
-            (30, 506, 250, 66),
+            (30, AUTHOR_BTN_Y, 250, AUTHOR_BTN_H),
             "dimasbotyara",
             self._make_tab_cb(AUTHOR_TAB_INDEX),
             style="normal",
@@ -663,7 +677,7 @@ class SettingsScene(BaseScene):
         )
 
         self.reset_tab_btn = Button(
-            (30, 598, 250, 42),
+            (30, RESET_BTN_Y, 250, RESET_BTN_H),
             "Сбросить вкладку",
             self._reset_current_tab,
             style="dark",
@@ -672,7 +686,7 @@ class SettingsScene(BaseScene):
             icon="arrow_refresh",
         )
         self.back_btn = Button(
-            (30, 650, 250, 46),
+            (30, BACK_BTN_Y, 250, BACK_BTN_H),
             "Назад · Esc",
             self.go_back,
             style="normal",
@@ -1571,8 +1585,8 @@ class SettingsScene(BaseScene):
                 pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
         # Плашка автора «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре
-        # (под списком вкладок, над «Сбросить вкладку» и «Назад»; все внутренние
-        # отступы ниже относительны rect, поэтому перенос плашки их не ломает).
+        # (пришвартована к нижнему блоку над «Сбросить вкладку» и «Назад»; все
+        # внутренние отступы ниже относительны rect, поэтому перенос их не ломает).
         # Иконка — краб: в покое статичный кадр, при наведении мышкой он идёт
         # (анимация из draw_tab_hover_animation, ключ AUTHOR_TAB_ID).
         ab = self.author_btn
@@ -1752,12 +1766,14 @@ class SettingsScene(BaseScene):
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Карточка «Mommy ASMR плеер» — снизу в свободном месте под ссылками
-        # (хит-область — кнопка author_asmr_player из _rebuild_body). Из боя
-        # плеер недоступен, поэтому карточка не рисуется вовсе.
+        # Группа «Гунслоп» под ссылками: в неё входят Mommy ASMR плеер и
+        # Суперсекретный музей аниме девочек (обе карточки прокручиваются).
+        draw_text(surf, fm.current(13, bold=True), "Гунслоп", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
+
+        # Карточка «Mommy ASMR плеер» (хит-область — кнопка author_asmr_player
+        # из _rebuild_body). Из боя плеер недоступен, поэтому карточка не рисуется.
         if not self.from_battle:
             from game.ui.asmr_player import ASMR_ACCENT
-            draw_text(surf, fm.current(13, bold=True), "Гунслоп", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
             r = pygame.Rect(WORK_X, ASMR_CARD_Y, WORK_W, ASMR_CARD_H)
             hov = r.collidepoint((mx, my))
             draw_round_panel(
@@ -1783,9 +1799,10 @@ class SettingsScene(BaseScene):
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, ASMR_ACCENT, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Карточка «Суперсекретный музей аниме девочек» — компактная плашка под плеером
-        # (хит-область — кнопка author_anime_museum из _rebuild_body). Доступна и из боя:
-        # галерея не трогает музыку, но картинки из неё открывают карты Сергея.
+        # Карточка «Суперсекретный музей аниме девочек» — вторая карточка группы
+        # «Гунслоп», сразу под плеером (хит-область — author_anime_museum из
+        # _rebuild_body). Доступна и из боя: галерея не трогает музыку, но картинки
+        # из неё открывают карты Сергея.
         from game.ui.anime_museum import MUSEUM_ACCENT, old_map_icon
         r = pygame.Rect(WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H)
         hov = r.collidepoint((mx, my))
