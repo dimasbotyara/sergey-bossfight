@@ -81,7 +81,7 @@ from game.core.utils import (
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
-                               ABILITY_SLOT_COUNT, DIG_MAX_DURATION,
+                               DIG_MAX_DURATION,
                                derive_stats as derive_loadout_stats,
                                loadout_state)
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP, COMMON_CODEX_IDS
@@ -1404,13 +1404,14 @@ class BattleScene:
         if input_guarded:
             return
 
-        # Подкоп: пока зарываемся или сидим в яме, остальные действия
-        # недоступны. Повторное нажатие клавиши слота с подкопом вылезает
-        # из ямы раньше срока.
+        # Подкоп: пока зарываемся или сидим в яме, боевые действия игрока
+        # (атака, ульт, слоты) заблокированы, но полного запрета действий
+        # нет и не должно быть — ходьба в яме, Влад и рулетка по-прежнему
+        # доступны. Отдельной клавиши под подкоп больше нет (G убрана):
+        # отменить подкоп можно только повторным нажатием клавиши слота
+        # с подкопом — в том числе ещё в фазе зарывания; так задумано,
+        # списанные мана и откат при отмене не возвращаются.
         if self._dig_rooted() or self.dig_timer > 0.0:
-            if inp.action_pressed(bindings, "dig"):
-                self._end_dig("вылез раньше срока")
-                return
             for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
                 if self._slot_base(_slot) == "dig" and inp.action_pressed(bindings, _act):
                     self._end_dig("вылез раньше срока")
@@ -1426,16 +1427,15 @@ class BattleScene:
         if inp.action_down(bindings, "attack") and not self._mouse_hits_companion(inp.mouse_pos):
             self.try_shoot_mana()
 
-        # Отдельная клавиша «Подкоп» (по умолчанию G) в настройках управления:
-        # срабатывает, только если подкоп реально надет в один из слотов.
-        if inp.action_pressed(bindings, "dig"):
-            if any(self._slot_base(_s) == "dig" for _s in range(ABILITY_SLOT_COUNT)):
-                self.do_dig()
+        # Отдельной клавиши «Подкоп» (G) больше нет — убрана из настроек и
+        # ввода намеренно: dig активируется только клавишей своего слота в
+        # цикле ниже, как и все остальные способности.
 
         # Слоты гардероба: клавиша слота активирует стоящую в нём способность
         # (любую — перетащил блинк на Space, и Space теперь блинкает). Рывок
         # обрабатывается раньше (ему нужно движение в этом же кадре), блинк —
-        # ниже своим удержанием; здесь — дуга, парир и щит по нажатию.
+        # ниже своим удержанием; здесь — дуга, парир, щит и подкоп по нажатию
+        # (у подкопа отдельной клавиши нет — только клавиша его слота).
         for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
             _base = self._slot_base(_slot)
             if _base is None or _base in ("dash", "blink"):
@@ -1668,14 +1668,26 @@ class BattleScene:
         В яме: входящий урон −80%, +3 HP/с, −2 маны/с (пассивный реген при
         этом молчит), движение сквозь Сергея капает ему `pass_dps` урона в
         секунду. Мана кончилась — вылезаем. Форма фембоя слетает.
+
+        Задумано именно так: отдельного шестого слота под dig нет (занимает
+        один из пяти слотов, отдельной клавиши G нет — только клавиша
+        слота), отменить можно повторным нажатием клавиши слота (в том
+        числе в фазе зарывания), в фазе зарывания снижения урона нет,
+        полного запрета действий в яме нет.
         """
         if self.dig_cd > 0.0 or self._dig_busy():
             return False
         p = self._ability_params("dig")
-        if not self._spend_ability(float(p.get("cost_base", 20.0))):
+        # Цена подкопа — всегда ровно 20 маны: списываем напрямую мимо
+        # общего _ability_cost, поэтому надбавка за хмель и «Руна экономии»
+        # её не меняют.
+        _dig_cost = 20.0
+        if self.player_mana < _dig_cost:
             self.fx.notice("Подкопу нужно 20 маны", (226, 196, 140), duration=1.6)
             self.app.sounds.play_synth("ui_error", volume=0.5)
             return False
+        self.player_mana -= _dig_cost
+        self.mana_spent_total += _dig_cost
         self.dig_cd = float(p.get("cd", 50.0))
         self._dig_enter_t = float(p.get("enter_time", 1.5))
         self._dig_hp_acc = 0.0
@@ -1944,7 +1956,9 @@ class BattleScene:
         preset = self._preset()
         # «Зеркальная броня» из гардероба режет входящий урон до щита/смерти.
         _taken_mult = float((getattr(self, "_loadout_stats", None) or {}).get("damage_taken_mult", 1.0))
-        # Подкоп: в яме входящий урон режется на `dr_reduction` (по умолчанию −80%).
+        # Подкоп: только в яме (dig_timer > 0) входящий урон режется на
+        # `dr_reduction` (по умолчанию −80%). В фазе зарывания (_dig_enter_t)
+        # снижения урона намеренно нет — так задумано.
         _dig_dr = 0.0
         if self.dig_timer > 0.0:
             _dig_dr = float(self._ability_params("dig").get("dr_reduction", 0.8))
