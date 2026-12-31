@@ -151,11 +151,12 @@ class MusicDirector:
     def effective_music_volume(self, track: str | None = None) -> float:
         track = track or self.current_track or ""
         if track == "asmr":
-            # Своя громкость плеера (ползунок в плеере); music_volume меню не влияет:
+            # Своя громкость плеера (ползунок в плеере): ни общая (master_volume),
+            # ни музыкальная (music_volume) громкости игры на mommy не влияют:
             if self.settings is None:
                 base = 0.8
             else:
-                base = float(self.settings.get("master_volume", 0.85)) * float(self.settings.get("asmr_volume", 0.8))
+                base = float(self.settings.get("asmr_volume", 0.8))
             return max(0.0, min(1.0, base))
         if self.settings is None:
             base = 0.62
