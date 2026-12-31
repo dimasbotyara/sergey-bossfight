@@ -327,3 +327,26 @@ def test_drag_and_hover_use_layout_centers(app):
     d._update_wardrobe(0.016, _MouseInp(mouse=hover_pos))
     assert d._loadout_hover == "vital_core"
     assert item_by_id(d._loadout_hover)["name"] == "Живучее ядро"
+
+
+def test_inventory_scrolls_and_every_item_is_reachable(app):
+    """Инвентарь листается колесом: любой предмет можно докрутить до видимой части."""
+    from game.data.loadout import inventory as loadout_inventory
+    d = _day3(app)
+    st = loadout_state(d._loadout_profile())
+    inv = loadout_inventory(st)
+    assert len(inv) > 14, "в инвентаре больше предметов, чем влезает в один ряд"
+    for mode in ("shop", "wardrobe"):
+        d._inv_scroll = 0
+        seen: set[str] = set()
+        _rows, _vis, max_scroll = d._loadout_layout(mode)["inventory_rows"]
+        assert max_scroll > 0, f"{mode}: инвентарь обязан листаться"
+        for step in range(max_scroll + 1):
+            d._inv_scroll = step
+            lay = d._loadout_layout(mode)
+            for item_id, rect in lay["inventory"]:
+                assert lay["panel"].contains(rect), f"{mode}: {item_id} вылез за панель"
+                assert rect.bottom <= lay["hint_bar"].top
+                seen.add(item_id)
+        assert seen == set(inv), f"{mode}: не все предметы достижимы прокруткой"
+        d._inv_scroll = 0
