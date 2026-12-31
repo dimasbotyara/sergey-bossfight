@@ -87,9 +87,6 @@ class AchievementService:
         # Общие/агрегированные достижения
         agg_checks = {
             "win_both": min(2, int(self.profile.stat("wins_anya") > 0) + int(self.profile.stat("wins_famsul") > 0)),
-            "ending_1": len(self.profile.data["endings"]),
-            "ending_3": len(self.profile.data["endings"]),
-            "ending_6": len(self.profile.data["endings"]),
         }
         for aid, val in agg_checks.items():
             info = ACHIEVEMENT_MAP[aid]

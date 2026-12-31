@@ -20,9 +20,6 @@ _EXTRA_SCENE_KINDS: dict[str, str] = {
     "AchievementsScene": "menu",
     "StatsScene": "menu",
     "SettingsScene": "settings",
-    "EndingChoiceScene": "endings",
-    "EndingScene": "endings",
-    "EndingsGalleryScene": "endings",
     "SergeyStickersScene": "museum",
     "AnyaMuseumScene": "museum",
     "VladMuseumScene": "museum",
@@ -302,24 +299,13 @@ def _describe_scene(sc: Any, app: Any) -> dict[str, Any]:
             "key": ("main_menu",),
         }
 
-    # 6) Выбор концовки, экран одной концовки, галерея и остальные `BaseScene` (музеи, кодекс, практика...):
+    # 6) Остальные `BaseScene` (музеи, кодекс, практика...):
     title_attr = clean_text(getattr(sc, "title", "") or "", 74)
     kind = _EXTRA_SCENE_KINDS.get(cls_name, "menu")
-    if cls_name == "EndingChoiceScene" or sname == "ending_choice":
-        label = "Выбор концовки"
-        log_label = "Экран выбора одной из 6 концовок после победы"
-        sub_key = ("ending_choice", getattr(sc, "mode", ""))
-    elif cls_name == "EndingScene" or sname == "ending":
-        entry = getattr(sc, "entry", {}) or {}
-        etitle = clean_text(entry.get("title") if isinstance(entry, dict) else "", 60) or f"Концовка ({getattr(sc, 'ending_id', '')})"
-        label = etitle
-        log_label = f"Просмотр концовки «{etitle}»"
-        sub_key = ("ending", str(getattr(sc, "ending_id", "")))
-    else:
-        label = title_attr or cls_name
-        log_label = label
-        page = getattr(sc, "page", None)
-        sub_key = ("scene", label, int(page) if isinstance(page, int) else None)
+    label = title_attr or cls_name
+    log_label = label
+    page = getattr(sc, "page", None)
+    sub_key = ("scene", label, int(page) if isinstance(page, int) else None)
 
     label = clean_text(f"{label}{_pager_suffix(sc)}", 88)
     return {"kind": kind, "label": label, "log_label": log_label, "key": sub_key}

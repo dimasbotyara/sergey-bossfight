@@ -411,30 +411,7 @@ def build_shots() -> list[tuple[str, object]]:
 
     shots.append(("19_victory.png", victory))
 
-    # 20 — Экран выбора одной из 6 концовок
-    def ending_choice(app, out_dir, fn):
-        random.seed(SEED + 81)
-        reset_to_menu(app)
-        b = app.start_battle("famsul", skip_intro=True)
-        b.boss_hp = 0.0
-        b._enter_victory()
-        app.open_ending_choice(source_battle=b, mode="famsul")
-        step_game(app, 0.8)
-        snap(app, out_dir, fn, clear_fx=True)
-
-    shots.append(("20_ending_choice.png", ending_choice))
-
-    # 21 — Экран концовки (история из 6 концовок)
-    def ending_bar(app, out_dir, fn):
-        random.seed(SEED + 82)
-        reset_to_menu(app)
-        app.start_ending("ending_bar")
-        step_game(app, 2.5)
-        snap(app, out_dir, fn, clear_fx=True)
-
-    shots.append(("21_ending_bar.png", ending_bar))
-
-    # 23 — Внутриигровая консоль (справка и автодополнение Tab)
+    # 20 — Внутриигровая консоль (справка и автодополнение Tab)
     def console_screen(app, out_dir, fn):
         random.seed(SEED + 101)
         reset_to_menu(app)
@@ -470,7 +447,7 @@ def build_shots() -> list[tuple[str, object]]:
             c.toggle()
         app.settings.set("ui_theme", "bar")
 
-    shots.append(("23_console.png", console_screen))
+    shots.append(("20_console.png", console_screen))
 
     # 24 — Новые настройки: вкладка «Звук» (боковые вкладки, иконки и ползунки)
     def settings_sound(app, out_dir, fn):

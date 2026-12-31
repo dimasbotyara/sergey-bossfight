@@ -34,7 +34,7 @@ What appeared or was tidied in this release (verified against module code and a 
 2. **🧠 Hardware and paths section at startup** (`game/core/sysinfo.py` + `log_boot` in `App`):
    - the boot log prints OS, Linux distro/kernel, architecture, CPU with physical/logical core counts, the GPU or an **honest explanation when no GPU can be detected** (e.g. `не определена в системе (headless SDL-драйвер: dummy)`), window/canvas sizes, RAM and process RSS, Python/pygame/SDL/numpy versions, SDL mixer rate/channels, chosen difficulty/theme/font/FPS limit, profile progress, data-dir and settings-file paths, and a console/F12 hint. The whole hardware probe takes milliseconds (`0.5 ms` in our log).
 3. **🪟 Dynamic window title** (`game/core/context.py` and `App.refresh_window_context`):
-   - the title follows where you are: menu, a concrete settings tab (even the key-rebinding listening mode!), intro, tutorial (with stage number and name), battle (`Фаза 1..3`, active song drop with its name, place, timer), battle pause, Shot Roulette, TikTok invasion (with clip name), death (with phase name), Re:Zero, victory, ending choice, a concrete ending screen, and video player (`Видео: ...`);
+   - the title follows where you are: menu, a concrete settings tab (even the key-rebinding listening mode!), intro, tutorial (with stage number and name), battle (`Фаза 1..3`, active song drop with its name, place, timer), battle pause, Shot Roulette, TikTok invasion (with clip name), death (with phase name), Re:Zero, victory, and video player (`Видео: ...`);
    - with the console open the suffix **` [Консоль]`** is appended on the right;
    - the `dynamic_window_title` setting freezes title updates (but not transition logging), and the `title <text>` command sets a manual title (`title reset` returns automatic).
 4. **🧭 Context transition events in the log**:
@@ -53,7 +53,7 @@ What appeared or was tidied in this release (verified against module code and a 
    - **what was fixed:** `collect_system_info` already returns the SDL version as the string `'2.28.4'`, while the old output tried to “join” it with `'.'.join(...)`, producing character garbage like `2.2.8...`, and printed stray `[]` for an empty `session_type`. The fixed `_cmd_sysinfo` handles both a plain string and (defensively) a `(major, minor, patch)` tuple/list, and simply omits the suffix when `session_type` is empty. After this fix (and a tightened `sysinfo` test) the full suite was re-run: **`270 passed`, exit code `0`**.
 8. **📈 Built-in FPS counter** (`show_fps` on the `Графика` settings tab or `set show_fps on` in the console): drawn over the game and menus, measuring the real frame loop (`self.fps_real`).
 9. **🎬 Nickname intros before the menu** (`game/scenes/splash/`): 7 variants set to the meme sound — see [the intro section](menus.md#sec-splash).
-10. **🔇 Battle sounds no longer carry on after leaving a battle** (`SoundBank.stop_battle_audio` in `BattleScene.leave`): quitting to the menu, restarting or going to the endings silences the death clip, disappointed Sergey, the salute, Re:Zero, VHS, the hymn, videos and memes (the menu button click still plays). On the first death-screen frame, anything started in the same frame as the killing blow is silenced too.
+10. **🔇 Battle sounds no longer carry on after leaving a battle** (`SoundBank.stop_battle_audio` in `BattleScene.leave`): quitting to the menu or restarting silences the death clip, disappointed Sergey, the salute, Re:Zero, VHS, the hymn, videos and memes (the menu button click still plays). On the first death-screen frame, anything started in the same frame as the killing blow is silenced too.
 11. **⚔️ Difficulty now changes the fight itself** (`DIFFICULTY_PRESETS`): its own Sergey HP (2400…21600), damage, projectile speed and number of attacks at once (1, 2 or 3) — see [Sergey's attacks](gameplay.md#sec-attacks).
 12. **🎵 Song attacks start exactly on the beat**, on top of whatever is already active, and do not wait for a stun to end.
 
@@ -176,7 +176,6 @@ tests/test_companion_arena_femboy.py     tests/test_settings_practice_menus.py
 tests/test_console.py                    tests/test_sobriety_and_reflect.py
 tests/test_death_scenario.py             tests/test_song_script_attacks.py
 tests/test_difficulty_scaling.py         tests/test_tiktok_reaction_skip_and_arena_refresh.py
-tests/test_endings_achievements.py       tests/test_tutorial.py
 tests/test_graphics_anya_attacks.py      tests/test_tutorial_balance_icon_achievements.py
 tests/test_logging_context_console_extra.py tests/test_tutorial_drunk_vlad_subtitles.py
 tests/test_museums_cinema_cursors.py     tests/test_ui_refresh.py
@@ -198,7 +197,7 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - color on/off priority (`color=False`/`True`, `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `isatty()`, `TERM=dumb`), UTF-8, panic protection against closed streams;
   - the clean `log_file` (no `` escapes in it, dates and messages present);
   - the boot log (paths, hardware tags, CPU/GPU/RAM, profile progress) and the honest GPU fallback when no GPU exists or the `dummy` driver is used;
-  - every window title per screen (menu, settings, battles outside and inside drops, roulette, TikTok, death, Re:Zero, victory, endings, video), the manual `title` override and string-length limits;
+  - every window title per screen (menu, settings, battles outside and inside drops, roulette, TikTok, death, Re:Zero, victory, video), the manual `title` override and string-length limits;
   - console commands: 41 commands (`ALIASES`), `Tab`/`Shift+Tab` completion, reverse search `Ctrl+R` and `Esc` in search, battle freeze while the console is open and pause save/restore after closing it, history in `console_history.txt` (limit 200), `set`/`get`/`toggle`/`theme`/`language` settings, categorized `help` and command cards, and — importantly after our fix — the `sysinfo` command (checks that its output has a normal SDL version without per-character shredding `2.2...`, no empty `[]` from `session_type`, and all 7 lines non-empty!).
 - **Battle, projectiles, boss phases and difficulty (`test_battle_mechanics_drops_tiktok.py`, `test_difficulty_scaling.py`, `test_bushes_barrels_hover_flag_blackbg.py`, `test_companion_arena_femboy.py`, `test_graphics_anya_attacks.py`):**
   - damage and difficulties (`story`…`nightmare`: Sergey's HP from `2400` to `21600`, multipliers for player damage and projectile speed, attacks at once and clashing pairs, HP rescale when difficulty changes mid-battle), shield absorption, heals and meadow pickups;
@@ -217,9 +216,9 @@ Tests in `tests/` **do not read `README.ru.md` or `README.md` from disk** (verif
   - exact death phases (`corpse`, `vhs`, `disappointed` in `death_timing.py`), `press_retry` firing and white-screen / Re:Zero / salute / music-return timings, plus restart-frame visual regressions.
 - **TikTok invasions (`test_tiktok_reaction_skip_and_arena_refresh.py`):**
   - skip buttons, cutting `0.5` s off the skip threshold per reaction click (`TIKTOK_REACTIONS`), one-per-round limit, battle-clock pause and honest arena refresh after closing.
-- **Museums, endings and achievements (`test_museums_cinema_cursors.py`, `test_endings_achievements.py`, `test_assets_cursors_sounds.py`, `test_music_menu_intro.py`):**
+- **Museums and achievements (`test_museums_cinema_cursors.py`, `test_assets_cursors_sounds.py`, `test_music_menu_intro.py`):**
   - cursor museum (220 slots, 38 empty, refusing to equip empty slots and honest preview-only selection on click), the 48-emote gallery, the 80 `.ogg` sounds museum, cinema and the special sound rules (`homelander` strictly silent!), 17 Sergey stickers and 5 evidence shots;
-  - 50 achievements, 8 secrets, 6 endings with any-of-six choice after victory, the gallery, asset paths and menu/intro music.
+  - 50 achievements, 7 secrets, asset paths and menu/intro music.
 - **Tutorial, settings, practice and UI (`test_tutorial.py`, `test_tutorial_balance_icon_achievements.py`, `test_tutorial_drunk_vlad_subtitles.py`, `test_settings_practice_menus.py`, `test_ui_refresh.py`, `test_user_regressions.py`):**
   - 19 `STAGES`, advancement by `checks`, protecting the real profile from tutorial rewards, `tutorial_completed` in `settings.json`, the `неуязвим` (invulnerable) plate and the no-damage tutorial Vlad call;
   - settings saving, defaults (40 `DEFAULT_SETTINGS` keys), themes, fonts, scancode key rebinding, the practice menu and UI user regressions.
@@ -280,7 +279,7 @@ Hello from the pygame community. https://www.pygame.org/contribute.html
 [22:27:01.406] [ENGINE] Платформа игры:             Python 3.11.2, pygame-ce 2.5.9 (SDL 2.32.10), numpy 2.4.6
 [22:27:01.406] [AUDIO] Звук (mixer SDL):           44100 Гц, -16-бит, стерео
 [22:27:01.406] [CONF] Настройки запуска:          сложность Честный «67», тема bar, шрифт pixeloid, лимит FPS 60, динамич. заголовок окна вкл
-[22:27:01.406] [SAVE] Прогресс профиля:           боёв начато: 0, побед Аня/Фам Суль: 0/0, смертей: 0; Кодекс: 0/42, ачивки: 0/50, концовки: 0/6
+[22:27:01.406] [SAVE] Прогресс профиля:           боёв начато: 0, побед Аня/Фам Суль: 0/0, смертей: 0; Кодекс: 0/42, ачивки: 0/50
 [22:27:01.406] [PATH] Папка данных / сейвов:      /tmp/bootrun1_HioD
 [22:27:01.406] [PATH] Файл настроек:              /tmp/bootrun1_HioD/settings.json
 [22:27:01.406] [DEBUG  ] Каталог запуска: /home/user/sergey-bossfight; PID 3326; опрос железа занял 0.5 мс
@@ -312,7 +311,7 @@ Reading this example shows how the lines are built:
 | `BRIGHT_GREEN` | `\x1b[92m` | the `ok` level (green `OK` tag), `retry` and `victory` (tag and text) |
 | `BRIGHT_YELLOW` | `\x1b[93m` | the `warning` level (`WARN` tag and text yellow), `battle` tag, `pause` (tag and text) |
 | `BRIGHT_RED` | `\x1b[91m` | the `error` level (`ERROR` tag and text red), `death` (tag and text) |
-| `BRIGHT_MAGENTA` | `\x1b[95m` | `menu`, `museum`, `cinema`, `endings`, `roulette` (`BAR`), `tiktok`, `video` — their tag colors |
+| `BRIGHT_MAGENTA` | `\x1b[95m` | `menu`, `museum`, `cinema`, `roulette` (`BAR`), `tiktok`, `video` — their tag colors |
 
 `LEVEL_STYLE` defines 5 levels and their priorities in `LEVEL_PRIORITY`:
 - `debug` — priority `10` (default tag `DEBUG`, tag and text grey `GRAY`);
@@ -389,7 +388,6 @@ In `App.refresh_window_context` the condition `ctx["key"] != self._last_context_
 | `intro` | `INTRO` (`[INTRO ]`) | `Colors.BRIGHT_CYAN` | no separate text color |
 | `tutorial` | `TUTOR` (`[TUTOR ]`) | `Colors.BRIGHT_CYAN` | no separate text color |
 | `practice` | `PRACT` (`[PRACT ]`) | `Colors.BRIGHT_CYAN` | no separate text color |
-| `endings` | `END` (`[END ]`) | `Colors.BRIGHT_MAGENTA` | no separate text color |
 | `battle` | `BATTLE` (`[BATTLE ]`) | `Colors.BRIGHT_YELLOW` (`\x1b[93m`) | `Colors.BRIGHT_WHITE` (`\x1b[97m`) |
 | `pause` | `PAUSE` (`[PAUSE ]`) | `Colors.BRIGHT_YELLOW` | `Colors.BRIGHT_YELLOW` (tag and text both bright yellow!) |
 | `roulette` | **`BAR`** (`[BAR ]`) — not “ROULETTE”! | `Colors.BRIGHT_MAGENTA` | `Colors.BRIGHT_WHITE` |
@@ -414,12 +412,12 @@ Verified live lines from a real `App` log (captured while walking the startup sc
 ```
 (In the example above we spliced lines from our live run — the times `04:48:20.739`–`04:48:21.108` are real logger output; `[RE:ZERO]` tags print with no padding space because the string `RE:ZERO` is exactly 7 chars!)
 
-A useful nuance about an ending's `log_label` (`app.py` / `context.py`): the ending's own name `etitle` already contains guillemets `«Концовка №3 — «...»»`, and the `log_label` template wraps `etitle` in another pair of guillemets `Просмотр концовки «{etitle}»` — so real output gets a doubled closing pair, e.g.: `Переход: Экран выбора одной из 6 концовок после победы → Просмотр концовки «Концовка №3 — «Закрытие бара Пандемониум»»` (verified in our live log above — we are not embarrassed by the literal code output!). And other game events have their own tags besides the transition table — e.g. achievements are written with tag `[ACH    ]` (`Открыто достижение: «...»`), boss phase transitions with `[BOSS   ]` (`Сергей переходит в фазу ...`), and console commands write a `[Консоль] <command text>` line with the `CONSOLE` tag.
+And other game events have their own tags besides the transition table — e.g. achievements are written with tag `[ACH    ]` (`Открыто достижение: «...»`), boss phase transitions with `[BOSS   ]` (`Сергей переходит в фазу ...`), and console commands write a `[Консоль] <command text>` line with the `CONSOLE` tag.
 
 The priority order for describing the context in `describe_context(app)` is top-down:
 1. **An active video player on top of everything (`app.video_overlay` open and not closed)** → `kind = "video"`, `label = "Видео: {vt}"` (where `vt` is the video title from `VIDEO_TITLES`, e.g. `Вставка №5 — чат улетает в космос`), `log_label = "Видеоплеер: просмотр «{vt}» ({vid})"` (note: `log_label` carries the `vid` key itself in brackets — `"5"` or `"vlad_z"`!).
 2. **A non-empty scene stack over the battle pause (`app.scene_stack`)** → the last stack scene is taken; `ctx["kind"]` equals its `kind` if it is `settings` or `practice` (otherwise `kind = "overlay"`!), the `label` gets the suffix ` • пауза боя` (`f"{loc} • пауза боя"`), and `log_label` gets ` (открыто поверх паузы боя)`. This is exactly where the live title `Сергей Боссфайт v0.1.0 — Настройки • Управление • пауза боя` comes from when settings are opened from the battle pause!
-3. **The base active scene** (battle, tutorial, menu, intro, settings, museums, endings, etc.). For museums and other `BaseScene`s, `label` takes their `title` attribute (trimmed by `clean_text(..., 74)`) plus the `_pager_suffix` page suffix (if the screen has pages), while `log_label` matches the title (exceptions with special `log_label`s are concrete endings and the ending-choice screen).
+3. **The base active scene** (battle, tutorial, menu, intro, settings, museums, etc.). For museums and other `BaseScene`s, `label` takes their `title` attribute (trimmed by `clean_text(..., 74)`) plus the `_pager_suffix` page suffix (if the screen has pages), while `log_label` matches the title.
 
 ---
 
@@ -468,8 +466,6 @@ Below there is not a single hand-rewritten value: these strings were read from t
 | Player death, `disappointed` phase (`>= 3.5` s — label `Разочарованный Сергей`) | `Сергей Боссфайт v0.1.0 — Смерть • Разочарованный Сергей • Сергей + Фам Суль` |
 | Life restart after pressing Retry (`state == 'retry'`, `Возрождение (Re:Zero)`) | `Сергей Боссфайт v0.1.0 — Возрождение (Re:Zero) • Сергей + Фам Суль` |
 | Victory over the boss (`state == 'victory'`) | `Сергей Боссфайт v0.1.0 — Победа! • Сергей повержен (Сергей + Аня)` |
-| The one-of-6-endings choice scene (`EndingChoiceScene`) | `Сергей Боссфайт v0.1.0 — Выбор концовки` |
-| A concrete ending screen (`EndingScene` for `ending_bar` — the full `entry['title']` `Концовка №3 — «...»` in the title!) | `Сергей Боссфайт v0.1.0 — Концовка №3 — «Закрытие бара Пандемониум»` |
 | Video player open over the main menu with clip `id='5'` | `Сергей Боссфайт v0.1.0 — Видео: Вставка №5 — чат улетает в космос` |
 | Drop-practice menu (`PracticeDropsScene`; the window title contains `Практика дропов DEMON'S-SHOT`) | `Сергей Боссфайт v0.1.0 — Практика дропов DEMON'S-SHOT` |
 
@@ -554,7 +550,7 @@ sergey-bossfight/
 │   │                        # logger.py (ANSI log), sysinfo.py (hardware/GPU), context.py (kind/label/log_label/title),
 │   │                        # screenshots.py (F12 into data_dir/screenshots), save_manager.py (ProfileData),
 │   │                        # achievements.py (grant/refresh/STAT_ACHIEVEMENTS), input_state.py (scancodes), camera.py, fonts.py, session.py, utils.py
-│   ├── data/                # achievements.py (51 defs), codex_data.py (44 moves), dialogue_lines.py (intro/endings),
+│   ├── data/                # achievements.py (50 defs), codex_data.py (44 moves), dialogue_lines.py (intro),
 │   │                        # drink_data.py (10 drinks/formulas), lyrics_translation.py (RU subtitles), video_meta.py
 │   ├── audio/               # music_director.py (.ogg tracks per screen), music_timing.py (DROP_WINDOWS 6, SONG_SCRIPT_CUES 8, PRACTICE_DROP_PRESETS 7),
 │   │                        # sound_bank.py (channels, meme .ogg, play_video_audio with loud muting)
@@ -566,7 +562,6 @@ sergey-bossfight/
 │   │                        # tutorial.py (19 STAGES stages, PRACTICE_ATTACKS demo attacks)
 │   ├── scenes/              # main_menu.py (10 grid buttons + poke/okak hint), intro.py (CHOICE_REACTIONS),
 │   │                        # splash/ — 7 dimasbotyara intros before the menu (scene.py picks one and plays the track)
-│   │                        # codex_stats.py (Codex/achievements/statistics/help), endings.py (choice/view/gallery),
 │   │                        # practice.py (practice launcher), roulette_overlay.py (roulette window 0.65/2.0/0.35),
 │   │                        # settings_menu.py (5 tabs), museums.py (Sergey/Anya/Vlad/emotes/cursors/sounds/evidence/cinema),
 │   │                        # common.py (BaseScene, PagedButtonsMixin ◀ Назад/Вперёд ▶)
@@ -582,7 +577,7 @@ Note two often-confused structure details:
 
 ### What the tests check (briefly — full details in `sec-tests`)
 
-A set of **362** tests in **30** files: fonts and resolution (`test_display_and_fonts.py`), intros and silence after battle (`test_splash.py`), logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, blink, corks, vortex and Vlad (`test_combat_feel.py`), Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds, endings and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `362` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`362 passed in 300.83s (0:05:00)`, code `0`).
+A set of **362** tests in **30** files: fonts and resolution (`test_display_and_fonts.py`), intros and silence after battle (`test_splash.py`), logger/ANSI/context/titles (the new `test_logging_context_console_extra.py` file — 26 checks — together with the old console checks in `test_console.py`; the tightened `sysinfo` check lives there too!), battle/difficulty/companions, blink, corks, vortex and Vlad (`test_combat_feel.py`), Codex and song attacks, sobriety/reflections/roulette/death (`death_timing` timelines), TikTok skip-by-reactions, museums/cinema/cursors/sounds and achievements, tutorial (19 stages, training profile copy), settings/practice/UI and user regressions. The tests do **not read README from disk** — the `362` counter in this document is verified by a separate `pytest --collect-only` and the full run above (`362 passed in 300.83s (0:05:00)`, code `0`).
 
 ---
 

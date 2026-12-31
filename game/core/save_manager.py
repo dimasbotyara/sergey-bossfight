@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Профиль игрока: ачивки, статистика, концовки, рекорды и открытая энциклопедия."""
+"""Профиль игрока: ачивки, статистика, рекорды и открытая энциклопедия."""
 from __future__ import annotations
 
 import copy
@@ -18,12 +18,12 @@ from game.data.codex_data import CODEX_ID_MIGRATIONS
 PROFILE_FILENAME = "profile.json"
 
 # Ключи с собственной санитизацией ниже. Если в JSON у них неверный тип, нельзя
-# просто скопировать значение поверх свежих данных профиля: иначе `stats`/`achievements`/
-# `endings` превращаются в строку/список и игра падает при первом же обращении.
+# просто скопировать значение поверх свежих данных профиля: иначе `stats`/`achievements`
+# превращаются в строку/список и игра падает при первом же обращении.
+# Поля, не представленные в свежем профиле, игнорируются при загрузке.
 _STRUCTURED_PROFILE_KEYS = frozenset({
     "stats",
     "achievements",
-    "endings",
     "discovered_attacks",
     "story",
     "viewed_emotes",
@@ -107,7 +107,6 @@ def _default_profile() -> dict:
             # Суммарные секунды прослушивания Mommy ASMR (ачивка «Гунслоп», все сессии):
             "mommy_asmr_seconds": 0,
         },
-        "endings": {},               # id -> количество раз
         "best_time_anya": 0.0,       # лучшее (минимальное) время победы
         "best_time_famsul": 0.0,
         "best_damage_taken_anya": 999999,
@@ -168,11 +167,6 @@ class ProfileData:
                                         "progress": _safe_float(av.get("progress", 0.0)),
                                         "unlocked_at": str(av.get("unlocked_at", "")),
                                     }
-                        elif k == "endings" and isinstance(v, dict):
-                            for ek, ev in v.items():
-                                fresh["endings"][str(ek)] = (
-                                    max(0, _safe_int(ev)) if isinstance(ev, (int, float)) else 0
-                                )
                         elif k == "discovered_attacks" and isinstance(v, list):
                             migrated = (CODEX_ID_MIGRATIONS.get(str(x), str(x)) for x in v)
                             fresh["discovered_attacks"] = list(dict.fromkeys(migrated))
@@ -316,7 +310,7 @@ class ProfileData:
             self.save()
         return changed
 
-    # --- ТикТоки, атаки, концовки, рекорды ---
+    # --- ТикТоки, атаки, рекорды ---
     def record_tiktok_video(self, video_id: str) -> bool:
         """Записывает показ боевого ролика. Возвращает True только для нового экспоната."""
         vid = str(video_id)
@@ -355,12 +349,6 @@ class ProfileData:
         lst.append(attack_id)
         self.save()
         return True
-
-    def mark_ending(self, ending_id: str) -> int:
-        d = self.data["endings"]
-        d[ending_id] = int(d.get(ending_id, 0)) + 1
-        self.save()
-        return d[ending_id]
 
     def record_win(self, mode: str, elapsed: float, damage_taken: float) -> None:
         key_w = "wins_anya" if mode == "anya" else "wins_famsul"

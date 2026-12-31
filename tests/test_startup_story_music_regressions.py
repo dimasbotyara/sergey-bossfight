@@ -45,7 +45,7 @@ def test_story_fight_isolates_all_profile_writes_and_restores_real_services(app)
     assert app.profile.data is not real_profile.data
 
     # Все пути записи, которые использует BattleScene: обычная статистика,
-    # прямой доступ к data, рекорды, ачивки, ТикТок и концовки.
+    # прямой доступ к data, рекорды, ачивки и ТикТок.
     battle.damage_boss(20, quiet=True)
     battle.discover("melee_smack")
     app.profile.data["stats"]["lemon_seconds"] = 123
@@ -53,7 +53,6 @@ def test_story_fight_isolates_all_profile_writes_and_restores_real_services(app)
     app.profile.unlock("hard_win")
     app.profile.set_progress("codex_10", 10, 10)
     app.profile.record_tiktok_video("5")
-    app.profile.mark_ending("story_only_ending")
     app.profile.save()
     app.achievements.grant("hard_win")
     app.achievements.refresh(silent=False)

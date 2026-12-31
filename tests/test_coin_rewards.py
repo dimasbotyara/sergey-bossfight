@@ -386,7 +386,7 @@ def test_cheat_reward_renders_single_clear_line_without_overlap(app):
     by_text = dict(calls)
     title_y = by_text["Красные монеты: 0"][1]
     detail_y = by_text["x0 Читерский бой"][1]
-    prompt_y = next(pos[1] for t, pos in calls if t.startswith("Финал на выбор игрока"))
+    prompt_y = next(pos[1] for t, pos in calls if t.startswith("Финал победы"))
     cheat_y = next(pos[1] for t, pos in calls if t.startswith("Читы:"))
     # Заголовок и разбивка идут друг под другом (шрифт 22 px), а разбивка
     # заканчивается выше призыва и плашки читов — ничего не налезает.

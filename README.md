@@ -15,7 +15,7 @@ This is a game where:
 - 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **47 moves from the Codex**;
 - 🍸 **Фам Суль** meets you in the **«Пандемониум»** bar to the track **DEMON'S-SHOT** (`126 BPM`, `255.28 s` ≈ `4:15`, **6 drops**, **EN/RU subtitles** and **shot roulette** in the spirit of *Drunken Goddess Reflux*), and you have a **sobriety** scale that really makes the world spin;
 - 📺 **TikTok literally invades the battle** (honestly freezing the battle and song clocks!), **Влад from the voice chat** bursts in on the `V` key with the legendary loud `z.mp4` and hits Sergey with red sound waves, and death turns into a three-act play with a resurrection to **Re:Zero**;
-- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **53 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
+- 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **220 cursor slots**), plus **50 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
 - 💻 The **in-game console** (`Ё` key) with autocomplete, history search, `wipedata` (with confirmation dialog), detailed help — plus **`F12` screenshots** and an **FPS counter**.
 
 > 📚 **This README is the short version.** The full, very detailed documentation lives in topic files in [`docs/`](docs/) — see the [documentation map](#-documentation-map-full-details) below. Every topic exists in English and Russian.
@@ -37,10 +37,10 @@ This is a game where:
 - 🌼 **Flowers and grass in EVERY location:** the arena, the dacha plot and the forest are no longer bare — wildflower clusters (daisies, buttercups, pink, violet, blue) and tall grass tufts are scattered across the ground and gently sway in the wind. They live on their own `MeadowLayer` (a spatial grid draws only what is visible — about 5× fewer blits than the whole meadow) and have no collisions: the layout of trees, bushes, crates and barrels is unchanged, and in battle the flowers are covered by heroes and telegraphs just like real grass.
 - 🎵 **The Saint Sahur chase is louder and longer:** the chase song (`Flow x Last Sahur`) now plays with its own boost (`MusicDirector.TRACK_GAIN["sahur"] = 1.65`), clearly louder than the other tracks at the same volume settings. And you now have to **walk through the forest for ~30 seconds** before meeting him: he waits deep in the woods (`SAINT_START_S` → ~9,000 px of trail arc), the trail got a new northern section, and he finishes his flight far away too — landing right by the trail's end (`SAINT_FLIGHT`).
 - ⚙️ **Redesigned Settings menu:** vertical **sidebar tabs**, pixel icons from `rpgiab_icon_pack_v1.3` across every tab, row and button, draggable volume sliders with quick presets, animated-style toggle switches, **scrollable dropdown menus** (font, FPS limit, subtitle size, cursor scale), 2×2 theme swatch cards, and a live HUD & typography preview.
-- 🏠 **Main menu redesign & «Museums» overlay:** fresh card layout plus a unified `Музеи` modal for Codex, Sergey stickers, Endings gallery and Cursors museum.
+- 🏠 **Main menu redesign & «Museums» overlay:** fresh card layout plus a unified `Музеи` modal for Codex, Sergey stickers and Cursors museum.
 - 🔤 **Fira Code font option** added alongside Pixeloid (both with Cyrillic support; bold headings use each font's bold face automatically).
 - ✨ **S/A/B-tier spell & telegraph visual overhaul:** new cached rendering module (`game/fx/spell_visuals.py`) with polygon-chevron dash corridors, glowing plasma / `split_orb` / `neuro` orbs, shaded TNT bundle, organic multi-layer flames & puddles, elliptical rocket reticles, distinct cluster vs frag bomb trails, energy beams with wave ribbons, and upgraded `parry`/`shield` auras (plus `melee_smack` wind-up & slash animation). Hitboxes remain strictly honest.
-- ⚡ **Performance round 2 & GPU output (`SCALED`):** major FPS boost across battle, VHS death, roulette, museums, intro, endings and dialogues with optional hardware-accelerated SDL2 scaling (`hw_accel`), VSync toggle and uncapped FPS by default (`fps_limit = 0`).
+- ⚡ **Performance round 2 & GPU output (`SCALED`):** major FPS boost across battle, VHS death, roulette, museums, intro and dialogues with optional hardware-accelerated SDL2 scaling (`hw_accel`), VSync toggle and uncapped FPS by default (`fps_limit = 0`).
 - 🔊 **First-launch audio setup & pause audio:** dedicated volume setup overlay on first launch, and battle/bar audio properly pauses during the pause menu and bar roulette.
 - ⚖️ **Balance & hitbox fixes:** `ENEMY_DAMAGE_BASE_MULT = 0.60` (keeping `PLAYER_MAX_HP = 140` and difficulty «Честный «67»» multipliers at `1.00`), plus `laser_sweep`, `eye_lasers` and `nerd_beam` honesty fixes.
 - 💻 **Console additions:** `wipedata` / `удалить_данные` (with warning confirmation overlay). Cheats lock achievements for the current battle until retry/new battle, and `unlockall` has been removed.
@@ -76,19 +76,18 @@ This is a game where:
 | ![Settings gameplay dropdown](docs/images/25_settings_gameplay_dropdown.png)<br>**3 · Settings — Gameplay & dropdown menu** | ![Settings graphics](docs/images/02_settings_graphics.png)<br>**4 · Settings — Graphics tab** |
 | ![Settings theme font](docs/images/03_settings_theme_font.png)<br>**5 · Settings — Theme & font** | ![Museums overlay](docs/images/26_museums_overlay.png)<br>**6 · Museums overlay** |
 | ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (47 moves)** |
-| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (53)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
+| ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (50)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
 | ![Tutorial](docs/images/09_tutorial.png)<br>**11 · Tutorial with Sergey (22 stages)** | ![Battle Anya](docs/images/10_battle_anya_meadow.png)<br>**12 · Battle «Сергей + Аня» — air raid under the anthem** |
 | ![Battle Famsul drop](docs/images/11_battle_famsul_drop.png)<br>**13 · Battle «Сергей + Фам Суль» — song drop** | ![Famsul lyrics](docs/images/12_famsul_lyrics.png)<br>**14 · Song subtitles & sobriety** |
 | ![Shot roulette](docs/images/13_shot_roulette.png)<br>**15 · Shot roulette of the Goddess Pandemonium** | ![TikTok invasion](docs/images/14_tiktok_invasion.png)<br>**16 · TikTok invasion mid-battle** |
 | ![Death corpse](docs/images/15_death_corpse.png)<br>**17 · Death — «Не встал»** | ![Death VHS](docs/images/16_death_vhs.png)<br>**18 · Death — VHS interference** |
 | ![Death disappointed](docs/images/17_death_disappointed.png)<br>**19 · Death — disappointed Sergey** | ![Retry Re:Zero](docs/images/18_retry_rezero.png)<br>**20 · Re:Zero resurrection** |
-| ![Victory](docs/images/19_victory.png)<br>**21 · Victory!** | ![Ending choice](docs/images/20_ending_choice.png)<br>**22 · Ending choice** |
-| ![Ending bar](docs/images/21_ending_bar.png)<br>**23 · Ending — the bar closes** | ![Console](docs/images/23_console.png)<br>**24 · In-game console (Ё)** |
-| ![Story Day 2 bucket](docs/images/27_story_day2_start.png)<br>**25 · Story Day 2 — bucket from the shed** | ![Story Day 2 harvest](docs/images/28_story_day2_harvest.png)<br>**26 · Story Day 2 — harvest in hand (2 max)** |
-| ![Story Day 2 race](docs/images/29_story_day2_race.png)<br>**27 · Story Day 2 — pitbike race «ГАЗЯВА»** | ![Story Day 2 strong Sergey](docs/images/30_story_day2_arena_sergey.png)<br>**28 · Story Day 2 — strong Sergey awaits** |
-| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**29 · Day 1 forest — Sergey transforms strong** | ![Story Day 3 respawn](docs/images/32_story_day3_respawn.png)<br>**30 · Day 3 — respawn in the hospital basement (20 HP)** |
-| ![Story Day 3 corridors](docs/images/33_story_day3_corridors.png)<br>**31 · Day 3 — endless corridors** | ![Story Day 3 maze](docs/images/34_story_day3_maze.png)<br>**32 · Day 3 — the labyrinth** |
-| ![Story Day 3 shop](docs/images/35_story_day3_shop.png)<br>**33 · Day 3 — Aleksey Navalny's shop** | ![Story Day 3 exit](docs/images/36_story_day3_exit.png)<br>**34 · Day 3 — the way out** |
+| ![Victory](docs/images/19_victory.png)<br>**21 · Victory!** | ![Console](docs/images/20_console.png)<br>**22 · In-game console (Ё)** |
+| ![Story Day 2 bucket](docs/images/27_story_day2_start.png)<br>**23 · Story Day 2 — bucket from the shed** | ![Story Day 2 harvest](docs/images/28_story_day2_harvest.png)<br>**24 · Story Day 2 — harvest in hand (2 max)** |
+| ![Story Day 2 race](docs/images/29_story_day2_race.png)<br>**25 · Story Day 2 — pitbike race «ГАЗЯВА»** | ![Story Day 2 strong Sergey](docs/images/30_story_day2_arena_sergey.png)<br>**26 · Story Day 2 — strong Sergey awaits** |
+| ![Story Day 1 ending](docs/images/31_story_day1_ending.png)<br>**27 · Day 1 forest — Sergey transforms strong** | ![Story Day 3 respawn](docs/images/32_story_day3_respawn.png)<br>**28 · Day 3 — respawn in the hospital basement (20 HP)** |
+| ![Story Day 3 corridors](docs/images/33_story_day3_corridors.png)<br>**29 · Day 3 — endless corridors** | ![Story Day 3 maze](docs/images/34_story_day3_maze.png)<br>**30 · Day 3 — the labyrinth** |
+| ![Story Day 3 shop](docs/images/35_story_day3_shop.png)<br>**31 · Day 3 — Aleksey Navalny's shop** | ![Story Day 3 exit](docs/images/36_story_day3_exit.png)<br>**32 · Day 3 — the way out** |
 
 ---
 
@@ -101,8 +100,8 @@ This is a game where:
 - 🍸 **The «Пандемониум» bar.** Sobriety really spins the world; in shot roulette you drink the glass you picked and Famsul drinks the rest — degrees are shown honestly, trick cards included. → [Sobriety](docs/bar.md#sec-sobriety) · [Shot roulette](docs/bar.md#sec-roulette)
 - 🎤 **DEMON'S-SHOT (126 BPM).** 6 drops, 8 song-scripted attacks, EN/RU subtitles flying with the lyrics — and drop practice to rehearse any second of the track. → [Subtitles](docs/bar.md#sec-subtitles) · [Drop practice](docs/menus.md#sec-museums)
 - 📺 **TikTok invasions** freeze the battle and the song while memes play right in the arena. → [TikTok invasions](docs/gameplay.md#sec-tiktok)
-- 💀 **Death is a three-act play:** the body on the grass, VHS interference, disappointed Sergey — then **Re:Zero** and you retry. Victory leads to dialogue, stat cards and a choice of **6 endings**. → [Death & victory](docs/death-and-victory.md#sec-death)
-- 🏆 **Around the fight:** 53 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Endings, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
+- 💀 **Death is a three-act play:** the body on the grass, VHS interference, disappointed Sergey — then **Re:Zero** and you retry. Victory leads to dialogue and stat cards. → [Death & victory](docs/death-and-victory.md#sec-death)
+- 🏆 **Around the fight:** 50 achievements, a 22-stage tutorial with Sergey, the Museums overlay (Codex, Sergey stickers, Cursors), 4 themes, 4 fonts, 5 difficulties — and secrets (type «окакъ» in the menu!). → [Menus, museums & settings](docs/menus.md#sec-museums) · [Secrets](docs/menus.md#sec-secrets)
 - 💻 **Developer console on `Ё`:** 55 commands, 25 settings, `Tab` autocomplete, `Ctrl+R` history search, RU/EN messages, `F12` screenshots and an FPS counter. → [Console](docs/console.md#sec-console)
 
 ---
@@ -113,7 +112,7 @@ This is a game where:
 |---|---|---|
 | 🎮 Gameplay, modes, music, attacks, controls, Codex, TikTok | [docs/gameplay.md](docs/gameplay.md) | [docs/gameplay.ru.md](docs/gameplay.ru.md) |
 | 🍸 Bar «Пандемониум»: sobriety, shot roulette, trick cards, subtitles | [docs/bar.md](docs/bar.md) | [docs/bar.ru.md](docs/bar.ru.md) |
-| 💀 Death & Re:Zero timeline, victory and endings choice | [docs/death-and-victory.md](docs/death-and-victory.md) | [docs/death-and-victory.ru.md](docs/death-and-victory.ru.md) |
+| 💀 Death & Re:Zero timeline and victory | [docs/death-and-victory.md](docs/death-and-victory.md) | [docs/death-and-victory.ru.md](docs/death-and-victory.ru.md) |
 | 🏆 Menus, achievements, tutorial, practice, museums, settings, secrets | [docs/menus.md](docs/menus.md) | [docs/menus.ru.md](docs/menus.ru.md) |
 | 💻 In-game console: hotkeys, help, all 55 commands & 25 settings, FPS | [docs/console.md](docs/console.md) | [docs/console.ru.md](docs/console.ru.md) |
 | 🛠️ Development: install & flags, tests, screenshot generator, logs, window title, saves & repo structure | [docs/development.md](docs/development.md) | [docs/development.ru.md](docs/development.ru.md) |

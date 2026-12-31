@@ -204,16 +204,15 @@ def test_non_settings_transition_stays_fade():
         assert app._transition_t > 0.0
 
 
-def test_all_seven_menu_scenes_use_slide_animation():
-    """Настройки, Достижения, Статистика, Кодекс, Галерея концовок, Музей Сергея и Музей курсоров
+def test_all_six_menu_scenes_use_slide_animation():
+    """Настройки, Достижения, Статистика, Кодекс, Музей Сергея и Музей курсоров
     должны открываться и закрываться слайдом слева, а переход между ними остаётся fade."""
-    sections = ("settings", "achievements", "stats", "codex", "endings", "sergey_museum", "cursors")
+    sections = ("settings", "achievements", "stats", "codex", "sergey_museum", "cursors")
     expected_names = {
         "settings",
         "achievements",
         "stats",
         "codex",
-        "endings_gallery",
         "sergey_museum",
         "cursors_museum",
     }

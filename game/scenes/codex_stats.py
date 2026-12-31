@@ -534,7 +534,7 @@ class StatsScene(BaseScene):
                                   (cr.x + 10, cr.y + 24), col)
                 tiles = [
                     ("Кодекс открыт", f"{len(prof.data.get('discovered_attacks', []))} / {len(CODEX_LIST)}", (150, 226, 255)),
-                    ("Достижения и концовки", f"{prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)} · {len(prof.data.get('endings', {}))}/6", (190, 245, 168)),
+                    ("Достижения", f"{prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)}", (190, 245, 168)),
                 ]
                 tw_tile = (summary_r.w - 36 - 12) // 2
                 for ti, (tk, tv, tc) in enumerate(tiles):
@@ -557,7 +557,7 @@ class StatsScene(BaseScene):
         draw_round_panel(surf, (14, 676, 1252, 36), fill=th["panel"], border=th["border"], radius=10, width=1, shadow=False)
         draw_text(
             surf, fm.current(13, bold=True),
-            f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)}  ·  Концовки: {len(prof.data.get('endings', {}))}/6",
+            f"Кодекс: {len(prof.data.get('discovered_attacks', []))}/{len(CODEX_LIST)}  ·  Ачивки: {prof.unlocked_achievements_count()}/{len(ACHIEVEMENT_DEFS)}",
             (640, 686), (255, 226, 130), anchor="midtop",
         )
 

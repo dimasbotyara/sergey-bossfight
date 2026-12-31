@@ -764,7 +764,7 @@ class BattleScene:
             self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
-        # Выход из боя в главное меню (пауза → «В главное меню», концовки, сюжет)
+        # Выход из боя в главное меню (пауза → «В главное меню», сюжет)
         # тоже завершает попытку: карта музея не должна сгорать впустую.
         self.flush_anime_museum_unlock("выход в меню")
         self.app.sounds.echo_enabled = False
@@ -777,7 +777,7 @@ class BattleScene:
         self.roulette = None
         self.emote_sys.clear()
         # Чёрно-белый эффект добивания живёт только пока открыто меню победы
-        # в этой сцене: при любом выходе из боя (меню/концовки/реплей) сбрасываем его.
+        # в этой сцене: при любом выходе из боя (меню/реплей) сбрасываем его.
         self.finisher = None
         self._victory_menu_visible = False
         # Смерть, Re:Zero, салют, VHS, гимн, видео, мемы, эхо — ничего из боя не должно доигрывать в меню:
@@ -6452,7 +6452,7 @@ class BattleScene:
             self.retry_tl = None
 
     # ------------------------------------------------------------------
-    # ПОБЕДА и 6 концовок
+    # ПОБЕДА
     # ------------------------------------------------------------------
     def _enter_victory(self, reflected: bool = False, by_femboy: bool = False) -> None:
         if self.state == "victory":
@@ -6529,9 +6529,8 @@ class BattleScene:
         # Кнопки победы создаём заранее (как и раньше), но меню появляется только
         # через 5 секунд после эффекта добивания — до этого они не рисуются/не кликаются.
         self._win_buttons = [
-            Button((150, 610, 370, 56), "Выбрать концовку истории!", self._open_endings_from_win, style="primary", font_size=21, button_id="win_endings"),
-            Button((542, 610, 290, 56), "Ещё разок в бой!", self._replay_after_win, font_size=20, button_id="win_replay"),
-            Button((852, 610, 270, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="win_menu"),
+            Button((290, 610, 370, 56), "Ещё разок в бой!", self._replay_after_win, style="primary", font_size=21, button_id="win_replay"),
+            Button((700, 610, 290, 56), "В главное меню", lambda: self.app.return_to_main_menu(), font_size=20, button_id="win_menu"),
         ]
         # Финальный диалог победы убран по ТЗ: вместо него — музыкальное добивание.
         self.dialogue = None
@@ -6545,12 +6544,6 @@ class BattleScene:
         )
         self.finisher.begin()
         self.app.music.start_finisher_music(self.finisher.song_key, rng=self.rng)
-
-    def _open_endings_from_win(self) -> None:
-        if hasattr(self.app, "open_ending_choice"):
-            self.app.open_ending_choice(source_battle=self)
-        else:
-            self.app.return_to_main_menu()
 
     def _replay_after_win(self) -> None:
         self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
@@ -6635,7 +6628,7 @@ class BattleScene:
             ("Потрачено маны", f"{int(round(self.mana_spent_total))}", (128, 214, 255)),
             ("Сложность", diff_txt, (255, 180, 240)),
             ("Попыток в сессии", f"{int(self.app.profile.stat('battles_started'))} боёв", (188, 244, 170)),
-            ("Концовок в коллекции", f"{len(self.app.profile.data.get('endings', {}))} из 6", (255, 226, 128)),
+            ("Урон нанесён", f"{int(round(self.app.profile.stat('damage_dealt')))}", (255, 226, 128)),
         ]
         for i, (k, v, col) in enumerate(stats_cards):
             cx_i, row_i = i % 3, i // 3
@@ -6644,7 +6637,7 @@ class BattleScene:
             draw_text(surf, fm.current(14), k, (cr.centerx, cr.y + 9), (186, 204, 236), anchor="midtop")
             draw_text(surf, fit_font_v(fm, v, 22, cr.w - 20, bold=True), v, (cr.centerx, cr.y + 39), col, anchor="midtop")
 
-        draw_text_lines(surf, fm.current(15), "Теперь можно выбрать любую из 6 концовок этой истории — даже те, что звучат совсем не так, как ты ожидал! Нажми кнопку ниже:",
+        draw_text_lines(surf, fm.current(15), "Сергей повержен! Посмотри статистику боя, забери монеты и выбери, как продолжить — ниже в меню:",
                         (panel.x + 34, panel.y + 252), panel.w - 68, color=(236, 242, 255), line_height=22, max_lines=2)
 
         # Награда красными монетами за победу — с разбивкой «за что дали».
@@ -6661,10 +6654,10 @@ class BattleScene:
             sc = min(112.0 / max(1, si.get_width()), 112.0 / max(1, si.get_height()))
             im2 = get_smooth_scaled(si, (max(1, int(si.get_width() * sc)), max(1, int(si.get_height() * sc))))
             surf.blit(im2, im2.get_rect(midbottom=(panel.x + 76, panel.bottom - 16)))
-        f_fp = fit_font_v(fm, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", 16, panel.w - 230, bold=True)
+        f_fp = fit_font_v(fm, "Финал победы — жми «Ещё разок в бой!» или выбирай главное меню!", 16, panel.w - 230, bold=True)
         has_cheats = getattr(self, "cheats_used", False)
         prompt_y = panel.bottom - 72 if has_cheats else panel.bottom - 40
-        draw_text(surf, f_fp, "Финал на выбор игрока — жми «Выбрать концовку истории!»!", (panel.x + 146, prompt_y), (255, 218, 136), anchor="midleft")
+        draw_text(surf, f_fp, "Финал победы — жми «Ещё разок в бой!» или выбирай главное меню!", (panel.x + 146, prompt_y), (255, 218, 136), anchor="midleft")
         if has_cheats:
             ch_v = pygame.Rect(panel.x + 146, panel.bottom - 50, 430, 34)
             draw_round_panel(surf, ch_v, fill=(56, 20, 26), border=(255, 108, 114), radius=10, width=2, shadow=False)

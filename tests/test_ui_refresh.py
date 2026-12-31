@@ -78,7 +78,7 @@ def test_museums_overlay_from_main_menu_and_removed_menus(app):
     click(app, menu.museums_btn.rect.center)
     ov = menu.museums_overlay
     assert ov is not None
-    assert [it["key"] for it in ov.items] == ["codex", "sergey", "endings", "cursors", "tiktok", "shop"]
+    assert [it["key"] for it in ov.items] == ["codex", "sergey", "cursors", "tiktok", "shop"]
     # Описание карточки «Магазин» — просто название магазина, без «из Дня 3».
     assert ov.items[-1]["desc"] == "Магазин Алексея Навального"
     # Обводка карточки «Магазин» и плашка «Зелья за монеты» — обязательный
@@ -95,7 +95,7 @@ def test_museums_overlay_from_main_menu_and_removed_menus(app):
     assert menu.museums_overlay is None and app.scene is menu
 
     # Клик по карточке открывает нужный раздел
-    for idx, expected_scene in enumerate(("CodexScene", "SergeyStickersScene", "EndingsGalleryScene", "CursorsScene")):
+    for idx, expected_scene in enumerate(("CodexScene", "SergeyStickersScene", "CursorsScene")):
         app.go_main_menu()
         menu = app.scene
         menu.dismiss_tutorial()
@@ -254,7 +254,7 @@ def test_main_menu_header_and_footer_are_clean(app):
     joined = "\n".join(texts)
     assert "Музыка меню" not in joined
     assert "Ты — димас ботяра" not in joined
-    assert "Ачивки" in joined and "Кодекс" in joined and "Концовки" in joined
+    assert "Ачивки" in joined and "Кодекс" in joined
     # Счётчики теперь под названием игры (x=30), а не в правом нижнем углу.
     assert any("Ачивки" in t for t in texts)
 

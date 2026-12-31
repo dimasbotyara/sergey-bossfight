@@ -119,7 +119,7 @@ class Button:
         icon_map = {
             "play_anya": "sword", "play_famsul": "swords", "menu_museums": "chest",
             "menu_codex": "book", "menu_achievements": "star", "menu_sergey": "character",
-            "menu_cursors": "cursor", "menu_endings": "flag_blue", "menu_stats": "script_text",
+            "menu_cursors": "cursor", "menu_stats": "script_text",
             "menu_settings": "settings_gear", "quick_diff": "shield",
             "menu_tutorial": "book", "tutorial_yes": "accept", "tutorial_no": "delete",
             "tutorial_exit": "arrow_left", "tutorial_resume": "arrow_play",
@@ -136,7 +136,7 @@ class Button:
             "forest_pause_resume": "arrow_play", "forest_pause_restart": "arrow_refresh",
             "forest_pause_settings": "settings_gear", "forest_pause_menu": "arrow_left",
             "death_retry": "arrow_rotate_clockwise", "death_menu": "arrow_left",
-            "win_endings": "flag_blue", "win_replay": "arrow_refresh", "win_menu": "arrow_left",
+            "win_replay": "arrow_refresh", "win_menu": "arrow_left",
         }
         icon_name = self.icon or icon_map.get(self.id)
         if not hasattr(Button, "_icons"):

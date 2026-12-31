@@ -282,7 +282,7 @@ def test_finisher_victory_menu_appears_5s_after_effect_and_bw_until_leave(app):
     assert "Красные монеты" in joined
     assert app.canvas.get_at((2, 2))[:3] == (255, 255, 255)  # мир всё ещё бело-чёрный
     assert _dark_pixel_count(app.canvas, pygame.Rect(f._bw_boss_rect).inflate(240, 240)) > 80
-    assert len(b._win_buttons) == 3
+    assert len(b._win_buttons) == 2
 
     # Выход из меню победы («В главное меню») — эффект сбрасывается, музыка добивания не играет.
     click_button(app, next(x for x in b._win_buttons if x.id == "win_menu"))

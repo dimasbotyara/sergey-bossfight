@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Модальный оверлей «Музеи»: выбор между Кодексом атак, Музеем Сергея, Галереей концовок и Музеем курсоров."""
+"""Модальный оверлей «Музеи»: выбор между Кодексом атак, Музеем Сергея и Музеем курсоров."""
 from __future__ import annotations
 
 import math
@@ -49,7 +49,6 @@ class MuseumsOverlay:
 
         prof = app.profile.data
         c_cod = len(prof.get("discovered_attacks", []))
-        c_end = len(prof.get("endings", {}))
         c_tiktok = len(set(prof.get("tiktok_videos_seen", {})) & set(TIKTOK_VIDEO_IDS))
         shop_unlocked = bool(app.is_shop_unlocked())
 
@@ -71,15 +70,6 @@ class MuseumsOverlay:
                 "icon": "character",
                 "sticker": "areyouserious",
                 "accent": (255, 162, 206),
-            },
-            {
-                "key": "endings",
-                "title": "Галерея концовок",
-                "badge": f"{c_end}/6",
-                "desc": "Открытые финалы боёв с Аней и Фам Суль.",
-                "icon": "flag_blue",
-                "sticker": "shocked",
-                "accent": (255, 212, 118),
             },
             {
                 "key": "cursors",
@@ -211,7 +201,7 @@ class MuseumsOverlay:
         draw_text(
             surf,
             fm.current(14),
-            "Кодекс, Сергей, концовки, курсоры, ТикТоки и магазин",
+            "Кодекс, Сергей, курсоры, ТикТоки и магазин",
             (pr.x + 32, pr.y + 62),
             th["muted"],
         )

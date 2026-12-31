@@ -24,7 +24,7 @@ def test_app_boots_in_main_menu_with_sketchbook_ogg(app):
 
 @pytest.mark.parametrize("section", [
     "codex", "achievements", "sergey", "anya", "vlad", "emotes", "cursors",
-    "sounds", "evidence", "endings", "stats", "settings",
+    "sounds", "evidence", "stats", "settings",
 ])
 def test_sections_play_only_sketchbook_and_never_boss_track(app, section):
     sc = app.open_section(section)

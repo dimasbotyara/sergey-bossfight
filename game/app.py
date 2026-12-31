@@ -54,7 +54,6 @@ SLIDE_MENU_SCENE_NAMES = frozenset({
     "achievements",
     "stats",
     "codex",
-    "endings_gallery",
     "sergey_museum",
     "cursors_museum",
 })
@@ -362,7 +361,6 @@ class App:
                 "settings": ("SETT", Colors.BRIGHT_CYAN, ""),
                 "museum": ("MENU", Colors.BRIGHT_MAGENTA, ""),
                 "cinema": ("MENU", Colors.BRIGHT_MAGENTA, ""),
-                "endings": ("END", Colors.BRIGHT_MAGENTA, ""),
                 "intro": ("INTRO", Colors.BRIGHT_CYAN, ""),
                 "tutorial": ("TUTOR", Colors.BRIGHT_CYAN, ""),
                 "overlay": ("MENU", Colors.BRIGHT_CYAN, ""),
@@ -646,7 +644,7 @@ class App:
         return m
 
     def return_to_main_menu(self):
-        """Синоним `go_main_menu()` — этот метод вызывают `BattleScene` (пауза/победа) и `EndingScene`."""
+        """Синоним `go_main_menu()` — этот метод вызывают `BattleScene` (пауза/победа)."""
         return self.go_main_menu()
 
     def start_tutorial(self):
@@ -859,7 +857,7 @@ class App:
             intro_info=intro_info,
             auto_music=True,
         )
-        # Аккуратно снимаем старые сцены стека и старую сцену боя (если рестарт из паузы или выбора концовки):
+        # Аккуратно снимаем старые сцены стека и старую сцену боя (если рестарт из паузы):
         self._cleanup_overlays_now()
         if old is not None and old is not b:
             self._begin_scene_transition(0.28)
@@ -894,7 +892,6 @@ class App:
             SoundsMuseumScene,
             VladMuseumScene,
         )
-        from game.scenes.endings import EndingsGalleryScene
         from game.scenes.tiktok_museum import TikTokMuseumScene
 
         # Магазин из оверлея «Музеи» — это тот же магазин Алексея Навального
@@ -919,8 +916,6 @@ class App:
             "sounds_museum": SoundsMuseumScene,
             "evidence": EvidenceScene,
             "evidence_museum": EvidenceScene,
-            "endings": EndingsGalleryScene,
-            "endings_gallery": EndingsGalleryScene,
             "cinema": CinemaScene,
             "tiktok": TikTokMuseumScene,
             "tiktok_museum": TikTokMuseumScene,
@@ -1040,24 +1035,6 @@ class App:
         if not self.scene_stack and isinstance(self.scene, ForestChaseScene):
             self.scene.paused = True
         self.refresh_window_context()
-
-    def open_ending_choice(self, source_battle=None, mode: str | None = None):
-        """Вызывается из `BattleScene._open_endings_from_win` — открывает выбор одной из 6 концовок после победы."""
-        from game.scenes.endings import EndingChoiceScene
-        m = mode or (getattr(source_battle, "mode", None)) or getattr(self.last_battle, "mode", MODE_FAMSUL) or MODE_FAMSUL
-        self.profile.data["last_win_mode"] = m
-        self.profile.save()
-        scene = EndingChoiceScene(self, source_battle=None, mode=m)
-        self.set_scene(scene)
-        return scene
-
-    def start_ending(self, ending_id: str, from_battle_mode: str | None = None):
-        from game.scenes.endings import EndingScene
-        if from_battle_mode:
-            self.profile.data["last_win_mode"] = from_battle_mode
-        s = EndingScene(self, ending_id, on_close=self.go_main_menu)
-        self.set_scene(s)
-        return s
 
     def open_video(self, vid_id: str, on_close=None, origin_scene=None, mode: str = "cinema"):
         """Открывает `VideoOverlay` в режиме `'cinema'` поверх текущей сцены.
@@ -1516,7 +1493,7 @@ class App:
             cam_scene = getattr(self.scene, "emote_camera", None)
             if cam_scene is not None:
                 self.emote_sys.draw(target, cam_scene, screen_layer=False)
-            # Вне боя показываем экранные эмоции, летящие от кликов в музеях, меню и на концовках:
+            # Вне боя показываем экранные эмоции, летящие от кликов в музеях и меню:
             self.emote_sys.draw(target, None, screen_layer=True)
             self.emote_sys.draw(target, None, screen_layer=False)
 
