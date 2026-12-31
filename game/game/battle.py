@@ -80,7 +80,7 @@ from game.core.utils import (
 )
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
-from game.fx.finisher import FinisherState
+from game.fx.finisher import FinisherState, MENU_ANIM_DURATION, MENU_ANIM_SLIDE
 from game.data import anime_museum as anime_museum_data
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
                                DIG_MAX_DURATION,
@@ -6585,6 +6585,24 @@ class BattleScene:
         handle_buttons(self._win_buttons, self.app)
 
     def _draw_victory_overlay(self, surf: pygame.Surface) -> None:
+        """Рисует экран победы; при первом появлении меню — с плавной анимацией всплытия/проявления."""
+        fin = getattr(self, "finisher", None)
+        if fin is not None and fin.menu_visible and not getattr(self, "story_mode", False):
+            anim_t = float(fin.menu_anim_t)
+            if anim_t < MENU_ANIM_DURATION:
+                sw, sh = surf.get_size()
+                layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                self._draw_victory_overlay_content(layer)
+                p = max(0.0, min(1.0, anim_t / max(1e-6, MENU_ANIM_DURATION)))
+                ease = 1.0 - (1.0 - p) ** 3
+                alpha = int(round(255.0 * ease))
+                slide = int(round((1.0 - ease) * MENU_ANIM_SLIDE))
+                layer = apply_alpha_safe(layer, alpha)
+                surf.blit(layer, (0, slide))
+                return
+        self._draw_victory_overlay_content(surf)
+
+    def _draw_victory_overlay_content(self, surf: pygame.Surface) -> None:
         if getattr(self, "story_mode", False):
             fm = self.app.fonts
             draw_round_panel(surf, (220, 18, 840, 86), fill=(42, 34, 14), border=(255, 218, 96), radius=16, width=3, shadow=True)
@@ -8472,14 +8490,18 @@ class BattleScene:
             surf.blit(sh, sh.get_rect(center=(px, int(round(py - 38 * z)))))
 
         # Подпись игрока (всегда маленькими «димас ботяра»!) и таймер ульты:
-        tag_y = py - (target_h + 18)
-        tag_txt = "димас ботяра" if not fem else f"ФЕМБОЙ · {self.femboy_timer:.1f}с"
-        f_tag = self.app.fonts.current(12, bold=True)
-        vlr = getattr(self, "_last_vlad_label_rect", None)
-        if vlr is not None and pygame.Rect(int(px - 95), int(tag_y - 10), 190, 20).colliderect(pygame.Rect(vlr).inflate(8, 8)):
-            tag_y = min(tag_y, int(vlr.top) - 16)
-        self._last_player_tag_rect = draw_text(surf, f_tag, tag_txt,
-                  (px, tag_y), (255, 196, 246) if fem else (200, 242, 255), anchor="center", outline=3)
+        # во время добивания Сергея подпись над игроком скрыта.
+        if self.state == "victory" and getattr(self, "finisher", None) is not None:
+            self._last_player_tag_rect = None
+        else:
+            tag_y = py - (target_h + 18)
+            tag_txt = "димас ботяра" if not fem else f"ФЕМБОЙ · {self.femboy_timer:.1f}с"
+            f_tag = self.app.fonts.current(12, bold=True)
+            vlr = getattr(self, "_last_vlad_label_rect", None)
+            if vlr is not None and pygame.Rect(int(px - 95), int(tag_y - 10), 190, 20).colliderect(pygame.Rect(vlr).inflate(8, 8)):
+                tag_y = min(tag_y, int(vlr.top) - 16)
+            self._last_player_tag_rect = draw_text(surf, f_tag, tag_txt,
+                      (px, tag_y), (255, 196, 246) if fem else (200, 242, 255), anchor="center", outline=3)
 
     # ------------------------------------------------------------------
     def _draw_beams_and_telegraphs(self, surf: pygame.Surface) -> None:

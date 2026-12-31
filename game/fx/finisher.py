@@ -4,8 +4,10 @@
 Таймлайн (время от момента победы):
 - 0 с: включается одна из двух песен ровно за 5 секунд до её дропа
   (DARK AURA FUNK — дроп 9.975 с, старт с 4.975 с; MONTAGEM PIRANHA — дроп
-  8.90 с, старт с 3.90 с). Игрок очень быстро носится по карте, проходя
-  сквозь Сергея с разных сторон; камера отдалена и сфокусирована на Сергее.
+  8.90 с, старт с 3.90 с). Игрок носится по карте, проходя сквозь Сергея с
+  разных сторон, и чем ближе к дропу — тем быстрее; компаньонка в это время
+  сбегает вниз за пределы экрана; камера умеренно отдалена и сфокусирована
+  на Сергее.
 - 4.0 с (за 1 с до дропа): «димас ботяра» (игрок) встаёт слева от Сергея.
 - 4.9 с (за 0.1 с до дропа): весь мир становится белым, игрок и Сергей —
   чёрными силуэтами.
@@ -15,8 +17,9 @@
 - 5.7 с (через 0.5 с после окончания эффектов): Сергей рассыпается на
   стеклянные осколки. Осколки мелко трясутся на месте, не улетают и не
   исчезают.
-- 10.0 с (через 5 с после эффекта): появляется меню победы. Чёрно-белый
-  мир остаётся до выхода игрока из меню победы (сцена покидается).
+- 10.0 с (через 5 с после эффекта): меню победы появляется с плавной
+  анимацией (всплытие + проявление). Чёрно-белый мир остаётся до выхода
+  игрока из меню победы (сцена покидается).
 """
 from __future__ import annotations
 
@@ -47,11 +50,21 @@ INVERT_DURATION = FINISHER_INVERT_DURATION
 SHATTER_DELAY = FINISHER_SHATTER_DELAY
 MENU_DELAY_AFTER_DROP = FINISHER_MENU_AFTER_DROP
 
-FINISHER_ZOOM = 0.45             # отдаление камеры во время добивания
+FINISHER_ZOOM = 0.85             # лёгкое отдаление камеры во время добивания
 RUSH_RADIUS = 430.0              # радиус, по которому игрок проносится сквозь Сергея
-RUSH_SPEED = 1750.0              # мировая скорость «быстро-быстро» (px/с)
+RUSH_START_SPEED = 1150.0        # стартовая мировая скорость «быстро-быстро» (px/с)
+RUSH_END_SPEED = 3400.0          # скорость к моменту, когда пора вставать слева от Сергея
+RUSH_SPEED = RUSH_END_SPEED      # совместимый алиас пиковой скорости
 STAND_OFFSET = pygame.Vector2(-74.0, 4.0)   # «рядом с Сергеем слева»
 SHARD_COUNT = 34
+SHARD_SHAKE_MIN = 0.25           # лёгкая дрожь осколков (px), чтобы не «прыгали»
+SHARD_SHAKE_MAX = 0.7
+SHARD_SPIN_MIN = 0.4
+SHARD_SPIN_MAX = 0.75
+COMPANION_FLEE_START_SPEED = 230.0  # компаньонка сбегает вниз (px/с)
+COMPANION_FLEE_END_SPEED = 560.0
+MENU_ANIM_DURATION = 0.55        # длительность появления меню победы (секунды)
+MENU_ANIM_SLIDE = 44.0           # на сколько px меню всплывает снизу
 
 
 def _silhouette(src: pygame.Surface, color: tuple[int, int, int]) -> pygame.Surface:
@@ -151,15 +164,21 @@ class FinisherState:
         self.menu_visible = False
         self.invert_active = False
 
-        # Движение игрока во время «быстро-быстро»:
+        # Движение игрока во время «быстро-быстро» (скорость растёт к дропу):
         self.rush_radius = RUSH_RADIUS
-        self.rush_speed = RUSH_SPEED
+        self.rush_speed = RUSH_START_SPEED
+        self.rush_speed_start = RUSH_START_SPEED
+        self.rush_speed_end = RUSH_END_SPEED
         self.rush_crossings = 0
         self._rush_angle = self.rng.uniform(0.0, math.tau)
         self._rush_target_is_boss = True
         boss_pos = pygame.Vector2(getattr(battle, "boss_pos", pygame.Vector2(0, 0)))
         self._rush_target = boss_pos
         self._prev_phase = "rush"
+
+        # Компаньонка сбегает вниз в начале добивания:
+        self.companion_start = pygame.Vector2(getattr(battle, "companion_pos", pygame.Vector2(55.0, -2.0)))
+        self.companion_flee_travelled = 0.0
 
         # Осколки Сергея (создаются один раз в момент `shatter_at`).
         self.shards: list[dict] = []
@@ -191,6 +210,13 @@ class FinisherState:
     def player_standing(self) -> bool:
         return self.elapsed >= self.stand_at
 
+    @property
+    def menu_anim_t(self) -> float:
+        """Сколько секунд прошло с момента появления меню победы (для анимации)."""
+        if not self.menu_visible:
+            return 0.0
+        return max(0.0, self.elapsed - self.menu_at)
+
     def standing_pos(self) -> pygame.Vector2:
         return pygame.Vector2(self.battle.boss_pos) + STAND_OFFSET
 
@@ -219,8 +245,16 @@ class FinisherState:
         self.time += dt
         b = self.battle
 
-        # Движение игрока: до -1 с до дропа мчится сквозь Сергея, затем встаёт слева.
+        # Компаньонка убегает вниз, пока не начнётся бело-чёрный мир.
+        self._update_companion_flee(dt)
+
+        # Движение игрока: до -1 с до дропа мчится сквозь Сергея всё быстрее,
+        # затем встаёт слева.
         if self.elapsed < self.stand_at:
+            progress = max(0.0, min(1.0, self.elapsed / max(1e-6, self.stand_at)))
+            self.rush_speed = self.rush_speed_start + (
+                self.rush_speed_end - self.rush_speed_start
+            ) * (progress ** 1.6)
             self._update_rush(dt)
         else:
             self._place_player_standing()
@@ -235,6 +269,24 @@ class FinisherState:
 
         self.menu_visible = self.elapsed >= self.menu_at
         self._apply_camera(dt=None)
+
+    def _update_companion_flee(self, dt: float) -> None:
+        """Компаньонка поспешно сбегает вниз (прочь из кадра) во время добивания."""
+        b = self.battle
+        comp = getattr(b, "companion_pos", None)
+        if comp is None or dt <= 0.0:
+            return
+        if self.elapsed >= self.white_at:
+            return
+        progress = max(0.0, min(1.0, self.elapsed / max(1e-6, self.stand_at)))
+        speed = COMPANION_FLEE_START_SPEED + (
+            COMPANION_FLEE_END_SPEED - COMPANION_FLEE_START_SPEED
+        ) * (progress ** 1.3)
+        dy = speed * dt
+        comp.y += dy
+        comp.x += math.sin(self.elapsed * 5.0) * 14.0 * dt
+        self.companion_flee_travelled += dy
+        b.companion_hiding = False
 
     def _next_rush_angle(self) -> float:
         # Золотой угол + небольшой случайный разброс: каждый проход с новой стороны.
@@ -423,8 +475,8 @@ class FinisherState:
                     "surface": piece,
                     "offset": center,
                     "phase": self.rng.uniform(0.0, math.tau),
-                    "amp": self.rng.uniform(0.9, 2.1),
-                    "spin": self.rng.uniform(0.7, 1.4),
+                    "amp": self.rng.uniform(SHARD_SHAKE_MIN, SHARD_SHAKE_MAX),
+                    "spin": self.rng.uniform(SHARD_SPIN_MIN, SHARD_SPIN_MAX),
                 })
             self.shards = pieces
         except Exception:
@@ -443,8 +495,8 @@ class FinisherState:
                     "surface": piece,
                     "offset": (px + pw / 2 - w / 2, py + ph / 2 - h / 2),
                     "phase": self.rng.uniform(0.0, math.tau),
-                    "amp": self.rng.uniform(0.9, 2.1),
-                    "spin": 1.0,
+                    "amp": self.rng.uniform(SHARD_SHAKE_MIN, SHARD_SHAKE_MAX),
+                    "spin": 0.6,
                 })
         # Сбрасываем FX-взрыв/волны, чтобы на белом мире не оставалось цветного мусора.
         try:
@@ -508,7 +560,7 @@ class FinisherState:
                 amp = sh["amp"]
                 jx = math.sin(t * 41.0 + phase) * amp
                 jy = math.cos(t * 37.0 + phase * 1.3) * amp
-                ang = math.sin(t * 29.0 + phase * 0.7) * 3.0 * sh.get("spin", 1.0)
+                ang = math.sin(t * 29.0 + phase * 0.7) * 1.2 * sh.get("spin", 1.0)
                 draw_piece = piece
                 if abs(ang) > 0.05:
                     draw_piece = pygame.transform.rotate(piece, ang)

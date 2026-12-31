@@ -10,6 +10,11 @@ from game.core.config import MODE_FAMSUL
 from game.fx.finisher import (
     FINISHER_ZOOM,
     SHARD_COUNT,
+    SHARD_SHAKE_MAX,
+    SHARD_SHAKE_MIN,
+    RUSH_END_SPEED,
+    RUSH_START_SPEED,
+    MENU_ANIM_DURATION,
     FinisherState,
     MENU_DELAY_AFTER_DROP,
     PRE_DROP_APPEAR_DELAY,
@@ -115,15 +120,17 @@ def test_finisher_victory_has_no_dialogue_and_timeline_constants(app):
     with capture_rendered_texts() as seen:
         step(app, 30)
     assert not any("Сергей" in t and "побежд" in t.lower() for t in seen)
+    assert "димас ботяра" not in seen  # подпись над игроком скрыта на время добивания
 
 
 def test_finisher_player_rushes_through_boss_and_camera_focuses_on_boss(app):
     b = _win(app, song_key="dark_aura_funk")
     f = b.finisher
     boss = pygame.Vector2(b.boss_pos)
-    # Камера сразу отдалена и сфокусирована на Сергее.
+    # Камера отдалена умеренно (не слишком далеко) и сфокусирована на Сергее.
+    assert 0.8 <= FINISHER_ZOOM <= 0.95
     assert b.camera.zoom_factor == pytest.approx(FINISHER_ZOOM)
-    assert b.camera.zoom < 0.6
+    assert b.camera.zoom < 0.95
     assert b.camera.center.distance_to(boss) < 30.0
     min_dist = 1e9
     headings = set()
@@ -208,6 +215,7 @@ def test_finisher_boss_shatters_after_0_5s_and_shards_tremble_in_place(app):
     _set_finisher_time(app, b, f.shatter_at + 0.02)
     assert f.shattered is True
     assert len(f.shards) == SHARD_COUNT
+    assert all(SHARD_SHAKE_MIN <= sh["amp"] <= SHARD_SHAKE_MAX for sh in f.shards)
     assert len(b.fx.sparks) == 0  # цветной мусор от взрыва убран
     brect = pygame.Rect(f._bw_boss_rect)
     assert brect.w > 0 and brect.h > 0
@@ -251,8 +259,9 @@ def test_finisher_victory_menu_appears_5s_after_effect_and_bw_until_leave(app):
     app.input.pressed_mouse.discard(1)
     assert app.scene is b
 
-    # Через 5 секунд после эффекта (10.0 с) появляется меню победы поверх ч/б мира.
-    _set_finisher_time(app, b, f.menu_at + 0.05)
+    # Через 5 секунд после эффекта (10.0 с) появляется меню победы поверх ч/б мира
+    # (даём ему доиграть анимацию появления).
+    _set_finisher_time(app, b, f.menu_at + MENU_ANIM_DURATION + 0.05)
     assert f.menu_visible is True
     with capture_rendered_texts() as seen:
         app.draw(app.canvas)
@@ -278,3 +287,58 @@ def test_finisher_story_mode_does_not_trigger(app):
     b.damage_boss(b.boss_hp + 100.0)
     assert b.state == "victory"
     assert b.finisher is None
+
+
+def test_finisher_player_accelerates_toward_drop(app):
+    b = _win(app, song_key="dark_aura_funk")
+    f = b.finisher
+    speeds = []
+    for _ in range(235):  # до ~3.92 с — ещё бежит
+        app.step(1.0 / 60.0)
+        speeds.append(f.rush_speed)
+    assert f.phase == "rush"
+    assert speeds[0] == pytest.approx(RUSH_START_SPEED, abs=20.0)
+    assert speeds[-1] == pytest.approx(RUSH_END_SPEED, abs=150.0)
+    assert speeds[0] < speeds[60] < speeds[120] < speeds[-1]
+    assert speeds[-1] > speeds[0] * 2.0
+    # Чем ближе к дропу, тем быстрее шаг игрока за кадр (скорость монотонно растёт).
+    assert all(b2 >= a2 - 1e-6 for a2, b2 in zip(speeds, speeds[1:]))
+
+
+def test_finisher_companion_runs_down_and_leaves_screen(app):
+    b = _win(app, song_key="dark_aura_funk")
+    f = b.finisher
+    y0 = b.companion_pos.y
+    step(app, 30)  # 0.5 с — уже бежит вниз, но ещё видна на экране
+    assert b.companion_pos.y > y0 + 40.0
+    sx, sy = b.camera.world_to_screen_xy(b.companion_pos.x, b.companion_pos.y)
+    assert sy < 720
+    step(app, 150)  # ещё 2.5 с — убежала далеко вниз за пределы кадра
+    assert b.companion_pos.y > y0 + 400.0
+    assert f.companion_flee_travelled > 400.0
+    sx, sy = b.camera.world_to_screen_xy(b.companion_pos.x, b.companion_pos.y)
+    assert sy > 720
+    # В бело-чёрном мире её уже нет (он рисует только Сергея, игрока и осколки).
+    _set_finisher_time(app, b, f.white_at + 0.02)
+    comp_sx, comp_sy = b.camera.world_to_screen_xy(b.companion_pos.x, b.companion_pos.y)
+    assert comp_sy > 720
+
+
+def test_finisher_victory_menu_appears_with_animation(app):
+    b = _win(app, song_key="dark_aura_funk")
+    f = b.finisher
+    # В самом начале появления меню оно полупрозрачное и чуть ниже финальной позиции.
+    _set_finisher_time(app, b, f.menu_at + 0.02)
+    assert f.menu_visible is True
+    assert 0.0 < f.menu_anim_t < MENU_ANIM_DURATION
+    with capture_rendered_texts() as seen:
+        app.draw(app.canvas)
+    assert "ПОБЕДА! СЕРГЕЙ ПОВЕРЖЕН!" in " ".join(seen)
+    early_px = app.canvas.get_at((240, 95))[:3]
+    assert app.canvas.get_at((2, 2))[:3] == (255, 255, 255)
+    # После окончания анимации меню полностью непрозрачное и на месте.
+    _set_finisher_time(app, b, f.menu_at + MENU_ANIM_DURATION + 0.02)
+    assert f.menu_anim_t >= MENU_ANIM_DURATION
+    final_px = app.canvas.get_at((240, 95))[:3]
+    assert sum(early_px) > sum(final_px) + 120, f"ранний кадр меню должен быть полупрозрачным: {early_px} vs {final_px}"
+    assert app.canvas.get_at((2, 2))[:3] == (255, 255, 255)
