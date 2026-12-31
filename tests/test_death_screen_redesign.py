@@ -196,3 +196,76 @@ def test_best_progress_counts_only_the_selected_difficulty():
         with capture_rendered_texts() as seen:
             app.draw(app.canvas)
         assert "Лучший прогресс: 50.0%" in seen, f"бейдж рекорда пропал: {seen}"
+
+
+def test_red_coin_icon_is_kenney_coins_tile_colored_coin_red():
+    """Иконка красной монеты — реальный тайл №237 «coins» из kenney 1-bit pack,
+    перекрашенный в обязательный COIN_RED (#e6482e), а не кружок, нарисованный кодом."""
+    import json
+
+    import pygame
+
+    from game.core.config import COIN_RED, asset
+    from game.ui.coin_reward import (
+        COIN_TILE,
+        _SHEET_COLS,
+        _TILE_SIZE,
+        _kenney_sheet,
+        red_coin_icon,
+    )
+
+    defs = json.loads(asset("kenney_1-bit-pack", "tile_definitions.json").read_text(encoding="utf-8"))
+    assert defs["tiles"][str(COIN_TILE)]["name"] == "coins"
+    assert defs["tiles"][str(COIN_TILE)]["type"] == "icon"
+
+    sheet = _kenney_sheet()
+    assert sheet is not None
+    tile = sheet.subsurface(pygame.Rect(
+        (COIN_TILE % _SHEET_COLS) * _TILE_SIZE,
+        (COIN_TILE // _SHEET_COLS) * _TILE_SIZE,
+        _TILE_SIZE, _TILE_SIZE,
+    ))
+    icon = red_coin_icon(_TILE_SIZE)
+    assert icon is not None and icon.get_size() == (_TILE_SIZE, _TILE_SIZE)
+    # Форма/альфа в точности повторяют тайл, а все видимые пиксели — COIN_RED.
+    for y in range(_TILE_SIZE):
+        for x in range(_TILE_SIZE):
+            r, g, b, a = icon.get_at((x, y))
+            assert a == tile.get_at((x, y))[3]
+            if a:
+                assert (r, g, b) == COIN_RED
+
+
+def test_death_screen_coin_reward_layout_has_no_overlap(app):
+    """Счётчик красных монет не накладывается ни на заголовок, ни на бейджи,
+    а кнопки «Попробовать ещё раз» / «В главное меню» не перекрывают карточки."""
+    b = BattleScene(app, mode="anya")
+    app.set_scene(b)
+    b.boss_max_hp = 21600.0
+    b.boss_hp = 14107.0
+    b.damage_taken = 200.0
+    b._hurt_player(9999.0, source="orb", pierce_dodge=True)
+    b.death_t = DISAPPOINTED_AT + 1.0
+
+    with capture_draw_calls() as calls:
+        app.draw()
+
+    by_text = dict(calls)
+    title = next(t for t in by_text if t.startswith("Красные монеты: +"))
+    detail = next(t for t in by_text if t.startswith("Новый прогресс:"))
+    # Бейдж нижнего ряда: «НОВЫЙ РЕКОРД» (первая попытка) или «Лучший прогресс».
+    pill = next(t for t in by_text if ("прогресс:" in t or "РЕКОРД:" in t) and t != detail)
+    title_pos = by_text[title]
+    detail_pos = by_text[detail]
+    pill_pos = by_text[pill]
+
+    title_h = app.fonts.current(16, bold=True).get_height()
+    detail_h = app.fonts.current(12).get_height()
+    assert title_pos[1] + title_h < detail_pos[1], "заголовок и разбивка монет накладываются"
+    assert detail_pos[1] + detail_h < pill_pos[1] - 20, "разбивка монет задевает нижние бейджи"
+
+    # Карточки заканчиваются на y=604, кнопки расположены ниже и целиком на экране.
+    card_bottom = 604
+    for btn in b._death_buttons:
+        assert btn.rect.top >= card_bottom, f"кнопка {btn.id} перекрывает карточку"
+        assert btn.rect.bottom <= 720, f"кнопка {btn.id} уходит за экран"
