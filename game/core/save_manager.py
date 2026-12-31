@@ -30,6 +30,7 @@ _STRUCTURED_PROFILE_KEYS = frozenset({
     "tiktok_videos_seen",
     "tiktok_last_seen",
     "tiktok_show_number",
+    "tiktok_shop_bought",
     "coins",
     "loadout",
     NAVALNIY_BARKS_KEY,
@@ -115,6 +116,8 @@ def _default_profile() -> dict:
         "tiktok_videos_seen": {},      # id -> сколько раз видео показали
         "tiktok_last_seen": {},        # id -> номер последнего показа
         "tiktok_show_number": 0,       # общий счётчик ТикТок-вторжений в бою
+        # ТикТоки, купленные у Навального (500 монет за ролик): каждый ролик — один раз.
+        "tiktok_shop_bought": [],
         "splash_seen": [],              # заставки, уже показанные в текущем круге
         "splash_last": "",              # последняя показанная (не повторяем подряд)
         # Одноразовый диалог Навального про шахматы («О, шахматы?..») показан
@@ -191,6 +194,8 @@ class ProfileData:
                                 for vid, number in v.items()
                                 if isinstance(number, (int, float)) and not isinstance(number, bool)
                             }
+                        elif k == "tiktok_shop_bought" and isinstance(v, list):
+                            fresh[k] = list(dict.fromkeys(str(x) for x in v if x))
                         elif k == "tiktok_show_number" and isinstance(v, (int, float)) and not isinstance(v, bool):
                             fresh[k] = max(0, _safe_int(v))
                         elif k == "coins":

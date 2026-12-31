@@ -351,7 +351,7 @@ def test_navalny_menu_choices_flow(app):
     from game.game.chess_match import FakeEngine
     from tests.helpers import click_pos
 
-    assert NAVALNY_MENU_CHOICES == ("Магазин", "Шахматы", "Пока!")
+    assert NAVALNY_MENU_CHOICES == ("Магазин", "ТикТоки", "Шахматы", "Пока!")
     d = _shop_entry_scene(app)
     _drive_to_walk(d)
     d._chess_engine = FakeEngine()  # без реального бинарника
@@ -359,20 +359,20 @@ def test_navalny_menu_choices_flow(app):
     # «Магазин» открывает витрину.
     d._open_navalny_menu()
     assert d.phase == "navalny_menu"
-    assert len(d._navalny_menu_buttons) == 3
+    assert len(d._navalny_menu_buttons) == 4
     click_pos(app, d._navalny_menu_buttons[0].center)
     assert d.phase == "shop"
 
     # «Пока!» возвращает к ходьбе.
     d._close_shop()
     d._open_navalny_menu()
-    click_pos(app, d._navalny_menu_buttons[2].center)
+    click_pos(app, d._navalny_menu_buttons[3].center)
     assert d.phase == "walk"
 
     # «Шахматы» с уже виденным диалогом — сразу партия.
     app.profile.data["chess_intro_seen"] = True
     d._open_navalny_menu()
-    click_pos(app, d._navalny_menu_buttons[1].center)
+    click_pos(app, d._navalny_menu_buttons[2].center)
     assert d.phase == "chess"
     assert d._chess_match is not None
     # Esc закрывает партию без выплаты.
@@ -382,7 +382,7 @@ def test_navalny_menu_choices_flow(app):
     # «Шахматы» без флага — сначала одноразовый диалог, партия после него.
     app.profile.data["chess_intro_seen"] = False
     d._open_navalny_menu()
-    click_pos(app, d._navalny_menu_buttons[1].center)
+    click_pos(app, d._navalny_menu_buttons[2].center)
     assert d.dialog_ctrl.active and d.phase == "walk"
     ctrl = d.dialog_ctrl
     while ctrl.active:

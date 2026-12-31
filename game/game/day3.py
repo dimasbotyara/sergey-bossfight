@@ -89,9 +89,9 @@ SHOP_ENTRY_BOUNDS = (76, 66, 101, 88)   # (x0, y0, x1, y1), клетки вкл�
 
 # Меню при подходе к Навальному НЕ в первый раз (вход из главного меню):
 # без диалога, просто выбор на экране — «Магазин», «Шахматы» или «Пока!».
-NAVALNY_MENU_CHOICES = ("Магазин", "Шахматы", "Пока!")
-NAVALNY_MENU_RECT = pygame.Rect((CANVAS_W - 640) // 2, (CANVAS_H - 380) // 2 - 12,
-                                640, 380)
+NAVALNY_MENU_CHOICES = ("Магазин", "ТикТоки", "Шахматы", "Пока!")
+NAVALNY_MENU_RECT = pygame.Rect((CANVAS_W - 640) // 2, (CANVAS_H - 440) // 2 - 12,
+                                640, 440)
 
 # Гардероб в магазине: три шкафчика у лестницы (тайл 348 «closet-closed» на
 # карте Дня 3, клетки уже стоят и твёрдые). Взаимодействие — клавиша E, когда
@@ -1963,6 +1963,8 @@ class StoryDay3Scene(BaseScene):
             self.phase = "walk"
             self._navalny_menu_buttons = []
             self._open_shop()
+        elif label == "ТикТоки":
+            self._buy_and_watch_tiktok()
         elif label == "Шахматы":
             self.phase = "walk"
             self._navalny_menu_buttons = []
@@ -1970,6 +1972,31 @@ class StoryDay3Scene(BaseScene):
                 self._open_chess()
         else:  # «Пока!»
             self._close_navalny_menu()
+
+    def _buy_and_watch_tiktok(self) -> None:
+        """Платный ТикТок у Навального: 500 монет за уникальный ролик, пропуск через 30 с.
+
+        Меню остаётся открытым, если купить не вышло (мало монет / всё куплено).
+        """
+        from game.game.tiktok_shop import TIKTOK_SHOP_SKIP_AFTER, buy_tiktok
+        from game.video_player import VideoOverlay
+        vid, msg = buy_tiktok(self._loadout_profile(), self.rng)
+        self._refresh_coins()
+        if vid is None:
+            self.push_toast(msg)
+            try:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            except Exception:
+                pass
+            return
+        self.phase = "walk"
+        self._navalny_menu_buttons = []
+        self._navalny_menu_hover = None
+        ov = VideoOverlay(self.app, vid, mode="tiktok", skip_after=TIKTOK_SHOP_SKIP_AFTER)
+        self.app.video_overlay = ov
+        refresh = getattr(self.app, "refresh_window_context", None)
+        if callable(refresh):
+            refresh()
 
     def _navalny_menu_rects(self) -> list[pygame.Rect]:
         """Кнопки меню: столбец справа от фото Навального."""
@@ -2031,7 +2058,11 @@ class StoryDay3Scene(BaseScene):
         labels = NAVALNY_MENU_CHOICES
         for i, rect in enumerate(self._navalny_menu_buttons):
             hover = self._navalny_menu_hover == i
-            if labels[i] == "Пока!":
+            if labels[i] == "ТикТоки":
+                fill = (130, 56, 100) if hover else (96, 40, 76)
+                border = (255, 150, 210) if hover else (220, 110, 170)
+                text = (255, 230, 246)
+            elif labels[i] == "Пока!":
                 fill = (120, 70, 70) if hover else (96, 52, 52)
                 border = (230, 130, 130) if hover else (196, 108, 108)
                 text = (255, 222, 222)

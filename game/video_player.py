@@ -218,8 +218,11 @@ class VideoOverlay:
         max_duration: float | None = None,
         start_offset: float = 0.0,
         tutorial_mode: bool = False,
+        skip_after: float = TIKTOK_SKIP_AFTER,
     ) -> None:
         self.app = app
+        # Сколько секунд обязательного просмотра до пропуска (10 во вторжениях, 30 — у Навального).
+        self.skip_after = float(skip_after)
         self.vid_id = str(vid_id)
         self.mode = mode
         # Только в обучении: автоматический отсчёт обязательного просмотра выключен —
@@ -275,7 +278,8 @@ class VideoOverlay:
 
     def skip_threshold(self) -> float:
         """Сколько секунд надо реально смотреть, прежде чем откроется пропуск (реакции срезают по 0.5 с)."""
-        return max(0.0, TIKTOK_SKIP_AFTER - float(getattr(self, "reaction_skip_bonus", 0.0)))
+        return max(0.0, float(getattr(self, "skip_after", TIKTOK_SKIP_AFTER))
+                   - float(getattr(self, "reaction_skip_bonus", 0.0)))
 
     def can_skip(self) -> bool:
         """Можно ли уже пропустить ТикТок (обязательное время с учётом скидки за реакции вышло)."""
@@ -329,7 +333,7 @@ class VideoOverlay:
                         self.reaction_counts[name] += 1
                         # Каждая реакция молча срезает полсекунды обязательного просмотра:
                         self.reaction_skip_bonus = min(
-                            TIKTOK_SKIP_AFTER, self.reaction_skip_bonus + TIKTOK_REACTION_SKIP_BONUS)
+                            float(self.skip_after), self.reaction_skip_bonus + TIKTOK_REACTION_SKIP_BONUS)
                         # Игроку об этом ничего не объясняют: лишь в момент клика всплывает «-0.5с»:
                         self._reaction_floaters.append({"x": float(rect.centerx), "y": float(rect.y - 8), "t": 0.0})
                         self.app.emote_sys.emit([name], rect.centerx, rect.centery,
