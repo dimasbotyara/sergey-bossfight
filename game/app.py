@@ -477,6 +477,13 @@ class App:
                 snap_nt = NativeTextOverlay()
                 if not snap_nt.begin(snap, (br.w, br.h), CANVAS_W):
                     snap_nt = None
+            # Главное меню не должно оставлять имя компаньона в snapshots
+            # переходов: иначе оно видно ещё несколько кадров после выхода.
+            snapshot_scene = getattr(self, "scene", None)
+            hide_name_hook = getattr(snapshot_scene, "_set_companion_name_hidden", None)
+            old_hide_name = getattr(snapshot_scene, "_hide_companion_name", False)
+            if callable(hide_name_hook):
+                hide_name_hook(True)
             try:
                 self._draw_frame(snap, BattleScene, snap_nt)
                 if snap_nt is not None and snap_nt.used:
@@ -484,6 +491,8 @@ class App:
             finally:
                 if snap_nt is not None:
                     snap_nt.end()
+                if callable(hide_name_hook):
+                    hide_name_hook(old_hide_name)
         except pygame.error:
             snap = None
         except Exception:
