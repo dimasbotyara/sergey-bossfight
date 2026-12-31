@@ -60,6 +60,7 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     assert [b.id for b in scene.body_buttons] == [
         "author_link_telegram", "author_link_github", "author_link_site",
         "author_asmr_player",   # карточка «Mommy ASMR плеер» под ссылками (вне боя)
+        "author_anime_museum",  # «Суперсекретный музей аниме девочек» под плеером
     ]
     assert scene.scrollbar.max_scroll <= 0.5  # вкладка автора не прокручивается
     scene.draw(app.canvas)  # рисуется без ошибок

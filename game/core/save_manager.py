@@ -12,6 +12,7 @@ from .coin_rewards import sanitize_coin_state
 from .navalniy_barks import STATE_KEY as NAVALNIY_BARKS_KEY, sanitize_navalniy_barks
 from .config import get_data_dir
 from game.data.loadout import sanitize_loadout_state
+from game.data.anime_museum import PROFILE_KEY as ANIME_MUSEUM_KEY, sanitize_state as sanitize_anime_museum
 from game.data.codex_data import CODEX_ID_MIGRATIONS
 
 PROFILE_FILENAME = "profile.json"
@@ -34,6 +35,7 @@ _STRUCTURED_PROFILE_KEYS = frozenset({
     "coins",
     "loadout",
     NAVALNIY_BARKS_KEY,
+    ANIME_MUSEUM_KEY,
 })
 
 
@@ -64,6 +66,8 @@ def _default_profile() -> dict:
         "loadout": sanitize_loadout_state(None),
         # Реплики-облачка Навального: стрики, итог последнего боя и очередь фраз.
         NAVALNIY_BARKS_KEY: sanitize_navalniy_barks(None),
+        # «Суперсекретный музей аниме девочек»: открытые карты-картинки из assets/гунбейт.
+        ANIME_MUSEUM_KEY: sanitize_anime_museum(None),
         "achievements": {},          # id -> {unlocked: bool, progress: float, unlocked_at: str}
         "stats": {
             "battles_started": 0,
@@ -204,6 +208,8 @@ class ProfileData:
                             fresh["loadout"] = sanitize_loadout_state(v)
                         elif k == NAVALNIY_BARKS_KEY:
                             fresh[NAVALNIY_BARKS_KEY] = sanitize_navalniy_barks(v)
+                        elif k == ANIME_MUSEUM_KEY:
+                            fresh[ANIME_MUSEUM_KEY] = sanitize_anime_museum(v)
                         elif k == "chess_intro_seen":
                             # Флаг одноразового диалога про шахматы — строго bool.
                             fresh["chess_intro_seen"] = bool(v)

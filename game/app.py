@@ -844,6 +844,9 @@ class App:
             self.session.begin_run()
         # Новый бой отменяет непоказанный чек предыдущего: считаем награду заново в его конце.
         self._pending_coin_reward = None
+        # Картинка музея, которую открыла карта из кармана Сергея (её подсветит
+        # галерея на вкладке dimasbotyara, а настройки скажут о ней тостом):
+        self._pending_anime_unlock = None
         if not skip_intro:
             self.start_story(mode)
             return self.scene
