@@ -12,9 +12,10 @@
             улучшения за красные монеты (3 случайных предмета на витрине,
             реролл за 1000), под свой трек «привет-с-большого-бодуна»;
             при повторном подходе из главного меню вместо диалога — выбор
-            «Шахматы» он играет движком stockfish-lite на ~400 Эло и иногда зевает
-            stockfish-lite на ~500 Эло (game/game/chess_match.py) и сам
-            платит монеты за итог партии;
+            «Магазин / Шахматы / Пока!». В шахматы Навальный играет слабо:
+            stockfish-lite с «глубиной 0» (не ищет вовсе) + случайные
+            зевки (game/game/chess_match.py) и сам платит монеты за итог
+            партии;
             рядом у лестницы — гардероб (шкафчики 97–99, 70): там надетое
             снаряжение перекладывается drag-and-drop по слотам
   выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
@@ -38,7 +39,8 @@ from game.core.coin_rewards import (collected_day3_coins, credit_red_coins,
                                     set_red_coin_balance)
 from game.core.navalniy_barks import (bark_text, is_returning_player,
                                       navalniy_barks_state, pop_bark, queue_bark)
-from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, CHESS_ENGINE_ELO,
+from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W,
+                              CHESS_ENGINE_DEPTH, CHESS_ENGINE_ELO,
                               COIN_RED, PLAYER_MANA_REGEN, PLAYER_MAX_HP,
                               PLAYER_MAX_MANA, PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
@@ -2073,9 +2075,10 @@ class StoryDay3Scene(BaseScene):
         self.prompt = ""
         self.moving = False
         self._navalny_menu_buttons = []
-        if self._chess_engine is None:
+        if self._chess_engine is None and CHESS_ENGINE_DEPTH > 0:
             # Один движок на игру: процесс не плодится на каждую партию
             # (тесты подменяют его FakeEngine через `d._chess_engine = ...`).
+            # При «глубине 0» движок не ищет вовсе — процесс не нужен.
             self._chess_engine = shared_chess_engine()
         self._chess_match = ChessMatch(
             self.app, engine=self._chess_engine, rng=self.rng,

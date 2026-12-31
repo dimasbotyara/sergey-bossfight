@@ -3,14 +3,14 @@
 
 Механика: димас играет белыми, Алексей Навальный — чёрными, ходы за него
 делает скачанный `assets/stockfish-lite/` (UCI-протокол) через `python-chess`.
-Движок специально ослаблен до ~400 Эло (CHESS_ENGINE_ELO): потолок глубины
-`CHESS_ENGINE_DEPTH`, низкий Skill Level, а если сборка умеет
-UCI_LimitStrength/UCI_Elo с таким диапазоном — используется она. А чтобы
-«иногда поддавался» — доля ходов CHESS_BLUNDER_CHANCE играет случайный
-ход-«зевок». Если движок не запустился (нет бинарника,
-сломан, завис) — работает встроенный запасной игрок: жадный одноплиевый
-сборщик материала (ловит зевающие фигуры, но ничего не видит дальше одного
-хода — слабый, но не suicidal-пушер).
+Движок специально ослаблен до ~400 Эло (CHESS_ENGINE_ELO): CHESS_ENGINE_DEPTH
+= 0 («глубина 0») полностью выключает поиск — ходит встроенный слабый
+запасной игрок; если поднять потолок глубины, включаются низкий Skill Level
+/ UCI_LimitStrength и поиск на этот потолок. А чтобы «иногда поддавался» —
+доля ходов CHESS_BLUNDER_CHANCE играет случайный ход-«зевок». Если движок
+не запустился (нет бинарника, сломан, завис) — работает тот же запасной
+игрок: жадный одноплиевый сборщик материала (ловит зевающие фигуры, но
+ничего не видит дальше одного хода — слабый, но не suicidal-пушер).
 
 Доска рисуется строго в заданных цветах: белые поля #b4b4b4, чёрные #7c7c7c
 (см. CHESS_SQUARE_LIGHT/DARK в config.py). Фигуры — спрайтшит из боевой
@@ -129,13 +129,18 @@ def _spin_range(spec: str) -> tuple[int, int]:
 def choose_engine_config(options: dict[str, str], elo: int) -> tuple[list[str], int]:
     """Настройки UCI под желаемый Эло -> (setoption-строки, потолок глубины).
 
-    UCI_Elo у настоящих сборок Stockfish начинается с 1320, поэтому для ~500
+    UCI_Elo у настоящих сборок Stockfish начинается с 1320, поэтому для ~400
     Эло обычно берём низкий Skill Level (шум на выборе хода) + малый потолок
     глубины; если же сборка умеет тянуть желаемый Эло напрямую — включаем
-    UCI_LimitStrength.
+    UCI_LimitStrength. Конфиг CHESS_ENGINE_DEPTH = 0 — жёсткий предел силы:
+    движку не дают искать вовсе, и никакая опция глубину не поднимает.
     """
     lines: list[str] = []
     depth_cap = int(CHESS_ENGINE_DEPTH)
+    if depth_cap <= 0:
+        # «Глубина 0»: движок вообще не ищет — сила режется на уровне партии
+        # (запасной слабый игрок + случайные зевки). Опции тут не важны.
+        return [], 0
     elo_spec = options.get("UCI_Elo")
     if elo_spec:
         mn, mx = _spin_range(elo_spec)
@@ -495,9 +500,12 @@ class ChessMatch:
 
     # --- жизненный цикл ------------------------------------------------------
     def ensure_engine(self) -> None:
-        """Ленивый запуск движка при первой партии."""
+        """Ленивый запуск движка при первой партии (кроме «глубины 0»)."""
         if not self._engine_started:
             self._engine_started = True
+            if int(CHESS_ENGINE_DEPTH) <= 0:
+                # Глубина 0: движок никогда не ищет — процесс не нужен.
+                return
             try:
                 self._engine.start()
             except Exception:
@@ -600,15 +608,25 @@ class ChessMatch:
         self.think_t = 0.0
         self._pending_engine_move = None
         self.status = "Алексей Навальный думает…"
+        depth = self.depth_for_engine()
+        if depth <= 0:
+            # «Глубина 0»: стокфиш вообще не ищет — ходит запасной слабый
+            # игрок (с честными случайными зевками). Пауза MIN_THINK остаётся,
+            # чтобы Навальный всё ещё «думал» по-человечески.
+            self._pending_engine_move = FALLBACK_MOVE_TOKEN
+            return
         if self._engine is not None:
             try:
-                self._engine.submit(self.board.fen(), self.depth_for_engine())
+                self._engine.submit(self.board.fen(), depth)
             except Exception:
                 pass
 
     def depth_for_engine(self) -> int:
+        """Потолок глубины: конфиг — жёсткий предел (движок может только снизить)."""
+        config_depth = int(CHESS_ENGINE_DEPTH)
         cap = getattr(self._engine, "depth_cap", None)
-        return int(cap) if isinstance(cap, int) and cap > 0 else int(CHESS_ENGINE_DEPTH)
+        engine_cap = int(cap) if isinstance(cap, int) and cap > 0 else config_depth
+        return min(engine_cap, config_depth)
 
     def _announce_outcome(self, outcome: str) -> None:
         if outcome == "win":
@@ -637,7 +655,12 @@ class ChessMatch:
                 # движок-то силён, а поддаётся он именно так.
                 move = _blunder_move(self.board, self.rng)
         if move is None:
-            move = _fallback_weak_move(self.board, self.rng)
+            # Ход запасного игрока (глубина 0 / сломанный движок): обычное
+            # жадное поведение, но и он иногда «зевает» — иногда поддаётся.
+            if self.rng.random() < CHESS_BLUNDER_CHANCE:
+                move = _blunder_move(self.board, self.rng)
+            if move is None:
+                move = _fallback_weak_move(self.board, self.rng)
         if move is None:
             outcome = self._detect_outcome() or \
                 ("win" if self.board.turn == chess.BLACK else "loss")
