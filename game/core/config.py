@@ -130,18 +130,24 @@ COIN_FARM_STREAK_LIMIT = 2
 CHESS_SQUARE_LIGHT = (180, 180, 180)  # #b4b4b4
 CHESS_SQUARE_DARK = (124, 124, 124)   # #7c7c7c
 # Награды за партию (платит Алексей Навальный из своего кармана):
-# победа — как победа над Сергеем на «Прогулке» (COIN_WIN_BONUSES["story"]),
-# поражение и ничья/пат — гораздо меньше. Сдача/выход из партии не платится.
-CHESS_WIN_REWARD = COIN_WIN_BONUSES["story"]
+# победа — по выбранной на доске сложности (win_reward в CHESS_DIFFICULTIES;
+# на «Нормально» — как победа над Сергеем на «Прогулке»), поражение и
+# ничья/пат — гораздо меньше и от сложности НЕ зависят. Сдача/выход из
+# партии не платится.
 CHESS_DRAW_REWARD = 100
 CHESS_LOSS_REWARD = 100
-# Сила движка stockfish-lite (assets/stockfish-lite/) в партии: ~400 Эло —
-# слабый, но не поддаётся КАЖДЫЙ ход: CHESS_ENGINE_DEPTH = 0 полностью
-# выключает поиск движка (ходит запасной слабый игрок), а «иногда
-# поддаётся» дают случайные зевки (см. CHESS_BLUNDER_CHANCE).
-CHESS_ENGINE_ELO = 400
-CHESS_ENGINE_DEPTH = 0        # «глубина 0»: стокфиш вообще не ищет (сила в пол)
-CHESS_BLUNDER_CHANCE = 0.15   # ~каждый 7-й ход — случайный «зевок»
+# Сложность шахмат выбирается НА ДОСКЕ (кнопки в правой колонке) и хранится
+# в профиле: глубина поиска стокфиша, шанс случайного «зевка» (иногда
+# поддаётся) и выплата за ПОБЕДУ. Поражение и ничья от сложности НЕ зависят —
+# всегда CHESS_LOSS_REWARD / CHESS_DRAW_REWARD. Глубина 0 = движок не ищет
+# вовсе (ходит запасной слабый игрок), 1..2 — поиск на этот потолок.
+CHESS_ENGINE_ELO = 400        # базовый Skill Level хендшейка (уровень «Нормально»)
+CHESS_DIFFICULTIES = {
+    "easy":   {"label": "Легко",     "depth": 0, "blunder": 0.30, "win_reward": 300},
+    "normal": {"label": "Нормально", "depth": 1, "blunder": 0.20, "win_reward": COIN_WIN_BONUSES["story"]},
+    "hard":   {"label": "Сложно",    "depth": 2, "blunder": 0.08, "win_reward": 1200},
+}
+CHESS_DEFAULT_DIFFICULTY = "normal"
 PLAYER_DRAW_HEIGHT = 64  # высота Боба на арене в мировых пикселях
 PLAYER_FEMBOY_HEIGHT = 92  # чуть выше обычного персонажа (64 px)
 DASH_DISTANCE = 190.0
