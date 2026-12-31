@@ -2047,15 +2047,22 @@ class StoryDay3Scene(BaseScene):
             other_h += card_h
         n_blocks = 7 if mode == "shop" else 6
         free_for_inv = (hint_bar.y - 10) - top - other_h - 6 * (n_blocks - 1)
-        inv_cell = cell
-        cols = max(8, (inner_w + cell_gap) // (inv_cell + cell_gap))
+        # Инвентарь листается колесом мыши: ячейки держат родную ширину
+        # (подписи влезают), а по высоте влезает столько рядов, сколько есть.
+        inv_w = cell
+        cols = max(8, (inner_w + cell_gap) // (inv_w + cell_gap))
+        min_row_h = 44
+        vis_rows = 1 if free_for_inv < 2 * min_row_h + cell_gap else 2
+        max_row_h = max(min_row_h, (free_for_inv - cell_gap * (vis_rows - 1)) // vis_rows)
+        row_h = int(min(cell, max_row_h))
+        inv_cell = row_h
         inv_rows = max(1, (len(inv) + cols - 1) // cols)
-        inv_h = inv_rows * (inv_cell + cell_gap) - cell_gap
-        while inv_h > free_for_inv and inv_cell > 36:
-            inv_cell -= 2
-            cols = max(8, (inner_w + cell_gap) // (inv_cell + cell_gap))
-            inv_rows = max(1, (len(inv) + cols - 1) // cols)
-            inv_h = inv_rows * (inv_cell + cell_gap) - cell_gap
+        max_scroll = max(0, inv_rows - vis_rows)
+        self._inv_scroll = int(clamp(int(getattr(self, "_inv_scroll", 0)), 0, max_scroll))
+        scr = self._inv_scroll
+        inv_h = vis_rows * (row_h + cell_gap) - cell_gap
+        lay["inventory_rows"] = (inv_rows, vis_rows, max_scroll)
+        lay["inventory_cell_w"] = inv_w
         lay["inventory_cell"] = inv_cell
         blocks = ([("offers", card_h)] if mode == "shop" else []) + [
             ("ability_label", label_h), ("ability_slots", slot),
@@ -2108,12 +2115,15 @@ class StoryDay3Scene(BaseScene):
         lay["inventory_label_y"] = pos["inventory_label"]
         inv_x, inv_y = inner_x, pos["inventory_cells"]
         lay["inventory_rect"] = pygame.Rect(inv_x, inv_y,
-                                            cols * (inv_cell + cell_gap) - cell_gap,
+                                            cols * (inv_w + cell_gap) - cell_gap,
                                             inv_h)
         for n, item_id in enumerate(inv):
-            cx = inv_x + (n % cols) * (inv_cell + cell_gap)
-            cy = inv_y + (n // cols) * (inv_cell + cell_gap)
-            lay["inventory"].append((item_id, pygame.Rect(cx, cy, inv_cell, inv_cell)))
+            row = n // cols
+            if row < scr or row >= scr + vis_rows:
+                continue     # вне видимой части — подкрутить колесом
+            cx = inv_x + (n % cols) * (inv_w + cell_gap)
+            cy = inv_y + (row - scr) * (row_h + cell_gap)
+            lay["inventory"].append((item_id, pygame.Rect(cx, cy, inv_w, row_h)))
         # Справа от слотов остаётся свободная колонка — отдаём её под крупную
         # карточку «О предмете» / сводку бонусов надетого снаряжения.
         dx = lay["ult_slot"].right + 28
@@ -2223,12 +2233,18 @@ class StoryDay3Scene(BaseScene):
                     return
                 lines.append((f"{label}: {d:+.0f}", good if d > 0 else bad if d < 0 else neutral))
         _diff("max_hp_bonus", "макс. HP")
+        _diff("max_mana_bonus", "макс. мана")
         _diff("move_speed_mult", "скорость", mult=True)
         _diff("boss_dmg_mult", "урон", mult=True)
+        _diff("drunk_dmg_mult", "урон трезв.", mult=True)
         _diff("damage_taken_mult", "вх. урон", mult=True)
+        _diff("low_hp_dr", "защита <30% HP")
         _diff("mana_regen_mult", "реген маны", mult=True)
         _diff("mana_cost_mult", "стоимость", mult=True)
         _diff("regen_hp_per_sec", "HP/сек")
+        _diff("shield_heal_per_sec", "щит HP/сек")
+        _diff("mana_on_hit", "мана за удар")
+        _diff("crit_chance", "шанс крита")
         if after.get("phoenix") and not before.get("phoenix"):
             lines.append(("+феникс (воскрешение)", good))
         if after.get("femboy_duration_bonus") != before.get("femboy_duration_bonus"):
@@ -2336,6 +2352,16 @@ class StoryDay3Scene(BaseScene):
         state = loadout_state(self._loadout_profile())
         # Подсказка по предмету под курсором (для строки описания внизу).
         self._loadout_hover = self._hover_item_id(mouse, lay, state)
+
+        # Колесо мыши над инвентарём листает его (предметов стало больше,
+        # чем влезает в один ряд).
+        wheel = int(getattr(inp, "wheel_y", 0) or 0)
+        if wheel and lay.get("inventory_rect") is not None \
+                and lay["inventory_rect"].inflate(0, 120).collidepoint(mouse):
+            _rows, _vis, _max = lay.get("inventory_rows", (1, 1, 0))
+            if _max:
+                self._inv_scroll = int(clamp(self._inv_scroll - wheel, 0, _max))
+                return
 
         if mode == "shop":
             if self._inp_mouse_pressed(inp, 1):

@@ -185,8 +185,10 @@ class FXManager:
             sp = self.rng.uniform(0.4, 1.2) * speed
             self.sparks.append(Spark(x, y, math.cos(a) * sp, math.sin(a) * sp, self.rng.uniform(0.18, 0.42), color, size=self.rng.uniform(2.2, 4.6), drag=4.0))
 
-    def slash_arc_fx(self, x: float, y: float, angle: float, reach: float, color=(120, 225, 255)) -> None:
-        self.rings.append({"x": x, "y": y, "angle": angle, "reach": reach, "life": 0.26, "max_life": 0.26, "color": color})
+    def slash_arc_fx(self, x: float, y: float, angle: float, reach: float, color=(120, 225, 255),
+                     half: float = 0.72) -> None:
+        self.rings.append({"x": x, "y": y, "angle": angle, "reach": reach, "life": 0.26,
+                           "max_life": 0.26, "color": color, "half": half})
 
     def tracer(self, x1, y1, x2, y2, color=(120, 220, 255), width=3, life=0.18) -> None:
         self.tracers.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2, "color": color, "width": width, "life": life, "max_life": life})
@@ -285,14 +287,14 @@ class FXManager:
             alpha = int(220 * p)
             col = tuple(min(255, int(c * (0.5 + 0.5 * p))) for c in r["color"])
             sx, sy = camera.world_to_screen_xy(r["x"], r["y"])
-            half = 0.72
+            half = float(r.get("half", 0.72))
             rr = int(r["reach"] * camera.zoom)
             box = pygame.Rect(int(sx - rr), int(sy - rr), rr * 2, rr * 2)
             if box.w > 4 and rr < 600:
                 surf.set_clip(pygame.Rect(0, 0, surf.get_width(), surf.get_height()))
                 # простая отрисовка дуги многоугольником (точно и без углов направления дуги)
                 pts = []
-                steps = 22
+                steps = 48 if half >= 2.0 else 22
                 for i in range(steps + 1):
                     a = r["angle"] - half + (2 * half) * i / steps
                     pts.append((sx + math.cos(a) * rr, sy + math.sin(a) * rr))

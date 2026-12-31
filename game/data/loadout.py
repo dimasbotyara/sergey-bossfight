@@ -53,6 +53,14 @@
 напрямую ⅘ урона мана-выстрела) — покупные варианты баз `shield` и `slash`.
 Для парирования новых способностей нет: оно остаётся как есть.
 
+Полный список новых способностей и улучшений (цены, редкости, иконки, механики,
+точки интеграции в бой) записан в `docs/NEW_ABILITIES.md` — если контекст
+диалога потеряется, реализовывать всё нужно оттуда.
+
+Новые активные способности «Секундная пауза» (`time_stop`) и «Машина времени»
+(`time_machine`) **не получают отдельных слотов и клавиш**: они ставятся в
+любой из пяти слотов и нажимаются клавишей этого слота, как «Подкоп».
+
 Иконки — тайлы kenney 1-bit pack по номерам из
 `assets/kenney_1-bit-pack/tile_definitions.json` (поле `icon` = номер
 тайла, который рисует `load_tile_icons()` прозрачным листом).
@@ -79,7 +87,8 @@ ABILITY_SLOT_FALLBACK_LABELS = {
 }
 # База способности: какой боевой приём она выполняет, в какой бы слот ни
 # попала. Покупные усиленные версии имеют ту же базу, что и стартовые.
-ABILITY_BASES = ("dash", "slash", "parry", "shield", "blink", "dig")
+ABILITY_BASES = ("dash", "slash", "parry", "shield", "blink", "dig",
+                 "time_stop", "time_machine")
 # «Подкоп Алексея Навального» — бесплатная способность-подарок: её НЕ выдают
 # на старте, но она ВСЕГДА висит первой карточкой витрины магазина, пока
 # игрок её не заберёт (реролл её не смывает — см. roll_shop_offers).
@@ -173,6 +182,69 @@ ABILITIES = (
          desc="Взмах мечом: не отражает снаряды, а рубит Сергея на ⅘ урона мана-выстрела.",
          params={"cleave": True, "dmg_base": 14.4, "reach_mult": 1.1, "cd_mult": 0.9,
                  "cost_base": 2.5}),
+
+    # --- Блок 1: варианты базовых способностей (docs/NEW_ABILITIES.md) -------
+    # Рывок: 2 заряда с независимым откатом 2.2 с каждый.
+    dict(id="double_dash", kind="ability", base="dash", starter=False, rarity="rare",
+         price=9000, icon=40, name="Двойной рывок", short="2×рывок",
+         desc="2 заряда рывка с независимым откатом ~2.2 с каждый.",
+         params={"charges": 2, "charge_cd": 2.2}),
+    # Старт рывка отталкивает босса и отражает ближайшие снаряды.
+    dict(id="tornado_dash", kind="ability", base="dash", starter=False, rarity="rare",
+         price=9000, icon=505, name="Рывок-торнадо", short="Торнадо",
+         desc="Старт рывка отталкивает Сергея и отбрасывает ближайшие снаряды.",
+         params={"tornado": True}),
+    # Неуязвимость ×2 и полный игнор урона от лучей, пока идёт рывок.
+    dict(id="laser_dash", kind="ability", base="dash", starter=False, rarity="common",
+         price=3500, icon=188, name="Сквозь лазеры", short="Лазеры",
+         desc="Неуязвимость ×2 и игнор урона от лучей, пока идёт рывок.",
+         params={"iframe_mult": 2.0, "laser_immune": True}),
+    # Дуга-веер на 360°, радиус чуть короче.
+    dict(id="fan_slash", kind="ability", base="slash", starter=False, rarity="common",
+         price=3500, icon=330, name="Дуга-веер 360°", short="Веер 360°",
+         desc="Отражает снаряды со всех сторон, но радиус чуть короче.",
+         params={"fan360": True, "reach_mult": 0.85}),
+    # +1 HP за каждый второй отражённый снаряд.
+    dict(id="vampire_slash", kind="ability", base="slash", starter=False, rarity="rare",
+         price=8500, icon=131, name="Вампирская дуга", short="Вамп. дуга",
+         desc="+1 HP за каждый второй отражённый дугой снаряд.",
+         params={"vampire_every": 2}),
+    # Реген маны ×1.3 под щитом, но пузырь всего 30 HP.
+    dict(id="battery_shield", kind="ability", base="shield", starter=False, rarity="common",
+         price=3200, icon=219, name="Щит-батарея", short="Батарея",
+         desc="Реген маны ×1.3 под щитом, но пузырь всего на 30 HP.",
+         params={"hp": 30.0, "duration": 3.5, "cost_base": 20.0, "battery": True}),
+    # 20% поглощённого щитом урона возвращается в HP.
+    dict(id="leech_shield", kind="ability", base="shield", starter=False, rarity="rare",
+         price=8500, icon=417, name="Щит-пиявка", short="Пиявка",
+         desc="20% поглощённого щитом урона возвращается в HP.",
+         params={"hp": 45.0, "duration": 3.5, "cost_base": 20.0, "leech": 0.20}),
+    # Второе нажатие в течение 2 с — возврат на точку старта.
+    dict(id="return_blink", kind="ability", base="blink", starter=False, rarity="rare",
+         price=9000, icon=528, name="Блинк-возврат", short="Возврат",
+         desc="Второе нажатие в течение 2 с телепортирует обратно на точку старта.",
+         params={"return_blink": True}),
+    # Чем дольше держать клавишу, тем дальше и дешевле прыжок (до 380 px).
+    dict(id="charge_blink", kind="ability", base="blink", starter=False, rarity="common",
+         price=3500, icon=526, name="Блинк-зарядка", short="Зарядка",
+         desc="Чем дольше держать клавишу, тем дальше прыжок (до 380 px) и дешевле.",
+         params={"charge": True, "max_range": 380.0, "charge_time": 1.0}),
+    # Не требует маны и восстанавливает 2% макс. маны при использовании.
+    dict(id="secret_blink", kind="ability", base="blink", starter=False, rarity="epic",
+         price=22000, icon=490, name="Тайный блинк", short="Тайный",
+         desc="Не требует маны и восстанавливает 2% маны при использовании.",
+         params={"secret": True, "cost_base": 0.0, "mana_restore_pct": 0.02}),
+
+    # --- Блок 2: новые активные (без новых слотов и клавиш) -----------------
+    dict(id="time_stop", kind="ability", base="time_stop", starter=False, rarity="rare",
+         price=9500, icon=627, name="Секундная пауза", short="Пауза",
+         desc="На 4 секунды все снаряды босса замедляются в 4 раза.",
+         params={"duration": 4.0, "slow": 0.25, "cd": 40.0, "cost_base": 20.0}),
+    dict(id="time_machine", kind="ability", base="time_machine", starter=False,
+         rarity="legendary", price=60000, icon=1061, name="Машина времени",
+         short="Машина",
+         desc="Откат игрока на 1.5 с назад вместе с HP. Перезарядка 40 с.",
+         params={"rewind": 1.5, "cd": 40.0, "cost_base": 0.0}),
 )
 
 UPGRADES = (
@@ -216,6 +288,65 @@ UPGRADES = (
          price=60000, icon=770, name="Сердце фембоя", short="Сердце+",
          desc="Форма фембоя длится на 6 секунд дольше, ульт перезаряжается на 20% быстрее.",
          params={"femboy_duration_bonus": 6.0, "ult_cd_mult": 0.8}),
+
+    # --- Блок 3: пассивные улучшения (docs/NEW_ABILITIES.md) ----------------
+    # Выживаемость
+    dict(id="thick_skull", kind="upgrade", base=None, starter=False, rarity="common",
+         price=3000, icon=34, name="Крепкая башка", short="Башка",
+         desc="+30 к максимальному здоровью.",
+         params={"max_hp_bonus": 30.0}),
+    dict(id="thick_skin", kind="upgrade", base=None, starter=False, rarity="common",
+         price=3200, icon=82, name="Толстая кожа", short="Кожа",
+         desc="Входящий урон −10%.",
+         params={"damage_taken_mult": 0.90}),
+    dict(id="mana_accumulator", kind="upgrade", base=None, starter=False, rarity="common",
+         price=3200, icon=193, name="Мана-аккумулятор", short="Аккумулятор",
+         desc="+30 к максимальной мане.",
+         params={"max_mana_bonus": 30.0}),
+    dict(id="last_line", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=8500, icon=1069, name="Последний рубеж", short="Рубеж",
+         desc="При HP < 30% входящий урон −30%.",
+         params={"low_hp_dr": 0.30, "low_hp_threshold": 0.30}),
+    dict(id="death_dash", kind="upgrade", base=None, starter=False, rarity="epic",
+         price=28000, icon=139, name="Предсмертный рывок", short="Рывок+",
+         desc="Смертельный удар даёт 3 с неуязвимости и ×2 урона вместо смерти.",
+         params={"last_stand": True, "last_stand_dur": 3.0,
+                 "last_stand_dmg_mult": 2.0}),
+    dict(id="shield_healing", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=8000, icon=531, name="Лечение от щита", short="Щит+HP",
+         desc="Пока щит активен, +2 HP/с.",
+         params={"shield_heal_per_sec": 2.0}),
+    # Урон и точность
+    dict(id="vampiric_fang", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=9000, icon=620, name="Вампирский клык", short="Клык",
+         desc="Лечит 0.5% от каждого удара по Сергею.",
+         params={"boss_dmg_heal_pct": 0.005}),
+    dict(id="mana_vampire", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=8500, icon=768, name="Мана-вампир", short="Манопир",
+         desc="Каждое попадание по Сергею возвращает 0.6 маны.",
+         params={"mana_on_hit": 0.6}),
+    dict(id="critical_mana", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=9000, icon=1064, name="Критическая мана", short="Крит",
+         desc="10% шанс крита ×1.5 по Сергею; цифра урона при крите красная.",
+         params={"crit_chance": 0.10, "crit_mult": 1.5, "crit_red": True}),
+    # Скорость, мана, откаты
+    dict(id="turbo_boots", kind="upgrade", base=None, starter=False, rarity="common",
+         price=3000, icon=89, name="Турбоботинки", short="Турбо",
+         desc="Скорость бега +10%.",
+         params={"move_speed_mult": 1.10}),
+    dict(id="mana_turbine", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=9000, icon=574, name="Мана-турбина", short="Турбина",
+         desc="Реген маны ×1.5.",
+         params={"mana_regen_mult": 1.5}),
+    dict(id="adrenaline", kind="upgrade", base=None, starter=False, rarity="epic",
+         price=20000, icon=504, name="Адреналин", short="Адреналин",
+         desc="При HP < 40%: скорость +25%, откаты способностей −20%.",
+         params={"adrenaline": True, "adrenaline_hp_threshold": 0.40,
+                 "adrenaline_speed_mult": 1.25, "adrenaline_cd_mult": 0.80}),
+    dict(id="drunk_calculation", kind="upgrade", base=None, starter=False, rarity="rare",
+         price=9000, icon=674, name="Нетрезвый расчёт", short="Расчёт",
+         desc="При трезвости < 75% урон по Сергею +20%.",
+         params={"drunk_dmg_mult": 1.20, "drunk_sobriety_threshold": 75.0}),
 )
 
 ABILITY_BY_ID = {a["id"]: a for a in ABILITIES}
@@ -236,17 +367,23 @@ DEFAULT_ABILITY_SLOTS = ["dash", "slash", "parry", "shield", "blink"]
 
 # Боевые параметры баз по умолчанию (совпадают с историческими числами боя).
 DEFAULT_ABILITY_PARAMS = {
-    "dash": {"cd_mult": 1.0, "power_mult": 1.0, "iframe_mult": 1.0, "cost_base": 0.0},
+    "dash": {"cd_mult": 1.0, "power_mult": 1.0, "iframe_mult": 1.0, "cost_base": 0.0,
+             "charges": 1, "charge_cd": 2.2, "tornado": False, "laser_immune": False},
     "slash": {"cd_mult": 1.0, "reach_mult": 1.0, "dmg_mult": 1.0,
-              "reflect_bonus": 0, "cost_base": 0.0, "cleave": False},
+              "reflect_bonus": 0, "cost_base": 0.0, "cleave": False,
+              "fan360": False, "vampire_every": 0},
     "parry": {"cd_mult": 1.0, "window_mult": 1.0, "reflect_bonus": 0,
               "dmg_mult": 1.0, "cost_base": 0.0},
     "shield": {"hp": 45.0, "duration": 3.5, "cost_base": 20.0,
-               "thorn": False, "thorn_div": 3},
-    "blink": {"range_mult": 1.0, "cd_mult": 1.0, "cost_base": 12.0},
+               "thorn": False, "thorn_div": 3, "battery": False, "leech": 0.0},
+    "blink": {"range_mult": 1.0, "cd_mult": 1.0, "cost_base": 12.0,
+              "return_blink": False, "charge": False, "secret": False,
+              "max_range": 380.0, "charge_time": 1.0, "mana_restore_pct": 0.0},
     "dig": {"duration": DIG_MAX_DURATION, "cost_base": 20.0, "cd": 50.0,
             "enter_time": 1.5, "dr_reduction": 0.8, "regen_hp": 3.0,
             "mana_drain": 2.0, "pass_dps": 20.0},
+    "time_stop": {"duration": 4.0, "slow": 0.25, "cd": 40.0, "cost_base": 20.0},
+    "time_machine": {"rewind": 1.5, "cd": 40.0, "cost_base": 0.0},
 }
 
 
@@ -549,12 +686,30 @@ def derive_stats(state: dict) -> dict:
     """
     stats = {
         "max_hp_bonus": 0.0,
+        "max_mana_bonus": 0.0,
         "mana_regen_mult": 1.0,
         "move_speed_mult": 1.0,
         "boss_dmg_mult": 1.0,
         "damage_taken_mult": 1.0,
         "mana_cost_mult": 1.0,
         "regen_hp_per_sec": 0.0,
+        "shield_heal_per_sec": 0.0,
+        "low_hp_dr": 0.0,
+        "low_hp_threshold": 0.30,
+        "boss_dmg_heal_pct": 0.0,
+        "mana_on_hit": 0.0,
+        "crit_chance": 0.0,
+        "crit_mult": 1.0,     # «Критическая мана» домножает на 1.5
+        "crit_red": False,
+        "drunk_dmg_mult": 1.0,
+        "drunk_sobriety_threshold": 75.0,
+        "adrenaline": False,
+        "adrenaline_hp_threshold": 0.40,
+        "adrenaline_speed_mult": 1.0,
+        "adrenaline_cd_mult": 1.0,
+        "last_stand": False,
+        "last_stand_dur": 3.0,
+        "last_stand_dmg_mult": 1.0,
         "phoenix": False,
         "femboy_duration_bonus": 0.0,
         "ult_cd_mult": 1.0,

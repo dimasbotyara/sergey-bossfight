@@ -41,8 +41,8 @@ def _profile(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_catalog_counts_and_starter_abilities():
-    # 5 стартовых + «Подкоп»-подарок + 7 покупных способностей.
-    assert len(ABILITIES) == 13
+    # 5 стартовых + «Подкоп»-подарок + 19 покупных способностей.
+    assert len(ABILITIES) == 25
     starters = [a for a in ABILITIES if a["starter"]]
     assert [a["id"] for a in starters] == ["dash", "slash", "parry", "shield", "blink"]
     # Бесплатный «Подкоп» — подарок витрины, а не стартовая выдача.
@@ -51,13 +51,13 @@ def test_catalog_counts_and_starter_abilities():
     assert gift["price"] == 0 and gift["base"] == "dig" and not gift["starter"]
     bought = [a for a in ABILITIES if not a["starter"] and not a.get("gift")]
     assert {a["base"] for a in bought} == {
-        "dash", "slash", "parry", "shield", "blink"}
-    assert {"thorn_shield", "mana_cleave"} <= {a["id"] for a in bought}
+        "dash", "slash", "parry", "shield", "blink", "time_stop", "time_machine"}
+    assert {"thorn_shield", "mana_cleave", "double_dash", "time_machine"} <= {a["id"] for a in bought}
     # Парирование остаётся как есть: его усиленная версия — старая, новых нет.
     assert [a["id"] for a in bought if a["base"] == "parry"] == ["mirror_parry"]
-    assert len(UPGRADES) == 10
-    assert len(PURCHASABLE_ITEMS) == 17
-    assert len(OFFERABLE_ITEM_IDS) == 18
+    assert len(UPGRADES) == 23
+    assert len(PURCHASABLE_ITEMS) == 42
+    assert len(OFFERABLE_ITEM_IDS) == 43
 
 
 def test_new_ability_and_upgrade_parameters():
@@ -76,11 +76,10 @@ def test_new_ability_and_upgrade_parameters():
     assert sl["cleave"] is True
     assert sl["dmg_base"] == pytest.approx(18.0 * 0.8)
     assert sl["cost_base"] == pytest.approx(2.5)
-    # Новых «второй шанс / вампиризм» пассивок не завозили: набор улучшений
-    # прежний (10 штук), феникс — единственный разовый «шанс».
+    # «Второй шанс» так и не завезли, зато есть «Предсмертный рывок» и «Вампирский клык».
     assert "second_wind" not in {u["id"] for u in UPGRADES}
-    assert "last_stand" not in {u["id"] for u in UPGRADES}
-    assert "vampire_fang" not in {u["id"] for u in UPGRADES}
+    assert "death_dash" in {u["id"] for u in UPGRADES}       # «Предсмертный рывок»
+    assert "vampiric_fang" in {u["id"] for u in UPGRADES}
     assert item_by_id("mana_cleave")["rarity"] == "rare"
     assert item_by_id("mana_cleave")["price"] == 11000
     assert item_by_id("thorn_shield")["rarity"] == "rare"

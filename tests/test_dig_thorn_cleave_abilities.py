@@ -328,10 +328,12 @@ def test_cleave_in_femboy_still_uses_cleave_damage(app):
 
 
 def test_no_invented_passives_in_catalog(app):
-    """В каталоге нет самопридуманных «второго дыхания / вампиризма»."""
+    """Самопридуманного «второго дыхания» нет; «Предсмертный рывок» и
+    «Вампирский клык» — уже заказанные пассивки (см. `docs/NEW_ABILITIES.md`)."""
     from game.data.loadout import UPGRADES
     ids = {u["id"] for u in UPGRADES}
-    assert not ({"second_wind", "last_stand", "vampire_fang"} & ids)
+    assert "second_wind" not in ids
+    assert {"death_dash", "vampiric_fang"} <= ids
     stats = derive_stats(sanitize_loadout_state(None))
-    for flag in ("second_wind", "last_stand", "vampire_fang", "lifesteal_pct"):
-        assert flag not in stats
+    assert "second_wind" not in stats and "lifesteal_pct" not in stats
+    assert stats["last_stand"] is False
