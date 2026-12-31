@@ -80,6 +80,7 @@ from game.core.utils import (
 )
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
+from game.data import anime_museum as anime_museum_data
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
                                DIG_MAX_DURATION,
                                derive_stats as derive_loadout_stats,
@@ -147,6 +148,7 @@ from game.game.sergey_voice import (
 from game.game.subtitles import SubtitleRenderer
 from game.scenes.roulette_overlay import RouletteOverlay
 from game.game.sobriety import BLACKOUT_GRACE, BLACKOUT_SLOW_MULT, mana_surcharge, sobriety
+from game.ui.anime_museum import MUSEUM_ACCENT, old_map_icon
 from game.ui.modal_anim import ease_out_cubic
 from game.ui.speech_bubble import bubble_lines, bubble_size, draw_bubble
 from game.ui.coin_reward import draw_coin_reward_panel
@@ -569,6 +571,12 @@ class BattleScene:
         self.hazards: list[dict] = []
         self.planes: list[dict] = []
         self.pickups: list[dict] = []
+        # «Суперсекретный музей аниме девочек»: карта старого музея, которая с шансом
+        # 10% выпадает из кармана оглушённого Сергея (`_maybe_drop_anime_map`).
+        self.anime_maps: list[dict] = []    # лежащие на земле карты: {x, y, t}
+        self.anime_map_carried = False      # карта подобрана — сработает в конце боя
+        self._anime_unlock_done = False     # разблокировка уже сработала в этой попытке
+        self._anime_last_unlock = ""        # какую картинку открыла последняя карта
         self.afterimages: list[tuple[pygame.Surface, float, float, float]] = []
         self.bubbles: dict[str, dict] = {}          # speaker_name -> {text, life, max_life, emotes}
         self.emote_pick_cd = 0.0
@@ -750,6 +758,9 @@ class BattleScene:
             self.app.achievements.refresh(silent=False)
 
     def leave(self) -> None:
+        # Выход из боя в главное меню (пауза → «В главное меню», концовки, сюжет)
+        # тоже завершает попытку: карта музея не должна сгорать впустую.
+        self.flush_anime_museum_unlock("выход в меню")
         self.app.sounds.echo_enabled = False
         if self.tiktok is not None:
             try:
@@ -2478,12 +2489,103 @@ class BattleScene:
                 continue
             keep.append(pk)
         self.pickups = keep
+        self._update_anime_maps(dt)
         self._update_potion_effects(dt)
         # Раз в ~11 секунд на арене появляется новая банка маны (если их стало мало):
         if len(self.pickups) < 4 and self.rng.random() < dt * 0.15:
             ang = self.rng.uniform(0, math.tau)
             rr = self.rng.uniform(120, 620)
             self.pickups.append({"kind": self.rng.choice(("potion", "heart")), "x": math.cos(ang) * rr, "y": math.sin(ang) * rr, "t": 0.0})
+
+    # ------------------------------------------------------------------
+    # «Суперсекретный музей аниме девочек»: карта старого музея из кармана Сергея
+    # ------------------------------------------------------------------
+    def _maybe_drop_anime_map(self) -> bool:
+        """Стан Сергея: с шансом 10% из его кармана выпадает карта старого музея.
+
+        Одна карта за попытку (на земле или уже в кармане игрока) — чтобы арена не
+        зарастала картами, а каждая разблокировка оставалась событием.
+        Сюжетные бои ничего не пишут в профиль (там фальшивое сохранение) — в них
+        карта не выпадает.
+        """
+        if self.state != "fight" or getattr(self, "story_mode", False):
+            return False
+        if self.anime_map_carried or self.anime_maps or self._anime_unlock_done:
+            return False
+        if float(self.rng.random()) >= anime_museum_data.DROP_CHANCE:
+            return False
+        self.anime_maps.append({
+            "x": float(self.boss_pos.x),
+            "y": float(self.boss_pos.y),
+            "t": 0.0,
+        })
+        self.fx.notice("Из кармана Сергея что-то выпало!", (255, 214, 120), duration=2.4)
+        self.app.sounds.play_synth("ui_toggle", volume=0.6, cooldown=0.2)
+        return True
+
+    def _update_anime_maps(self, dt: float) -> None:
+        """Подбор карт с земли: как зелья, но со своим списком и без лимита на арене."""
+        if not self.anime_maps:
+            return
+        radius = 62.0 if self.femboy_timer > 0 else 44.0
+        keep: list[dict] = []
+        for mp in self.anime_maps:
+            mp["t"] = float(mp.get("t", 0.0)) + dt
+            if math.hypot(mp["x"] - self.player_pos.x, mp["y"] - self.player_pos.y) < radius:
+                self._pickup_anime_map(mp)
+                continue
+            keep.append(mp)
+        self.anime_maps = keep
+
+    def _pickup_anime_map(self, mp: dict) -> None:
+        """Игрок подобрал карту: иконка появляется в HUD, разблокировка — в конце боя."""
+        self.anime_map_carried = True
+        self.app.sounds.play_synth("achievement", volume=0.85)
+        self.fx.damage_text(self.player_pos.x, self.player_pos.y - 56, "КАРТА МУЗЕЯ!",
+                           (255, 220, 120), crit=True)
+        self.fx.hit_burst(mp["x"], mp["y"] - 16, color=(255, 206, 96), count=18, speed=210)
+        self.fx.notice("Карта старого музея у тебя! В конце боя откроется картинка",
+                       (255, 226, 128), duration=3.0)
+        self.emote_sys.emit(["eyes-hearts", "yay"], mp["x"], mp["y"], count=4, world_space=True)
+        profile = getattr(self.app, "profile", None)
+        if profile is not None:
+            try:
+                anime_museum_data.register_map_found(profile)
+                profile.save()          # «найдено карт» не должно потеряться при выходе
+            except Exception:
+                pass
+
+    def flush_anime_museum_unlock(self, reason: str = "") -> str | None:
+        """Разблокировать случайную картинку музея, если карта была подобрана.
+
+        Вызывается на ЛЮБОМ конце боя — победа, поражение, сдача — и при выходе из
+        боя в главное меню (`leave`). Повторные вызовы ничего не делают: карта
+        сгорает ровно один раз за попытку.
+        """
+        if not self.anime_map_carried or self._anime_unlock_done:
+            return None
+        self._anime_unlock_done = True
+        self.anime_map_carried = False
+        if getattr(self, "story_mode", False):
+            return None
+        profile = getattr(self.app, "profile", None)
+        if profile is None:
+            return None
+        try:
+            image = anime_museum_data.unlock_random_image(profile, rng=self.rng)
+        except Exception:
+            image = None
+        if image is None:
+            return None
+        self._anime_last_unlock = image
+        self._anime_unlock_reason = reason
+        # Оверлей музея в настройках покажет свежую картинку и поздоровается с игроком:
+        try:
+            self.app._pending_anime_unlock = image
+        except Exception:
+            pass
+        self.fx.notice(f"Музей аниме девочек: открыто фото №{image.split('.')[0]}!", (255, 226, 128), duration=3.0)
+        return image
 
     # ------------------------------------------------------------------
     # КОМПАНЬОНКА: ходит рядом с Сергеем, прячется за его спину, КИДАЕТ (Аня — помидоры, Фам Суль — головы)
@@ -3388,6 +3490,9 @@ class BattleScene:
             # а не на каждом кадре или при продлении того же стана.
             if seconds > 0.0 and (old_stun <= 0.0 or seconds > old_stun + 0.05):
                 self.app.sounds.play_clip("sergey_stun", volume=0.85)
+                # Стан — единственный момент, когда из карманов Сергея что-то падает:
+                # с шансом 10% выпадает карта старого музея (см. _maybe_drop_anime_map).
+                self._maybe_drop_anime_map()
 
     def _update_boss(self, dt: float) -> None:
         # Регенерация Сергея (День 2, скриптованная смерть: +20 HP/с всегда в бою).
@@ -5860,6 +5965,9 @@ class BattleScene:
         """
         if self.state in ("dead", "retry", "victory"):
             return
+        # Поражение и сдача — конец попытки: карта музея из кармана открывает картинку
+        # даже если игрок просто умер (до экрана смерти это уже решено).
+        self.flush_anime_museum_unlock("сдача" if surrendered else "поражение")
         # День 2 — сюжетная смерть: труп + VHS «как обычно», но БЕЗ экрана смерти
         # (разочарованный Сергей, его голос и кнопки retry/меню). После VHS
         # автоматически завершаем день и возвращаемся к выбору дня через callback
@@ -6169,6 +6277,10 @@ class BattleScene:
         self.boss_hp = self.boss_max_hp
         self.boss_phase = 1
         self.boss_stun = 0.0
+        # Новая попытка: карт на земле нет, карманы у обоих пусты.
+        self.anime_maps.clear()
+        self.anime_map_carried = False
+        self._anime_unlock_done = False
         self._death_cause = ""
         self._death_snapshot = None
         self._coin_reward = None  # новая попытка — награду посчитаем заново на её конце
@@ -6333,6 +6445,8 @@ class BattleScene:
         if self.state == "retry":
             self.state = "fight"
         self.state = "victory"
+        # Победа — один из концов боя, в котором срабатывает карта музея из кармана.
+        self.flush_anime_museum_unlock("победа")
         self.victory_t = 0.0
         self.paused = False
         self.perf = None
@@ -6634,8 +6748,9 @@ class BattleScene:
         if self.mode == MODE_FAMSUL and in_drop(self._song_pos()) and self.state == "fight":
             self._draw_drop_rainbow_ring(surf)
 
-        # 3. Подбираемые зелья маны и сердечки:
+        # 3. Подбираемые зелья маны и сердечки + карты старого музея из кармана Сергея:
         self._draw_pickups(surf)
+        self._draw_anime_maps(surf)
         self._draw_virus_coins(surf)
 
         # 4. Собираем объекты глубины по Y (деревья/ящики/компаньонка/Сергей/димас) и рисуем:
@@ -7596,6 +7711,46 @@ class BattleScene:
             else:
                 im = zoom_scaled(a.health_potion_surf, z)
                 surf.blit(im, im.get_rect(midbottom=(sx, ground_y)))
+
+    def _draw_anime_maps(self, surf: pygame.Surface) -> None:
+        """Карты музея на земле: иконка old-map из kenney 1-bit в золотом ореоле."""
+        if not self.anime_maps:
+            return
+        cam = self.camera
+        fm = self.app.fonts
+        z = float(getattr(cam, "zoom", 1.0)) or 1.0
+        icon = old_map_icon(max(10, int(round(46 * z))))
+        for mp in self.anime_maps:
+            sx, sy = cam.world_to_screen_xy(mp["x"], mp["y"])
+            bob = math.sin(self.time * 4.0 + float(mp.get("t", 0.0))) * 5.0 * z
+            glow = 0.55 + 0.45 * math.sin(self.time * 6.0)
+            draw_ground_ellipse(
+                surf, sx, sy, 26 * z, max(2, int(11 * z)), (255, 206, 120),
+                border=(80 + int(60 * glow), 60 + int(30 * glow), 26), bw=1,
+            )
+            ground_y = int(sy - bob)
+            if icon is not None:
+                surf.blit(icon, icon.get_rect(midbottom=(sx, ground_y)))
+            # Подпись над картой: её видно издалека, даже если иконка потерялась в траве.
+            label_y = ground_y - (icon.get_height() if icon is not None else 6) - 4
+            draw_text(surf, fm.current(12, bold=True), "КАРТА МУЗЕЯ", (sx, label_y),
+                      MUSEUM_ACCENT, anchor="midbottom", outline=2)
+
+    def _draw_anime_map_chip(self, surf: pygame.Surface, fm) -> None:
+        """Иконка карты в HUD: игрок видит, что карта музея уже в кармане."""
+        chip = pygame.Rect(14, 124, 258, 46)
+        draw_round_panel(surf, chip, fill=(30, 26, 22), border=MUSEUM_ACCENT, radius=10,
+                         width=2, shadow=True)
+        icon = old_map_icon(28)
+        if icon is not None:
+            surf.blit(icon, icon.get_rect(center=(chip.x + 24, chip.centery)))
+            text_x = chip.x + 46
+        else:
+            text_x = chip.x + 12
+        title = "карта музея аниме девочек"
+        draw_text(surf, fit_font_v(fm, title, 12, chip.right - text_x - 10, bold=True), title,
+                  (text_x, chip.y + 8), (255, 226, 150))
+        draw_text(surf, fm.current(11), "откроется в конце боя", (text_x, chip.y + 25), (222, 206, 178))
 
     # ------------------------------------------------------------------
     def _companion_standing_surface(self) -> pygame.Surface:
@@ -8815,6 +8970,9 @@ class BattleScene:
         if self.mode != MODE_FAMSUL:   # в баре с Фам Суль подсказки клавиш сверху не выводим
             draw_text(surf, fm.current(13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
             draw_text(surf, fm.current(13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
+        # Подобранная карта музея — иконкой в интерфейсе, под плашкой режима:
+        if self.anime_map_carried:
+            self._draw_anime_map_chip(surf, fm)
 
         # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: песня и следующий дроп (для Фам Суль) или трек Ани ---
         if self.mode == MODE_FAMSUL:

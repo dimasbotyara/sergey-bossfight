@@ -63,6 +63,11 @@ TAB_NAMES = [t[0] for t in TABS]
 AUTHOR_TAB_INDEX = 5
 AUTHOR_TAB_ID = "author"
 
+# Карточка-пасхалка на вкладке автора: коллекция фотографий, которую открывают
+# карты из кармана оглушённого Сергея (см. game/data/anime_museum.py).
+ANIME_MUSEUM_TITLE = "Суперсекретный музей аниме девочек"
+ANIME_MUSEUM_DESC = "У Сергея вечно что-то выпадает из карманов"
+
 # Ссылки автора на вкладке «Другие мои игры». `copy_text` — именно то, что попадёт
 # в буфер обмена при «Скопировать» (для Telegram — голый юзернейм без @ и без ссылки!),
 # а `url` — то, что откроется в браузере при «Открыть».
@@ -189,6 +194,9 @@ AUTHOR_LINKS_Y, AUTHOR_LINK_H, AUTHOR_LINK_PITCH = 256, 78, 88
 # Карточка «Mommy ASMR плеер» — в свободном месте под ссылками автора
 # (последняя ссылка кончается на 510, низ рабочего поля — 686):
 ASMR_CARD_Y, ASMR_CARD_H = 548, 80
+# Карточка «Суперсекретный музей аниме девочек» — компактная, сразу под плеером
+# (низ 686 — ровно низ рабочего поля, прокрутка не нужна):
+MUSEUM_CARD_Y, MUSEUM_CARD_H = 636, 50
 
 
 # ---------------------------------------------------------------------------
@@ -618,6 +626,8 @@ class SettingsScene(BaseScene):
         self.link_dialog: dict | None = None
         # Оверлей «Mommy ASMR плеер» с вкладки автора (только вне боя):
         self.asmr_overlay = None
+        # Оверлей «Суперсекретный музей аниме девочек» с той же вкладки:
+        self.anime_museum_overlay = None
 
         # Обычные вкладки — все, кроме вкладки автора (она открывается плашкой снизу):
         for i, (nm, _sub, ic, _desc) in enumerate(TABS[:-1]):
@@ -676,6 +686,11 @@ class SettingsScene(BaseScene):
         if not self.from_battle:
             self.app.music.start_menu_music()
         self.app.cursor_ctrl.mode = "menu"
+        # Карта из кармана Сергея уже открыла картинку в музее — скажем об этом сразу:
+        pending = getattr(self.app, "_pending_anime_unlock", None)
+        if pending:
+            self._flash(f"Музей аниме девочек: открыто фото №{str(pending).split('.')[0]}! "
+                        "Смотри вкладку dimasbotyara.")
 
     def leave(self) -> None:
         self.listening = None
@@ -684,6 +699,7 @@ class SettingsScene(BaseScene):
         if self.asmr_overlay is not None:
             self.asmr_overlay.close()   # остановить mommy, досчитать ачивку, вернуть музыку меню
             self.asmr_overlay = None
+        self.anime_museum_overlay = None
         for dd in self.dropdowns:
             dd.close()
 
@@ -938,6 +954,17 @@ class SettingsScene(BaseScene):
                     font_size=16,
                     button_id="author_asmr_player",
                 ))
+            # «Суперсекретный музей аниме девочек»: коллекция фотографий из
+            # assets/гунбейт, которая открывается картами из кармана Сергея.
+            # Карточка доступна и из боя: она не трогает музыку и звуковые каналы.
+            self.body_buttons.append(Button(
+                (WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H),
+                ANIME_MUSEUM_TITLE,
+                self._open_anime_museum,
+                style="normal",
+                font_size=16,
+                button_id="author_anime_museum",
+            ))
 
         self._remember_body_layout()
 
@@ -1209,6 +1236,19 @@ class SettingsScene(BaseScene):
             self.asmr_overlay = AsmrPlayerOverlay(self.app)
         self.app.sounds.play_synth("ui_toggle", volume=0.9)
 
+    def _museum_card_y(self) -> int:
+        """Где стоит карточка музея: из боя плеера нет — она занимает его место под ссылками."""
+        return ASMR_CARD_Y if self.from_battle else MUSEUM_CARD_Y
+
+    def _open_anime_museum(self) -> None:
+        """Карточка «Суперсекретный музей аниме девочек»: оверлей-галерея."""
+        from game.ui.anime_museum import AnimeMuseumOverlay
+        if self.anime_museum_overlay is None:
+            highlight = getattr(self.app, "_pending_anime_unlock", None)
+            self.anime_museum_overlay = AnimeMuseumOverlay(self.app, highlight=highlight)
+            self.app._pending_anime_unlock = None
+        self.app.sounds.play_synth("ui_toggle", volume=0.9)
+
     def _open_link_choice_cb(self, link: dict):
         def _run() -> None:
             self._open_link_choice(link)
@@ -1277,6 +1317,11 @@ class SettingsScene(BaseScene):
             self.asmr_overlay.update(inp, dt=dt)
             if self.asmr_overlay.closed:
                 self.asmr_overlay = None
+            return
+        if self.anime_museum_overlay is not None:
+            self.anime_museum_overlay.update(inp, dt=dt)
+            if self.anime_museum_overlay.closed:
+                self.anime_museum_overlay = None
             return
 
         # 0) Диалог выбора действия со ссылкой — модалка, ловит события первым!
@@ -1435,6 +1480,8 @@ class SettingsScene(BaseScene):
             self._draw_link_dialog(surf, th, fm)
         if self.asmr_overlay is not None:
             self.asmr_overlay.draw(surf)
+        if self.anime_museum_overlay is not None:
+            self.anime_museum_overlay.draw(surf)
 
     def _body_buffer(self, w: int, h: int) -> pygame.Surface:
         """Буфер тела вкладки переиспользуется между кадрами (пересоздаётся только при смене размера)."""
@@ -1720,6 +1767,50 @@ class SettingsScene(BaseScene):
             draw_text(surf, hf, hint, (hr.x + 14, hr.centery), ASMR_ACCENT, anchor="midleft")
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, ASMR_ACCENT, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+
+        # Карточка «Суперсекретный музей аниме девочек» — компактная плашка под плеером
+        # (хит-область — кнопка author_anime_museum из _rebuild_body). Доступна и из боя:
+        # галерея не трогает музыку, но картинки из неё открывают карты Сергея.
+        from game.ui.anime_museum import MUSEUM_ACCENT, old_map_icon
+        r = pygame.Rect(WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H)
+        hov = r.collidepoint((mx, my))
+        draw_round_panel(
+            surf, r,
+            fill=th["panel_hover"] if hov else _blend(th["bg"], MUSEUM_ACCENT, 0.12),
+            border=MUSEUM_ACCENT if hov else _blend(th["border"], MUSEUM_ACCENT, 0.5),
+            radius=12, width=2 if hov else 1, shadow=False,
+        )
+        icon = old_map_icon(30)
+        icon_rect = pygame.Rect(r.x + 14, r.centery - 15, 30, 30)
+        if icon is not None:
+            surf.blit(icon, icon.get_rect(center=icon_rect.center))
+        else:
+            _draw_icon_badge(surf, pygame.Rect(r.x + 10, r.centery - 19, 38, 38), "map", th,
+                             accent=MUSEUM_ACCENT, icon_size=24)
+        title = ANIME_MUSEUM_TITLE
+        draw_text(surf, fit_font(fm, title, 15, r.w - 360, bold=True), title,
+                  (r.x + 54, r.y + 6), th["text"])
+        draw_text(surf, fit_font(fm, ANIME_MUSEUM_DESC, 12, r.w - 360), ANIME_MUSEUM_DESC,
+                  (r.x + 54, r.y + 27), th["muted"])
+        # Сколько уже открыто — прямо на карточке, без захода в музей:
+        try:
+            from game.data.anime_museum import museum_stats
+            stats = museum_stats(getattr(self.app, "profile", None))
+            counter = f"{stats['opened']} / {stats['total']}"
+        except Exception:
+            counter = ""
+        hint = "клик → музей"
+        hf = fm.current(12, bold=True)
+        hw = hf.size(hint)[0] + 56
+        hr = pygame.Rect(r.right - hw - 14, r.centery - 17, hw, 34)
+        pygame.draw.rect(surf, _blend(th["bg"], MUSEUM_ACCENT, 0.2), hr, border_radius=17)
+        pygame.draw.rect(surf, _blend(th["border"], MUSEUM_ACCENT, 0.55), hr, width=1, border_radius=17)
+        draw_text(surf, hf, hint, (hr.x + 14, hr.centery), MUSEUM_ACCENT, anchor="midleft")
+        cx, cy = hr.right - 16, hr.centery
+        pygame.draw.lines(surf, MUSEUM_ACCENT, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+        if counter:
+            draw_text(surf, fm.current(12, bold=True), counter,
+                      (hr.x - 14, r.centery), (255, 214, 140), anchor="midright")
 
     def _draw_link_dialog(self, surf: pygame.Surface, th: dict, fm) -> None:
         """Модалка «Скопировать / Открыть / Отмена» поверх вкладки автора."""
