@@ -17,15 +17,23 @@ from game.data import anime_museum as museum
 from game.scenes.settings_menu import (
     ANIME_MUSEUM_DESC,
     ANIME_MUSEUM_TITLE,
+    ASMR_CARD_H,
     ASMR_CARD_Y,
     AUTHOR_TAB_INDEX,
+    GUNSLOP_CARD_GAP,
     MUSEUM_CARD_H,
     MUSEUM_CARD_Y,
     WORK_W,
     WORK_X,
     SettingsScene,
 )
-from game.ui.anime_museum import AnimeMuseumOverlay, old_map_icon
+from game.ui.anime_museum import (
+    AnimeMuseumOverlay,
+    GRID_COLS,
+    museum_preview,
+    museum_preview_hd,
+    old_map_icon,
+)
 from tests.helpers import capture_rendered_texts, click_pos, press_key, step
 
 
@@ -83,6 +91,28 @@ def test_profile_state_sanitizes_and_unlocks_unique_images(app):
     assert len(opened) == 5                    # повторов нет: каждая карта — новое фото
     assert set(museum.unlocked_ids(profile)) == opened | {"1.webp"}
     assert museum.state(profile)["maps_used"] == 5
+
+
+def test_museum_card_sits_in_gunslop_group_below_asmr():
+    """Карточка музея внутри группы «Гунслоп»: сразу под карточкой Mommy ASMR,
+    а сетка галереи оставлена 3-колонной, чтобы справа было крупное HD-превью."""
+    # Музей — в группе под плеером (между карточками заданный отступ группы).
+    assert MUSEUM_CARD_Y == ASMR_CARD_Y + ASMR_CARD_H + GUNSLOP_CARD_GAP
+
+
+def test_preview_area_is_wide_and_hd_supersampled(app):
+    """Справа под выбранное фото — максимально большое превью в лучшем качества."""
+    overlay = AnimeMuseumOverlay(app)
+    assert GRID_COLS == 3
+    assert overlay.preview_rect.w >= 560 and overlay.preview_rect.h >= 400
+    # HD-превью: суперсэмплинг при уменьшении — результат той же формы, что и
+    # обычное превью, но покрытый более плавным фильтром (2×-промежуточный кадр).
+    path = museum.gallery_images()[0]
+    plain = museum_preview(path, 200, 200)
+    hd = museum_preview_hd(path, 200, 200)
+    assert plain is not None and hd is not None
+    assert hd.get_size() == plain.get_size()
+    assert hd is museum_preview_hd(path, 200, 200)      # кэш работает
 
 
 # --- Стан Сергея: выпадение карты -------------------------------------------
@@ -170,8 +200,8 @@ def test_museum_card_opens_gallery_from_author_tab(app):
     assert ANIME_MUSEUM_TITLE in joined
     assert ANIME_MUSEUM_DESC in joined
     assert "Открыто 1 из 63" in joined
-    # Справа — крупное превью из исходника под выбранное фото.
-    assert overlay.preview_rect.w >= 450 and overlay.preview_rect.h >= 400
+    # Справа — крупное превью из исходника под выбранное фото (3 колонки — максимум места).
+    assert overlay.preview_rect.w >= 560 and overlay.preview_rect.h >= 400
     assert overlay.expand_btn.rect.right <= overlay.preview_rect.right
 
     # Клик по фото (или кнопке «На весь экран») открывает полноэкранный просмотр.

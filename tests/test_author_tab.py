@@ -15,6 +15,7 @@ from game.scenes.settings_menu import (
     AUTHOR_BTN_H,
     AUTHOR_BTN_Y,
     AUTHOR_LINKS,
+    AUTHOR_PIN_SEPARATOR_Y,
     AUTHOR_TAB_ID,
     AUTHOR_TAB_INDEX,
     GUNSLOP_CARD_GAP,
@@ -55,8 +56,10 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     assert [b.id for b in scene.tab_buttons] == [f"set_tab_{i}" for i in range(5)]
     assert scene.author_btn.id == "set_author"
     assert scene.author_btn.font_size == 16  # обычный размер шрифта, как у вкладок
-    # Плашка автора — третья с конца в сайдбаре: снизу вверх идут
-    # «Назад» (последняя) → «Сбросить вкладку» → «dimasbotyara».
+    # Плашка автора — третья с конца в сайдбаре, но вся нижняя группа
+    # (dimasbotyara → Сбросить вкладку → Назад) пришвартована к низу сайдбара
+    # с равным шагом 10 px: порядок кнопок сохраняется, а плашка автора больше
+    # не «висит» посредине между «Тема» и «Сбросить вкладку».
     sidebar_btns = [*scene.tab_buttons, scene.author_btn, scene.reset_tab_btn, scene.back_btn]
     by_y = sorted(sidebar_btns, key=lambda b: b.rect.y)
     assert by_y[-3:] == [scene.author_btn, scene.reset_tab_btn, scene.back_btn]
@@ -71,6 +74,8 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     assert scene.back_btn.rect.y - scene.reset_tab_btn.rect.bottom == SIDEBAR_BTN_GAP
     assert scene.tab_buttons[-1].rect.bottom + 3 * SIDEBAR_BTN_GAP < scene.author_btn.rect.y
     assert SIDEBAR_RECT.bottom - scene.back_btn.rect.bottom == 8
+    # Линия-разделитель лежит между последней вкладкой и закреплённой группой.
+    assert scene.tab_buttons[-1].rect.bottom < AUTHOR_PIN_SEPARATOR_Y < scene.author_btn.rect.y
     # Вёрстка без багов: все плашки внутри сайдбара и не налезают друг на друга.
     for b in sidebar_btns:
         assert sm.SIDEBAR_RECT.contains(b.rect)

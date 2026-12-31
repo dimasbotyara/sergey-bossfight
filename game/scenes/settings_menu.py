@@ -52,7 +52,7 @@ TABS = [
     ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
     ("Тема", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
     # Вкладка автора: открывается НЕ обычной кнопкой вкладки, а плашкой «dimasbotyara»
-    # в сайдбаре — третьей с конца, над «Сбросить вкладку» и «Назад»
+    # в сайдбаре — закреплённой (pin) внизу, под «Сбросить вкладку» и «Назад»
     # (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
     ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub и визитка автора."),
 ]
@@ -121,6 +121,23 @@ def open_url_in_browser(url: str) -> bool:
     except Exception:
         return False
 
+
+def draw_pin_icon(surf: pygame.Surface, center, size: int, color) -> None:
+    """Пиктограмма «закреплённой» вкладки: булавка (круг-головка + треугольник-остриё).
+
+    Рисуется примитивами — в паке иконок нет suitable-пина, а булавка читается
+    сразу как символ закрепления.
+    """
+    cx, cy = int(center[0]), int(center[1])
+    s = max(6, int(size))
+    r = max(2, s // 5)
+    pygame.draw.circle(surf, color, (cx, cy - s // 4), r)
+    pygame.draw.polygon(
+        surf, color,
+        [(cx - s // 3, cy + s // 6), (cx + s // 3, cy + s // 6), (cx, cy + s // 2)],
+    )
+
+
 VOL_CHANNELS = [
     ("master_volume", "Общая громкость", "Все звуки игры", "sound"),
     ("music_volume", "Музыка (.ogg)", "Саундтрек меню и боёв", "music"),
@@ -183,6 +200,8 @@ BACK_BTN_Y = SIDEBAR_RECT.bottom - SIDEBAR_BOTTOM_MARGIN - BACK_BTN_H
 RESET_BTN_Y = BACK_BTN_Y - SIDEBAR_BTN_GAP - RESET_BTN_H
 AUTHOR_BTN_Y = RESET_BTN_Y - SIDEBAR_BTN_GAP - AUTHOR_BTN_H
 CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
+# Линия-разделитель над закреплённой нижней группой сайдбара (см. AUTHOR_BTN_Y):
+AUTHOR_PIN_SEPARATOR_Y = AUTHOR_BTN_Y - 14
 WORK_X = 328
 # Вкладка «Геймплей»: 5 тумблеров подряд (кровь добавилась третьей строкой). Шаг строк и высоты
 # подобраны так, чтобы карточка размера субтитров и подсказка внизу всё ещё влезали без прокрутки
@@ -656,10 +675,12 @@ class SettingsScene(BaseScene):
             )
             self.tab_buttons.append(btn)
 
-        # Плашка «dimasbotyara / Другие мои игры» — ТРЕТЬЯ С КОНЦА в сайдбаре:
-        # под обычными вкладками, но НАД «Сбросить вкладку» и «Назад» (снизу вверх:
-        # «Назад» — последняя, «Сбросить вкладку» — вторая, плашка автора — третья).
-        # Вся нижняя группа привязана к низу панели с равным шагом 10 px:
+        # Плашка «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре,
+        # но вся нижняя группа («dimasbotyara» → «Сбросить вкладку» → «Назад»)
+        # пришвартована к низу панели с равным шагом 10 px — порядок кнопок
+        # сохраняется, а плашка автора больше не «висит» посредине между
+        # «Тема» и «Сбросить вкладку». Линия-разделитель над группой и
+        # пиктограмма-булавка в углу плашки — сигнал «закреплено внизу».
         #   автор   522–588 (h=66)
         #   сброс   598–640 (h=42)
         #   назад   650–696 (h=46)
@@ -1584,11 +1605,19 @@ class SettingsScene(BaseScene):
                 cx, cy = r.right - 14, r.centery
                 pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Плашка автора «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре
-        # (пришвартована к нижнему блоку над «Сбросить вкладку» и «Назад»; все
-        # внутренние отступы ниже относительны rect, поэтому перенос их не ломает).
+        # Линия-разделитель: закреплённая нижняя группа сайдбара обособлена от остального:
+        pygame.draw.line(
+            surf, _blend(th["border"], th["bg"], 0.4),
+            (sb.x + 16, AUTHOR_PIN_SEPARATOR_Y), (sb.right - 16, AUTHOR_PIN_SEPARATOR_Y), 1,
+        )
+
+        # Плашка автора «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре,
+        # пришвартована к нижнему блоку над «Сбросить вкладку» и «Назад» (вся нижняя
+        # группа закреплена у края панели); все внутренние отступы ниже относительны
+        # rect, поэтому перенос их не ломает.
         # Иконка — краб: в покое статичный кадр, при наведении мышкой он идёт
         # (анимация из draw_tab_hover_animation, ключ AUTHOR_TAB_ID).
+        # В правом углу — пиктограмма-булавка: сигнал «вкладка закреплена».
         ab = self.author_btn
         a_active = self.tab == AUTHOR_TAB_INDEX
         a_hov = (not any_modal) and ab.contains((mx, my))
@@ -1632,6 +1661,13 @@ class SettingsScene(BaseScene):
         if a_active:
             cx, cy = ab.rect.right - 14, ab.rect.centery
             pygame.draw.lines(surf, a_accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+        # Пиктограмма-булавка в правом углу плашки (вверху — не кичится с галочкой активности):
+        draw_pin_icon(
+            surf,
+            (ab.rect.right - 17, ab.rect.y + 12),
+            13,
+            a_accent if (a_active or a_hov) else _blend(a_accent, th["border"], 0.45),
+        )
 
         if self.reset_tab_btn is not None:
             self.reset_tab_btn.draw(surf, self.app, hovered=(not any_modal) and self.reset_tab_btn.contains((mx, my)))
@@ -1805,6 +1841,7 @@ class SettingsScene(BaseScene):
         # из неё открывают карты Сергея.
         from game.ui.anime_museum import MUSEUM_ACCENT, old_map_icon
         r = pygame.Rect(WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H)
+        mx, my = self._body_mouse_pos()
         hov = r.collidepoint((mx, my))
         draw_round_panel(
             surf, r,

@@ -25,9 +25,10 @@ MUSEUM_ACCENT = (255, 186, 92)
 PANEL_RECT = pygame.Rect(150, 54, 980, 612)
 
 TILE_W, TILE_H, TILE_GAP = 100, 118, 10
-# 4 колонки в сетке: справа остаётся заметно больше места под крупное
-# превью выбранного фото (и оно грузится из исходника, а не из миниатюры).
-GRID_COLS = 4
+# 3 колонки в сетке: справа остаётся максимум места под крупное превью
+# выбранного фото — оно показывается в лучшем качества (HD с суперсэмплингом),
+# а не как миниатюра из сетки.
+GRID_COLS = 3
 ROW_PITCH = TILE_H + 10
 COL_PITCH = TILE_W + TILE_GAP
 
@@ -135,6 +136,34 @@ def museum_preview(path, max_w: int, max_h: int) -> pygame.Surface | None:
     size = (max(1, int(round(iw * k))), max(1, int(round(ih * k))))
     try:
         return _remember(key, pygame.transform.smoothscale(img, size))
+    except (pygame.error, ValueError):
+        return _remember(key, None)
+
+
+def museum_preview_hd(path, max_w: int, max_h: int) -> pygame.Surface | None:
+    """Качественное превью выбранного фото: суперсэмплинг при уменьшении.
+
+    Сначала рендерим вдвое больше нужного размера (но не больше исходника), а
+    потом единовременно уменяем `smoothscale` — так сильное уменьшение фото
+    смотрится заметно чище (одноуровневый большущий фильтр чуть «мутит»).
+    Используется для крупного превью справа: выбор фото должен показать
+    картинку в лучшем качества, а не «как с тумбочки».
+    """
+    key = (str(path), -2 * int(max_w), -2 * int(max_h))
+    if key in _THUMB_CACHE:
+        _THUMB_CACHE.move_to_end(key)
+        return _THUMB_CACHE[key]
+    img = _decode(path)
+    if img is None:
+        return _remember(key, None)
+    iw, ih = img.get_size()
+    k = min(max_w / max(1, iw), max_h / max(1, ih))
+    size = (max(1, int(round(iw * k))), max(1, int(round(ih * k))))
+    mid = (min(iw, size[0] * 2), min(ih, size[1] * 2))
+    try:
+        big = pygame.transform.smoothscale(img, mid) if mid != (iw, ih) else img
+        out = pygame.transform.smoothscale(big, size) if big is not img else pygame.transform.smoothscale(img, size)
+        return _remember(key, out)
     except (pygame.error, ValueError):
         return _remember(key, None)
 
@@ -401,9 +430,10 @@ class AnimeMuseumOverlay:
                       "Открой карту — и здесь появится фото из коллекции",
                       (r.centerx, r.y + 236), th["muted"], anchor="center")
             return
-        # Превью — из полноразмерного исходника (smoothscale), максимально
-        # большой по высоте: подпись и кнопка полноэкранного режима внизу.
-        img = museum_preview(path, r.w - 24, r.h - 66)
+        # Превью — из полноразмерного исходника с суперсэмплингом (HD): максимально
+        # большой по высоте, в лучшем качества — подпись и кнопка полноэкранного
+        # режима внизу.
+        img = museum_preview_hd(path, r.w - 24, r.h - 66)
         if img is not None:
             surf.blit(img, img.get_rect(midtop=(r.centerx, r.y + 8)))
         else:
