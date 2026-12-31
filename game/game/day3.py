@@ -10,7 +10,11 @@
             стрелки на карте ведут к выходу, редкие зелья лежат в комнатах
   магазин — Алексей Навальный (assets/navalniy/) продаёт способности и
             улучшения за красные монеты (3 случайных предмета на витрине,
-            реролл за 1500), под свой трек «привет-с-большого-бодуна»;
+            реролл за 1000), под свой трек «привет-с-большого-бодуна»;
+            при повторном подходе из главного меню вместо диалога — выбор
+            «Магазин / Шахматы / Пока!»: в шахматы он играет движком
+            stockfish-lite на ~500 Эло (game/game/chess_match.py) и сам
+            платит монеты за итог партии;
             рядом у лестницы — гардероб (шкафчики 97–99, 70): там надетое
             снаряжение перекладывается drag-and-drop по слотам
   выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
@@ -29,14 +33,14 @@ import pygame
 
 # Общие настройки зума также реэкспортируются здесь для старых вызовов Дня 3.
 from game.core.camera import ZOOM_OUT, ZOOM_SPEED, smooth_shift_zoom
-from game.core.coin_rewards import (collected_day3_coins,
+from game.core.coin_rewards import (collected_day3_coins, credit_red_coins,
                                     mark_day3_coin_collected, red_coin_balance,
                                     set_red_coin_balance)
 from game.core.navalniy_barks import (bark_text, is_returning_player,
                                       navalniy_barks_state, pop_bark, queue_bark)
-from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
-                              PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
-                              PLAYER_RADIUS, PLAYER_SPEED, asset)
+from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, CHESS_ENGINE_ELO,
+                              COIN_RED, PLAYER_MANA_REGEN, PLAYER_MAX_HP,
+                              PLAYER_MAX_MANA, PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
                              draw_text, draw_text_lines, format_num)
 from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
@@ -48,8 +52,10 @@ from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
                                drop_item, ensure_shop_offers, inventory as loadout_inventory,
                                item_by_id, loadout_state, reroll_shop_offers,
                                buy_shop_offer)
-from game.data.story_day3 import (DAY3_FIRST_MEETING, DAY3_GOALS,
-                                  SHOP_DECLINE_CHOICE)
+from game.data.story_day3 import (DAY3_CHESS_INTRO, DAY3_FIRST_MEETING,
+                                  DAY3_GOALS, SHOP_DECLINE_CHOICE)
+from game.game.chess_match import (ChessEngine, ChessMatch, FakeEngine,
+                                   chess_reward_for, shared_chess_engine)
 from game.game.dialogue_system import NAVALNIY_MOOD_ASSET, DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, WORLD_TILE,
                              _blit_tiles, _draw_layer, _draw_sprite, _draw_tile, _fit,
@@ -79,6 +85,12 @@ QUEST_PANEL = pygame.Rect(856, 40, 408, 212)
 # магазина больше нет (раньше прямоугольник обрывался на y=79/x=98). За
 # пределами зоны в этом режиме нет ни ходьбы, ни зелий, ни дальних коллизий.
 SHOP_ENTRY_BOUNDS = (76, 66, 101, 88)   # (x0, y0, x1, y1), клетки включительно
+
+# Меню при подходе к Навальному НЕ в первый раз (вход из главного меню):
+# без диалога, просто выбор на экране — «Магазин», «Шахматы» или «Пока!».
+NAVALNY_MENU_CHOICES = ("Магазин", "Шахматы", "Пока!")
+NAVALNY_MENU_RECT = pygame.Rect((CANVAS_W - 640) // 2, (CANVAS_H - 380) // 2 - 12,
+                                640, 380)
 
 # Гардероб в магазине: три шкафчика у лестницы (тайл 348 «closet-closed» на
 # карте Дня 3, клетки уже стоят и твёрдые). Взаимодействие — клавиша E, когда
@@ -261,6 +273,12 @@ class StoryDay3Scene(BaseScene):
             queue_bark(getattr(self.app, "profile", None), "welcome_back")
         # Подтверждение дорогой покупки: {item_id, index} или None.
         self._shop_confirm: dict | None = None
+        # Меню повторного подхода («Магазин / Шахматы / Пока!») и партия
+        # в шахматы с движком (см. game/game/chess_match.py).
+        self._navalny_menu_buttons: list[pygame.Rect] = []
+        self._navalny_menu_hover: int | None = None
+        self._chess_engine: ChessEngine | FakeEngine | None = None
+        self._chess_match: ChessMatch | None = None
         # Время для пульсации/свечения (глобальный таймер анимаций меню).
         self._menu_time: float = 0.0
         self.exit_done = False
@@ -341,6 +359,12 @@ class StoryDay3Scene(BaseScene):
         self._pause_anim_t = 1.0
         self._pause_anim_dur = 0.24
         self._pause_volume_row = None
+
+        # --- меню подхода и шахматы ---
+        self._navalny_menu_buttons = []
+        self._navalny_menu_hover = None
+        self._chess_engine = None
+        self._chess_match = None
 
         self._load_map()
 
@@ -1496,6 +1520,18 @@ class StoryDay3Scene(BaseScene):
                 self._complete_day()
             return
 
+        if self.phase == "navalny_menu":
+            # Меню повторного подхода из главного меню: Магазин / Шахматы / Пока!
+            self._update_navalny_menu(dt, inp)
+            self._frame_tail(dt)
+            return
+
+        if self.phase == "chess":
+            # Партия с Алексеем Навальным (см. game/game/chess_match.py).
+            self._update_chess(dt, inp)
+            self._frame_tail(dt)
+            return
+
         if self.phase == "shop":
             # в магазине Esc закрывает магазин (пауза — потом, на карте)
             self._update_shop(dt, inp)
@@ -1641,6 +1677,12 @@ class StoryDay3Scene(BaseScene):
                 # короткий разговор.
                 if not self.first_meeting_done and not self.shop_entry \
                         and self._begin_first_meeting():
+                    self._frame_tail(dt)
+                    return
+                if self.shop_entry:
+                    # Повторный подход из главного меню: без начального диалога —
+                    # сразу выбор на экране «Магазин / Шахматы / Пока!».
+                    self._open_navalny_menu()
                     self._frame_tail(dt)
                     return
                 lines = self._shop_dialogue_lines()
@@ -1890,6 +1932,189 @@ class StoryDay3Scene(BaseScene):
         self._complete_goal(GOAL_EXIT)
         self.phase = "black"
         self.black_t = 0.0
+
+    # ------------------------------------------------------------------ меню подхода и шахматы
+    # Повторный подход из главного меню: начального диалога нет — сразу экран
+    # выбора «Магазин / Шахматы / Пока!». Выбор «Шахматы» один раз за игру
+    # показывает одноразовый диалог DAY3_CHESS_INTRO (флаг chess_intro_seen в
+    # профиле), дальше он автоматически пропускается — начинается партия.
+    def _open_navalny_menu(self) -> None:
+        if self.phase != "walk":
+            return
+        self.phase = "navalny_menu"
+        self.prompt = ""
+        self.moving = False
+        self._navalny_menu_hover = None
+        self._navalny_menu_buttons = self._navalny_menu_rects()
+        try:
+            self.app.sounds.play_synth("ui_click", volume=0.6)
+        except Exception:
+            pass
+
+    def _close_navalny_menu(self) -> None:
+        self.phase = "walk"
+        self._navalny_menu_buttons = []
+        self._navalny_menu_hover = None
+
+    def _navalny_menu_choice(self, index: int) -> None:
+        label = NAVALNY_MENU_CHOICES[index] if 0 <= index < len(NAVALNY_MENU_CHOICES) else ""
+        if label == "Магазин":
+            self.phase = "walk"
+            self._navalny_menu_buttons = []
+            self._open_shop()
+        elif label == "Шахматы":
+            self.phase = "walk"
+            self._navalny_menu_buttons = []
+            if not self._maybe_chess_intro(on_done=self._open_chess):
+                self._open_chess()
+        else:  # «Пока!»
+            self._close_navalny_menu()
+
+    def _navalny_menu_rects(self) -> list[pygame.Rect]:
+        """Кнопки меню: столбец справа от фото Навального."""
+        panel = NAVALNY_MENU_RECT
+        bw = panel.w - 250 - 34
+        bh = 56
+        x = panel.x + 250
+        y0 = panel.y + 108
+        return [pygame.Rect(x, y0 + i * (bh + 18), bw, bh)
+                for i in range(len(NAVALNY_MENU_CHOICES))]
+
+    def _update_navalny_menu(self, dt: float, inp) -> None:
+        self._menu_time += dt
+        self.prompt = ""
+        self._navalny_menu_buttons = self._navalny_menu_rects()
+        mouse = self._inp_mouse_pos(inp)
+        self._navalny_menu_hover = None
+        for i, rect in enumerate(self._navalny_menu_buttons):
+            if rect.collidepoint(mouse):
+                self._navalny_menu_hover = i
+                break
+        if inp.esc_pressed():
+            self._close_navalny_menu()
+            return
+        if self._inp_mouse_pressed(inp, 1):
+            for i, rect in enumerate(self._navalny_menu_buttons):
+                if rect.collidepoint(mouse):
+                    self._navalny_menu_choice(i)
+                    return
+
+    def _draw_navalny_menu(self, surf: pygame.Surface, th: dict) -> None:
+        fm = self.app.fonts
+        panel = NAVALNY_MENU_RECT
+        veil = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        veil.fill((12, 14, 28, 150))
+        surf.blit(veil, (0, 0))
+        draw_round_panel(surf, panel, fill=th["panel"], border=(255, 200, 110),
+                         radius=16, width=3, shadow=True)
+        inner = panel.inflate(-12, -12)
+        try:
+            pygame.draw.rect(surf, (50, 48, 70), inner, 1, border_radius=12)
+        except Exception:
+            pass
+        # Фото Навального (клетчатая рубашка «3») слева, кнопки справа.
+        photo = (self.navalniy_sprites or {}).get("3")
+        box = pygame.Rect(panel.x + 24, panel.y + 92, 210, panel.h - 116)
+        if photo is not None:
+            scale = min(box.w / photo.get_width(), box.h / photo.get_height())
+            size = (max(1, int(photo.get_width() * scale)),
+                    max(1, int(photo.get_height() * scale)))
+            scaled = pygame.transform.smoothscale(photo, size)
+            surf.blit(scaled, scaled.get_rect(center=box.center).topleft)
+        draw_text(surf, fm.current(PX_TITLE, bold=True), NAVALNIY_NAME,
+                  (panel.x + 34, panel.y + 16), (150, 230, 170))
+        draw_text(surf, fm.current(PX_BODY),
+                  "«Привет, брат. Чего надо?»",
+                  (panel.x + 250, panel.y + 22 + fm.current(PX_TITLE, bold=True).get_height()),
+                  th["muted"])
+        labels = NAVALNY_MENU_CHOICES
+        for i, rect in enumerate(self._navalny_menu_buttons):
+            hover = self._navalny_menu_hover == i
+            if labels[i] == "Пока!":
+                fill = (120, 70, 70) if hover else (96, 52, 52)
+                border = (230, 130, 130) if hover else (196, 108, 108)
+                text = (255, 222, 222)
+            elif labels[i] == "Шахматы":
+                fill = (58, 108, 130) if hover else (40, 78, 96)
+                border = (130, 200, 226) if hover else (108, 156, 176)
+                text = (218, 244, 255)
+            else:
+                fill = (58, 130, 84) if hover else (40, 98, 62)
+                border = (140, 226, 160) if hover else (108, 176, 124)
+                text = (222, 255, 226)
+            draw_round_panel(surf, rect, fill=fill, border=border, radius=12,
+                             width=2, shadow=hover)
+            draw_text(surf, fm.current(PX_BODY, bold=True), labels[i],
+                      rect.center, text, anchor="center")
+
+    # --- шахматы ---------------------------------------------------------------
+    def _maybe_chess_intro(self, on_done) -> bool:
+        """Одноразовый диалог «О, шахматы?..» (DAY3_CHESS_INTRO).
+
+        Показывается ровно один раз за всю игру: флаг `chess_intro_seen`
+        пишется в профиль при первом показе, дальше диалог автоматически
+        пропускается (False — сразу партия).
+        """
+        prof = self._loadout_profile()
+        data = getattr(prof, "data", None)
+        if isinstance(data, dict) and data.get("chess_intro_seen"):
+            return False
+        if isinstance(data, dict):
+            data["chess_intro_seen"] = True
+            self._save_loadout()
+        lines = [dict(ln) for ln in DAY3_CHESS_INTRO]
+        self._start_dialog(lines, on_complete=lambda _info: on_done())
+        return True
+
+    def _open_chess(self) -> None:
+        if self.phase == "chess":
+            return
+        self.phase = "chess"
+        self.prompt = ""
+        self.moving = False
+        self._navalny_menu_buttons = []
+        if self._chess_engine is None:
+            # Один движок на игру: процесс не плодится на каждую партию
+            # (тесты подменяют его FakeEngine через `d._chess_engine = ...`).
+            self._chess_engine = shared_chess_engine()
+        self._chess_match = ChessMatch(
+            self.app, engine=self._chess_engine, rng=self.rng,
+            on_result=self._on_chess_result)
+        try:
+            self.app.sounds.play_synth("ui_click", volume=0.6)
+        except Exception:
+            pass
+
+    def _close_chess(self) -> None:
+        was_open = self.phase == "chess"
+        self.phase = "walk"
+        if self._chess_match is not None:
+            self._chess_match.close()
+        if was_open:
+            # Реплика про итог партии всплывает облачком после закрытия доски.
+            self._show_pending_navalniy_bark()
+
+    def _update_chess(self, dt: float, inp) -> None:
+        self._menu_time += dt
+        match = self._chess_match
+        if match is None:
+            self._close_chess()
+            return
+        if inp.esc_pressed():
+            self._close_chess()
+            return
+        match.update(dt, inp)
+        if match.close_requested:
+            self._close_chess()
+
+    def _on_chess_result(self, outcome: str) -> None:
+        """Навальный платит за итог партии: победа — как «Прогулка», остальное — меньше."""
+        amount = chess_reward_for(outcome)
+        if amount > 0:
+            credit_red_coins(self._loadout_profile(), amount)
+            self._refresh_coins()
+            self.push_toast(f"Алексей Навальный платит за партию: +{amount} монет")
+        self._queue_navalniy_bark("chess_win" if outcome == "win" else "chess_loss")
 
     # ------------------------------------------------------------------ магазин и гардероб
     # Общая панель снаряжения: в магазине сверху витрина (3 случайных
@@ -2857,10 +3082,14 @@ class StoryDay3Scene(BaseScene):
         if not ending:
             if not self.shop_entry:
                 self._draw_hud(surf, th)
-            # В магазине/гардеробе баланс уже нарисован в самой панели —
-            # отдельный счётчик из-под неё только торчал бы углом.
-            if self.phase not in ("shop", "wardrobe"):
+            # В магазине/гардеробе/меню Навального/шахматах баланс уже нарисован
+            # в самой панели — отдельный счётчик из-под неё только торчал бы углом.
+            if self.phase not in ("shop", "wardrobe", "navalny_menu", "chess"):
                 self._draw_coin_counter(surf, th)
+        if self.phase == "navalny_menu":
+            self._draw_navalny_menu(surf, th)
+        if self.phase == "chess" and self._chess_match is not None:
+            self._chess_match.draw(surf)
         if self.phase == "shop":
             self._draw_shop(surf, th)
         if self.phase == "wardrobe":

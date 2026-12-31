@@ -124,6 +124,21 @@ COIN_FARM_MAX_TIME = 45.0
 COIN_FARM_MAX_PCT = 20.0
 COIN_FARM_PROGRESS_SLACK = 2.0
 COIN_FARM_STREAK_LIMIT = 2
+
+# --- Шахматы с Алексеем Навальным (магазин, см. game/game/chess_match.py) ---
+# ОБЯЗАТЕЛЬНЫЕ цвета полей доски: белые #b4b4b4, чёрные #7c7c7c.
+CHESS_SQUARE_LIGHT = (180, 180, 180)  # #b4b4b4
+CHESS_SQUARE_DARK = (124, 124, 124)   # #7c7c7c
+# Награды за партию (платит Алексей Навальный из своего кармана):
+# победа — как победа над Сергеем на «Прогулке» (COIN_WIN_BONUSES["story"]),
+# поражение и ничья/пат — гораздо меньше. Сдача/выход из партии не платится.
+CHESS_WIN_REWARD = COIN_WIN_BONUSES["story"]
+CHESS_DRAW_REWARD = 100
+CHESS_LOSS_REWARD = 100
+# Сила движка stockfish-lite (assets/stockfish-lite/) в партии: ~500 Эло —
+# не слишком сильно, но и не поддавается специально.
+CHESS_ENGINE_ELO = 500
+CHESS_ENGINE_DEPTH = 2        # потолок глубины поиска для ослабленного движка
 PLAYER_DRAW_HEIGHT = 64  # высота Боба на арене в мировых пикселях
 PLAYER_FEMBOY_HEIGHT = 92  # чуть выше обычного персонажа (64 px)
 DASH_DISTANCE = 190.0

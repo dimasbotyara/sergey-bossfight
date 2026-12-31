@@ -117,6 +117,9 @@ def _default_profile() -> dict:
         "tiktok_show_number": 0,       # общий счётчик ТикТок-вторжений в бою
         "splash_seen": [],              # заставки, уже показанные в текущем круге
         "splash_last": "",              # последняя показанная (не повторяем подряд)
+        # Одноразовый диалог Навального про шахматы («О, шахматы?..») показан
+        # хотя бы раз: True — дальше он автоматически пропускается.
+        "chess_intro_seen": False,
         "first_launch_completed": False,
     }
 
@@ -192,6 +195,9 @@ class ProfileData:
                             fresh["loadout"] = sanitize_loadout_state(v)
                         elif k == NAVALNIY_BARKS_KEY:
                             fresh[NAVALNIY_BARKS_KEY] = sanitize_navalniy_barks(v)
+                        elif k == "chess_intro_seen":
+                            # Флаг одноразового диалога про шахматы — строго bool.
+                            fresh["chess_intro_seen"] = bool(v)
                         elif k in fresh and k != "version" and k not in _STRUCTURED_PROFILE_KEYS:
                             fresh[k] = v
         except (OSError, ValueError, TypeError, OverflowError) as exc:
