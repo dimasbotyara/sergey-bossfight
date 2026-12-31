@@ -20,6 +20,15 @@ from game.ui.difficulty import DifficultyOverlay
 from game.ui.resolution import ResolutionOverlay
 from game.ui.widgets import Button, Dropdown, current_theme, draw_buttons, fit_font, handle_buttons, load_rpg_icon
 
+def _binding_row_pitch() -> int:
+    """Шаг строк вкладки «Управление»: 48 px, пока все действия влезают до 686,
+    и меньше, если строк стало больше (12 действий → 45 px)."""
+    n = len(ACTION_LABELS)
+    if n <= 11:
+        return 48
+    return max(36, (686 - 138 - 38) // max(1, n - 1))
+
+
 ACTION_LABELS = [
     ("up", "Вверх", "arrow_up"),
     ("down", "Вниз", "arrow_down"),
@@ -32,6 +41,7 @@ ACTION_LABELS = [
     ("shield", "Щит", "star"),
     ("blink", "Блинк", "script_lightning"),
     ("ult", "Фембой-ульта", "heart"),
+    ("dig", "Подкоп", "ground"),
 ]
 
 TABS = [
@@ -758,14 +768,18 @@ class SettingsScene(BaseScene):
             ])
 
         elif self.tab == 1:
+            # Шаг строк подстраивается под число действий: с новой привязкой
+            # «Подкоп» (12 строк) шаг 48 px уводил последнюю строку на 704 px —
+            # ниже рабочего поля (686), и вкладка начинала скроллиться.
+            bind_pitch = _binding_row_pitch()
             for i, (act, _label, _ic) in enumerate(ACTION_LABELS):
-                y = 138 + i * 48
+                y = 138 + i * bind_pitch
                 b1 = Button(
-                    (560, y + 5, 170, 33), "", self._listen_cb(act, 0),
+                    (560, y + 5, 170, bind_pitch - 10), "", self._listen_cb(act, 0),
                     style="normal", font_size=13, button_id=f"bind_{act}_0",
                 )
                 b2 = Button(
-                    (740, y + 5, 170, 33), "", self._listen_cb(act, 1),
+                    (740, y + 5, 170, bind_pitch - 10), "", self._listen_cb(act, 1),
                     style="normal", font_size=13, button_id=f"bind_{act}_1",
                 )
                 self.body_buttons.extend([b1, b2])
@@ -1719,10 +1733,11 @@ class SettingsScene(BaseScene):
         draw_text(surf, fm.current(12, bold=True), "ОСНОВНАЯ КЛАВИША", (564, 117), th["accent2"])
         draw_text(surf, fm.current(12, bold=True), "ДОП. / МЫШЬ", (744, 117), th["accent2"])
 
+        bind_pitch = _binding_row_pitch()
         for i, (act, label, ic_name) in enumerate(ACTION_LABELS):
-            y = 138 + i * 48
+            y = 138 + i * bind_pitch
             is_active = self.listening is not None and self.listening[0] == act
-            row_r = pygame.Rect(WORK_X, y, 594, 43)
+            row_r = pygame.Rect(WORK_X, y, 594, bind_pitch - 5)
             draw_round_panel(
                 surf, row_r,
                 fill=_blend(th["panel"], th["accent"], 0.22) if is_active else _blend(th["bg"], th["panel"], 0.42),
