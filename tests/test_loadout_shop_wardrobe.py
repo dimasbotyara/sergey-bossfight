@@ -127,7 +127,7 @@ def test_prices_fit_coin_economy():
     legendary = by_rarity["legendary"][0]
     assert legendary > 12 * avg_first
     assert legendary <= 14 * avg_first
-    assert SHOP_REROLL_COST == 1500
+    assert SHOP_REROLL_COST == 1000
     assert SHOP_REROLL_COST > COIN_MIN_REWARD
 
 

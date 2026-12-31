@@ -122,7 +122,7 @@ def test_grind_prices_are_far_above_old_economy():
     prices = [it["price"] for it in PURCHASABLE_ITEMS]
     assert min(prices) >= 3000
     assert max(prices) >= 60000
-    assert SHOP_REROLL_COST == 1500
+    assert SHOP_REROLL_COST == 1000
 
 
 def _day3(app):
