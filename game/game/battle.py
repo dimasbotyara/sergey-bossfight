@@ -279,6 +279,23 @@ DOZER_MIN_INTERVAL = 30.0         # минимальный интервал ме
 # Шахматы: редкая атака, как Дозер (тот же шанс броска), но не больше CHESS_MAX_PER_LOOP на круг песни.
 CHESS_CHANCE = DOZER_CHANCE
 CHESS_MAX_PER_LOOP = 2
+# «Электрический стул»: ливень с молниями. Шанс и лимит — те же, что у Дозера.
+CHAIR_CHANCE = DOZER_CHANCE
+CHAIR_MAX_PER_LOOP = DOZER_MAX_PER_BATTLE
+CHAIR_DURATION = 10.0
+CHAIR_STRIKE_EVERY = 0.15         # каждые столько секунд на траве появляется новая метка
+CHAIR_WARN = 0.8                  # от метки до удара молнии
+CHAIR_BOLT_LIFE = 0.24            # сколько видна сама молния
+CHAIR_RADIUS = 72.0
+CHAIR_DAMAGE = 18.0
+# «Снег летом»: белые метки, секунда подготовки под зацикленный stun, залп снегом.
+SNOW_PREP = 1.0
+SNOW_FLIGHT = 0.3                 # полёт снежков до меток
+SNOW_DURATION = 5.0
+SNOW_PUDDLES = 9
+SNOW_RADIUS = 98.0
+SNOW_DPS = 5.0
+SNOW_SLOW_MULT = 0.5
 DOZER_EYES_AT = 1.5               # через сколько секунд после появления Дозер открывает глаза
 DOZER_OPEN_DUR = 1.0              # открытая фаза: всё это время нельзя двигаться/колдовать
 DOZER_DEATH_DELAY = 0.6           # приговор за движение срабатывает через 0.6 с — осознать ошибку
@@ -502,6 +519,9 @@ class BattleScene:
         self.boss_stun = 0.0
         self._stun_source = ""   # чем оглушён Сергей: «алкоголь» / «Влад» / «парирование» (подпись в HUD)
         self._death_cause = ""   # источник смертельного удара (для VHS-экрана смерти: «dozer»)
+        self._chair_count = 0    # сколько раз «Электрический стул» уже был за текущий круг песни
+        self._snow_tick_t = 0.0  # накопленное время в снегу (урон — раз в секунду)
+        self._snow_prep_sound = None  # (канал, звук) зацикленного stun на подготовке снега
         self._dozer_count = 0    # сколько раз Дозер уже приходил за текущий круг песни
         self._dozer_limit = int(self.rng.choice((1, 2)))  # случайный лимит Дозера на круг песни (1 или 2)
         self._dozer_cooldown_left = 0.0  # скрытый интервал 30 с между Дозерами (переживает повтор песни!)
@@ -932,6 +952,7 @@ class BattleScene:
             return
         self._update_companion(dt)
         self._update_boss(dt)
+        self._sync_snow_prep_sound()
         if self.state != "fight":
             return
         self._update_vlad(dt)
@@ -1437,6 +1458,8 @@ class BattleScene:
             speed *= SPEED_POTION_MULT
         if self._blackout_t is not None:
             speed *= BLACKOUT_SLOW_MULT   # отключачка: последние секунды ползём на 70% медленнее
+        if self._player_in_snow():
+            speed *= SNOW_SLOW_MULT
         # При 75% появляется инерция; при 70% реакция ещё медленнее.
         if self.sobriety <= 75:
             rate = 4.0 if self.sobriety <= 70 else 7.0
@@ -2862,9 +2885,54 @@ class BattleScene:
             self.trigger_attack("chess_game")
             self.boss_attack_cd = ATTACK_GAP
             return
+        # «Электрический стул»: редкий бросок с тем же шансом, что у Дозера.
+        if self._chair_can_occur() and self.rng.random() < CHAIR_CHANCE:
+            self._chair_count += 1
+            self.trigger_attack("electric_chair")
+            self.boss_attack_cd = ATTACK_GAP
+            return
         busy = [pf["id"] for pf in self.perfs] + [fa["id"] for fa in self._field_attacks]
         self.trigger_attack(self._pick_next_attack(exclude=busy))
         self.boss_attack_cd = ATTACK_GAP
+
+    def _chair_can_occur(self) -> bool:
+        """Ливень не приходит в начале боя, в обучении, под станом и поверх Дозера (там нельзя двигаться)."""
+        return (self.state == "fight"
+                and not self._story_melee_only()
+                and type(self).__name__ != "TutorialScene"
+                and self._chair_count < CHAIR_MAX_PER_LOOP
+                and self.battle_time >= 20.0
+                and self.player_hp > 0
+                and self.boss_stun <= 0.0
+                and self._attack("electric_chair", "dozer") is None)
+
+    def _spawn_lightning(self, near: bool) -> None:
+        """Метка будущего удара: рядом с игроком либо где-то в видимой части поляны."""
+        ang = self.rng.uniform(0.0, math.tau)
+        dist = self.rng.uniform(0.0, 170.0) if near else self.rng.uniform(170.0, 680.0)
+        pos = clamp_to_arena(self.player_pos + pygame.Vector2(math.cos(ang), math.sin(ang)) * dist, margin=40.0)
+        self.hazards.append({
+            "kind": "lightning", "x": pos.x, "y": pos.y, "t": 0.0, "warn_dur": CHAIR_WARN,
+            "r": CHAIR_RADIUS, "dmg": CHAIR_DAMAGE, "struck": False,
+            # Изломы молнии снизу вверх, чтобы она не дрожала случайно на каждом кадре:
+            "bends": [self.rng.uniform(-34.0, 34.0) for _ in range(9)],
+        })
+
+    def _player_in_snow(self) -> bool:
+        return any(hz["kind"] == "snow" and hz["phase"] == "snow"
+                   and self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62)
+                   for hz in self.hazards)
+
+    def _sync_snow_prep_sound(self) -> None:
+        """Зацикленный stun звучит, только пока Сергей готовит «Снег летом»."""
+        pf = self._attack("summer_snow")
+        if self._snow_prep_sound is None or (self.state == "fight" and pf and pf["t"] < SNOW_PREP):
+            return
+        channel, sound = self._snow_prep_sound
+        self._snow_prep_sound = None
+        # Канал из общего пула мог уже уйти другому звуку — его не трогаем.
+        if channel.get_sound() is sound:
+            channel.stop()
 
     def _chess_can_occur(self) -> bool:
         """Шахматы не в обычной ротации: не в обучении, не поверх Дозера, не под станом."""
@@ -2889,7 +2957,7 @@ class BattleScene:
                 and self.battle_time >= 20.0
                 and self.player_hp > 0
                 and self.boss_stun <= 0.0
-                and not self._attack("dozer"))
+                and not self._attack("dozer", "electric_chair"))
 
     def _start_dozer(self) -> None:
         """Появление Дозера: смайлик в центре экрана покачивается 1.5 с с закрытыми глазами,
@@ -3958,6 +4026,30 @@ class BattleScene:
                 "chess": chess_atk,
             }
 
+        elif att_id == "electric_chair":
+            self.boss_stem = "lasers3"
+            self.fx.notice("ЭЛЕКТРИЧЕСКИЙ СТУЛ!", (150, 215, 255), duration=2.0,
+                           sub="Молнии бьют в отмеченные места — не стой на месте!")
+            self.say("Сергей", "Присаживайся! Сейчас будет разряд!", ["evil", "laughing"], life=3.2)
+            self.app.sounds.play_synth("sonic_boom", volume=0.8)
+            started = {"id": "electric_chair", "t": 0.0, "dur": CHAIR_DURATION, "next_strike": 0.3, "strikes": 0}
+
+        elif att_id == "summer_snow":
+            self.boss_stem = "chill2"
+            self._snow_tick_t = 0.0
+            for i in range(SNOW_PUDDLES):
+                # Первая метка — под игроком, остальные кольцом вокруг него:
+                ang = math.tau * i / (SNOW_PUDDLES - 1) + self.rng.uniform(-0.3, 0.3)
+                rr = 0.0 if i == 0 else self.rng.uniform(150.0, 400.0)
+                pos = clamp_to_arena(p + pygame.Vector2(math.cos(ang), math.sin(ang)) * rr, margin=60.0)
+                self.hazards.append({"kind": "snow", "phase": "mark", "x": pos.x, "y": pos.y,
+                                     "t": 0.0, "r": SNOW_RADIUS})
+            self.fx.notice("СНЕГ ЛЕТОМ!", (235, 246, 255), duration=1.6,
+                           sub="Уйди с белых меток: снег замедляет и морозит!")
+            channel = self.app.sounds.play_clip("sergey_stun", volume=0.85, loops=10)
+            self._snow_prep_sound = (channel, channel.get_sound()) if channel is not None else None
+            started = {"id": "summer_snow", "t": 0.0, "dur": SNOW_PREP + SNOW_FLIGHT, "fired": False}
+
         if started is not None:
             if proximity_melee and att_id == "melee_smack":
                 # Поверх лимита и БЕЗ вытеснения: текущая атака продолжает идти,
@@ -3998,6 +4090,23 @@ class BattleScene:
                     self._hurt_player(dmg, source=src)
                 alive = chess_atk.update(dt, self.player_pos, self.app.sounds, on_hit_player=_on_chess_hit)
                 pf["t"] = chess_atk.t if alive else pf["dur"]
+            return
+
+        if pid == "electric_chair":
+            # Последние метки успевают ударить до конца атаки:
+            while pf["next_strike"] <= min(pf["t"], pf["dur"] - CHAIR_WARN - CHAIR_BOLT_LIFE):
+                pf["next_strike"] += CHAIR_STRIKE_EVERY
+                pf["strikes"] += 1
+                self._spawn_lightning(near=pf["strikes"] % 2 == 1)
+            return
+
+        if pid == "summer_snow":
+            if pf["t"] >= SNOW_PREP and not pf["fired"]:
+                pf["fired"] = True
+                for hz in self.hazards:
+                    if hz["kind"] == "snow" and hz["phase"] == "mark":
+                        hz.update(phase="fly", t=0.0, sx=b.x, sy=b.y - 60.0)
+                self.app.sounds.play_synth("dash", volume=0.9)
             return
 
         if pid == "melee_smack":
@@ -4843,6 +4952,33 @@ class BattleScene:
                             self._hurt_player_from_attack(5.0, source="gas")
                 keep.append(hz)
 
+            elif k == "lightning":
+                hz["t"] += dt
+                if not hz["struck"] and hz["t"] >= hz["warn_dur"]:
+                    hz["struck"] = True
+                    self.fx.hit_burst(hz["x"], hz["y"] - 8, color=(170, 225, 255), count=10, speed=210)
+                    self.app.sounds.play_synth("expl_pop", volume=0.55, cooldown=0.1)
+                    if self._player_in_ground_ellipse(hz["x"], hz["y"], hz["r"], 0.62):
+                        self._hurt_player_from_attack(hz["dmg"], source="electric_chair")
+                    self._damage_props_at(hz["x"], hz["y"], hz["r"] * 0.6, 20.0)
+                if hz["t"] < hz["warn_dur"] + CHAIR_BOLT_LIFE:
+                    keep.append(hz)
+
+            elif k == "snow":
+                hz["t"] += dt
+                if hz["phase"] == "mark":
+                    # Подготовку сорвали (стан, парирование) — залпа не будет, метки исчезают.
+                    if self._attack("summer_snow") is not None:
+                        keep.append(hz)
+                elif hz["phase"] == "fly":
+                    if hz["t"] >= SNOW_FLIGHT:
+                        hz.update(phase="snow", t=0.0)
+                        self.fx.hit_burst(hz["x"], hz["y"] - 8, color=(238, 248, 255), count=8, speed=150)
+                        self.app.sounds.play_synth("puddle_splat", volume=0.7, cooldown=0.06)
+                    keep.append(hz)
+                elif hz["t"] < SNOW_DURATION:
+                    keep.append(hz)
+
             elif k == "lemon":
                 hz["t"] += dt
                 if hz["t"] < 0:
@@ -5068,6 +5204,14 @@ class BattleScene:
                 if not hz.get("exploded"):
                     keep.append(hz)
 
+        # Снег: урон общий на все сугробы сразу, чтобы пересечение двух не удваивало его.
+        # Базовый множитель атак не применяем: 5 HP/с — итоговая цифра до сложности.
+        if self.state == "fight" and self.invuln_timer <= 0 and self.parry_timer <= 0 and self._player_in_snow():
+            self._snow_tick_t += dt
+            if self._snow_tick_t >= 1.0:
+                self._snow_tick_t -= 1.0
+                self._hurt_player(SNOW_DPS, source="summer_snow", tick_invuln=0.0)
+
         if self.state != "fight":
             # Не вернём в поле опасности, очищенные при смерти или победе,
             # а также потомков бомб и томатных дропов, созданных в этом кадре.
@@ -5153,6 +5297,7 @@ class BattleScene:
         """Новый круг песни — редкие атаки (Дозер, вирус-вымогатель) снова могут выпасть.
         Лимит Дозера заново выбирается случайно (1 или 2), но скрытый интервал 30 с НЕ сбрасывается!"""
         self._dozer_count = 0
+        self._chair_count = 0
         self._dozer_limit = int(self.rng.choice((1, 2)))
         self._virus_count = 0
         self._chess_count = 0
@@ -5832,6 +5977,7 @@ class BattleScene:
         self.planes.clear()
         self._air_raid_running = False
         self.app.sounds.stop_air_raid_hymn()
+        self._sync_snow_prep_sound()
         for effects in (self.fx.explosion_sprites, self.fx.sparks, self.fx.waves, self.fx.rings,
                         self.fx.tracers, self.fx.floating_texts, self.fx.dmg_nums, self.fx.craters):
             effects.clear()                      # воронки тоже: издалека они читаются как атаки
@@ -6032,6 +6178,7 @@ class BattleScene:
         self.parry_count = 0
         self.reflect_count = 0
         self._dozer_count = 0
+        self._chair_count = 0
         self._dozer_limit = int(self.rng.choice((1, 2)))
         self._dozer_cooldown_left = 0.0
         self._post_tiktok_grace = 0.0
@@ -6199,6 +6346,7 @@ class BattleScene:
             self.tiktok.close("boss_defeated")
             self.tiktok = None
 
+        self._sync_snow_prep_sound()
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_air_raid_hymn()
         self.app.sounds.stop_video_audio()
@@ -6519,6 +6667,8 @@ class BattleScene:
         # 9. Самолёты авианалёта в небе (над бомбами и землёй, с тенями на траве):
         self._draw_planes(surf)
 
+        self._draw_rain(surf)
+
         # Окно вируса-вымогателя — экранный элемент поверх мира (бой при этом НЕ на паузе!).
         self._draw_virus_window(surf)
 
@@ -6747,6 +6897,28 @@ class BattleScene:
                         y = 25 + r // 2 + int(math.cos(self.time * 1.1 + i * 2) * r * 0.18)
                         pygame.draw.circle(cloud, (165, 204, 72, 130), (x, y), max(6, r // 4))
                     surf.blit(cloud, (sx - r - 10, sy - r // 2 - 25))
+
+            elif k == "lightning":
+                if hz["struck"]:
+                    continue
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                rx = int(hz["r"] * cz)
+                prg = hz["t"] / hz["warn_dur"]
+                draw_ellipse_reticle(surf, sx, sy, rx, int(rx * 0.62), (70, 150, 255),
+                                     border_color=(190, 230, 255), fill_alpha=64, progress=prg,
+                                     cross_mode="plus", blink=(prg > 0.75 and int(self.time * 20) % 2 == 0))
+
+            elif k == "snow":
+                sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                rx = int(hz["r"] * cz)
+                ry = int(rx * 0.62)
+                if hz["phase"] == "snow":
+                    drift = get_puddle_sprite("snow", rx, 0.62, int(hz["x"] * 7 + hz["y"] * 13))
+                    surf.blit(drift, drift.get_rect(center=(sx, sy)))
+                else:
+                    prg = min(1.0, hz["t"] / SNOW_PREP) if hz["phase"] == "mark" else 1.0
+                    draw_ellipse_reticle(surf, sx, sy, rx, ry, (255, 255, 255), border_color=(255, 255, 255),
+                                         fill_alpha=70, progress=prg, cross_mode="none")
 
             elif k == "lemon":
                 if hz["t"] < 0:  # телеграф: красное пульсирующее кольцо, лужи ещё нет
@@ -8262,6 +8434,28 @@ class BattleScene:
         return self._spin_head_42_cache
 
     # ------------------------------------------------------------------
+    def _draw_rain(self, surf: pygame.Surface) -> None:
+        """Ливень «Электрического стула»: тёмная пелена и косые струи поверх мира."""
+        pf = self._attack("electric_chair")
+        if pf is None:
+            return
+        sw, sh = surf.get_size()
+        power = max(0.0, min(1.0, pf["t"] / 0.6, (pf["dur"] - pf["t"]) / 0.6))
+        veil = getattr(self, "_rain_veil", None)
+        if veil is None or veil.get_size() != (sw, sh):
+            veil = pygame.Surface((sw, sh))
+            veil.fill((16, 28, 58))
+            self._rain_veil = veil
+        veil.set_alpha(int(84 * power))
+        surf.blit(veil, (0, 0))
+        for i in range(int(150 * power)):
+            # Псевдослучайная, но стабильная раскладка капель без обращения к rng боя:
+            fall = (i * 0.754877 + self.time * (1.5 + (i % 5) * 0.16)) % 1.0
+            y = int(fall * (sh + 60)) - 40
+            x = int((i * 0.618034 % 1.0) * (sw + 120) - fall * 90)
+            length = 16 + (i % 4) * 5
+            pygame.draw.line(surf, (150, 186, 222), (x, y), (x - length // 5, y + length), 1 + (i % 3 == 0))
+
     def _draw_hazard_bodies(self, surf: pygame.Surface) -> None:
         a = self.app.assets
         cam = self.camera
@@ -8270,7 +8464,25 @@ class BattleScene:
         cz = float(getattr(cam, "zoom", 1.0)) or 1.0
         for hz in self.hazards:
             k = hz["kind"]
-            if k == "tomato_drop":
+            if k == "lightning":
+                if hz["struck"]:
+                    sx, sy = cam.world_to_screen_xy(hz["x"], hz["y"])
+                    top = min(-20, sy - 200)
+                    n = len(hz["bends"])
+                    pts = [(sx, sy)] + [(int(sx + bend * cz), int(sy + (top - sy) * (i + 1) / n))
+                                        for i, bend in enumerate(hz["bends"])]
+                    fade = 1.0 - (hz["t"] - hz["warn_dur"]) / CHAIR_BOLT_LIFE
+                    pygame.draw.lines(surf, (96, 170, 255), False, pts, max(3, int(11 * fade * cz)))
+                    pygame.draw.lines(surf, (244, 251, 255), False, pts, max(1, int(4 * fade * cz)))
+            elif k == "snow":
+                if hz["phase"] == "fly":
+                    u = min(1.0, hz["t"] / SNOW_FLIGHT)
+                    sx, sy = cam.world_to_screen_xy(hz["sx"] + (hz["x"] - hz["sx"]) * u,
+                                                    hz["sy"] + (hz["y"] - hz["sy"]) * u)
+                    pos = (int(sx), int(sy - math.sin(math.pi * u) * 60.0 * cz))
+                    pygame.draw.circle(surf, (176, 208, 236), pos, max(4, int(15 * cz)))
+                    pygame.draw.circle(surf, (250, 253, 255), pos, max(3, int(12 * cz)))
+            elif k == "tomato_drop":
                 t = hz["t"]
                 if t >= 0 and t < hz["dur"] and not hz.get("exploded"):
                     u = t / hz["dur"]
