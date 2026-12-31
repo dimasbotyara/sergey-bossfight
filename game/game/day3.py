@@ -2146,6 +2146,10 @@ class StoryDay3Scene(BaseScene):
             self._refresh_coins()
             self.push_toast(f"Алексей Навальный платит за партию: +{amount} монет")
         self._queue_navalniy_bark("chess_win" if outcome == "win" else "chess_loss")
+        if outcome == "win":
+            # После мата — эдит на весь экран (без рамок; пропуск любой клавишей/кликом).
+            from game.video_player import CHESS_EDIT_VIDEO_ID
+            self.app.open_video(CHESS_EDIT_VIDEO_ID, mode="fullscreen")
 
     # ------------------------------------------------------------------ магазин и гардероб
     # Общая панель снаряжения: в магазине сверху витрина (3 случайных

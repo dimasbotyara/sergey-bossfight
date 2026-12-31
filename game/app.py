@@ -1056,7 +1056,7 @@ class App:
         self.set_scene(s)
         return s
 
-    def open_video(self, vid_id: str, on_close=None, origin_scene=None):
+    def open_video(self, vid_id: str, on_close=None, origin_scene=None, mode: str = "cinema"):
         """Открывает `VideoOverlay` в режиме `'cinema'` поверх текущей сцены.
 
         Внимание про звук:
@@ -1072,7 +1072,7 @@ class App:
             except Exception:
                 pass
             self.video_overlay = None
-        ov = VideoOverlay(self, vid_id, mode="cinema", on_close=on_close)
+        ov = VideoOverlay(self, vid_id, mode=mode, on_close=on_close)
         self.video_overlay = ov
         self.refresh_window_context()
         return ov
@@ -1568,8 +1568,12 @@ class App:
         if target is self.canvas:
             self._has_drawn_frame = True
 
+        # Полноэкранный эдит (шахматы): ни тостов, ни курсора поверх кадра.
+        clean_video = self.video_overlay is not None and not self.video_overlay.closed \
+            and getattr(self.video_overlay, "mode", "") == "fullscreen"
+
         # Тосты ачивок:
-        if not hidden_fx:
+        if not hidden_fx and not clean_video:
             self.toasts.draw(target)
 
         # Мини-FPS если включён в настройках:
@@ -1594,9 +1598,9 @@ class App:
 
         # Курсор виден и поверх консоли/подтверждения удаления. На заставке его прячем, чтобы не мешал анимации.
         show_over = self.console.is_open or self.wipe_confirm_overlay is not None
-        if getattr(self.scene, "hide_cursor", False) and not show_over:
+        if (getattr(self.scene, "hide_cursor", False) or clean_video) and not show_over:
             pygame.mouse.set_visible(False)
-        elif (not hidden_fx or show_over) and getattr(self, "mouse_in_window", True):
+        elif (not hidden_fx or show_over) and not clean_video and getattr(self, "mouse_in_window", True):
             if nt is not None and nt.used:
                 # Курсор рисуем в present() поверх нативного текста!
                 self._defer_cursor_to_present = True
