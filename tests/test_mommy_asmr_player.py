@@ -271,3 +271,19 @@ def test_overlay_progress_bar_drag_seeks(app):
     step(app, 2)                               # отпустили
     assert not ov._drag_seek
     assert ov.player.position == pytest.approx(ov.player.duration * 0.5, abs=1.0)
+
+
+def test_menu_music_survives_leaving_settings_with_asmr_playing(app):
+    """Регрессия: после прослушивания mommy и выхода из настроек музыка
+    главного меню не исчезает (плеер останавливается, меню возвращается)."""
+    scene, ov = _open_player(app)
+    step(app, 20)
+    ov.player.play(0)
+    step(app, 60)                               # ~1 с прослушивания mommy
+    assert app.music.current_track == "asmr"
+    # Выход из настроек с открытым плеером — leave() должен вернуть музыку меню:
+    scene.leave()
+    assert scene.asmr_overlay is None
+    assert app.music.current_track == "menu" and app.music.playing
+    if pygame.mixer.get_init():
+        assert pygame.mixer.music.get_busy(), "музыка меню реально играет после возврата"

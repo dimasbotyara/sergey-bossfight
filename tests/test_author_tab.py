@@ -11,6 +11,10 @@ from game.core.input_state import InputState
 from tests.helpers import capture_rendered_texts
 from game.scenes.settings_menu import (
     AUTHOR_LINKS,
+    AUTHOR_PIN_BOTTOM,
+    AUTHOR_PIN_H,
+    AUTHOR_PIN_SEPARATOR_Y,
+    AUTHOR_PIN_Y,
     AUTHOR_TAB_ID,
     AUTHOR_TAB_INDEX,
     TAB_HOVER_ANIMATIONS,
@@ -47,18 +51,22 @@ def test_author_tab_registered_and_opens_via_plashka(app):
     assert [b.id for b in scene.tab_buttons] == [f"set_tab_{i}" for i in range(5)]
     assert scene.author_btn.id == "set_author"
     assert scene.author_btn.font_size == 16  # обычный размер шрифта, как у вкладок
-    # Плашка автора — третья с конца в сайдбаре: снизу вверх идут
-    # «Назад» (последняя) → «Сбросить вкладку» → «dimasbotyara».
+    # Плашка автора ЗАКРЕПЛЕНА (pin) внизу сайдбара: сверху вниз идут обычные
+    # вкладки → «Сбросить вкладку» → «Назад» → закреплённая «dimasbotyara»
+    # (порядок остальных кнопок не меняется).
     sidebar_btns = [*scene.tab_buttons, scene.author_btn, scene.reset_tab_btn, scene.back_btn]
     by_y = sorted(sidebar_btns, key=lambda b: b.rect.y)
-    assert by_y[-3:] == [scene.author_btn, scene.reset_tab_btn, scene.back_btn]
+    assert by_y[-3:] == [scene.reset_tab_btn, scene.back_btn, scene.author_btn]
     # Плашка автора — точно как обычная вкладка по размеру/ширине/высоте,
-    # а нижний блок сайдбара остаётся пришвартован к низу (низ «Назад» = 696).
+    # пришвартована к низу сайдбара (низ плашки у края панели = 696).
     normal_tab = scene.tab_buttons[0].rect
     assert scene.author_btn.rect.size == normal_tab.size == (250, 66)
     assert scene.author_btn.rect.x == normal_tab.x == 30
-    assert scene.author_btn.rect == pygame.Rect(30, 506, 250, 66)
-    assert scene.back_btn.rect.bottom == 696
+    assert scene.author_btn.rect == pygame.Rect(30, AUTHOR_PIN_Y, 250, AUTHOR_PIN_H)
+    assert scene.author_btn.rect.bottom == AUTHOR_PIN_BOTTOM == 696
+    assert scene.back_btn.rect.bottom < scene.author_btn.rect.y
+    # Линия-разделитель лежит между «Назад» и закреплённым блоком.
+    assert scene.back_btn.rect.bottom < AUTHOR_PIN_SEPARATOR_Y < scene.author_btn.rect.y
     # Вёрстка без багов: все плашки внутри сайдбара и не налезают друг на друга.
     for b in sidebar_btns:
         assert sm.SIDEBAR_RECT.contains(b.rect)

@@ -52,7 +52,7 @@ TABS = [
     ("Графика", "Экран и FPS", "fullscreen", "Режим окна, разрешение, VSync и аппаратный вывод."),
     ("Тема", "Стиль и курсор", "palette", "Цветовая палитра меню, шрифт интерфейса и указатель."),
     # Вкладка автора: открывается НЕ обычной кнопкой вкладки, а плашкой «dimasbotyara»
-    # в сайдбаре — третьей с конца, над «Сбросить вкладку» и «Назад»
+    # в сайдбаре — закреплённой (pin) внизу, под «Сбросить вкладку» и «Назад»
     # (см. `SettingsScene.author_btn`), поэтому в `tab_buttons` её нет.
     ("dimasbotyara", "Другие мои игры", "crab", "Telegram, GitHub и визитка автора."),
 ]
@@ -121,6 +121,23 @@ def open_url_in_browser(url: str) -> bool:
     except Exception:
         return False
 
+
+def draw_pin_icon(surf: pygame.Surface, center, size: int, color) -> None:
+    """Пиктограмма «закреплённой» вкладки: булавка (круг-головка + треугольник-остриё).
+
+    Рисуется примитивами — в паке иконок нет suitable-пина, а булавка читается
+    сразу как символ закрепления.
+    """
+    cx, cy = int(center[0]), int(center[1])
+    s = max(6, int(size))
+    r = max(2, s // 5)
+    pygame.draw.circle(surf, color, (cx, cy - s // 4), r)
+    pygame.draw.polygon(
+        surf, color,
+        [(cx - s // 3, cy + s // 6), (cx + s // 3, cy + s // 6), (cx, cy + s // 2)],
+    )
+
+
 VOL_CHANNELS = [
     ("master_volume", "Общая громкость", "Все звуки игры", "sound"),
     ("music_volume", "Музыка (.ogg)", "Саундтрек меню и боёв", "music"),
@@ -171,6 +188,16 @@ CURSOR_SCALE_OPTIONS = [
 # Геометрия макета 1280×720:
 SIDEBAR_RECT = pygame.Rect(18, 16, 274, 688)
 CONTENT_RECT = pygame.Rect(308, 16, 954, 688)
+
+# Закреплённый (pin) блок снизу сайдбара: плашка вкладки автора «dimasbotyara»
+# висит на самом низу панели, под «Сбросить вкладку» и «Назад» (их порядок
+# не меняется). Линия-разделитель обособляет закреплённый блок от остального.
+AUTHOR_PIN_BOTTOM = SIDEBAR_RECT.bottom - 8      # 696 — низ плашки у края сайдбара
+AUTHOR_PIN_H = 66                                # как у обычных вкладок
+AUTHOR_PIN_Y = AUTHOR_PIN_BOTTOM - AUTHOR_PIN_H   # 630
+RESET_BTN_Y, RESET_BTN_H = 506, 42               # «Сбросить вкладку» — порядок как был
+BACK_BTN_Y, BACK_BTN_H = 558, 46                 # «Назад» — порядок как был
+AUTHOR_PIN_SEPARATOR_Y = BACK_BTN_Y + BACK_BTN_H + 14  # 618 — линия над закреплённым блоком
 WORK_X = 328
 # Вкладка «Геймплей»: 5 тумблеров подряд (кровь добавилась третьей строкой). Шаг строк и высоты
 # подобраны так, чтобы карточка размера субтитров и подсказка внизу всё ещё влезали без прокрутки
@@ -643,18 +670,20 @@ class SettingsScene(BaseScene):
             )
             self.tab_buttons.append(btn)
 
-        # Плашка «dimasbotyara / Другие мои игры» — ТРЕТЬЯ С КОНЦА в сайдбаре:
-        # под обычными вкладками, но НАД «Сбросить вкладку» и «Назад» (снизу вверх:
-        # «Назад» — последняя, «Сбросить вкладку» — вторая, плашка автора — третья).
+        # Плашка «dimasbotyara / Другие мои игры» — ЗАКРЕПЛЕННАЯ (pin) внизу
+        # сайдбара: она пришвартована к низу панели, под «Сбросить вкладку» и
+        # «Назад» (их порядок не меняется, см. AUTHOR_PIN_* выше). Линия-разделитель
+        # и пиктограмма-булавка в углу плашки показывают, что вкладка закреплена.
         # Геометрия и внутренние отступы — как у обычной вкладки (250×66, бейдж
         # 40×40, шрифты 16/12), чтобы плашка не выбивалась из ряда:
-        #   автор   506–572 (h=66)
-        #   сброс   598–640 (h=42)
-        #   назад   650–696 (h=46)
+        #   сброс   506–548 (h=42)
+        #   назад   558–604 (h=46)
+        #   линия   618
+        #   автор   630–696 (h=66, низ у края сайдбара)
         # Клик открывает вкладку автора; иконка краба анимируется при наведении
         # (см. TAB_HOVER_ANIMATIONS).
         self.author_btn = Button(
-            (30, 506, 250, 66),
+            (30, AUTHOR_PIN_Y, 250, AUTHOR_PIN_H),
             "dimasbotyara",
             self._make_tab_cb(AUTHOR_TAB_INDEX),
             style="normal",
@@ -663,7 +692,7 @@ class SettingsScene(BaseScene):
         )
 
         self.reset_tab_btn = Button(
-            (30, 598, 250, 42),
+            (30, RESET_BTN_Y, 250, RESET_BTN_H),
             "Сбросить вкладку",
             self._reset_current_tab,
             style="dark",
@@ -672,7 +701,7 @@ class SettingsScene(BaseScene):
             icon="arrow_refresh",
         )
         self.back_btn = Button(
-            (30, 650, 250, 46),
+            (30, BACK_BTN_Y, 250, BACK_BTN_H),
             "Назад · Esc",
             self.go_back,
             style="normal",
@@ -1570,11 +1599,18 @@ class SettingsScene(BaseScene):
                 cx, cy = r.right - 14, r.centery
                 pygame.draw.lines(surf, th["accent"], False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Плашка автора «dimasbotyara / Другие мои игры» — третья с конца в сайдбаре
-        # (под списком вкладок, над «Сбросить вкладку» и «Назад»; все внутренние
+        # Линия-разделитель: закреплённый блок снизу сайдбара обособлен от остального:
+        pygame.draw.line(
+            surf, _blend(th["border"], th["bg"], 0.4),
+            (sb.x + 16, AUTHOR_PIN_SEPARATOR_Y), (sb.right - 16, AUTHOR_PIN_SEPARATOR_Y), 1,
+        )
+
+        # Плашка автора «dimasbotyara / Другие мои игры» — ЗАКРЕПЛЕНА внизу сайдбара
+        # (под «Сбросить вкладку» и «Назад», пришвартована к низу панели; все внутренние
         # отступы ниже относительны rect, поэтому перенос плашки их не ломает).
         # Иконка — краб: в покое статичный кадр, при наведении мышкой он идёт
         # (анимация из draw_tab_hover_animation, ключ AUTHOR_TAB_ID).
+        # В правом углу — пиктограмма-булавка: сигнал «вкладка закреплена».
         ab = self.author_btn
         a_active = self.tab == AUTHOR_TAB_INDEX
         a_hov = (not any_modal) and ab.contains((mx, my))
@@ -1618,6 +1654,13 @@ class SettingsScene(BaseScene):
         if a_active:
             cx, cy = ab.rect.right - 14, ab.rect.centery
             pygame.draw.lines(surf, a_accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
+        # Пиктограмма-булавка в правом углу плашки (вверху — не кичится с галочкой активности):
+        draw_pin_icon(
+            surf,
+            (ab.rect.right - 17, ab.rect.y + 12),
+            13,
+            a_accent if (a_active or a_hov) else _blend(a_accent, th["border"], 0.45),
+        )
 
         if self.reset_tab_btn is not None:
             self.reset_tab_btn.draw(surf, self.app, hovered=(not any_modal) and self.reset_tab_btn.contains((mx, my)))
@@ -1752,9 +1795,11 @@ class SettingsScene(BaseScene):
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, accent, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Карточка «Mommy ASMR плеер» — снизу в свободном месте под ссылками
-        # (хит-область — кнопка author_asmr_player из _rebuild_body). Из боя
-        # плеер недоступен, поэтому карточка не рисуется вовсе.
+        # Группа «Гунслоп»: плеер Mommy ASMR и музей аниме девочек висят вместе
+        # под общей шапкой (хит-области — кнопки author_asmr_player и
+        # author_anime_museum из _rebuild_body). Из боя плеер недоступен — тогда
+        # шапка и плеер не рисуются, а музей висит сиротой под ссылками.
+        # Карточка «Mommy ASMR плеер» — первое в группе, под ссылками.
         if not self.from_battle:
             from game.ui.asmr_player import ASMR_ACCENT
             draw_text(surf, fm.current(13, bold=True), "Гунслоп", (WORK_X + 2, ASMR_CARD_Y - 26), th["accent2"])
@@ -1783,11 +1828,16 @@ class SettingsScene(BaseScene):
             cx, cy = hr.right - 16, hr.centery
             pygame.draw.lines(surf, ASMR_ACCENT, False, [(cx - 4, cy - 6), (cx + 2, cy), (cx - 4, cy + 6)], 3)
 
-        # Карточка «Суперсекретный музей аниме девочек» — компактная плашка под плеером
-        # (хит-область — кнопка author_anime_museum из _rebuild_body). Доступна и из боя:
-        # галерея не трогает музыку, но картинки из неё открывают карты Сергея.
+        # Карточка «Суперсекретный музей аниме девочек» — внутри группы «Гунслоп»,
+        # сразу под плеером (хит-область — кнопка author_anime_museum из _rebuild_body).
+        # Из боя плеера mommy нет — тогда карточка висит сама, без шапки группы.
+        # Галерея не трогает музыку, но картинки из неё открывают карты Сергея.
+        self._draw_anime_museum_card(surf, th, fm, pygame.Rect(WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H))
+
+    def _draw_anime_museum_card(self, surf: pygame.Surface, th: dict, fm, r: pygame.Rect) -> None:
+        """Карточка музея на вкладке автора (рисует саму плашку по заданному rect)."""
         from game.ui.anime_museum import MUSEUM_ACCENT, old_map_icon
-        r = pygame.Rect(WORK_X, self._museum_card_y(), WORK_W, MUSEUM_CARD_H)
+        mx, my = self._body_mouse_pos()
         hov = r.collidepoint((mx, my))
         draw_round_panel(
             surf, r,
