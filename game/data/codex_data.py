@@ -43,6 +43,7 @@ COMMON_CODEX_IDS: tuple[str, ...] = (
     "phantom_clone",
     "vortex_67",
     "chess_game",
+    "summer_snow",
 )
 
 CODEX_ID_MIGRATIONS: dict[str, str] = {
@@ -51,7 +52,7 @@ CODEX_ID_MIGRATIONS: dict[str, str] = {
     "anya_carrot_mines": "anya_zone_control",
 }
 
-ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_rush", "anya_zone_control", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral", "dozer", "ransomware")
+ALL_CODEX_IDS: tuple[str, ...] = COMMON_CODEX_IDS + ("anya_tomatoes", "anya_rush", "anya_zone_control", "famsul_heads", "shot_roulette_drink", "famsul_corks", "cork_salute", "lemonade_flood", "countdown_slams", "rave_spiral", "dozer", "ransomware", "electric_chair")
 
 CODEX_LIST: list[dict] = [
     dict(id="triple_charge", title="Тройной заряд «67 OKAK»", hint="Стикер lasers3: сначала бьёт левый глаз, потом правый, потом оба веером по диагоналям. У каждой стадии своя прицельная линия — уходи вбок от пунктира!", sticker="lasers3", mode="both", mode_label="Оба режима (фаза 3 — быстрее наводка)", emote="evil"),
@@ -125,6 +126,8 @@ CODEX_LIST: list[dict] = [
     # Дозер — спец-атака вне случайного пула (ролл в `_cast_next_attack`, до 2 раз за бой): поэтому id живёт в ALL_CODEX_IDS, а НЕ в COMMON_CODEX_IDS.
     dict(id="dozer", title="Дозер", hint="Жёлтый смайлик в центре экрана покачивается с закрытыми глазами, а через 1.5 секунды открывает глаза. В открытую секунду замри: не двигайся и не применяй способности (рывок, щит, блинк, выстрелы) — иначе смерть через 0.6 с. Курсор двигать и поворачиваться можно. Переживёшь — откроется скрытая ачивка «rip grace»!", sticker="scaryface", mode="both", mode_label="Оба режима (очень редко, максимум 2 раза за бой)", emote="dead"),
     dict(id="ransomware", title="Вирус-вымогатель", hint="Окно вируса «ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ!» с таймером: за 30 секунд набери 25 золота монетами с арены (обычная монетка +2, гора монет +5; монет на карте с запасом), уворачиваясь от атак Сергея. Успел — вирус исчезает: Сергей получает 100 урона и стан, а потом появляется «СПАСИБО». Не успел — смерть от вируса!", sticker="nerd", mode="both", mode_label="Оба режима (очень редко, максимум 1 раз за бой)", emote="skull"),
+    dict(id="electric_chair", title="Электрический стул", hint="Над поляной 10 секунд идёт ливень, и в голубые метки одна за другой бьют молнии — многие прямо рядом с тобой. От метки до удара 0.8 секунды: не стой на месте и ищи просветы!", sticker="lasers3", mode="both", mode_label="Оба режима (очень редко, как Дозер)", emote="shocked"),
+    dict(id="summer_snow", title="Снег летом", hint="На траве появляются белые метки, Сергей секунду готовится — и стреляет в них снегом. Сугробы лежат 5 секунд: внутри ты ходишь вдвое медленнее и теряешь 5 HP в секунду. Рывок помогает выскочить!", sticker="chill2", mode="both", mode_label="Оба режима", emote="cold"),
 ]
 
 CODEX_MAP: dict[str, dict] = {c["id"]: c for c in CODEX_LIST}

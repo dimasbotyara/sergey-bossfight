@@ -309,6 +309,7 @@ def get_puddle_sprite(
     palette = {
         "lemon": ((212, 182, 24, 140), (248, 228, 72, 185), (255, 248, 162, 155)),
         "lemonade": ((230, 150, 28, 130), (255, 214, 78, 175), (255, 246, 170, 145)),
+        "snow": ((164, 198, 226, 200), (232, 243, 252, 235), (255, 255, 255, 245)),
         "tomato_stain": ((156, 20, 26, 180), (214, 42, 46, 220), (255, 118, 108, 150)),
     }
     rim_c, fill_c, hi_c = palette.get(kind, palette["lemon"])
@@ -333,7 +334,8 @@ def get_puddle_sprite(
     # Блик-дуга с левой-верхней стороны (мокрая глянцевая поверхность):
     sheen_rect = pygame.Rect(int(cx - rx * 0.56), int(cy - ry * 0.56), max(8, int(rx * 0.82)), max(6, int(ry * 0.56)))
     pygame.draw.ellipse(sf, hi_c, sheen_rect, width=0)
-    pygame.draw.ellipse(sf, (*fill_c[:3], 150), sheen_rect.move(int(rx * 0.06), int(ry * 0.12)))
+    # Снег плотный: полупрозрачная середина блика открыла бы траву под сугробом.
+    pygame.draw.ellipse(sf, (*fill_c[:3], fill_c[3] if kind == "snow" else 150), sheen_rect.move(int(rx * 0.06), int(ry * 0.12)))
 
     # Разбросанные капли-сателлиты вокруг края:
     for k in range(5):

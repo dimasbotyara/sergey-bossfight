@@ -12,7 +12,7 @@
 
 This is a game where:
 
-- 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **45 moves from the Codex**;
+- 🌻 **Аня** hides behind Sergey's back and throws tomatoes at you (try to hit her — **Sergey will intercept the hit onto himself**!), and Sergey himself fires lasers from his sticker eyes (`67 OKAK`) and uses **47 moves from the Codex**;
 - 🍸 **Фам Суль** meets you in the **«Пандемониум»** bar to the track **DEMON'S-SHOT** (`126 BPM`, `255.28 s` ≈ `4:15`, **6 drops**, **EN/RU subtitles** and **shot roulette** in the spirit of *Drunken Goddess Reflux*), and you have a **sobriety** scale that really makes the world spin;
 - 📺 **TikTok literally invades the battle** (honestly freezing the battle and song clocks!), **Влад from the voice chat** bursts in on the `V` key with the legendary loud `z.mp4` and hits Sergey with red sound waves, and death turns into a three-act play with a resurrection to **Re:Zero**;
 - 🏛️ The main menu opens the **Museums** overlay (Attack Codex, **17 Sergey stickers**, **6 endings**, **220 cursor slots**), plus **52 achievements**, a **22-stage tutorial**, and a bunch of extra pack museums/galleries accessible from the console;
@@ -75,7 +75,7 @@ This is a game where:
 | ![Main menu](docs/images/01_main_menu.png)<br>**1 · Main menu** | ![Settings sound](docs/images/24_settings_sound.png)<br>**2 · Settings — Sound tab (sidebar & sliders)** |
 | ![Settings gameplay dropdown](docs/images/25_settings_gameplay_dropdown.png)<br>**3 · Settings — Gameplay & dropdown menu** | ![Settings graphics](docs/images/02_settings_graphics.png)<br>**4 · Settings — Graphics tab** |
 | ![Settings theme font](docs/images/03_settings_theme_font.png)<br>**5 · Settings — Theme & font** | ![Museums overlay](docs/images/26_museums_overlay.png)<br>**6 · Museums overlay** |
-| ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (45 moves)** |
+| ![Intro dialogue](docs/images/04_intro_dialogue.png)<br>**7 · Intro dialogue before battle** | ![Codex](docs/images/05_codex_attacks.png)<br>**8 · Attack Codex (47 moves)** |
 | ![Achievements](docs/images/06_achievements.png)<br>**9 · Achievements (52)** | ![Cursor museum](docs/images/08_museum_cursors.png)<br>**10 · Cursor museum** |
 | ![Tutorial](docs/images/09_tutorial.png)<br>**11 · Tutorial with Sergey (22 stages)** | ![Battle Anya](docs/images/10_battle_anya_meadow.png)<br>**12 · Battle «Сергей + Аня» — air raid under the anthem** |
 | ![Battle Famsul drop](docs/images/11_battle_famsul_drop.png)<br>**13 · Battle «Сергей + Фам Суль» — song drop** | ![Famsul lyrics](docs/images/12_famsul_lyrics.png)<br>**14 · Song subtitles & sobriety** |
@@ -95,7 +95,7 @@ This is a game where:
 ## 🎮 The game in brief
 
 - 👹 **Boss fight on a round garden (Ø2560).** Sergey has **3 phases**, 5 difficulties scale his HP from 2400 to 21600 — every multiplier is documented honestly. → [Gameplay basics](docs/gameplay.md#sec-gameplay) · [Difficulties](docs/menus.md#sec-settings)
-- ⚔️ **45 Codex moves, honest telegraphs.** Attacks queue and clash in pairs; since v0.1.1 the painted zone *is* the hitbox — and standing close triggers Sergey's **proximity melee** over the limit. → [Sergey's attacks](docs/gameplay.md#sec-attacks)
+- ⚔️ **47 Codex moves, honest telegraphs.** Attacks queue and clash in pairs; since v0.1.1 the painted zone *is* the hitbox — and standing close triggers Sergey's **proximity melee** over the limit. → [Sergey's attacks](docs/gameplay.md#sec-attacks)
 - 🕹️ **You fight with mana.** Reflect projectiles, parry, blink to the cursor, shield — all on real scancodes (Russian layout works!). **Влад** joins on the `V` key. → [Controls & abilities](docs/gameplay.md#sec-controls)
 - 🤝 **Companions are untouchable.** Аня and Фам Суль hide behind Sergey's back; poking them makes Sergey take the hit himself — and their album is in the museum. → [Companion rules & Codex](docs/gameplay.md#sec-codex)
 - 🍸 **The «Пандемониум» bar.** Sobriety really spins the world; in shot roulette you drink the glass you picked and Famsul drinks the rest — degrees are shown honestly, trick cards included. → [Sobriety](docs/bar.md#sec-sobriety) · [Shot roulette](docs/bar.md#sec-roulette)
