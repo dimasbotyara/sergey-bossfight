@@ -81,6 +81,7 @@ from game.core.utils import (
 from game.core.camera import Camera
 from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
+                               ABILITY_SLOT_COUNT, DIG_MAX_DURATION,
                                derive_stats as derive_loadout_stats,
                                loadout_state)
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP, COMMON_CODEX_IDS
@@ -427,6 +428,12 @@ class BattleScene:
         self.max_player_mana = float(PLAYER_MAX_MANA)
         self._phoenix_used = False   # «Перо феникса»: воскрешение раз за попытку
         self._regen_hp_acc = 0.0     # «Тёплое сердце»: накопленная регенерация HP
+        # «Подкоп Алексея Навального» (способность с базой «dig»):
+        self.dig_cd = 0.0            # перезарядка подкопа (50 с)
+        self._dig_enter_t = 0.0      # сколько ещё секунд «зарываемся» (корень 1.5 с)
+        self.dig_timer = 0.0         # сколько ещё секунд сидим в яме (до 15 с)
+        self._dig_hp_acc = 0.0       # накопитель +HP/с в яме
+        self._dig_pass_acc = 0.0     # накопитель урона «сквозь Сергея» для цифры урона
         self.player_drunk = 0.0
         self._blackout_t: float | None = None   # отключачка: осталось секунд при трезвости 0 (None — не активна)
         self._drunk_velocity = pygame.Vector2()
@@ -1260,6 +1267,7 @@ class BattleScene:
                 self._blackout_t = None   # режим бога мгновенно снимает активную отключачку
             elif self._tick_blackout(dt):
                 return   # отключачка сработала: бой окончен (смерть или победа в последний момент)
+        self._update_dig(dt)
         if getattr(self, "cheat_infinite_mana", False):
             self.player_mana = self.max_player_mana
         else:
@@ -1268,6 +1276,10 @@ class BattleScene:
             regen_mult = float((getattr(self, "_loadout_stats", None) or {}).get("mana_regen_mult", 1.0))
             mana_gain = ((dt - fem_dt) * PLAYER_MANA_REGEN * regen_mult
                          + fem_dt * (self.max_player_mana * 0.10))
+            if self.dig_timer > 0.0:
+                # Пока сидим в яме, пассивного регена нет: подкоп сам тянет ману
+                # (−2/с), иначе правило «кончилась мана — вылезаем» не работало бы.
+                mana_gain = 0.0
             self.player_mana = min(self.max_player_mana, self.player_mana + mana_gain)
         # «Тёплое сердце»: аккуратная регенерация HP целыми единицами.
         _regen = float((getattr(self, "_loadout_stats", None) or {}).get("regen_hp_per_sec", 0.0))
@@ -1288,6 +1300,7 @@ class BattleScene:
         self._speed_potion_timer = max(0.0, self._speed_potion_timer - dt)
         self._blink_no_cd_timer = max(0.0, self._blink_no_cd_timer - dt)
         self.ult_cd = max(0.0, self.ult_cd - dt)
+        self.dig_cd = max(0.0, self.dig_cd - dt)
         self.invuln_timer = max(0.0, self.invuln_timer - dt)
         self.hurt_flash = max(0.0, self.hurt_flash - dt)
         self.blind_flash = max(0.0, self.blind_flash - dt)
@@ -1298,6 +1311,12 @@ class BattleScene:
         bindings = self._bindings()
         mv = inp.movement_vector(bindings)
         moving = mv.length_squared() > 0.01
+        _dig_rooted = self._dig_rooted()
+        if _dig_rooted:
+            # Пока зарываемся (1.5 с) — корень: ни шага с места.
+            mv = pygame.Vector2()
+            moving = False
+            self._drunk_velocity = pygame.Vector2()
 
         # Фембой таймер и его розовая аура:
         if self.femboy_timer > 0:
@@ -1319,7 +1338,7 @@ class BattleScene:
                          or bool(getattr(self, "_wait_attack_release", False)))
         # Рывок: срабатывает клавиша ТОГО слота, куда в гардеробе положили
         # способность с базой dash («Теневой рывок» — быстрее и с меньшим КД).
-        if not input_guarded:
+        if not input_guarded and not _dig_rooted and self.dig_timer <= 0.0:
             for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
                 if (self._slot_base(_slot) == "dash"
                         and inp.action_pressed(bindings, _act)
@@ -1385,6 +1404,19 @@ class BattleScene:
         if input_guarded:
             return
 
+        # Подкоп: пока зарываемся или сидим в яме, остальные действия
+        # недоступны. Повторное нажатие клавиши слота с подкопом вылезает
+        # из ямы раньше срока.
+        if self._dig_rooted() or self.dig_timer > 0.0:
+            if inp.action_pressed(bindings, "dig"):
+                self._end_dig("вылез раньше срока")
+                return
+            for _slot, _act in enumerate(ABILITY_SLOT_ACTIONS):
+                if self._slot_base(_slot) == "dig" and inp.action_pressed(bindings, _act):
+                    self._end_dig("вылез раньше срока")
+                    break
+            return
+
         # Ульта — ДО атаки: если F и ЛКМ нажаты в один кадр, выстрел должен быть
         # уже фембой-веером, а не обычным шариком маны (иначе первый клик после формы
         # «не работает» — игрок получает обычный снаряд вместо сердечек).
@@ -1393,6 +1425,12 @@ class BattleScene:
 
         if inp.action_down(bindings, "attack") and not self._mouse_hits_companion(inp.mouse_pos):
             self.try_shoot_mana()
+
+        # Отдельная клавиша «Подкоп» (по умолчанию G) в настройках управления:
+        # срабатывает, только если подкоп реально надет в один из слотов.
+        if inp.action_pressed(bindings, "dig"):
+            if any(self._slot_base(_s) == "dig" for _s in range(ABILITY_SLOT_COUNT)):
+                self.do_dig()
 
         # Слоты гардероба: клавиша слота активирует стоящую в нём способность
         # (любую — перетащил блинк на Space, и Space теперь блинкает). Рывок
@@ -1410,6 +1448,8 @@ class BattleScene:
                 self.do_parry()
             elif _base == "shield":
                 self.do_shield()
+            elif _base == "dig":
+                self.do_dig()
 
         # Блинк: зажал клавишу слота с блинком — круг дальности виден
         # (см. `_draw_blink_range`), отпустил — прыжок к курсору (дальше
@@ -1537,9 +1577,18 @@ class BattleScene:
         return True
 
     def do_slash(self) -> bool:
-        if self.slash_cd > 0 or not self._spend_ability(0):
-            return False
+        # «Разрез маной» (cleave) — вариант дуги: снаряды НЕ отражает, зато
+        # рубит Сергея напрямую ⅘ урона мана-выстрела (18 → 14.4) и стоит
+        # 2.5 маны. Анимация — эпичный тройной замах с волной и тряской.
         _sp = self._ability_params("slash")
+        _cleave = bool(_sp.get("cleave"))
+        if self.slash_cd > 0:
+            return False
+        if _cleave:
+            if not self._spend_ability(float(_sp.get("cost_base", 2.5))):
+                return False
+        elif not self._spend_ability(0):
+            return False
         _cd = 0.42 if self.femboy_timer <= 0 else 2.5
         self.slash_cd = _cd * float(_sp.get("cd_mult", 1.0)) if self.femboy_timer <= 0 else _cd
         self._dozer_note_action()
@@ -1552,8 +1601,11 @@ class BattleScene:
         ang = math.atan2(aim.y, aim.x)
         reach = (150.0 if self.femboy_timer <= 0 else 235.0) * float(_sp.get("reach_mult", 1.0))
         half_cone = 1.05  # ~60 градусов в каждую сторону
-        self.fx.slash_arc_fx(self.player_pos.x, self.player_pos.y - 24, ang, reach, color=(135, 230, 255) if self.femboy_timer <= 0 else (255, 130, 225))
-        self.fx.hit_burst(self.player_pos.x + aim.x * 60, self.player_pos.y - 24 + aim.y * 60, color=(150, 230, 255), count=10, speed=180)
+        if _cleave:
+            self._cleave_swing_fx(aim, ang, reach)
+        else:
+            self.fx.slash_arc_fx(self.player_pos.x, self.player_pos.y - 24, ang, reach, color=(135, 230, 255) if self.femboy_timer <= 0 else (255, 130, 225))
+            self.fx.hit_burst(self.player_pos.x + aim.x * 60, self.player_pos.y - 24 + aim.y * 60, color=(150, 230, 255), count=10, speed=180)
 
         # 1) Проверяем, не попадает ли дуга по КОМПАНЬОНКЕ!
         comp_d = self._dist_point_to_arc(self.companion_pos, self.player_pos, ang, reach, half_cone)
@@ -1562,8 +1614,9 @@ class BattleScene:
             self.try_hit_companion(source="slash", damage=42.0)
 
         # 2) Дуга маны отражает вражеские снаряды (`reflected = True`)!
+        #    «Разрез маной» (cleave) не отражает ничего — он бьёт, а не защищает.
         reflected_any = 0
-        for p in self.projectiles:
+        for p in (() if _cleave else self.projectiles):
             if p.get("from_player") or not self._can_reflect(p):
                 continue
             if reflected_any >= MAX_REFLECTIONS_PER_ACTION + int(_sp.get("reflect_bonus", 0)):
@@ -1578,12 +1631,134 @@ class BattleScene:
 
         # 3) Дуга бьёт Сергея и ломает ящики/бочки (ТОЛЬКО если не пытались бить компаньонку):
         if not comp_d:
-            dmg = (40.0 if self.femboy_timer <= 0 else 44.0) * float(_sp.get("dmg_mult", 1.0))
+            if _cleave:
+                dmg = float(_sp.get("dmg_base", 14.4))
+            else:
+                dmg = (40.0 if self.femboy_timer <= 0 else 44.0) * float(_sp.get("dmg_mult", 1.0))
             bp = self.boss_pos - self.player_pos
             if bp.length() <= reach + BOSS_RADIUS * 0.6 and abs(self._ang_diff(math.atan2(bp.y, bp.x), ang)) <= half_cone:
                 self.damage_boss(dmg, reflected=False, crit=False)
             self._hit_props_in_arc(ang, reach, half_cone, 36.0 if self.femboy_timer <= 0 else 75.0)
         return True
+
+    def _cleave_swing_fx(self, aim: pygame.Vector2, ang: float, reach: float) -> None:
+        """Эпичный замах «Разреза маной»: три дуги, ударная волна, искры и тряска."""
+        cx, cy = self.player_pos.x, self.player_pos.y - 24.0
+        self.fx.slash_arc_fx(cx, cy, ang - 0.22, reach * 1.02, color=(255, 176, 72))
+        self.fx.slash_arc_fx(cx, cy, ang, reach * 1.16, color=(255, 246, 196))
+        self.fx.slash_arc_fx(cx, cy, ang + 0.22, reach * 1.02, color=(255, 214, 108))
+        self.fx.waves.append(_make_wave(cx + aim.x * 40.0, cy + aim.y * 40.0,
+                                        reach * 0.9, 0.3, (255, 214, 110), 7))
+        self.fx.hit_burst(cx + aim.x * reach * 0.55, cy + aim.y * reach * 0.55,
+                          color=(255, 232, 150), count=24, speed=300)
+        self.fx.shake(7.0, 0.18)
+        self.app.sounds.play_synth("hit_crit", volume=0.6, cooldown=0.12)
+
+    # --- Подкоп Алексея Навального (способность с базой «dig») ------------
+    def _dig_rooted(self) -> bool:
+        """Идёт зарывание (1.5 с корня перед ямой)."""
+        return self._dig_enter_t > 0.0
+
+    def _dig_busy(self) -> bool:
+        return self._dig_enter_t > 0.0 or self.dig_timer > 0.0
+
+    def do_dig(self) -> bool:
+        """Начать подкоп: 1.5 с корня → яма до 15 с (20 маны, откат 50 с).
+
+        В яме: входящий урон −80%, +3 HP/с, −2 маны/с (пассивный реген при
+        этом молчит), движение сквозь Сергея капает ему `pass_dps` урона в
+        секунду. Мана кончилась — вылезаем. Форма фембоя слетает.
+        """
+        if self.dig_cd > 0.0 or self._dig_busy():
+            return False
+        p = self._ability_params("dig")
+        if not self._spend_ability(float(p.get("cost_base", 20.0))):
+            self.fx.notice("Подкопу нужно 20 маны", (226, 196, 140), duration=1.6)
+            self.app.sounds.play_synth("ui_error", volume=0.5)
+            return False
+        self.dig_cd = float(p.get("cd", 50.0))
+        self._dig_enter_t = float(p.get("enter_time", 1.5))
+        self._dig_hp_acc = 0.0
+        self._dig_pass_acc = 0.0
+        # Пока лезем в землю — форма фембоя, щит, парри и рывок слетают.
+        self.femboy_timer = 0.0
+        self.parry_timer = 0.0
+        self.shield_timer = 0.0
+        self.shield_hp = 0.0
+        self.dash_timer = 0.0
+        self._blink_hold = None
+        self._dozer_note_action()
+        self.app.sounds.play_synth("puddle_splat", volume=0.9)
+        self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 6.0,
+                          color=(150, 112, 68), count=22, speed=190)
+        self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y,
+                                        96, 0.4, (176, 132, 82), 5))
+        return True
+
+    def _end_dig(self, reason: str = "") -> None:
+        """Вылезти из ямы (по времени, по мане или по повторному нажатию)."""
+        was_in_pit = self.dig_timer > 0.0
+        self._dig_enter_t = 0.0
+        self.dig_timer = 0.0
+        self._dig_hp_acc = 0.0
+        self._dig_pass_acc = 0.0
+        if was_in_pit:
+            self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 6.0,
+                              color=(170, 128, 78), count=24, speed=230)
+            self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y,
+                                            118, 0.42, (206, 164, 104), 6))
+            self.app.sounds.play_synth("puddle_splat", volume=0.8)
+            if reason:
+                self.fx.notice(f"Подкоп: {reason}", (226, 196, 140), duration=1.4)
+
+    def _update_dig(self, dt: float) -> None:
+        """Тикает подкоп: корень → яма (реген HP, слив маны, урон сквозь Сергея)."""
+        p = self._ability_params("dig")
+        if self._dig_enter_t > 0.0:
+            self._dig_enter_t = max(0.0, self._dig_enter_t - dt)
+            if self._dig_enter_t <= 0.0:
+                self.dig_timer = float(p.get("duration", DIG_MAX_DURATION))
+                self.app.sounds.play_synth("teleport", volume=0.7)
+                self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 6.0,
+                                  color=(150, 112, 68), count=28, speed=240)
+                self.fx.waves.append(_make_wave(self.player_pos.x, self.player_pos.y,
+                                                124, 0.45, (206, 164, 104), 6))
+            return
+        if self.dig_timer <= 0.0:
+            return
+        self.dig_timer = max(0.0, self.dig_timer - dt)
+        # +HP/с в яме (целыми единицами, как «Тёплое сердце»).
+        regen = float(p.get("regen_hp", 3.0))
+        if regen > 0.0 and self.player_hp > 0.0:
+            self._dig_hp_acc += regen * dt
+            whole = int(self._dig_hp_acc)
+            if whole:
+                self._dig_hp_acc -= whole
+                self.player_hp = min(self.max_player_hp, self.player_hp + whole)
+        # −мана/с: яма сама тянет ману, и на нуле приходится вылезать.
+        drain = float(p.get("mana_drain", 2.0))
+        if drain > 0.0 and not self.cheat_infinite_mana:
+            self.player_mana = max(0.0, self.player_mana - drain * dt)
+        # Сквозь Сергея: пока яма под ним — ему капает урон.
+        pass_dps = float(p.get("pass_dps", 20.0))
+        if pass_dps > 0.0:
+            reach = BOSS_RADIUS + PLAYER_RADIUS + 12.0
+            if self.boss_pos.distance_to(self.player_pos) <= reach:
+                dealt = self.damage_boss(pass_dps * dt, source="dig", quiet=True)
+                if dealt > 0.0:
+                    self._dig_pass_acc += dealt
+                    if self._dig_pass_acc >= 10.0:
+                        self.fx.damage_text(self.boss_pos.x + self.rng.uniform(-12, 12),
+                                            self.boss_pos.y - 150.0,
+                                            f"-{int(round(self._dig_pass_acc))}",
+                                            (226, 196, 140), crit=False)
+                        self._dig_pass_acc = 0.0
+        if self.state != "fight":
+            return
+        if drain > 0.0 and not self.cheat_infinite_mana and self.player_mana <= 0.0:
+            self._end_dig("мана кончилась")
+        elif self.dig_timer <= 0.0:
+            self._end_dig("время вышло")
 
     def do_parry(self) -> bool:
         if self.parry_cd > 0 or not self._spend_ability(0):
@@ -1681,6 +1856,38 @@ class BattleScene:
         self.fx.hit_burst(p["x"], p["y"], color=(255, 240, 120), count=10, speed=180)
         return True
 
+    def _try_thorn_reflect(self, p: dict) -> bool:
+        """«Щит-колючка»: живой щит ловит снаряд и отправляет его в Сергея.
+
+        Щит, как и всегда, съедает урон снаряда (иначе колючка была бы
+        бесплатной неуязвимостью), а обратно летит отражение с уроном
+        `старый_урон * 2.4`, поделённым на `thorn_div` (3) и округлённым
+        вниз до целого — но не меньше 1.
+        """
+        if (p.get("from_player") or self.shield_timer <= 0.0 or self.shield_hp <= 0.0
+                or not self._can_reflect(p)):
+            return False
+        _sp = self._ability_params("shield")
+        if not _sp.get("thorn", False):
+            return False
+        preset = self._preset()
+        raw = (float(p.get("dmg", 12.0)) * float(preset["damage"])
+               * float(preset.get("player_damage_mult", 1.0))
+               * float((getattr(self, "_loadout_stats", None) or {}).get("damage_taken_mult", 1.0))
+               * float(getattr(self, "cheat_damage_taken_mult", 1.0)))
+        absorbed = min(self.shield_hp, raw)
+        self.shield_hp -= absorbed
+        self.app.sounds.play_synth("shield", volume=0.8, cooldown=0.15)
+        self.fx.hit_burst(self.player_pos.x, self.player_pos.y - 25, color=(110, 230, 255), count=8, speed=150)
+        if self.shield_hp <= 0:
+            self.shield_timer = 0.0
+            self.app.sounds.play_synth("shield_break", volume=0.9)
+        if not self._reflect_projectile(p, speed_mul=1.45, bonus_dmg=0.0):
+            return True
+        p["dmg"] = max(1.0, float(int(float(p.get("dmg", 0.0))) // int(_sp.get("thorn_div", 3))))
+        self.app.sounds.play_synth("parry_ping", volume=0.9)
+        return True
+
     def _hurt_player_from_attack(self, amount: float, source: str = "", *, tick_invuln: float | None = None,
                                  pierce_dodge: bool = False) -> bool:
         """Урон от атак/снарядов/лучей врага с базовым множителем `ENEMY_DAMAGE_BASE_MULT`."""
@@ -1737,9 +1944,14 @@ class BattleScene:
         preset = self._preset()
         # «Зеркальная броня» из гардероба режет входящий урон до щита/смерти.
         _taken_mult = float((getattr(self, "_loadout_stats", None) or {}).get("damage_taken_mult", 1.0))
+        # Подкоп: в яме входящий урон режется на `dr_reduction` (по умолчанию −80%).
+        _dig_dr = 0.0
+        if self.dig_timer > 0.0:
+            _dig_dr = float(self._ability_params("dig").get("dr_reduction", 0.8))
         dmg = (float(amount) * float(preset["damage"])
                * float(preset.get("player_damage_mult", 1.0))
                * _taken_mult
+               * max(0.0, 1.0 - _dig_dr)
                * float(getattr(self, "cheat_damage_taken_mult", 1.0)))
 
         # Пузырь-щит поглощает урон первым:
@@ -4262,6 +4474,11 @@ class BattleScene:
                         keep.append(pr)
                         continue
                 if min(d_player, d_legs) <= pr["r"] + PLAYER_RADIUS:
+                    # «Щит-колючка»: снаряд, задевший живой щит, отлетает в Сергея
+                    # с уроном отражения, поделённым на 3 (округление вниз).
+                    if self._try_thorn_reflect(pr):
+                        keep.append(pr)
+                        continue
                     hp_before = self.player_hp
                     self._hurt_player_from_attack(pr.get("dmg", 12.0), source=pr.get("kind", "bullet"))
                     if self.player_hp < hp_before:
@@ -5333,6 +5550,8 @@ class BattleScene:
         self._boss_z = 0.0
         self._lemon_sign_t = 0.0
         self._blink_hold = None
+        self._dig_enter_t = 0.0
+        self.dig_timer = 0.0
         self.blind_flash = 0.0
 
     def _update_death(self, dt: float, inp) -> None:
@@ -5586,6 +5805,11 @@ class BattleScene:
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
         self._phoenix_used = False  # новая попытка — феникс снова готов
+        self.dig_cd = 0.0
+        self._dig_enter_t = 0.0
+        self.dig_timer = 0.0
+        self._dig_hp_acc = 0.0
+        self._dig_pass_acc = 0.0
         self._regen_hp_acc = 0.0
         self.player_drunk = 0.0
         self._blackout_t = None
@@ -6971,7 +7195,13 @@ class BattleScene:
             elif tag == "comp":
                 self._draw_companion(surf)
             elif tag == "player":
-                self._draw_player(surf)
+                if self.dig_timer > 0.0:
+                    # В яме: спрайт димаса скрыт под землёй, вместо него — яма.
+                    self._draw_dig_pit(surf)
+                else:
+                    self._draw_player(surf)
+                    if self._dig_enter_t > 0.0:
+                        self._draw_dig_mound(surf)
             elif tag == "vlad":
                 sx, sy = cam.world_to_screen_xy(obj.x, obj.y)
                 draw_ground_ellipse(surf, sx, sy, 42, 16, (30, 62, 32), border=None, bw=0)
@@ -7337,6 +7567,57 @@ class BattleScene:
             surf.blit(em, em.get_rect(center=(cx + int(28 * z), int(cy - im.get_height() - 30 * z))))
 
     # ------------------------------------------------------------------
+    def _draw_dig_pit(self, surf: pygame.Surface) -> None:
+        """Яма подкопа: тёмный овал в земле, земляная насыпь и шапка из комьев."""
+        cam = self.camera
+        z = float(getattr(cam, "zoom", 1.0)) or 1.0
+        px, py = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+        rx = max(14, int(38 * z))
+        ry = max(5, int(15 * z))
+        hole = pygame.Surface((rx * 2 + 12, ry * 2 + 12), pygame.SRCALPHA)
+        cx, cy = hole.get_width() // 2, hole.get_height() // 2
+        pygame.draw.ellipse(hole, (58, 42, 30, 235), (cx - rx, cy - ry, rx * 2, ry * 2))
+        pygame.draw.ellipse(hole, (32, 24, 18, 245), (cx - rx + 5, cy - ry + 4,
+                                                     max(2, (rx - 5) * 2), max(2, (ry - 3) * 2)))
+        pygame.draw.ellipse(hole, (148, 108, 66, 210), (cx - rx, cy - ry, rx * 2, ry * 2),
+                            max(2, int(3 * z)))
+        surf.blit(hole, (px - cx, py - cy))
+        # Комья земли вокруг дыры:
+        for i in range(7):
+            a = math.pi * (0.12 + 0.76 * i / 6.0)
+            mx = px + math.cos(a) * rx * 0.92
+            my = py + ry * 0.9 + math.sin(a) * ry * 0.55
+            rr = max(2, int((4 + (i % 3) * 2) * z))
+            pygame.draw.circle(surf, (108, 78, 46), (int(mx), int(my)), rr)
+            pygame.draw.circle(surf, (146, 108, 66), (int(mx), int(my - 2 * z)), max(1, rr - 2))
+        # Покачивающаяся «шапка» из комьев — видно, где именно сидит димас:
+        bob = math.sin(self.time * 5.0) * 3.0 * z
+        cap_y = py - 4.0 * z + bob
+        pygame.draw.ellipse(surf, (118, 86, 52), (int(px - rx * 0.5), int(cap_y - ry * 0.7),
+                                                 int(rx), int(ry * 1.3)))
+        pygame.draw.ellipse(surf, (158, 118, 72), (int(px - rx * 0.36), int(cap_y - ry * 0.75),
+                                                  int(rx * 0.7), int(ry * 0.8)))
+        self._last_player_rect = pygame.Rect(int(px - rx), int(py - ry * 2), rx * 2, int(ry * 4))
+        draw_text(surf, self.app.fonts.current(12, bold=True),
+                  f"подкоп {max(0.0, self.dig_timer):.1f}с",
+                  (px, py - 42 * z), (236, 208, 152), anchor="center", outline=3)
+
+    def _draw_dig_mound(self, surf: pygame.Surface) -> None:
+        """Корень подкопа: земляной вал наползает на ноги, пока димас зарывается."""
+        cam = self.camera
+        z = float(getattr(cam, "zoom", 1.0)) or 1.0
+        px, py = cam.world_to_screen_xy(self.player_pos.x, self.player_pos.y)
+        enter = max(0.01, float(self._ability_params("dig").get("enter_time", 1.5)))
+        k = clamp(1.0 - self._dig_enter_t / enter, 0.0, 1.0)
+        rx = max(8, int((18 + 26 * k) * z))
+        ry = max(3, int((6 + 12 * k) * z))
+        mound_y = py + 6 * z - 18 * k * z
+        pygame.draw.ellipse(surf, (104, 74, 44), (int(px - rx), int(mound_y - ry), rx * 2, ry * 2))
+        pygame.draw.ellipse(surf, (146, 106, 64), (int(px - rx * 0.78), int(mound_y - ry * 0.86),
+                                                  max(2, int(rx * 1.56)), max(2, int(ry * 1.3))))
+        draw_text(surf, self.app.fonts.current(12, bold=True), "зарываюсь…",
+                  (px, py - 78 * z), (236, 208, 152), anchor="center", outline=3)
+
     def _draw_player(self, surf: pygame.Surface) -> None:
         from game.core.config import PLAYER_DRAW_HEIGHT, PLAYER_FEMBOY_HEIGHT
         a = self.app.assets
@@ -8080,6 +8361,14 @@ class BattleScene:
         if self._blink_no_cd_timer > 0.0:
             frac = max(0.0, min(1.0, self._blink_no_cd_timer / max(0.1, float(TELEPORT_NO_CD_DURATION))))
             chips.append((f"∞ {self._blink_no_cd_timer:.1f}с", (212, 128, 255), a_hud.teleport_potion_surf, frac))
+        if self._dig_enter_t > 0.0:
+            _dig_enter = max(0.01, float(self._ability_params("dig").get("enter_time", 1.5)))
+            chips.append((f"зарываюсь {self._dig_enter_t:.1f}с", (226, 196, 140), None,
+                          max(0.0, min(1.0, 1.0 - self._dig_enter_t / _dig_enter))))
+        elif self.dig_timer > 0.0:
+            _dig_max = max(0.1, float(self._ability_params("dig").get("duration", DIG_MAX_DURATION)))
+            chips.append((f"подкоп {self.dig_timer:.1f}с", (226, 196, 140), None,
+                          max(0.0, min(1.0, self.dig_timer / _dig_max))))
         if chips:
             cy = sh - 278
             cx = 14
@@ -8157,7 +8446,8 @@ class BattleScene:
             short_lbl = lbl.replace(" [R]", "")
             draw_text(surf, fm.current(11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
             _base_cd = {"dash": self.dash_cd, "parry": self.parry_cd, "blink": self.blink_cd,
-                        "shield": self.shield_timer, "slash": self.slash_cd}
+                        "shield": self.shield_timer, "slash": self.slash_cd,
+                        "dig": self.dig_cd}
             _cd_base = (self._slot_base(ABILITY_SLOT_ACTIONS.index(act))
                         if act in ABILITY_SLOT_ACTIONS else act)
             cd = {"ult": self.ult_cd}.get(act, _base_cd.get(_cd_base, 0.0))

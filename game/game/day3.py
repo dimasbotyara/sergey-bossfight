@@ -40,7 +40,8 @@ from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
                              draw_text, draw_text_lines, format_num)
 from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
-                               PURCHASABLE_ITEMS, RARITIES, SHOP_OFFER_COUNT,
+                               OFFERABLE_ITEM_IDS, PURCHASABLE_ITEMS, RARITIES,
+                               SHOP_OFFER_COUNT,
                                SHOP_REROLL_COST,
                                UPGRADE_SLOT_COUNT,
                                derive_stats as derive_loadout_stats,
@@ -1969,8 +1970,10 @@ class StoryDay3Scene(BaseScene):
         title_h = f_title.get_height()
         # Ячейки: ширина под самую длинную подпись (сначала жирный кегль 9,
         # затем обычный того же кегля) + воздух по краям.
-        cap_bold = max(f_small.size(it["short"])[0] for it in PURCHASABLE_ITEMS)
-        cap_reg = max(f_small_reg.size(it["short"])[0] for it in PURCHASABLE_ITEMS)
+        offer_items = [item_by_id(i) for i in OFFERABLE_ITEM_IDS]
+        offer_items = [it for it in offer_items if it is not None]
+        cap_bold = max(f_small.size(it["short"])[0] for it in offer_items)
+        cap_reg = max(f_small_reg.size(it["short"])[0] for it in offer_items)
         slot = max(72, cap_bold + 14)
         cell = max(60, cap_reg + 10)
         return {"title_h": title_h, "body_h": body_h, "small_h": small_h,
@@ -2032,10 +2035,32 @@ class StoryDay3Scene(BaseScene):
         # В магазине карточки чуть опущены от разделителя — шапка лавки не
         # «прилипает» к подписям «УЛУЧШЕНИЕ» / «СПОСОБНОСТЬ».
         top = lay["divider_y"] + (14 if mode == "shop" else 12)
+        # Инвентарь: столько колонок, сколько влезает в панель. Обычно все
+        # предметы умещаются в один ряд (в том числе полный набор из 23
+        # предметов: 5 стартовых + «Подкоп» + 7 способностей + 10 улучшений).
+        # Если предметов всё же больше — ячейки чуть ужимаются, чтобы блок не
+        # вылез под полосу подсказок.
+        inv = loadout_inventory(state)
+        cell_gap = 6
+        other_h = label_h + slot + label_h + slot + label_h
+        if mode == "shop":
+            other_h += card_h
+        n_blocks = 7 if mode == "shop" else 6
+        free_for_inv = (hint_bar.y - 10) - top - other_h - 6 * (n_blocks - 1)
+        inv_cell = cell
+        cols = max(8, (inner_w + cell_gap) // (inv_cell + cell_gap))
+        inv_rows = max(1, (len(inv) + cols - 1) // cols)
+        inv_h = inv_rows * (inv_cell + cell_gap) - cell_gap
+        while inv_h > free_for_inv and inv_cell > 36:
+            inv_cell -= 2
+            cols = max(8, (inner_w + cell_gap) // (inv_cell + cell_gap))
+            inv_rows = max(1, (len(inv) + cols - 1) // cols)
+            inv_h = inv_rows * (inv_cell + cell_gap) - cell_gap
+        lay["inventory_cell"] = inv_cell
         blocks = ([("offers", card_h)] if mode == "shop" else []) + [
             ("ability_label", label_h), ("ability_slots", slot),
             ("upgrade_label", label_h), ("upgrade_slots", slot),
-            ("inventory_label", label_h), ("inventory_cells", cell)]
+            ("inventory_label", label_h), ("inventory_cells", inv_h)]
         used = sum(h for _k, h in blocks)
         free = (hint_bar.y - 10) - top
         gap = int(clamp((free - used) // max(1, len(blocks)), 6, 24))
@@ -2079,21 +2104,16 @@ class StoryDay3Scene(BaseScene):
                 pygame.Rect(inner_x + i * (slot + slot_gap), sy, slot, slot))
         lay["upgrade_key_y"] = sy + slot
 
-        # Инвентарь: столько колонок, сколько влезает в панель (все 15 покупных
-        # предметов помещаются в один ряд без прокрутки).
+        # Инвентарь (колонки и ряды посчитаны выше, до раздачи высоты блокам).
         lay["inventory_label_y"] = pos["inventory_label"]
-        inv = loadout_inventory(state)
-        cell_gap = 6
-        cols = max(8, (inner_w + cell_gap) // (cell + cell_gap))
         inv_x, inv_y = inner_x, pos["inventory_cells"]
-        rows = max(1, (len(inv) + cols - 1) // cols)
         lay["inventory_rect"] = pygame.Rect(inv_x, inv_y,
-                                            cols * (cell + cell_gap) - cell_gap,
-                                            rows * (cell + cell_gap) - cell_gap)
+                                            cols * (inv_cell + cell_gap) - cell_gap,
+                                            inv_h)
         for n, item_id in enumerate(inv):
-            cx = inv_x + (n % cols) * (cell + cell_gap)
-            cy = inv_y + (n // cols) * (cell + cell_gap)
-            lay["inventory"].append((item_id, pygame.Rect(cx, cy, cell, cell)))
+            cx = inv_x + (n % cols) * (inv_cell + cell_gap)
+            cy = inv_y + (n // cols) * (inv_cell + cell_gap)
+            lay["inventory"].append((item_id, pygame.Rect(cx, cy, inv_cell, inv_cell)))
         # Справа от слотов остаётся свободная колонка — отдаём её под крупную
         # карточку «О предмете» / сводку бонусов надетого снаряжения.
         dx = lay["ult_slot"].right + 28
@@ -3445,7 +3465,10 @@ class StoryDay3Scene(BaseScene):
             draw_round_panel(surf, buy, fill=fill_buy,
                              border=COIN_RED, radius=8, width=2, shadow=False)
             # Цена — обязательно красная (#e6482e), как все монеты в магазине.
-            _draw_fit_px(surf, fm, f"Купить · {format_num(item['price'])} монет",
+            # У бесплатного подарка (цена 0) подпись «Забрать даром».
+            buy_txt = (f"Купить · {format_num(item['price'])} монет"
+                       if int(item.get("price", 0)) > 0 else "Забрать даром")
+            _draw_fit_px(surf, fm, buy_txt,
                          buy.w - 16, buy.center, PX_BODY, COIN_RED,
                          bold=True, anchor="center")
 

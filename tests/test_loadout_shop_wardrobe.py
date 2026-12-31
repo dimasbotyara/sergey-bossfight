@@ -21,8 +21,9 @@ import pytest
 from game.core.coin_rewards import (compute_coin_reward, credit_red_coins,
                                     red_coin_balance, set_red_coin_balance)
 from game.core.config import COIN_MIN_REWARD, COIN_RED, MODE_ANYA, asset
-from game.data.loadout import (ABILITIES, PURCHASABLE_ITEMS, RARITIES,
-                               SHOP_REROLL_COST, UPGRADES, buy_shop_offer,
+from game.data.loadout import (ABILITIES, GIFT_ITEM_IDS, OFFERABLE_ITEM_IDS,
+                               PURCHASABLE_ITEMS, RARITIES, SHOP_REROLL_COST,
+                               STARTER_FORCE_OFFER_ID, UPGRADES, buy_shop_offer,
                                derive_stats, drop_item, ensure_shop_offers,
                                equip_item, inventory, is_owned, item_by_id,
                                loadout_state, reroll_shop_offers,
@@ -40,14 +41,49 @@ def _profile(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_catalog_counts_and_starter_abilities():
-    assert len(ABILITIES) == 10
+    # 5 стартовых + «Подкоп»-подарок + 7 покупных способностей.
+    assert len(ABILITIES) == 13
     starters = [a for a in ABILITIES if a["starter"]]
-    bought = [a for a in ABILITIES if not a["starter"]]
     assert [a["id"] for a in starters] == ["dash", "slash", "parry", "shield", "blink"]
-    assert len(bought) == 5 and {a["base"] for a in bought} == {
+    # Бесплатный «Подкоп» — подарок витрины, а не стартовая выдача.
+    assert GIFT_ITEM_IDS == (STARTER_FORCE_OFFER_ID,)
+    gift = item_by_id(STARTER_FORCE_OFFER_ID)
+    assert gift["price"] == 0 and gift["base"] == "dig" and not gift["starter"]
+    bought = [a for a in ABILITIES if not a["starter"] and not a.get("gift")]
+    assert {a["base"] for a in bought} == {
         "dash", "slash", "parry", "shield", "blink"}
+    assert {"thorn_shield", "mana_cleave"} <= {a["id"] for a in bought}
+    # Парирование остаётся как есть: его усиленная версия — старая, новых нет.
+    assert [a["id"] for a in bought if a["base"] == "parry"] == ["mirror_parry"]
     assert len(UPGRADES) == 10
-    assert len(PURCHASABLE_ITEMS) == 15
+    assert len(PURCHASABLE_ITEMS) == 17
+    assert len(OFFERABLE_ITEM_IDS) == 18
+
+
+def test_new_ability_and_upgrade_parameters():
+    """Числа новых предметов: колючка ÷3, разрез ⅘ мана-выстрела, пассивки."""
+    # Колючка: щит на 45 HP/3.5 c, урон отражения делится на 3.
+    st = sanitize_loadout_state(None)
+    st["owned_abilities"].append("thorn_shield")
+    st["ability_slots"][3] = "thorn_shield"
+    sp = derive_stats(st)["ability_params"]["shield"]
+    assert sp["thorn"] is True and sp["thorn_div"] == 3 and sp["hp"] == 45.0
+    # Разрез: не отражает, бьёт ⅘ от 18 = 14.4, стоит 2.5 маны.
+    st = sanitize_loadout_state(None)
+    st["owned_abilities"].append("mana_cleave")
+    st["ability_slots"][1] = "mana_cleave"
+    sl = derive_stats(st)["ability_params"]["slash"]
+    assert sl["cleave"] is True
+    assert sl["dmg_base"] == pytest.approx(18.0 * 0.8)
+    assert sl["cost_base"] == pytest.approx(2.5)
+    # Новых «второй шанс / вампиризм» пассивок не завозили: набор улучшений
+    # прежний (10 штук), феникс — единственный разовый «шанс».
+    assert "second_wind" not in {u["id"] for u in UPGRADES}
+    assert "last_stand" not in {u["id"] for u in UPGRADES}
+    assert "vampire_fang" not in {u["id"] for u in UPGRADES}
+    assert item_by_id("mana_cleave")["rarity"] == "rare"
+    assert item_by_id("mana_cleave")["price"] == 11000
+    assert item_by_id("thorn_shield")["rarity"] == "rare"
 
 
 def test_prices_fit_coin_economy():
@@ -80,9 +116,11 @@ def test_prices_fit_coin_economy():
     # минимального заработка за вход в бой (250).
     assert min(by_rarity["common"]) > COIN_MIN_REWARD
     assert max(by_rarity["common"]) <= avg_first
-    # Редкая — больше одной средней первой победы, примерно до двух.
+    # Редкая — больше одной средней первой победы, до ~2.4 (верхняя
+    # граница чуть расширена под «Разрез маной» за 11 000 — по просьбе автора
+    # он остаётся редким, хотя и дороже остальных редких).
     assert min(by_rarity["rare"]) > avg_first
-    assert max(by_rarity["rare"]) <= 2.1 * avg_first
+    assert max(by_rarity["rare"]) <= 2.4 * avg_first
     # Эпическая — несколько побед подряд (4–6 средних первых).
     assert min(by_rarity["epic"]) > 4 * avg_first
     assert max(by_rarity["epic"]) <= 6 * avg_first
@@ -156,9 +194,11 @@ def test_shop_offers_roll_persist_and_buy(tmp_path):
     credit_red_coins(prof, 10000, save=False)
     st = loadout_state(prof)
     offers = roll_shop_offers(st, random.Random(42))
+    # Первая карточка — всегда бесплатный «Подкоп», две дальше — покупные.
+    assert offers[0] == STARTER_FORCE_OFFER_ID
     assert len(offers) == 3 and len(set(offers)) == 3
     assert all(o and not is_owned(st, o) for o in offers)
-    assert all(item_by_id(o)["price"] > 0 for o in offers)
+    assert all(item_by_id(o)["price"] > 0 for o in offers[1:])
     prof.save()
 
     from game.core.save_manager import ProfileData
@@ -168,16 +208,22 @@ def test_shop_offers_roll_persist_and_buy(tmp_path):
     assert ensure_shop_offers(st2, random.Random(999)) == offers  # не перероллилась
 
     balance_before = red_coin_balance(reloaded)
-    price = item_by_id(offers[0])["price"]
-    ok, _msg = buy_shop_offer(reloaded, 0)
+    # Сначала забираем бесплатный подкоп (0 монет).
+    ok_gift, _msg = buy_shop_offer(reloaded, 0)
+    assert ok_gift and red_coin_balance(reloaded) == balance_before
+    assert STARTER_FORCE_OFFER_ID in loadout_state(reloaded)["owned_abilities"]
+    assert loadout_state(reloaded)["shop_offers"][0] is None
+    # Теперь покупка платной карточки списывает цену и пишется в профиль.
+    price = item_by_id(offers[1])["price"]
+    ok, _msg = buy_shop_offer(reloaded, 1)
     assert ok
     assert red_coin_balance(reloaded) == balance_before - price
     again = ProfileData(path=prof.path)
     st3 = loadout_state(again)
-    assert offers[0] in (st3["owned_abilities"] + st3["owned_upgrades"])
-    assert st3["shop_offers"][0] is None
+    assert offers[1] in (st3["owned_abilities"] + st3["owned_upgrades"])
+    assert st3["shop_offers"][1] is None
     # Повторная покупка того же слота витрины невозможна.
-    ok2, _ = buy_shop_offer(again, 0)
+    ok2, _ = buy_shop_offer(again, 1)
     assert not ok2
 
 
@@ -210,11 +256,36 @@ def test_shop_empty_when_everything_owned(tmp_path):
         key = "owned_abilities" if it["kind"] == "ability" else "owned_upgrades"
         if it["id"] not in st[key]:
             st[key].append(it["id"])
+    # Всё покупное скуплено — на витрине остаётся только бесплатный подарок.
+    assert roll_shop_offers(st, random.Random(3)) == [STARTER_FORCE_OFFER_ID, None, None]
+    # Реролл, пока подарок не забрали, ещё осмыслен (он висит на витрине).
+    st["owned_abilities"].append(STARTER_FORCE_OFFER_ID)
     assert roll_shop_offers(st, random.Random(3)) == [None, None, None]
-    # Реролл в пустой витрине монеты не списывает.
+    # Реролл в пустой витрине (всё, включая подарок, куплено) монеты не списывает.
     set_red_coin_balance(prof, 500, save=False)
     ok, _ = reroll_shop_offers(prof, random.Random(3))
     assert not ok and red_coin_balance(prof) == 500
+
+
+def test_free_dig_gift_is_always_on_shop_until_taken(tmp_path):
+    """«Подкоп» бесплатный, но НЕ на старте: висит в витрине, реролл его не смывает."""
+    prof = _profile(tmp_path)
+    st = loadout_state(prof)
+    assert STARTER_FORCE_OFFER_ID not in st["owned_abilities"]
+    assert not is_owned(st, STARTER_FORCE_OFFER_ID)
+    # Сколько ни реролль — подкоп всегда первый на витрине.
+    for seed in range(5):
+        offers = roll_shop_offers(st, random.Random(seed))
+        assert offers[0] == STARTER_FORCE_OFFER_ID
+    # Старая витрина профиля без подкопа: ensure возвращает его на пустой слот.
+    st["shop_offers"] = [None, "vital_core", None]
+    assert ensure_shop_offers(st, random.Random(1))[0] == STARTER_FORCE_OFFER_ID
+    # Забрали подарок — больше он в витрине не появляется.
+    ok, msg = buy_shop_offer(prof, 0)
+    assert ok and "Подкоп" in msg and red_coin_balance(prof) == 0
+    assert is_owned(st, STARTER_FORCE_OFFER_ID)
+    offers_after = roll_shop_offers(st, random.Random(7))
+    assert STARTER_FORCE_OFFER_ID not in offers_after
 
 
 def test_drag_and_drop_slot_logic():

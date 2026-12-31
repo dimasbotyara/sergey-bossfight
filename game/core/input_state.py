@@ -101,6 +101,7 @@ ACTION_LABELS = {
     "shield": "Пузырь-щит",
     "blink": "Телепорт-подкол",
     "ult": "Ульта «Фембой-прилив»",
+    "dig": "Подкоп Навального",
 }
 
 
@@ -124,6 +125,7 @@ def make_default_bindings() -> dict[str, list[dict]]:
         "shield": [kb(pygame.K_q, pygame.KSCAN_Q)],
         "blink": [kb(pygame.K_e, pygame.KSCAN_E)],
         "ult": [kb(pygame.K_f, pygame.KSCAN_F)],
+        "dig": [kb(pygame.K_g, pygame.KSCAN_G)],
     }
 
 

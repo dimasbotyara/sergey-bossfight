@@ -42,6 +42,14 @@
 (рывок/дуга/парир/щит/блинк в «родных» слотах): новый профиль играет
 ровно как раньше. В магазине продаются их усиленные версии и улучшения.
 
+Отдельно в витрине ВСЕГДА висит бесплатный подарок — «Подкоп Алексея
+Навального» (`STARTER_FORCE_OFFER_ID`, база `dig`): его не выдают на старте,
+карточка не смывается рероллом и пропадает из витрины только после того,
+как игрок её заберёт (цена 0). «Щит-колючка» (щит отражает задетые снаряды
+с уроном ÷3) и «Разрез маной» (дуга-вариант, не отражает, а бьёт Сергея
+напрямую ⅘ урона мана-выстрела) — покупные варианты баз `shield` и `slash`.
+Для парирования новых способностей нет: оно остаётся как есть.
+
 Иконки — тайлы kenney 1-bit pack по номерам из
 `assets/kenney_1-bit-pack/tile_definitions.json` (поле `icon` = номер
 тайла, который рисует `load_tile_icons()` прозрачным листом).
@@ -66,7 +74,16 @@ ABILITY_SLOT_FALLBACK_LABELS = {
 }
 # База способности: какой боевой приём она выполняет, в какой бы слот ни
 # попала. Покупные усиленные версии имеют ту же базу, что и стартовые.
-ABILITY_BASES = ("dash", "slash", "parry", "shield", "blink")
+ABILITY_BASES = ("dash", "slash", "parry", "shield", "blink", "dig")
+# «Подкоп Алексея Навального» — бесплатная способность-подарок: её НЕ выдают
+# на старте, но она ВСЕГДА висит первой карточкой витрины магазина, пока
+# игрок её не заберёт (реролл её не смывает — см. roll_shop_offers).
+STARTER_FORCE_OFFER_ID = "navalniy_dig"
+# Максимальная длительность нахождения в яме (параметр способности).
+DIG_MAX_DURATION = 15.0
+# База, для которой в магазине НЕ бывает новых способностей (парирование
+# остаётся как есть — только стартовое).
+PARITY_NEW_ABILITIES = ("parry",)
 
 RARITIES = {
     "common": {"label": "Обычная", "color": (148, 206, 164), "weight": 55},
@@ -100,7 +117,19 @@ ABILITIES = (
          price=0, icon=527, name="Телепорт-подкол", short="Блинк",
          desc="Прыжок к курсору. Зажать — увидеть круг дальности, отпустить — прыгнуть.",
          params={}),
+    # Бесплатный подарок витрины: на старте НЕ выдаётся, но всегда висит
+    # первой карточкой магазина, пока игрок его не заберёт (реролл не
+    # помогает). Забрать можно в любой момент — цена 0.
+    dict(id=STARTER_FORCE_OFFER_ID, kind="ability", base="dig", starter=False,
+         gift=True, price=0, icon=287,
+         name="Подкоп Навального", short="Подкоп",
+         desc="Земляной подкоп на 15 с: −80% урона, +3 HP/с, −2 маны/с; проходит сквозь Сергея.",
+         params={"duration": DIG_MAX_DURATION, "cost_base": 20.0,
+                 "cd": 50.0, "enter_time": 1.5, "dr_reduction": 0.8,
+                 "regen_hp": 3.0, "mana_drain": 2.0, "pass_dps": 20.0}),
     # Покупные усиленные версии (по одной на базу).
+    # ВАЖНО: для парирования (parry) новых покупных способностей НЕТ — по
+    # просьбе автора оно остаётся как есть. Усиленная версия ниже — старая.
     dict(id="shadow_dash", kind="ability", base="dash", starter=False, rarity="epic",
          price=22000, icon=39, name="Теневой рывок", short="Тень-рывок",
          desc="Рывок быстрее на 25%, перезарядка −30%, неуязвимость дольше.",
@@ -121,6 +150,20 @@ ABILITIES = (
          price=26000, icon=218, name="Фазовый прыжок", short="Фаза",
          desc="Дальность блинка 230 → 310, перезарядка 3.6 → 2.4 c, стоит 9 маны.",
          params={"range_mult": 310.0 / 230.0, "cd_mult": 2.4 / 3.6, "cost_base": 9.0}),
+    # Щит-колючка: снаряды, задевшие щит, отлетают в Сергея, но урон
+    # отражения делится на 3 и округляется до целого (не меньше 1).
+    dict(id="thorn_shield", kind="ability", base="shield", starter=False, rarity="rare",
+         price=9000, icon=186, name="Щит-колючка", short="Колючка",
+         desc="Пока щит жив, задетые им снаряды летят обратно в Сергея с уроном ⅓ (округление).",
+         params={"hp": 45.0, "duration": 3.5, "cost_base": 20.0,
+                 "thorn": True, "thorn_div": 3}),
+    # Заклинание стиля «дуга»: не отражает снаряды, а бьёт Сергея напрямую
+    # уроном мана-выстрела ×0.8 (18 → 14), с эпичной анимацией замаха мечом.
+    dict(id="mana_cleave", kind="ability", base="slash", starter=False, rarity="rare",
+         price=11000, icon=326, name="Разрез маной", short="Разрез",
+         desc="Взмах мечом: не отражает снаряды, а рубит Сергея на ⅘ урона мана-выстрела.",
+         params={"cleave": True, "dmg_base": 14.4, "reach_mult": 1.1, "cd_mult": 0.9,
+                 "cost_base": 2.5}),
 )
 
 UPGRADES = (
@@ -170,21 +213,31 @@ ABILITY_BY_ID = {a["id"]: a for a in ABILITIES}
 UPGRADE_BY_ID = {u["id"]: u for u in UPGRADES}
 ITEM_BY_ID = {**ABILITY_BY_ID, **UPGRADE_BY_ID}
 STARTER_ABILITY_IDS = tuple(a["id"] for a in ABILITIES if a["starter"])
+# Бесплатные подарки витрины («Подкоп Алексея Навального»): в профиль сами
+# не попадают, но всегда висят на витрине магазина, пока их не заберут.
+GIFT_ITEM_IDS = tuple(it["id"] for it in (*ABILITIES, *UPGRADES) if it.get("gift"))
 # В магазине продаются только покупные предметы (усиленные способности и
-# улучшения): стартовые способности есть у всех с рождения.
+# улучшения): стартовые способности есть у всех с рождения, подарки — даром.
 PURCHASABLE_ITEMS = tuple(
-    it for it in (*ABILITIES, *UPGRADES) if not it["starter"])
+    it for it in (*ABILITIES, *UPGRADES) if not it["starter"] and not it.get("gift"))
+# Всё, что вообще может лежать на витрине: покупные предметы + подарки.
+OFFERABLE_ITEM_IDS = tuple(
+    [it["id"] for it in PURCHASABLE_ITEMS] + list(GIFT_ITEM_IDS))
 DEFAULT_ABILITY_SLOTS = ["dash", "slash", "parry", "shield", "blink"]
 
 # Боевые параметры баз по умолчанию (совпадают с историческими числами боя).
 DEFAULT_ABILITY_PARAMS = {
     "dash": {"cd_mult": 1.0, "power_mult": 1.0, "iframe_mult": 1.0, "cost_base": 0.0},
     "slash": {"cd_mult": 1.0, "reach_mult": 1.0, "dmg_mult": 1.0,
-              "reflect_bonus": 0, "cost_base": 0.0},
+              "reflect_bonus": 0, "cost_base": 0.0, "cleave": False},
     "parry": {"cd_mult": 1.0, "window_mult": 1.0, "reflect_bonus": 0,
               "dmg_mult": 1.0, "cost_base": 0.0},
-    "shield": {"hp": 45.0, "duration": 3.5, "cost_base": 20.0},
+    "shield": {"hp": 45.0, "duration": 3.5, "cost_base": 20.0,
+               "thorn": False, "thorn_div": 3},
     "blink": {"range_mult": 1.0, "cd_mult": 1.0, "cost_base": 12.0},
+    "dig": {"duration": DIG_MAX_DURATION, "cost_base": 20.0, "cd": 50.0,
+            "enter_time": 1.5, "dr_reduction": 0.8, "regen_hp": 3.0,
+            "mana_drain": 2.0, "pass_dps": 20.0},
 }
 
 
@@ -249,7 +302,7 @@ def sanitize_loadout_state(raw) -> dict:
         owned_all = set(owned_abilities) | set(fresh["owned_upgrades"])
         clean: list = []
         for x in offers[:SHOP_OFFER_COUNT]:
-            if (isinstance(x, str) and x in ITEM_BY_ID and x in _PURCHASABLE_IDS
+            if (isinstance(x, str) and x in ITEM_BY_ID and x in _OFFERABLE_IDS
                     and x not in owned_all and x not in clean):
                 clean.append(x)
             else:
@@ -267,6 +320,8 @@ def sanitize_loadout_state(raw) -> dict:
 
 
 _PURCHASABLE_IDS = frozenset(it["id"] for it in PURCHASABLE_ITEMS)
+# Что вообще может лежать на витрине: покупные предметы + бесплатный «Подкоп».
+_OFFERABLE_IDS = frozenset(OFFERABLE_ITEM_IDS)
 
 
 def loadout_state(profile) -> dict:
@@ -318,11 +373,26 @@ def inventory(state: dict) -> list[str]:
 # Магазин: три случайных предмета и реролл
 # ---------------------------------------------------------------------------
 
+def _pinned_offer_id(state: dict) -> str | None:
+    """Бесплатный «Подкоп» висит на витрине всегда, пока его не забрали."""
+    item = ITEM_BY_ID.get(STARTER_FORCE_OFFER_ID)
+    if item is None or is_owned(state, STARTER_FORCE_OFFER_ID):
+        return None
+    return STARTER_FORCE_OFFER_ID
+
+
 def roll_shop_offers(state: dict, rng: random.Random | None = None) -> list:
-    """Случайные 3 предмета витрины из ещё не купленных, с весами редкости."""
+    """Случайные 3 предмета витрины из ещё не купленных, с весами редкости.
+
+    «Подкоп Алексея Навального» — бесплатный подарок — ВСЕГДА занимает
+    первую карточку, пока не куплен: реролл его не смывает.
+    """
     rng = rng or random.Random()
-    pool = [it for it in PURCHASABLE_ITEMS if not is_owned(state, it["id"])]
     offers: list = []
+    pinned = _pinned_offer_id(state)
+    if pinned:
+        offers.append(pinned)
+    pool = [it for it in PURCHASABLE_ITEMS if not is_owned(state, it["id"])]
     while pool and len(offers) < SHOP_OFFER_COUNT:
         weights = [RARITIES[it["rarity"]]["weight"] for it in pool]
         pick = rng.choices(pool, weights=weights, k=1)[0]
@@ -335,10 +405,24 @@ def roll_shop_offers(state: dict, rng: random.Random | None = None) -> list:
 
 
 def ensure_shop_offers(state: dict, rng: random.Random | None = None) -> list:
-    """Витрина из профиля; роллится один раз и дальше сохраняется как есть."""
+    """Витрина из профиля; роллится один раз и дальше сохраняется как есть.
+
+    Единственное исключение — бесплатный «Подкоп»: если старая витрина профиля
+    его не показывает (или он потерялся при чистке), карточка возвращается в
+    первый пустой слот, а если пустых нет — витрина переролливается целиком,
+    чтобы подарок был виден игроку.
+    """
     offers = state.get("shop_offers")
     if not isinstance(offers, list):
         return roll_shop_offers(state, rng)
+    pinned = _pinned_offer_id(state)
+    if pinned and pinned not in offers:
+        if None in offers:
+            offers = list(offers)
+            offers[offers.index(None)] = pinned
+            state["shop_offers"] = offers
+        else:
+            return roll_shop_offers(state, rng)
     return offers
 
 
@@ -354,6 +438,8 @@ def buy_shop_offer(profile, index: int) -> tuple[bool, str]:
     item = item_by_id(item_id)
     if item is None:
         return False, "Этот предмет уже куплен"
+    if item_id not in _OFFERABLE_IDS:
+        return False, "Этого предмета нет в продаже"
     price = int(item["price"])
     if not spend_red_coins(profile, price, save=False):
         return False, f"Не хватает монет: нужно {price}"
@@ -372,7 +458,7 @@ def reroll_shop_offers(profile, rng: random.Random | None = None) -> tuple[bool,
     from game.core.coin_rewards import spend_red_coins
 
     state = loadout_state(profile)
-    if not any(not is_owned(state, it["id"]) for it in PURCHASABLE_ITEMS):
+    if not any(not is_owned(state, x) for x in OFFERABLE_ITEM_IDS):
         return False, "Всё уже куплено — рероллить нечего"
     if not spend_red_coins(profile, SHOP_REROLL_COST, save=False):
         return False, f"Реролл стоит {SHOP_REROLL_COST} монет"
@@ -470,8 +556,9 @@ def derive_stats(state: dict) -> dict:
         if up is None:
             continue
         for key, val in (up.get("params") or {}).items():
-            if key == "phoenix":
-                stats["phoenix"] = bool(val)
+            if isinstance(val, bool):
+                # Булевы флаги пассивок (например, «Перо феникса»): ИЛИ.
+                stats[key] = bool(stats.get(key, False)) or bool(val)
             elif key.endswith("_mult"):
                 stats[key] = float(stats.get(key, 1.0)) * float(val)
             else:
