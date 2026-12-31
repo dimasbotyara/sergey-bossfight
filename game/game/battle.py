@@ -5936,9 +5936,12 @@ class BattleScene:
         return "scripted_death" if getattr(self, "scripted_death", False) else "abort"
 
     def _make_death_buttons(self) -> None:
+        # Кнопки опущены под расширенные карточки экрана смерти
+        # (карточки заканчиваются на y=604, плашка монет и бейджи внутри):
+        # раньше кнопки на y=586 перекрывали нижнюю часть правой панели.
         self._death_buttons = [
             Button(
-                (310, 586, 390, 62),
+                (310, 618, 390, 64),
                 "Попробовать ещё раз",
                 self.press_retry,
                 style="primary",
@@ -5947,7 +5950,7 @@ class BattleScene:
                 icon="arrow_refresh",
             ),
             Button(
-                (726, 586, 260, 62),
+                (726, 618, 260, 64),
                 "На участок" if getattr(self, "story_mode", False) else "В главное меню",
                 (lambda: self.app._story_fight_exit(self.story_day1, self._story_exit_result())) if getattr(self, "story_mode", False) else (lambda: self.app.return_to_main_menu()),
                 font_size=20,

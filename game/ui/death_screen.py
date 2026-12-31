@@ -397,8 +397,13 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     pygame.draw.line(surf, (108, 56, 86), (58, line_y), (sw - 58, line_y), 2)
     pygame.draw.line(surf, (255, 128, 158), (sw // 2 - 140, line_y), (sw // 2 + 140, line_y), 2)
 
+    # Высота карточек: плашка награды монетами требует двух строк текста
+    # (заголовок + «за что дали»), а нижние кнопки опущены ниже карточек.
+    # Вместе с расширением карточек на 48 px вниз всё помещается без наложений.
+    card_h_total = 492
+
     # 3. ЛЕВАЯ КАРТОЧКА — Портрет и фирменная цитата Сергея:
-    left_card = pygame.Rect(58, 112 + lift, 424, 444)
+    left_card = pygame.Rect(58, 112 + lift, 424, card_h_total)
     draw_round_panel(surf, left_card, fill=(28, 15, 34), border=(216, 98, 134), radius=18, width=2, shadow=True)
 
     # Верхний бейдж: «ПОРАЖЕНИЕ · СМЕРТЬ №N», а если игрок сдался — просто «СДАЛСЯ»:
@@ -416,8 +421,9 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     port_rect = pygame.Rect(left_card.x + 28, br.bottom + 14, left_card.w - 56, 264)
     _draw_framed_portrait(surf, port_rect, battle, battle.time)
 
-    # Блок цитаты Сергея:
-    quote_rect = pygame.Rect(left_card.x + 20, port_rect.bottom + 14, left_card.w - 40, 92)
+    # Блок цитаты Сергея (вытянут вместе с карточкой, чтобы низ не пустовал):
+    quote_rect = pygame.Rect(left_card.x + 20, port_rect.bottom + 14, left_card.w - 40,
+                             left_card.bottom - (port_rect.bottom + 14) - 26)
     draw_round_panel(surf, quote_rect, fill=(20, 12, 28), border=(255, 178, 140), radius=12, width=1, shadow=False)
     q_full = f"«{quote}»"
     qf = fit_font(fm, q_full, 15, quote_rect.w - 24, bold=True)
@@ -451,7 +457,7 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
     )
 
     # 4. ПРАВАЯ ПАНЕЛЬ — Итоги попытки и статистика:
-    right_card = pygame.Rect(508, 112 + lift, 714, 444)
+    right_card = pygame.Rect(508, 112 + lift, 714, card_h_total)
     draw_round_panel(surf, right_card, fill=(28, 16, 36), border=(164, 96, 146), radius=18, width=2, shadow=True)
 
     # Заголовок и ранг прогресса:
@@ -560,11 +566,13 @@ def draw_disappointed_death_screen(surf: pygame.Surface, battle, elapsed_since_r
         cr = pygame.Rect(grid_x + col * (card_w + gap_x), grid_y + row * (card_h + gap_y), card_w, card_h)
         _draw_stat_card(surf, cr, ic_name, acc, lbl, val, sub, fm)
 
-    # Плашка красных монет за попытку: итог и главная строка «за что».
+    # Плашка красных монет за попытку: итог и строка «за что».
+    # 70 px — две строки пиксельного шрифта (22+22) с отступами и рамкой;
+    # раньше высота была 42 px и строки накладывались друг на друга.
     coin_reward = snap.get("coin_reward") if isinstance(snap, dict) else None
     if isinstance(coin_reward, dict):
-        coin_rect = pygame.Rect(grid_x, grid_y + 2 * card_h + gap_y + 8,
-                                  right_card.w - 48, 42)
+        coin_rect = pygame.Rect(grid_x, grid_y + 2 * (card_h + gap_y) + 8,
+                                  right_card.w - 48, 70)
         draw_coin_reward_panel(surf, coin_rect, coin_reward, fm, max_lines=1)
 
     # Нижняя строка бейджей с рекордом и доп. фактами:
