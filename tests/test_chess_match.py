@@ -45,10 +45,33 @@ class _FakeInp:
 
 def test_chess_rewards_match_design():
     from game.game.chess_match import chess_reward_for
-    assert chess_reward_for("win") == COIN_WIN_BONUSES["story"]  # «как победа на Прогулке»
+    assert chess_reward_for("win") == COIN_WIN_BONUSES["story"]  # «Нормально» = «Прогулка»
     assert chess_reward_for("loss") < chess_reward_for("win") // 4  # «гораздо меньше»
     assert chess_reward_for("draw") == chess_reward_for("loss")
     assert chess_reward_for(None) == 0  # сдача/выход — не платится
+
+
+def test_win_reward_varies_by_difficulty_loss_does_not():
+    """Победа платится по сложности; поражение/ничья — всегда одинаково."""
+    from game.core.config import CHESS_DIFFICULTIES
+    from game.game.chess_match import chess_reward_for
+    wins = [chess_reward_for("win", diff) for diff in CHESS_DIFFICULTIES.values()]
+    assert wins == sorted(wins) and len(set(wins)) == 3, "чем сложнее — тем больше платит"
+    assert chess_reward_for("win", CHESS_DIFFICULTIES["normal"]) == COIN_WIN_BONUSES["story"]
+    losses = {chess_reward_for("loss", diff) for diff in CHESS_DIFFICULTIES.values()}
+    draws = {chess_reward_for("draw", diff) for diff in CHESS_DIFFICULTIES.values()}
+    assert len(losses) == len(draws) == 1, "поражение и ничья от сложности не зависят"
+
+
+def test_difficulties_are_ordered_and_tuned():
+    from game.core.config import CHESS_DEFAULT_DIFFICULTY, CHESS_DIFFICULTIES
+    depths = [int(d["depth"]) for d in CHESS_DIFFICULTIES.values()]
+    blunders = [float(d["blunder"]) for d in CHESS_DIFFICULTIES.values()]
+    assert depths == [0, 1, 2], "Легко (без поиска) → Нормально → Сложно"
+    assert all(0 < b < 1 for b in blunders), "поддаётся иногда на любой сложности"
+    assert all(d["label"] for d in CHESS_DIFFICULTIES.values())
+    assert CHESS_DEFAULT_DIFFICULTY in CHESS_DIFFICULTIES
+    assert CHESS_ENGINE_ELO == 400
 
 
 def test_reroll_cost_is_1000():
@@ -61,42 +84,26 @@ def test_reroll_cost_is_1000():
 # Конфигурация движка и запасной игрок
 # ---------------------------------------------------------------------------
 
-def test_engine_config_depth_zero_is_current_power():
-    """Сейчас сила зажата в пол: Эло 400, а глубина 0 — движок не ищет вовсе."""
-    from game.core.config import CHESS_ENGINE_DEPTH
-    assert CHESS_ENGINE_DEPTH == 0
-    assert CHESS_ENGINE_ELO == 400
+def test_engine_config_uses_skill_level_for_low_elo():
+    """UCI_Elo у Stockfish начинается с 1320 — для 400 Эло берём Skill Level."""
     from game.game.chess_match import choose_engine_config
-    lines, depth = choose_engine_config(
-        {"Skill Level": "type spin default 20 min 0 max 20"}, 400)
-    assert depth == 0 and lines == [], "глубина 0 — конфиг не поднимает силу"
-
-
-def test_engine_config_uses_skill_level_for_low_elo(monkeypatch):
-    """При поднятом потолке глубины для 400 Эло берём Skill Level и глубину 1."""
-    from game.game import chess_match as cm
-    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)  # как было до «глубины 0»
     options = {"Skill Level": "type spin default 20 min 0 max 20"}
-    lines, depth = cm.choose_engine_config(options, 400)
-    assert any("Skill Level value" in ln for ln in lines)
-    assert not any("UCI_Elo" in ln for ln in lines)
-    assert depth == 1, "низкий Эло — глубина 1: иначе движок слишком крепко играет"
-    # 600 Эло — уже глубина 2 (порог 500).
-    _lines600, depth600 = cm.choose_engine_config(options, 600)
-    assert depth600 == 2
+    lines = choose_engine_config(options, 400)
+    assert lines == ["setoption name Skill Level value 1"]
+    # Диапазон UCI_Elo не тянет 400 — навыковый путь; а без опции Skill Level
+    # в выводе движка конфиг честно не врёт про силу.
+    narrow = {"UCI_Elo": "type spin default 1320 min 1320 max 3190",
+              "Skill Level": "type spin default 20 min 0 max 20"}
+    assert choose_engine_config(narrow, 400) == ["setoption name Skill Level value 1"]
+    assert choose_engine_config({"UCI_Elo": narrow["UCI_Elo"]}, 400) == []
 
 
-def test_engine_config_uses_uci_elo_when_range_supports_it(monkeypatch):
-    from game.game import chess_match as cm
-    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)
+def test_engine_config_uses_uci_elo_when_range_supports_it():
+    from game.game.chess_match import choose_engine_config
     options = {"UCI_Elo": "type spin default 1320 min 0 max 3190"}
-    lines, _depth = cm.choose_engine_config(options, 500)
+    lines = choose_engine_config(options, 500)
     assert "setoption name UCI_LimitStrength value true" in lines
     assert "setoption name UCI_Elo value 500" in lines
-    # Диапазон не поддерживает 500 — конфиг не врёт про UCI_Elo.
-    narrow = {"UCI_Elo": "type spin default 1320 min 1320 max 3190"}
-    lines2, _ = cm.choose_engine_config(narrow, 500)
-    assert not any("UCI_Elo" in ln for ln in lines2)
 
 
 def test_parse_uci_options_reads_option_names():
@@ -147,17 +154,15 @@ def test_player_mate_pays_like_story_win(app, match):
     assert m.result_title and "600" in m.result_sub
 
 
-def test_engine_mate_is_loss_pays_little(app, match, monkeypatch):
-    from game.game import chess_match as cm
-    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)  # зевок не сорвёт мат
-    monkeypatch.setattr(cm, "CHESS_ENGINE_DEPTH", 2)  # включаем путь поиска
+def test_engine_mate_is_loss_pays_little(app, match):
     m, results = match
+    m.difficulty["blunder"] = 0.0  # зевок не сорвёт мат в тесте
     # После «раздумий» движок ставит мат в 1 (Qe1# — back-rank).
     m.board = chess.Board("6k1/4q1pp/8/8/8/8/5PPP/6K1 b - - 0 1")
     m._engine.moves.append("e7e1")  # ход, который вернёт «движок»
     m._start_engine_move()
     assert m.thinking
-    assert m._engine.submitted, "при глубине > 0 позиция ушла в движок"
+    assert m._engine.submitted, "на «Нормально» (глубина 1) позиция ушла в движок"
     # Докручиваем кадры: FakeEngine отдал ход сразу, применяется после MIN_THINK.
     for _ in range(20):
         m.update(0.05, _FakeInp())
@@ -165,19 +170,19 @@ def test_engine_mate_is_loss_pays_little(app, match, monkeypatch):
     assert results == ["loss"]
 
 
-def test_depth_zero_engine_never_searches(app, match, monkeypatch):
-    """«Глубина 0»: стокфишу не уходит ни одна позиция — играет запасной."""
-    from game.game import chess_match as cm
-    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)  # детерминизм
+def test_easy_difficulty_engine_never_searches(app, match):
+    """«Легко» (глубина 0): стокфишу не уходит ни одна позиция — играет запасной."""
     m, results = match
+    m.set_difficulty("easy")
+    m.difficulty["blunder"] = 0.0  # детерминизм: чистый запасной игрок
     m.board = chess.Board()
     m.board.push(chess.Move.from_uci("e2e4"))  # ход чёрных
     m._engine.moves.append("e7e5")             # «движок» готов, но его не спросят
-    assert m.depth_for_engine() == 0
+    assert int(m.difficulty["depth"]) == 0
     m._start_engine_move()
     assert m.thinking
-    assert m._pending_engine_move == cm.FALLBACK_MOVE_TOKEN
-    assert m._engine.submitted == [], "при глубине 0 стокфиш не получает позиций"
+    assert m._pending_engine_move == "__fallback__"
+    assert m._engine.submitted == [], "на «Легко» стокфиш не получает позиций"
     # После MIN_THINK ход применён запасным игроком, а не «движком».
     for _ in range(20):
         m.update(0.05, _FakeInp())
@@ -186,13 +191,38 @@ def test_depth_zero_engine_never_searches(app, match, monkeypatch):
     assert not m.finished
 
 
-def test_blunder_chance_replaces_engine_move_randomly(app, match, monkeypatch):
+def test_set_difficulty_resets_game_and_saves_choice(app, match):
+    m, results = match
+    m.board = chess.Board()
+    m.board.push(chess.Move.from_uci("e2e4"))
+    m.move_log.append("e4")
+    m.set_difficulty("hard")
+    assert m.difficulty_key == "hard"
+    assert m.difficulty is not None and int(m.difficulty["depth"]) == 2
+    assert m.board.move_stack == [] and m.move_log == [] and not m.finished
+    assert results == [], "смена сложности незавершённой партии не платит"
+    assert app.profile.data["chess_difficulty"] == "hard"
+    # Неизвестный ключ откатывается на дефолт.
+    m.set_difficulty("читерская")
+    assert m.difficulty_key == "normal"
+    assert app.profile.data["chess_difficulty"] == "normal"
+
+
+def test_match_difficulty_defaults_from_profile(app, match):
+    m, _results = match
+    assert m.difficulty_key == "normal"  # свежий профиль → дефолт
+    app.profile.data["chess_difficulty"] = "hard"
+    from game.game.chess_match import ChessMatch, FakeEngine
+    m2 = ChessMatch(app, engine=FakeEngine(), rng=random.Random(9))
+    assert m2.difficulty_key == "hard", "последний выбор сложности читается из профиля"
+
+
+def test_blunder_chance_replaces_engine_move_randomly(app, match):
     """Иногда Навальный поддаётся: ход движка заменяется случайным «зевком»."""
-    from game.game import chess_match as cm
     m, _results = match
 
     # Шанс 1.0 — ход движка ОБЯЗАТЕЛЬНО заменён случайным легальным ходом.
-    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 1.0)
+    m.difficulty["blunder"] = 1.0
     m.board = chess.Board()
     m.board.push(chess.Move.from_uci("e2e4"))  # белые сходили — теперь ход чёрных
     m._apply_engine_move("e7e5")
@@ -201,17 +231,12 @@ def test_blunder_chance_replaces_engine_move_randomly(app, match, monkeypatch):
     assert len(m.board.move_stack) == 2
 
     # Шанс 0.0 — ход движка применяется как есть (жалкие 400 Эло).
-    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)
     m2, _ = match
+    m2.difficulty["blunder"] = 0.0
     m2.board = chess.Board()
     m2.board.push(chess.Move.from_uci("e2e4"))
     m2._apply_engine_move("e7e5")
     assert m2.board.peek() == chess.Move.from_uci("e7e5")
-
-
-def test_blunder_chance_config_is_sane():
-    from game.core.config import CHESS_BLUNDER_CHANCE
-    assert 0.0 < CHESS_BLUNDER_CHANCE < 0.5, "поддаётся иногда, но не постоянно"
 
 
 def test_stalemate_is_draw(app, match):
@@ -260,6 +285,8 @@ def test_match_draw_and_buttons_render(app, match):
     surf = pygame.Surface((1280, 720))
     m.draw(surf)  # не падает в середине партии
     assert set(m._buttons) == {"resign", "close"}
+    assert set(m._difficulty_buttons) == {"easy", "normal", "hard"}
+    assert all(r.w > 40 and r.h > 20 for r in m._difficulty_buttons.values())
     m._finish("win", "Мат!", "Проверка баннера")
     m.draw(surf)  # и после конца партии
     assert set(m._buttons) == {"again", "close"}

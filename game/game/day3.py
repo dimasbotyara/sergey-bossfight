@@ -12,10 +12,10 @@
             улучшения за красные монеты (3 случайных предмета на витрине,
             реролл за 1000), под свой трек «привет-с-большого-бодуна»;
             при повторном подходе из главного меню вместо диалога — выбор
-            «Магазин / Шахматы / Пока!». В шахматы Навальный играет слабо:
-            stockfish-lite с «глубиной 0» (не ищет вовсе) + случайные
-            зевки (game/game/chess_match.py) и сам платит монеты за итог
-            партии;
+            «Магазин / Шахматы / Пока!». Сложность шахмат выбирается на
+            доске: чем сильнее Навальный, тем больше он платит за победу
+            (game/game/chess_match.py); за поражение платит всегда одинаково
+            мало;
             рядом у лестницы — гардероб (шкафчики 97–99, 70): там надетое
             снаряжение перекладывается drag-and-drop по слотам
   выход   — в конце карты у лестницы: близость → диалог → день 3 пройден
@@ -39,10 +39,9 @@ from game.core.coin_rewards import (collected_day3_coins, credit_red_coins,
                                     set_red_coin_balance)
 from game.core.navalniy_barks import (bark_text, is_returning_player,
                                       navalniy_barks_state, pop_bark, queue_bark)
-from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W,
-                              CHESS_ENGINE_DEPTH, CHESS_ENGINE_ELO,
-                              COIN_RED, PLAYER_MANA_REGEN, PLAYER_MAX_HP,
-                              PLAYER_MAX_MANA, PLAYER_RADIUS, PLAYER_SPEED, asset)
+from game.core.config import (ASSETS_DIR, CANVAS_H, CANVAS_W, COIN_RED,
+                              PLAYER_MANA_REGEN, PLAYER_MAX_HP, PLAYER_MAX_MANA,
+                              PLAYER_RADIUS, PLAYER_SPEED, asset)
 from game.core.utils import (clamp, colorize_surface, draw_bar, draw_round_panel,
                              draw_text, draw_text_lines, format_num)
 from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
@@ -57,7 +56,7 @@ from game.data.loadout import (ABILITY_SLOT_ACTIONS, ABILITY_SLOT_COUNT,
 from game.data.story_day3 import (DAY3_CHESS_INTRO, DAY3_FIRST_MEETING,
                                   DAY3_GOALS, SHOP_DECLINE_CHOICE)
 from game.game.chess_match import (ChessEngine, ChessMatch, FakeEngine,
-                                   chess_reward_for, shared_chess_engine)
+                                   chess_reward_for)
 from game.game.dialogue_system import NAVALNIY_MOOD_ASSET, DialogueController
 from game.map_editor import (MAPS_DIR, NAVALNIY_NAME, WORLD_TILE,
                              _blit_tiles, _draw_layer, _draw_sprite, _draw_tile, _fit,
@@ -2075,11 +2074,8 @@ class StoryDay3Scene(BaseScene):
         self.prompt = ""
         self.moving = False
         self._navalny_menu_buttons = []
-        if self._chess_engine is None and CHESS_ENGINE_DEPTH > 0:
-            # Один движок на игру: процесс не плодится на каждую партию
-            # (тесты подменяют его FakeEngine через `d._chess_engine = ...`).
-            # При «глубине 0» движок не ищет вовсе — процесс не нужен.
-            self._chess_engine = shared_chess_engine()
+        # Движок запускается лениво внутри партии (и только на сложностях с
+        # поиском); тесты подменяют его FakeEngine через `d._chess_engine = …`.
         self._chess_match = ChessMatch(
             self.app, engine=self._chess_engine, rng=self.rng,
             on_result=self._on_chess_result)
@@ -2111,8 +2107,9 @@ class StoryDay3Scene(BaseScene):
             self._close_chess()
 
     def _on_chess_result(self, outcome: str) -> None:
-        """Навальный платит за итог партии: победа — как «Прогулка», остальное — меньше."""
-        amount = chess_reward_for(outcome)
+        """Навальный платит за итог партии: победа — по сложности, поражение — всегда одинаково."""
+        match = self._chess_match
+        amount = chess_reward_for(outcome, match.difficulty if match else None)
         if amount > 0:
             credit_red_coins(self._loadout_profile(), amount)
             self._refresh_coins()

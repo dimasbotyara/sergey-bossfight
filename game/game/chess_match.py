@@ -3,22 +3,24 @@
 
 Механика: димас играет белыми, Алексей Навальный — чёрными, ходы за него
 делает скачанный `assets/stockfish-lite/` (UCI-протокол) через `python-chess`.
-Движок специально ослаблен до ~400 Эло (CHESS_ENGINE_ELO): CHESS_ENGINE_DEPTH
-= 0 («глубина 0») полностью выключает поиск — ходит встроенный слабый
-запасной игрок; если поднять потолок глубины, включаются низкий Skill Level
-/ UCI_LimitStrength и поиск на этот потолок. А чтобы «иногда поддавался» —
-доля ходов CHESS_BLUNDER_CHANCE играет случайный ход-«зевок». Если движок
-не запустился (нет бинарника, сломан, завис) — работает тот же запасной
-игрок: жадный одноплиевый сборщик материала (ловит зевающие фигуры, но
-ничего не видит дальше одного хода — слабый, но не suicidal-пушер).
+Сила задаётся ПО СЛОЖНОСТИ (CHESS_DIFFICULTIES, выбор — кнопки на доске):
+глубина поиска (0 = движок не ищет вовсе, ходит запасной слабый игрок),
+шанс случайного «зевка» («иногда поддаётся») и выплата за победу
+(поражение/ничья от сложности не зависят). Базовый Skill Level хендшейка
+— CHESS_ENGINE_ELO (~400). Если движок не запустился (нет бинарника,
+сломан, завис) — работает тот же запасной игрок: жадный одноплиевый
+сборщик материала (ловит зевающие фигуры, но ничего не видит дальше одного
+хода — слабый, но не suicidal-пушер).
 
 Доска рисуется строго в заданных цветах: белые поля #b4b4b4, чёрные #7c7c7c
 (см. CHESS_SQUARE_LIGHT/DARK в config.py). Фигуры — спрайтшит из боевой
 шахматной атаки Сергея (`chess_attack.load_piece_sprite`).
 
-Награды платит сам Навальный: победа — как победа над Сергеем на «Прогулке»
-(CHESS_WIN_REWARD), поражение и ничья/пат — гораздо меньше (CHESS_LOSS_REWARD /
-CHESS_DRAW_REWARD). Сдача и выход из незавершённой партии монет не дают.
+Награды платит сам Навальный: победа — по выбранной на доске сложности
+(win_reward в CHESS_DIFFICULTIES; на «Нормально» — как победа над Сергеем на
+«Прогулке»), а поражение и ничья/пат — гораздо меньше и от сложности не
+зависят (CHESS_LOSS_REWARD / CHESS_DRAW_REWARD). Сдача и выход из
+незавершённой партии монет не дают.
 """
 from __future__ import annotations
 
@@ -34,11 +36,10 @@ import time
 import chess
 import pygame
 
-from game.core.config import (ASSETS_DIR, CHESS_BLUNDER_CHANCE,
-                              CHESS_DRAW_REWARD, CHESS_ENGINE_DEPTH,
+from game.core.config import (ASSETS_DIR, CHESS_DEFAULT_DIFFICULTY,
+                              CHESS_DIFFICULTIES, CHESS_DRAW_REWARD,
                               CHESS_ENGINE_ELO, CHESS_LOSS_REWARD,
-                              CHESS_SQUARE_DARK, CHESS_SQUARE_LIGHT,
-                              CHESS_WIN_REWARD, COIN_RED)
+                              CHESS_SQUARE_DARK, CHESS_SQUARE_LIGHT, COIN_RED)
 from game.core.utils import draw_round_panel, draw_text
 from game.ui.widgets import current_theme
 
@@ -67,10 +68,22 @@ PIECE_VALUES = {
 FALLBACK_MOVE_TOKEN = "__fallback__"    # маркер «ход за запасного игрока»
 
 
-def chess_reward_for(outcome: str | None) -> int:
-    """Монеты Навального за итог партии; сдача/выход (None) не платятся."""
+def chess_difficulty_key(raw=None) -> str:
+    """Нормализуем ключ сложности; неизвестный считаем «Нормально»."""
+    key = str(raw or CHESS_DEFAULT_DIFFICULTY)
+    return key if key in CHESS_DIFFICULTIES else CHESS_DEFAULT_DIFFICULTY
+
+
+def chess_reward_for(outcome: str | None, difficulty=None) -> int:
+    """Монеты Навального за итог партии; сдача/выход (None) не платятся.
+
+    Победа платится по выбранной сложности (difficulty — dict из
+    CHESS_DIFFICULTIES); поражение и ничья от сложности НЕ зависят.
+    """
     if outcome == "win":
-        return int(CHESS_WIN_REWARD)
+        diff = difficulty if isinstance(difficulty, dict) \
+            else CHESS_DIFFICULTIES[chess_difficulty_key(None)]
+        return int(diff.get("win_reward", 0))
     if outcome == "draw":
         return int(CHESS_DRAW_REWARD)
     if outcome == "loss":
@@ -126,28 +139,23 @@ def _spin_range(spec: str) -> tuple[int, int]:
     return mn, mx
 
 
-def choose_engine_config(options: dict[str, str], elo: int) -> tuple[list[str], int]:
-    """Настройки UCI под желаемый Эло -> (setoption-строки, потолок глубины).
+def choose_engine_config(options: dict[str, str], elo: int) -> list[str]:
+    """Настройки UCI под желаемый Эло (setoption-строки для хендшейка).
 
-    UCI_Elo у настоящих сборок Stockfish начинается с 1320, поэтому для ~400
-    Эло обычно берём низкий Skill Level (шум на выборе хода) + малый потолок
-    глубины; если же сборка умеет тянуть желаемый Эло напрямую — включаем
-    UCI_LimitStrength. Конфиг CHESS_ENGINE_DEPTH = 0 — жёсткий предел силы:
-    движку не дают искать вовсе, и никакая опция глубину не поднимает.
+    Глубину поиска конфиг НЕ задаёт: она приходит с каждой задачей из
+    выбранной на доске сложности (easy=0 — поиск выключен вовсе).
+    UCI_Elo у настоящих сборок Stockfish начинается с 1320, поэтому для
+    ~400 Эло берём низкий Skill Level (шум на выборе хода); если же сборка
+    умеет тянуть желаемый Эло напрямую — включаем UCI_LimitStrength.
     """
     lines: list[str] = []
-    depth_cap = int(CHESS_ENGINE_DEPTH)
-    if depth_cap <= 0:
-        # «Глубина 0»: движок вообще не ищет — сила режется на уровне партии
-        # (запасной слабый игрок + случайные зевки). Опции тут не важны.
-        return [], 0
     elo_spec = options.get("UCI_Elo")
     if elo_spec:
         mn, mx = _spin_range(elo_spec)
         if mn <= elo <= max(mx, mn):
             lines.append("setoption name UCI_LimitStrength value true")
             lines.append(f"setoption name UCI_Elo value {int(elo)}")
-            return lines, max(depth_cap, 4)
+            return lines
     if "Skill Level" in options:
         # Эло -> Skill Level (0..20): слабые уровни не поддаются нарочно,
         # а просто чаще выбирают не самый сильный ход из кандидатов.
@@ -160,15 +168,7 @@ def choose_engine_config(options: dict[str, str], elo: int) -> tuple[list[str], 
         else:
             skill = 10
         lines.append(f"setoption name Skill Level value {skill}")
-        # Глубина — второй кран силы: на ~400 Эло не даём движку даже
-        # досчитать до 2, иначе он слишком крепко играет в тактике.
-        if elo <= 500:
-            depth_cap = 1
-        elif elo <= 700:
-            depth_cap = 2
-        elif elo <= 1100:
-            depth_cap = 3
-    return lines, depth_cap
+    return lines
 
 
 class ChessEngine:
@@ -186,7 +186,6 @@ class ChessEngine:
         self.binary = binary if binary is not None else _default_engine_binary()
         self.rng = rng or random.Random()
         self.options: dict[str, str] = {}
-        self.depth_cap = int(CHESS_ENGINE_DEPTH)
         self._proc: subprocess.Popen | None = None
         self._lines: queue.Queue = queue.Queue()
         self._jobs: queue.Queue = queue.Queue()
@@ -260,10 +259,10 @@ class ChessEngine:
                 pass
 
     # --- API партии ----------------------------------------------------------
-    def submit(self, fen: str, depth: int | None = None) -> None:
-        """Поставить задачу поиска; если движок ещё не готов — дожмётся сам."""
+    def submit(self, fen: str, depth: int = 1) -> None:
+        """Поставить задачу поиска на `depth`; движок дожмётся сам, если не готов."""
         try:
-            self._jobs.put_nowait((fen, int(depth or self.depth_cap)))
+            self._jobs.put_nowait((fen, max(1, int(depth))))
         except Exception:
             pass
 
@@ -324,9 +323,7 @@ class ChessEngine:
         try:
             self._send("uci")
             self.options = parse_uci_options(self._read_until("uciok", 6.0))
-            config_lines, depth_cap = choose_engine_config(self.options, self.elo)
-            self.depth_cap = depth_cap
-            for line in config_lines:
+            for line in choose_engine_config(self.options, self.elo):
                 self._send(line)
             if "Threads" in self.options:
                 self._send("setoption name Threads value 1")
@@ -399,7 +396,7 @@ def _fallback_weak_move(board: chess.Board, rng: random.Random) -> chess.Move | 
 
 
 def _blunder_move(board: chess.Board, rng: random.Random) -> chess.Move | None:
-    """Случайный «зевок»: Навальный иногда поддаётся (CHESS_BLUNDER_CHANCE).
+    """Случайный «зевок»: Навальный иногда поддаётся (шанс из сложности).
 
     Равномерно случайный легальный ход — иногда подвесит ферзя, иногда
     просто потеряет темп. Это его «винрейт 14.88%» в действии.
@@ -474,9 +471,18 @@ class ChessMatch:
     THINK_TIMEOUT = 8.0       # движок молчит дольше — ход запасного игрока
 
     def __init__(self, app, *, engine=None, rng: random.Random | None = None,
-                 on_result=None) -> None:
+                 on_result=None, difficulty=None) -> None:
         self.app = app
         self.rng = rng or random.Random()
+        # Сложность: из профиля (последний выбор) или явная (difficulty — ключ
+        # или dict из CHESS_DIFFICULTIES). Она задаёт глубину поиска движка,
+        # шанс случайного «зевка» и выплату за победу.
+        prof_data = getattr(getattr(app, "profile", None), "data", None)
+        raw_key = difficulty if isinstance(difficulty, str) else None
+        if raw_key is None and isinstance(prof_data, dict):
+            raw_key = prof_data.get("chess_difficulty")
+        self.difficulty_key = chess_difficulty_key(raw_key)
+        self.difficulty: dict = CHESS_DIFFICULTIES[self.difficulty_key]
         self.board = chess.Board()
         self.selected: int | None = None
         self.last_move: chess.Move | None = None
@@ -491,21 +497,28 @@ class ChessMatch:
         self.status = "Твой ход — ты играешь белыми"
         self._buttons: dict[str, pygame.Rect] = {}
         self.hover_button: str | None = None
+        self._difficulty_buttons: dict[str, pygame.Rect] = {}
+        self._difficulty_label_y = 0
+        self.hover_difficulty: str | None = None
         self._close_request = False
         self._pending_engine_move: str | None = None
         self._engine = engine
         self._engine_started = False
-        if self._engine is None:
-            self._engine = ChessEngine(elo=CHESS_ENGINE_ELO, rng=self.rng)
 
     # --- жизненный цикл ------------------------------------------------------
     def ensure_engine(self) -> None:
-        """Ленивый запуск движка при первой партии (кроме «глубины 0»)."""
+        """Ленивый запуск движка — только когда сложность ищет (глубина > 0).
+
+        При «Легко» (глубина 0) стокфиш не нужен вовсе: ходит запасной
+        слабый игрок. Движок общий на игру (shared_chess_engine), процесс
+        не плодится на каждую партию.
+        """
+        if int(self.difficulty.get("depth", 0)) <= 0:
+            return
         if not self._engine_started:
             self._engine_started = True
-            if int(CHESS_ENGINE_DEPTH) <= 0:
-                # Глубина 0: движок никогда не ищет — процесс не нужен.
-                return
+            if self._engine is None:
+                self._engine = shared_chess_engine()
             try:
                 self._engine.start()
             except Exception:
@@ -608,30 +621,25 @@ class ChessMatch:
         self.think_t = 0.0
         self._pending_engine_move = None
         self.status = "Алексей Навальный думает…"
-        depth = self.depth_for_engine()
+        depth = int(self.difficulty.get("depth", 0))
         if depth <= 0:
-            # «Глубина 0»: стокфиш вообще не ищет — ходит запасной слабый
-            # игрок (с честными случайными зевками). Пауза MIN_THINK остаётся,
-            # чтобы Навальный всё ещё «думал» по-человечески.
+            # «Глубина 0» («Легко»): стокфиш вообще не ищет — ходит запасной
+            # слабый игрок (с честными случайными зевками). Пауза MIN_THINK
+            # остаётся, чтобы Навальный всё ещё «думал» по-человечески.
             self._pending_engine_move = FALLBACK_MOVE_TOKEN
             return
+        self.ensure_engine()
         if self._engine is not None:
             try:
                 self._engine.submit(self.board.fen(), depth)
             except Exception:
                 pass
 
-    def depth_for_engine(self) -> int:
-        """Потолок глубины: конфиг — жёсткий предел (движок может только снизить)."""
-        config_depth = int(CHESS_ENGINE_DEPTH)
-        cap = getattr(self._engine, "depth_cap", None)
-        engine_cap = int(cap) if isinstance(cap, int) and cap > 0 else config_depth
-        return min(engine_cap, config_depth)
-
     def _announce_outcome(self, outcome: str) -> None:
         if outcome == "win":
             self._finish("win", "Мат! Ты победил!",
-                         f"Алексей Навальный платит {chess_reward_for('win')} монет — "
+                         f"Алексей Навальный платит "
+                         f"{chess_reward_for('win', self.difficulty)} монет — "
                          "а он ведь обещал, что «НИКОГДА не проигрывает»…")
         elif outcome == "loss":
             self._finish("loss", "Мат. Ты проиграл.",
@@ -642,6 +650,7 @@ class ChessMatch:
                          f"«Я ставлю себе пат» — за это {chess_reward_for('draw')} монет.")
 
     def _apply_engine_move(self, uci: str) -> None:
+        blunder = float(self.difficulty.get("blunder", 0.15))
         move: chess.Move | None = None
         if uci != FALLBACK_MOVE_TOKEN:
             try:
@@ -650,14 +659,14 @@ class ChessMatch:
                 move = None
             if move is not None and move not in self.board.legal_moves:
                 move = None   # мусор от движка — играет запасной
-            if move is not None and self.rng.random() < CHESS_BLUNDER_CHANCE:
+            if move is not None and self.rng.random() < blunder:
                 # Иногда Навальный «зевает» и играет случайный ход —
                 # движок-то силён, а поддаётся он именно так.
                 move = _blunder_move(self.board, self.rng)
         if move is None:
             # Ход запасного игрока (глубина 0 / сломанный движок): обычное
             # жадное поведение, но и он иногда «зевает» — иногда поддаётся.
-            if self.rng.random() < CHESS_BLUNDER_CHANCE:
+            if self.rng.random() < blunder:
                 move = _blunder_move(self.board, self.rng)
             if move is None:
                 move = _fallback_weak_move(self.board, self.rng)
@@ -690,7 +699,7 @@ class ChessMatch:
 
     # --- кадр ----------------------------------------------------------------
     def update(self, dt: float, inp, mouse_pos: tuple[int, int] | None = None) -> None:
-        """Кадр партии: раздумья движка, клики по доске и кнопкам."""
+        """Кадр партии: раздумья движка, клики по доске, кнопкам и сложности."""
         self.ensure_engine()
         mouse = mouse_pos if mouse_pos is not None else self._mouse_pos(inp)
         self._layout()
@@ -699,12 +708,22 @@ class ChessMatch:
             if rect.collidepoint(mouse):
                 self.hover_button = bid
                 break
+        self.hover_difficulty = None
+        for key, rect in self._difficulty_buttons.items():
+            if rect.collidepoint(mouse):
+                self.hover_difficulty = key
+                break
         self._tick_thinking(dt)
         pressed = self._mouse_pressed(inp)
         if pressed:
             for bid, rect in self._buttons.items():
                 if rect.collidepoint(mouse):
                     self._on_button(bid)
+                    return
+            for key, rect in self._difficulty_buttons.items():
+                if rect.collidepoint(mouse):
+                    if key != self.difficulty_key:
+                        self._on_button(f"diff:{key}")
                     return
             if self.finished:
                 return
@@ -756,6 +775,26 @@ class ChessMatch:
             self.resign()
         elif bid == "again":
             self.reset()
+        elif bid.startswith("diff:"):
+            self.set_difficulty(bid[len("diff:"):])
+
+    def set_difficulty(self, key: str) -> None:
+        """Сменить сложность: свежая партия и запоминание выбора в профиле.
+
+        Незавершённая партия при смене сгорает без выплаты — монеты платятся
+        только за честный доигранный итог (как и за сдачу/выход).
+        """
+        self.difficulty_key = chess_difficulty_key(key)
+        self.difficulty = CHESS_DIFFICULTIES[self.difficulty_key]
+        self.reset()
+        prof = getattr(self.app, "profile", None)
+        data = getattr(prof, "data", None)
+        if isinstance(data, dict):
+            data["chess_difficulty"] = self.difficulty_key
+            try:
+                prof.save()
+            except Exception:
+                pass
 
     def reset(self) -> None:
         """Ещё партия: свежая доска, монеты за новую партию платятся заново."""
@@ -812,6 +851,19 @@ class ChessMatch:
                 "resign": pygame.Rect(x - bw - 18, y, bw, bh),
                 "close": pygame.Rect(x, y, bw, bh),
             }
+        # Кнопки сложности — над строкой наград в правой колонке.
+        side_x = self.board_rect().right + 26
+        side_w = panel.right - 34 - side_x
+        ry = panel.bottom - 46 - 30 - 44          # строка «Победа: +…»
+        diff_h = 34
+        diff_y = ry - 12 - diff_h
+        gap = 10
+        dw = (side_w - gap * (len(CHESS_DIFFICULTIES) - 1)) // len(CHESS_DIFFICULTIES)
+        self._difficulty_buttons = {
+            key: pygame.Rect(side_x + i * (dw + gap), diff_y, dw, diff_h)
+            for i, key in enumerate(CHESS_DIFFICULTIES)
+        }
+        self._difficulty_label_y = diff_y - 18
 
     # --- ввод ----------------------------------------------------------------
     def _mouse_pos(self, inp) -> tuple[int, int]:
@@ -957,10 +1009,29 @@ class ChessMatch:
             draw_text(surf, body, f"{first_num + i}.", (x, yy), th["muted"])
             draw_text(surf, body, w_txt, (x + 34, yy), th["text"])
             draw_text(surf, body, b_txt, (x + 100, yy), th["text"])
-        # Награды — над кнопками.
+        # Выбор сложности — над строкой наград.
+        draw_text(surf, fm.current(PX_SMALL, bold=True),
+                  "СЛОЖНОСТЬ (смена = новая партия)",
+                  (x, self._difficulty_label_y), th["muted"])
+        for key, rect in self._difficulty_buttons.items():
+            diff = CHESS_DIFFICULTIES[key]
+            selected = key == self.difficulty_key
+            hover = self.hover_difficulty == key
+            if selected:
+                fill, border, text = ((46, 108, 70), (150, 240, 170), (214, 255, 224)) \
+                    if not hover else ((56, 128, 84), (170, 255, 190), (230, 255, 236))
+            else:
+                fill, border, text = ((58, 56, 78) if not hover else (70, 68, 92),
+                                      (110, 106, 136) if not hover else (140, 136, 170),
+                                      th["muted"])
+            draw_round_panel(surf, rect, fill=fill, border=border, radius=8,
+                             width=2, shadow=False)
+            draw_text(surf, fm.current(PX_SMALL, bold=True), str(diff["label"]),
+                      rect.center, text, anchor="center")
+        # Награды — над кнопками: победа зависит от сложности, поражение/ничья нет.
         ry = self.PANEL_RECT.bottom - 46 - 30 - 44
         draw_text(surf, fm.current(PX_SMALL, bold=True),
-                  f"Победа: +{chess_reward_for('win')} · "
+                  f"Победа: +{chess_reward_for('win', self.difficulty)} · "
                   f"Поражение: +{chess_reward_for('loss')} · "
                   f"Ничья: +{chess_reward_for('draw')}",
                   (x, ry), COIN_RED)

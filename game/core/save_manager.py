@@ -120,6 +120,10 @@ def _default_profile() -> dict:
         # Одноразовый диалог Навального про шахматы («О, шахматы?..») показан
         # хотя бы раз: True — дальше он автоматически пропускается.
         "chess_intro_seen": False,
+        # Последняя выбранная сложность шахмат (кнопки на доске; см.
+        # CHESS_DIFFICULTIES в config.py). Неизвестное значение при использовании
+        # нормализуется в CHESS_DEFAULT_DIFFICULTY.
+        "chess_difficulty": "normal",
         "first_launch_completed": False,
     }
 
