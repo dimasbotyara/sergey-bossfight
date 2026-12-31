@@ -62,14 +62,17 @@ def test_reroll_cost_is_1000():
 # ---------------------------------------------------------------------------
 
 def test_engine_config_uses_skill_level_for_low_elo():
-    """UCI_Elo у Stockfish начинается с 1320 — для 500 Эло берём Skill Level."""
+    """UCI_Elo у Stockfish начинается с 1320 — для 400 Эло берём Skill Level."""
     from game.game.chess_match import choose_engine_config
     options = {"Skill Level": "type spin default 20 min 0 max 20"}
-    lines, depth = choose_engine_config(options, 500)
+    lines, depth = choose_engine_config(options, 400)
     assert any("Skill Level value" in ln for ln in lines)
     assert not any("UCI_Elo" in ln for ln in lines)
-    assert depth == 2, "низкий Эло — низкий потолок глубины"
-    assert CHESS_ENGINE_ELO == 500
+    assert depth == 1, "низкий Эло — глубина 1: иначе движок слишком крепко играет"
+    assert CHESS_ENGINE_ELO == 400
+    # 600 Эло — уже глубина 2 (порог 500).
+    _lines600, depth600 = choose_engine_config(options, 600)
+    assert depth600 == 2
 
 
 def test_engine_config_uses_uci_elo_when_range_supports_it():
@@ -132,7 +135,9 @@ def test_player_mate_pays_like_story_win(app, match):
     assert m.result_title and "600" in m.result_sub
 
 
-def test_engine_mate_is_loss_pays_little(app, match):
+def test_engine_mate_is_loss_pays_little(app, match, monkeypatch):
+    from game.game import chess_match as cm
+    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)  # зевок не сорвёт мат
     m, results = match
     # После «раздумий» движок ставит мат в 1 (Qe1# — back-rank).
     m.board = chess.Board("6k1/4q1pp/8/8/8/8/5PPP/6K1 b - - 0 1")
@@ -144,6 +149,34 @@ def test_engine_mate_is_loss_pays_little(app, match):
         m.update(0.05, _FakeInp())
     assert m.finished and m.outcome == "loss"
     assert results == ["loss"]
+
+
+def test_blunder_chance_replaces_engine_move_randomly(app, match, monkeypatch):
+    """Иногда Навальный поддаётся: ход движка заменяется случайным «зевком»."""
+    from game.game import chess_match as cm
+    m, _results = match
+
+    # Шанс 1.0 — ход движка ОБЯЗАТЕЛЬНО заменён случайным легальным ходом.
+    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 1.0)
+    m.board = chess.Board()
+    m.board.push(chess.Move.from_uci("e2e4"))  # белые сходили — теперь ход чёрных
+    m._apply_engine_move("e7e5")
+    assert len(m.move_log) == 1
+    assert m.board.peek() != chess.Move.from_uci("e7e5"), "зевок обязан заменить ход движка"
+    assert len(m.board.move_stack) == 2
+
+    # Шанс 0.0 — ход движка применяется как есть (жалкие 400 Эло).
+    monkeypatch.setattr(cm, "CHESS_BLUNDER_CHANCE", 0.0)
+    m2, _ = match
+    m2.board = chess.Board()
+    m2.board.push(chess.Move.from_uci("e2e4"))
+    m2._apply_engine_move("e7e5")
+    assert m2.board.peek() == chess.Move.from_uci("e7e5")
+
+
+def test_blunder_chance_config_is_sane():
+    from game.core.config import CHESS_BLUNDER_CHANCE
+    assert 0.0 < CHESS_BLUNDER_CHANCE < 0.5, "поддаётся иногда, но не постоянно"
 
 
 def test_stalemate_is_draw(app, match):
