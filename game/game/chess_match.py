@@ -3,10 +3,11 @@
 
 Механика: димас играет белыми, Алексей Навальный — чёрными, ходы за него
 делает скачанный `assets/stockfish-lite/` (UCI-протокол) через `python-chess`.
-Движок специально ослаблен до ~500 Эло (CHESS_ENGINE_ELO): потолок глубины
+Движок специально ослаблен до ~400 Эло (CHESS_ENGINE_ELO): потолок глубины
 `CHESS_ENGINE_DEPTH`, низкий Skill Level, а если сборка умеет
-UCI_LimitStrength/UCI_Elo с таким диапазоном — используется она. Не слишком
-сильно, но и не поддаётся нарочно. Если движок не запустился (нет бинарника,
+UCI_LimitStrength/UCI_Elo с таким диапазоном — используется она. А чтобы
+«иногда поддавался» — доля ходов CHESS_BLUNDER_CHANCE играет случайный
+ход-«зевок». Если движок не запустился (нет бинарника,
 сломан, завис) — работает встроенный запасной игрок: жадный одноплиевый
 сборщик материала (ловит зевающие фигуры, но ничего не видит дальше одного
 хода — слабый, но не suicidal-пушер).
@@ -33,10 +34,11 @@ import time
 import chess
 import pygame
 
-from game.core.config import (ASSETS_DIR, CHESS_DRAW_REWARD,
-                              CHESS_ENGINE_DEPTH, CHESS_ENGINE_ELO,
-                              CHESS_LOSS_REWARD, CHESS_SQUARE_DARK,
-                              CHESS_SQUARE_LIGHT, CHESS_WIN_REWARD, COIN_RED)
+from game.core.config import (ASSETS_DIR, CHESS_BLUNDER_CHANCE,
+                              CHESS_DRAW_REWARD, CHESS_ENGINE_DEPTH,
+                              CHESS_ENGINE_ELO, CHESS_LOSS_REWARD,
+                              CHESS_SQUARE_DARK, CHESS_SQUARE_LIGHT,
+                              CHESS_WIN_REWARD, COIN_RED)
 from game.core.utils import draw_round_panel, draw_text
 from game.ui.widgets import current_theme
 
@@ -153,7 +155,14 @@ def choose_engine_config(options: dict[str, str], elo: int) -> tuple[list[str], 
         else:
             skill = 10
         lines.append(f"setoption name Skill Level value {skill}")
-        depth_cap = 2 if elo <= 700 else (3 if elo <= 1100 else depth_cap)
+        # Глубина — второй кран силы: на ~400 Эло не даём движку даже
+        # досчитать до 2, иначе он слишком крепко играет в тактике.
+        if elo <= 500:
+            depth_cap = 1
+        elif elo <= 700:
+            depth_cap = 2
+        elif elo <= 1100:
+            depth_cap = 3
     return lines, depth_cap
 
 
@@ -384,6 +393,16 @@ def _fallback_weak_move(board: chess.Board, rng: random.Random) -> chess.Move | 
     return best_move
 
 
+def _blunder_move(board: chess.Board, rng: random.Random) -> chess.Move | None:
+    """Случайный «зевок»: Навальный иногда поддаётся (CHESS_BLUNDER_CHANCE).
+
+    Равномерно случайный легальный ход — иногда подвесит ферзя, иногда
+    просто потеряет темп. Это его «винрейт 14.88%» в действии.
+    """
+    moves = list(board.legal_moves)
+    return rng.choice(moves) if moves else None
+
+
 # ---------------------------------------------------------------------------
 # Партия: состояние + отрисовка
 # ---------------------------------------------------------------------------
@@ -595,7 +614,7 @@ class ChessMatch:
         if outcome == "win":
             self._finish("win", "Мат! Ты победил!",
                          f"Алексей Навальный платит {chess_reward_for('win')} монет — "
-                         "а он ведь «НИКОГДА не проигрывает»…")
+                         "а он ведь обещал, что «НИКОГДА не проигрывает»…")
         elif outcome == "loss":
             self._finish("loss", "Мат. Ты проиграл.",
                          f"Алексей Навальный платит {chess_reward_for('loss')} монет "
@@ -613,6 +632,10 @@ class ChessMatch:
                 move = None
             if move is not None and move not in self.board.legal_moves:
                 move = None   # мусор от движка — играет запасной
+            if move is not None and self.rng.random() < CHESS_BLUNDER_CHANCE:
+                # Иногда Навальный «зевает» и играет случайный ход —
+                # движок-то силён, а поддаётся он именно так.
+                move = _blunder_move(self.board, self.rng)
         if move is None:
             move = _fallback_weak_move(self.board, self.rng)
         if move is None:
@@ -799,7 +822,7 @@ class ChessMatch:
                   "Шахматы с Алексеем Навальным",
                   (panel.x + 34, panel.y + 18), (150, 230, 170))
         draw_text(surf, fm.current(PX_BODY),
-                  "Он играет чёрными и «НИКОГДА не проигрывает» (винрейт 14.88%)",
+                  "Он говорит, что «НИКОГДА не проигрывает» (винрейт 14.88%… но иногда зевает)",
                   (panel.x + 34, panel.y + 24 + fm.current(PX_TITLE, bold=True).get_height()),
                   th["muted"])
         try:

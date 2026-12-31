@@ -135,10 +135,12 @@ CHESS_SQUARE_DARK = (124, 124, 124)   # #7c7c7c
 CHESS_WIN_REWARD = COIN_WIN_BONUSES["story"]
 CHESS_DRAW_REWARD = 100
 CHESS_LOSS_REWARD = 100
-# Сила движка stockfish-lite (assets/stockfish-lite/) в партии: ~500 Эло —
-# не слишком сильно, но и не поддавается специально.
-CHESS_ENGINE_ELO = 500
+# Сила движка stockfish-lite (assets/stockfish-lite/) в партии: ~400 Эло —
+# слабый, но не поддаётся КАЖДЫЙ ход: сильный движок подрезан глубиной,
+# а «иногда поддаётся» дают случайные зевки (см. CHESS_BLUNDER_CHANCE).
+CHESS_ENGINE_ELO = 400
 CHESS_ENGINE_DEPTH = 2        # потолок глубины поиска для ослабленного движка
+CHESS_BLUNDER_CHANCE = 0.15   # ~каждый 7-й ход — случайный «зевок»
 PLAYER_DRAW_HEIGHT = 64  # высота Боба на арене в мировых пикселях
 PLAYER_FEMBOY_HEIGHT = 92  # чуть выше обычного персонажа (64 px)
 DASH_DISTANCE = 190.0
