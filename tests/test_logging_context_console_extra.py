@@ -18,6 +18,7 @@ from game.core import context as ctx_mod
 from game.core import screenshots as shots_mod
 from game.core import sysinfo as sysinfo_mod
 from game.core.logger import Colors, ColorLogger, get_logger, strip_ansi
+from game.data.codex_data import CODEX_LIST
 from game.game.death_timing import retry_timeline
 from game.game.tutorial import STAGES as TUTORIAL_STAGES
 from game.ui.console import ALIASES, SETTINGS
@@ -274,7 +275,7 @@ def test_context_and_window_titles_across_game_states(app):
     app.go_main_menu()
     app.open_section("codex")
     app.refresh_window_context(force=True)
-    assert "45" in pygame.display.get_caption()[0]
+    assert str(len(CODEX_LIST)) in pygame.display.get_caption()[0]
 
 
 def test_story_day_window_titles_are_human_readable(app):
