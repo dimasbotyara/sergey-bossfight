@@ -594,6 +594,91 @@ def _process_one_video(spec: tuple[str, str, bool, bool]) -> tuple[str, dict]:
     }
 
 
+# Эдит после победы над Навальным в шахматах (`assets/memes/chess/edit.mp4`):
+# показывается на весь экран (холст 1280x720), исходный 854x720 вписывается по высоте,
+# боковые поля — чёрные. Кадры — JPEG в полном разрешении (15 fps, как у остальных мемов
+# по размеру файла). Звук усиливаем на +4 dB с лимитером (исходник и так забит до 0 dBFS,
+# поэтому запас маленький — больше без хрипа не выжать). Играет через обычный канал видео:
+# громкость по-прежнему регулируется настройками.
+CHESS_EDIT_ID = "chess_edit"
+CHESS_EDIT_SRC = "assets/memes/chess/edit.mp4"
+CHESS_EDIT_FPS = 15.0
+CHESS_EDIT_QUALITY = 5
+CHESS_EDIT_GAIN_DB = 4.0
+
+
+def _process_chess_edit_video() -> tuple[str, dict]:
+    from PIL import Image
+
+    src = ROOT / CHESS_EDIT_SRC
+    if not src.exists():
+        raise FileNotFoundError(f"Не найден эдит для шахмат: {src}")
+    dst_bin = OUT_VFRAMES / f"{CHESS_EDIT_ID}.bin"
+    dst_bin.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        FFMPEG, "-hide_banner", "-loglevel", "error",
+        "-i", str(src),
+        "-vf", f"fps={CHESS_EDIT_FPS:g}",
+        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", str(CHESS_EDIT_QUALITY),
+        "pipe:1",
+    ]
+    raw = _run(cmd, timeout=900).stdout
+    positions: list[tuple[int, int]] = []
+    i = 0
+    n = len(raw)
+    while i < n - 1:
+        if raw[i] == 0xFF and raw[i + 1] == 0xD8:
+            start = i
+            i += 2
+            while i < n - 1:
+                if raw[i] == 0xFF and raw[i + 1] == 0xD9:
+                    positions.append((start, i + 2))
+                    i += 2
+                    break
+                i += 1
+        else:
+            i += 1
+
+    offsets: list[list[int]] = []
+    fw = fh = 0
+    with open(dst_bin, "wb") as fb:
+        off = 0
+        for (s, e) in positions:
+            chunk = raw[s:e]
+            fb.write(chunk)
+            if not offsets:
+                with Image.open(io.BytesIO(chunk)) as im0:
+                    fw, fh = im0.size
+            offsets.append([off, e - s])
+            off += e - s
+
+    count = len(offsets)
+    adst = OUT_VAUDIO / f"{CHESS_EDIT_ID}.ogg"
+    adst.parent.mkdir(parents=True, exist_ok=True)
+    acmd = [
+        FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(src), "-vn", "-map", "0:a:0",
+        "-af", f"volume={CHESS_EDIT_GAIN_DB:g}dB,alimiter=limit=0.98:attack=1:release=10:level=false",
+        "-c:a", "libvorbis", "-q:a", "5", "-ar", "44100", str(adst),
+    ]
+    _run(acmd, timeout=600)
+
+    return CHESS_EDIT_ID, {
+        "file": f"frames/{CHESS_EDIT_ID}.bin",
+        "fps": CHESS_EDIT_FPS,
+        "frame_w": fw,
+        "frame_h": fh,
+        "count": count,
+        "frames": offsets,
+        "audio": f"audio/{CHESS_EDIT_ID}.ogg",
+        "duration": round(count / CHESS_EDIT_FPS, 3) if count else 0.0,
+        "loud": False,
+        "fullscreen": True,
+        "src": CHESS_EDIT_SRC,
+    }
+
+
 def process_videos() -> dict[str, dict]:
     OUT_VIDEO.mkdir(parents=True, exist_ok=True)
     manifest_path = OUT_VIDEO / "manifest.json"
@@ -634,9 +719,20 @@ def process_videos() -> dict[str, dict]:
         print(f"  [video {DRINK_CHEERS_ID}] кадров={drink_entry['count']}, "
               f"размер кадра={drink_entry['frame_w']}x{drink_entry['frame_h']}, альфа=True")
 
+    chess_bin = OUT_VFRAMES / f"{CHESS_EDIT_ID}.bin"
+    chess_entry = manifest.get(CHESS_EDIT_ID)
+    if not (chess_entry and chess_bin.exists()
+            and chess_bin.stat().st_size == sum(ln for (_, ln) in chess_entry.get("frames", []))):
+        _, chess_entry = _process_chess_edit_video()
+        manifest[CHESS_EDIT_ID] = chess_entry
+        print(f"  [video {CHESS_EDIT_ID}] кадров={chess_entry['count']}, "
+              f"размер кадра={chess_entry['frame_w']}x{chess_entry['frame_h']}, fullscreen=True")
+
     ordered = {spec[0]: manifest[spec[0]] for spec in VIDEO_SPECS if spec[0] in manifest}
     if DRINK_CHEERS_ID in manifest:
         ordered[DRINK_CHEERS_ID] = manifest[DRINK_CHEERS_ID]
+    if CHESS_EDIT_ID in manifest:
+        ordered[CHESS_EDIT_ID] = manifest[CHESS_EDIT_ID]
     manifest_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
     return ordered
 
@@ -693,6 +789,18 @@ def main() -> None:
         elif part == "all":
             process_all_audio()
             process_videos()
+        elif part == CHESS_EDIT_ID:
+            mp = OUT_VIDEO / "manifest.json"
+            manifest = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+            _, entry = _process_chess_edit_video()
+            manifest[CHESS_EDIT_ID] = entry
+            ordered = {spec[0]: manifest[spec[0]] for spec in VIDEO_SPECS if spec[0] in manifest}
+            if DRINK_CHEERS_ID in manifest:
+                ordered[DRINK_CHEERS_ID] = manifest[DRINK_CHEERS_ID]
+            ordered[CHESS_EDIT_ID] = entry
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"  [video {CHESS_EDIT_ID}] кадров={entry['count']}, duration={entry['duration']}s")
         elif part == DRINK_CHEERS_ID:
             mp = OUT_VIDEO / "manifest.json"
             manifest = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
@@ -718,6 +826,8 @@ def main() -> None:
             # PNG-анимацию питья из общего манифеста.
             if DRINK_CHEERS_ID in manifest:
                 ordered[DRINK_CHEERS_ID] = manifest[DRINK_CHEERS_ID]
+            if CHESS_EDIT_ID in manifest:
+                ordered[CHESS_EDIT_ID] = manifest[CHESS_EDIT_ID]
             mp.parent.mkdir(parents=True, exist_ok=True)
             mp.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
 

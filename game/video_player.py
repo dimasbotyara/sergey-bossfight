@@ -115,6 +115,12 @@ VIDEO_NOTES: dict[str, str] = {
 }
 
 
+# Эдит после победы над Навальным в шахматах (`assets/memes/chess/edit.mp4`).
+# Режим `fullscreen`: без рамок, кнопок и подсказок; пропуск — любой клавишей или кликом.
+CHESS_EDIT_VIDEO_ID = "chess_edit"
+FULLSCREEN_SKIP_GUARD = 0.4   # первые доли секунды не скипаем: клик, которым выиграна партия, не должен сразу пропустить эдит
+
+
 def load_video_manifest() -> dict[str, dict]:
     p = asset("generated", "videos", "manifest.json")
     if not p.exists():
@@ -204,6 +210,8 @@ class VideoOverlay:
     Режимы (`mode`):
       - `"cinema"` — запуск из меню «Видео» / «Влад». Музыка паузится на время просмотра;
         если `audio is None` (Homelander), в плеере полная тишина (строго без звука).
+      - `"fullscreen"` — эдит на весь экран (Навальный, шахматы): чёрный холст, видео по центру
+        с чёрными полями, никаких рамок/кнопок/подсказок; любая клавиша или клик — пропуск.
       - `"tiktok"` — редкое вторжение ТикТок-видео прямо посреди боя: часы босса и музыки СТОЯТ
         (об этом заботится вызывающий BattleScene), звук видео на выделенном `Channel(2)` (если видео
         со звуком). После завершения/закрытия звук канала 2 гарантированно останавливается!
@@ -323,6 +331,18 @@ class VideoOverlay:
             self.close("esc")
             return True
 
+        if self.mode == "fullscreen":
+            # Пропуск любой клавишей или кнопкой мыши (нигде не подсказывается).
+            if self.elapsed_real >= FULLSCREEN_SKIP_GUARD and (
+                    input_state.key_presses or input_state.pressed_mouse):
+                self.close("skip")
+                return True
+            self.t += dt
+            if self.t >= self.effective_limit_time():
+                self.close("finished")
+                return True
+            return False
+
         if self.mode == "tiktok":
             if self.elapsed_real >= self.skip_threshold() and (input_state.esc_pressed() or input_state.space_pressed()):
                 self.close("skip")
@@ -422,6 +442,10 @@ class VideoOverlay:
         th = current_theme(self.app.settings)
         sw, sh = surf.get_width(), surf.get_height()
         mx, my = self.app.input.mouse_pos
+
+        if self.mode == "fullscreen":
+            self._draw_fullscreen(surf, sw, sh)
+            return
 
         if self.mode == "tiktok":
             # Фон боя затемняем лёгким полупрозрачным слоем — видно, что бой СТОИТ на паузе!
@@ -524,6 +548,21 @@ class VideoOverlay:
             ]
 
         draw_buttons(surf, self._buttons, self.app)
+
+    def _draw_fullscreen(self, surf: pygame.Surface, sw: int, sh: int) -> None:
+        """Чистый кадр: чёрный фон, видео вписано по большей стороне (поля — чёрные)."""
+        surf.fill((0, 0, 0))
+        self._buttons = []
+        fr = self.stream.frame_at(self.t) if self.stream is not None else None
+        if fr is None:
+            return
+        fw, fh = fr.get_width(), fr.get_height()
+        sc = min(sw / max(1, fw), sh / max(1, fh))
+        if abs(sc - 1.0) > 0.01:
+            img = pygame.transform.smoothscale(fr, (max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))))
+        else:
+            img = fr
+        surf.blit(img, img.get_rect(center=(sw // 2, sh // 2)))
 
     def _blit_video_frame(self, surf: pygame.Surface, area: pygame.Rect) -> None:
         fr = self.stream.frame_at(self.t) if self.stream is not None else None
