@@ -26,8 +26,7 @@ def test_victory_does_not_resurrect_projectiles(app):
          "r": 11.0, "dmg": 18.0, "life": 3.0, "spin": 0.0, "age": 1.0},
     ]
     b._update_projectiles(1.0 / 60.0)
-    # Состояние победы: "victory" (старые тесты) или "finisher" (новый эффект добивания)
-    assert b.state in ("victory", "finisher"), f"unexpected state after victory: {b.state}"
+    assert b.state == "victory"
     assert b.projectiles == [], f"projectiles resurrected after victory: {b.projectiles}"
 
 

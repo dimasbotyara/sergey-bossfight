@@ -94,8 +94,7 @@ def test_killing_boss_on_the_last_tick_cancels_blackout_death(app):
     b._blackout_t = 0.05
     b.boss_hp = 0.0
     assert b._tick_blackout(0.1) is True
-    # Состояние победы: "victory" или "finisher" (с новым эффектом добивания)
-    assert b.state in ("victory", "finisher") and b.player_hp > 0
+    assert b.state == "victory" and b.player_hp > 0
 
 
 def test_blackout_timeout_death_and_bar_blocked(app):
