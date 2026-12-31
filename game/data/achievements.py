@@ -87,16 +87,10 @@ ACHIEVEMENT_DEFS: list[dict] = [
          category="Чат и мемы", emote="wtf-headblow", secret=False, target=1, reward="Жертва рекомендаций"),
     dict(id="cursors_220", title="Мышиный король", desc="Открыть полную сетку всех 220 курсоров в Музее курсоров.",
          category="Чат и мемы", emote="amazed", secret=False, target=220, reward="Мышиный король"),
-    dict(id="ending_1", title="Одна история закрыта", desc="Увидеть любую концовку после победы.",
-         category="Концовки и кодекс", emote="yay", secret=False, target=1, reward="Автор сценария? Нет"),
-    dict(id="ending_3", title="Три версии реальности", desc="Открыть 3 разные концовки из 6.",
-         category="Концовки и кодекс", emote="suspicious", secret=False, target=3, reward="Путешественник по мемам"),
-    dict(id="ending_6", title="Все шесть параллельных чатов", desc="Собрать все 6 концовок.",
-         category="Концовки и кодекс", emote="evil", secret=True, target=6, reward="Сценарист альфа-версии"),
     dict(id="codex_10", title="Знает его приёмы", desc="Увидеть в бою 10 разных атак босса.",
-         category="Концовки и кодекс", emote="shocked", secret=False, target=10, reward="Наблюдательный"),
+         category="Кодекс и рекорды", emote="shocked", secret=False, target=10, reward="Наблюдательный"),
     dict(id="codex_all", title="Полное досье на Сергея", desc="Открыть в кодексе все основные атаки босса (для обоих компаньонов).",
-         category="Концовки и кодекс", emote="nerd", secret=False, target=len(CODEX_LIST), reward="Аналитик боссфайта"),
+         category="Кодекс и рекорды", emote="nerd", secret=False, target=len(CODEX_LIST), reward="Аналитик боссфайта"),
     dict(id="poke_20", title="Ткнул пальцем в босса", desc="20 раз кликнуть по Сергею в главном меню.",
          category="Чат и мемы", emote="showingtongue", secret=False, target=20, reward="Надоедливый в чате"),
     dict(id="seconds_600", title="С ним и минуты мало", desc="Прожить суммарно 10 минут боя.",
@@ -123,7 +117,7 @@ ACHIEVEMENT_DEFS: list[dict] = [
 ACHIEVEMENT_MAP: dict[str, dict] = {a["id"]: a for a in ACHIEVEMENT_DEFS}
 ACHIEVEMENT_CATEGORIES: list[str] = [
     "Все", "Бой", "Выпивка", "Флекс", "Компаньоны", "Музыка и дропы",
-    "Чат и мемы", "Концовки и кодекс", "Секреты",
+    "Чат и мемы", "Кодекс и рекорды", "Секреты",
 ]
 
 # Статистические достижения: id -> (ключ_статистики_или_особого_правила, доп_проверка)

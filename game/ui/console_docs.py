@@ -598,10 +598,10 @@ COMMANDS_DOC: dict[str, dict] = {
         "short": ("Обнулить здоровье Сергея (`boss_hp = 0`) — быстрая победа", "Set boss HP to zero (`boss_hp = 0`) for a quick win"),
         "desc": (
             "Мгновенно ставит `boss_hp` равным `0`. На следующем обновлении боя сработает стандартный механизм победы: "
-            "Сергей будет повержен и появится праздничный экран победы с переходом к выбору 6 концовок. "
+            "Сергей будет повержен и появится праздничный экран победы с статистикой и меню. "
             "Обратите внимание: такая победа использует обычный путь победы движка.",
             "Instantly sets `boss_hp` to `0`. On the next battle update, the normal victory flow runs and opens the victory panel "
-            "leading to choosing one of the 6 endings.",
+            "with statistics and the post-victory menu.",
         ),
         "args": [],
         "examples": [("killboss", "Повергнуть Сергея без боя", "Defeat Sergey instantly"), ("убитьбосса", "Русский синоним", "Russian alias")],

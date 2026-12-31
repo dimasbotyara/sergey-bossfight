@@ -264,7 +264,7 @@ class MainMenuScene(BaseScene):
         # Компактная навигация: единая кнопка «Музеи» + ряд из 4 основных разделов:
         self.museums_btn = Button(
             (28, 468, 742, 62),
-            "Музеи  ·  Кодекс · Сергей · Концовки · Курсоры · ТикТоки",
+            "Музеи  ·  Кодекс · Сергей · Курсоры · ТикТоки",
             self.open_museums,
             style="normal",
             font_size=17,
@@ -850,13 +850,12 @@ class MainMenuScene(BaseScene):
         prof = self.app.profile.data
         c_ach = self.app.profile.unlocked_achievements_count()
         c_cod = len(prof.get("discovered_attacks", []))
-        c_end = len(prof.get("endings", {}))
         mx, my = self.app.input.mouse_pos
 
         # --- ЧИСТАЯ ШАПКА БЕЗ ТЯЖЁЛОЙ РАМКИ ---
         draw_text(surf, fm.current(42, bold=True), "СЕРГЕЙ БОССФАЙТ", (28, 16), (255, 232, 118), shadow=True)
         # Счётчики коллекций — под названием игры, на месте бывшей подписи про димаса.
-        prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Концовки {c_end}/6  ·  Красные монеты {red_coin_balance(self.app.profile)}"
+        prog_line = f"Ачивки {c_ach}/{len(ACHIEVEMENT_DEFS)}  ·  Кодекс {c_cod}/{len(CODEX_LIST)}  ·  Красные монеты {red_coin_balance(self.app.profile)}"
         draw_text(surf, fm.current(13, bold=True), prog_line, (30, 72), th["accent2"])
         # Верхняя полоска-разделитель (нижнюю убрали по просьбе, а эта — вернули).
         pygame.draw.line(surf, th["border"], (28, 104), (1252, 104), 2)

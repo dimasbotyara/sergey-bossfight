@@ -694,7 +694,6 @@ def collect_system_info(app=None) -> dict[str, Any]:
                     "wins_famsul": (pd.get("stats") or {}).get("wins_famsul", 0),
                     "discovered_attacks": len(pd.get("discovered_attacks") or []),
                     "achievements_unlocked": unlocked,
-                    "endings_unlocked": len(pd.get("endings") or {}),
                 }
             st = getattr(app, "settings", None)
             if st is not None:
@@ -870,7 +869,7 @@ def log_startup_report(log, app=None, info: dict[str, Any] | None = None) -> dic
             prof_line = (
                 f"боёв начато: {sess.get('battles_started', 0)}, побед Аня/Фам Суль: {sess.get('wins_anya', 0)}/{sess.get('wins_famsul', 0)}, "
                 f"смертей: {sess.get('deaths', 0)}; Кодекс: {sess.get('discovered_attacks', 0)}/{codex_total}, "
-                f"ачивки: {sess.get('achievements_unlocked', 0)}/{ach_total}, концовки: {sess.get('endings_unlocked', 0)}/6"
+                f"ачивки: {sess.get('achievements_unlocked', 0)}/{ach_total}"
             )
             log.kv("Прогресс профиля", prof_line, tag="SAVE")
         if sess.get("data_dir"):

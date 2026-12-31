@@ -171,7 +171,7 @@ def test_victory_overlay_after_dialogue_shows_stats_and_buttons(app):
         app.step(1 / 60.0)
     assert not (b.dialogue is not None and b.dialogue.active)
     b.draw(app.canvas)
-    assert len(b._win_buttons) == 3
+    assert len(b._win_buttons) == 2
     # Кнопка «В главное меню» в победе возвращает в главное меню и включает Sketchbook:
     click_button(app, next(x for x in b._win_buttons if x.id == "win_menu"))
     assert type(app.scene).__name__ == "MainMenuScene"

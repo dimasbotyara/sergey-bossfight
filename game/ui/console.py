@@ -122,7 +122,7 @@ SECTIONS = {
     'codex': 'codex', 'кодекс': 'codex', 'stats': 'stats', 'статистика': 'stats',
     'achievements': 'achievements', 'достижения': 'achievements',
     'sounds': 'sounds', 'звуки': 'sounds', 'cinema': 'cinema', 'кино': 'cinema',
-    'cursors': 'cursors', 'курсоры': 'cursors', 'endings': 'endings', 'концовки': 'endings',
+    'cursors': 'cursors', 'курсоры': 'cursors',
     'emotes': 'emotes', 'эмоции': 'emotes', 'anya': 'anya', 'vlad': 'vlad', 'sergey': 'sergey',
     'evidence': 'evidence', 'доказательства': 'evidence', 'инвентарь': 'inventory', 'inventory': 'inventory',
 }
@@ -134,7 +134,7 @@ LANGS_ARG = ['ru', 'en']
 SECTION_NAMES_ARG = [
     'settings', 'настройки', 'codex', 'кодекс', 'stats', 'статистика',
     'achievements', 'достижения', 'sounds', 'звуки', 'cinema', 'кино',
-    'cursors', 'курсоры', 'endings', 'концовки', 'emotes', 'эмоции',
+    'cursors', 'курсоры', 'emotes', 'эмоции',
     'anya', 'vlad', 'sergey', 'evidence', 'доказательства', 'inventory', 'инвентарь',
 ]
 HELP_TOPIC_EXTRA = ['dynamic_window_title', 'master_volume', 'music_volume', 'difficulty', 'ui_theme', 'show_fps', 'reset']
@@ -1141,7 +1141,7 @@ class GameConsole:
                     self.app.open_settings_overlay()
                     self.log('[OK] ' + self.tr('Открыты настройки.', 'Settings opened.'))
                 else:
-                    allowed = {'codex', 'stats', 'achievements', 'sounds', 'cinema', 'cursors', 'endings', 'emotes', 'anya', 'vlad', 'sergey', 'evidence'}
+                    allowed = {'codex', 'stats', 'achievements', 'sounds', 'cinema', 'cursors', 'emotes', 'anya', 'vlad', 'sergey', 'evidence'}
                     if sec not in allowed:
                         raise ConsoleError(self.tr(f'Неизвестный раздел «{args[0]}». Нажмите Tab после `open ` — там все разделы.',
                                                    f'Unknown section "{args[0]}". Press Tab after `open ` to see sections.'))

@@ -27,7 +27,7 @@ def test_museums_grid_has_native_tiktok_icon_and_working_shop(app):
     click_pos(app, menu.museums_btn.rect.center)
     overlay = menu.museums_overlay
     assert overlay is not None
-    assert [item["key"] for item in overlay.items] == ["codex", "sergey", "endings", "cursors", "tiktok", "shop"]
+    assert [item["key"] for item in overlay.items] == ["codex", "sergey", "cursors", "tiktok", "shop"]
     assert len({rect.y for rect in overlay.card_rects}) == 3, "шесть карточек должны заполнить сетку 2×3 без пустого места"
     for i, rect in enumerate(overlay.card_rects):
         for other in overlay.card_rects[i + 1:]:
