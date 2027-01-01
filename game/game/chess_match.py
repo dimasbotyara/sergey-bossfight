@@ -102,6 +102,18 @@ def _default_engine_binary() -> str | None:
     return str(path) if path.exists() else None
 
 
+def _engine_popen_kwargs() -> dict:
+    """Скрыть консольное окно движка на Windows.
+
+    `stockfish-lite.exe` — консольный процесс, и в оконной PyInstaller-сборке
+    без `CREATE_NO_WINDOW` Windows открывает пустое чёрное окно консоли при
+    каждом старте партии. На Linux/macOS флаг не нужен и не передаётся.
+    """
+    if sys.platform.startswith("win"):
+        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))}
+    return {}
+
+
 def parse_uci_options(lines) -> dict[str, str]:
     """`option name X type ...` из вывода `uci` -> {имя: спека после `type`}.
 
@@ -215,6 +227,7 @@ class ChessEngine:
             self._proc = subprocess.Popen(
                 [self.binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                **_engine_popen_kwargs(),
             )
         except (OSError, ValueError):
             self._proc = None

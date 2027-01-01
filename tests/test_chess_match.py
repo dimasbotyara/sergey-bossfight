@@ -118,6 +118,18 @@ def test_parse_uci_options_reads_option_names():
     assert "min 1320 max 3190" in opts["UCI_Elo"]
 
 
+def test_engine_process_hides_console_window_on_windows(monkeypatch):
+    """Оконная Windows-сборка не должна открывать пустую консоль stockfish."""
+    from game.game import chess_match
+
+    monkeypatch.setattr(chess_match.sys, "platform", "win32")
+    kwargs = chess_match._engine_popen_kwargs()
+    assert kwargs["creationflags"] & 0x08000000  # CREATE_NO_WINDOW
+
+    monkeypatch.setattr(chess_match.sys, "platform", "linux")
+    assert chess_match._engine_popen_kwargs() == {}
+
+
 def test_fallback_move_takes_hanging_queen():
     """Запасной игрок ловит зевнувшую фигуру (не поддаётся нарочно)."""
     from game.game.chess_match import _fallback_weak_move
