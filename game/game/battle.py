@@ -72,7 +72,6 @@ from game.core.utils import (
     draw_round_panel,
     draw_text,
     draw_text_lines,
-    format_clock,
     get_glow_surface,
     get_smooth_scaled,
     point_segment_distance,
@@ -110,7 +109,6 @@ from game.audio.music_timing import (
     FIREFLIES_DURATION,
     SONG_SCRIPT_CUES,
     in_drop,
-    next_drop_info,
 )
 from game.fx.fx_manager import FXManager
 from game.fx.spell_visuals import (
@@ -125,7 +123,7 @@ from game.fx.spell_visuals import (
     get_puddle_sprite,
     get_tnt_sprite,
 )
-from game.game.arena import ArenaWorld, draw_grass_everywhere
+from game.game.arena import ArenaWorld, draw_grass_everywhere, prop_zoom_image
 from game.game.house import (draw_basement, draw_basin, draw_fence, draw_house,
                              draw_path, draw_shed)
 from game.game.death_timing import (
@@ -7762,7 +7760,14 @@ class BattleScene:
                                     border=None, bw=0)
             ground_y = int(sy - 6 * z - bob)
             if kind == "potion":
-                im = zoom_scaled(a.potion_surf.premul_alpha(), z)
+                # `premul_alpha()` создаёт НОВУЮ поверхность на каждый вызов, поэтому
+                # раньше кэш масштаба промахивался каждый кадр (при отдалении камеры —
+                # лишний smoothscale на каждое зелье). Считаем один раз.
+                pm = getattr(self, "_potion_premul_surf", None)
+                if pm is None:
+                    pm = a.potion_surf.premul_alpha()
+                    self._potion_premul_surf = pm
+                im = zoom_scaled(pm, z)
                 surf.blit(im, im.get_rect(midbottom=(sx, ground_y)), special_flags=pygame.BLEND_PREMULTIPLIED)
             elif kind in rare_surf and rare_surf[kind] is not None:
                 im = zoom_scaled(rare_surf[kind], z)
@@ -7797,7 +7802,7 @@ class BattleScene:
 
     def _draw_anime_map_chip(self, surf: pygame.Surface, fm) -> None:
         """Иконка карты в HUD: игрок видит, что карта музея уже в кармане."""
-        chip = pygame.Rect(14, 124, 258, 46)
+        chip = pygame.Rect(14, 80, 258, 46)
         draw_round_panel(surf, chip, fill=(30, 26, 22), border=MUSEUM_ACCENT, radius=10,
                          width=2, shadow=True)
         icon = old_map_icon(28)
@@ -7866,7 +7871,9 @@ class BattleScene:
                 # с землёй, а не «раздуваются» в натуральную величину (как раньше).
                 sh_r = (pr.radius + 10) * pz
                 draw_ground_ellipse(surf, sx, sy + 2 * pz, sh_r, max(2, int(sh_r * 0.4)), (34, 72, 34), border=None, bw=0)
-                im = zoom_scaled(pr.surf, pz)
+                # Кэш масштаба — на самом пропе: при отдалении камеры спрайты не
+                # пересчитываются заново каждый кадр — из-за этого и проседал FPS.
+                im = prop_zoom_image(pr, pz)
                 sh_off = int(math.sin(pr.shake_t * 80) * 4 * pz) if pr.shake_t > 0 else 0
                 r = im.get_rect(midbottom=(sx + sh_off, int(round(sy + 12 * pz))))
                 if pr.hit_flash > 0:
@@ -8842,18 +8849,19 @@ class BattleScene:
     def _top_ui_rects(self, surf: pygame.Surface) -> list[pygame.Rect]:
         """Прямоугольники верхних панелей HUD, кнопки рулетки и баннеров событий — сюда текст не пускаем."""
         sw = surf.get_width()
+        # Новый компактный верх HUD: подсказки слева, полоса Сергея по центру,
+        # плашка хмеля/рулетки справа — только в бою с Фам Суль.
         rects = [
-            pygame.Rect(10, 8, 284, 112),
-            pygame.Rect(296, 6, 688, 96),
-            pygame.Rect(988, 8, 284, 118),
+            pygame.Rect(10, 8, 266, 66),
+            pygame.Rect(sw // 2 - 320, 6, 640, 92),
         ]
+        if self.mode == MODE_FAMSUL:
+            rects.append(pygame.Rect(sw - 256, 8, 248, 152))
         rb = getattr(self, "roulette_btn_rect", None)
         if rb is not None:
             rects.append(pygame.Rect(rb).inflate(16, 14))
         if getattr(self, "_virus", None) is not None:
             rects.append(pygame.Rect(sw // 2 - 330, 100, 660, 196))
-        if self.mode == MODE_FAMSUL:
-            rects.append(pygame.Rect(1006, 174, 266, 28))
         from game.ui.widgets import fit_font as _fit_n
         if self.state == "fight" and self.roulette is None and self.tiktok is None and not self.paused and self.fx.floating_texts:
             ny = 104
@@ -8993,76 +9001,105 @@ class BattleScene:
     def _draw_hud(self, surf: pygame.Surface) -> None:
         sw, sh = surf.get_size()
         fm = self.app.fonts
-        mx, my = self.app.input.mouse_pos
 
-        # --- ВЕРХНЯЯ БОЛЬШАЯ ПОЛОСА HP СЕРГЕЯ: ---
+        # --- ВЕРХ ЦЕНТРА: одна компактная полоса HP Сергея ---
+        # Раньше сверху висели сразу три панели: имя режима («Сергей + Аня»),
+        # «Диам. 2560 · Обзор 1280», название трека, тайминг песни и таймер до
+        # следующего дропа. Это дублировало полосу босса и засоряло экран, поэтому
+        # осталось только нужное в бою: HP Сергея, его фаза и активные угрозы.
         stunned = self.boss_stun > 0
         panel_border = (255, 214, 60) if stunned else (255, 108, 138)
-        draw_round_panel(surf, (300, 10, 680, 88), fill=(24, 24, 42), border=panel_border, radius=14, width=3, shadow=True)
-        boss_name = "Сергей (в стане)" if stunned else "Сергей"
-        draw_text(surf, fm.current(20, bold=True), boss_name, (322, 18), (255, 230, 90) if stunned else (255, 156, 176))
+        boss_panel = pygame.Rect((sw - 600) // 2, 12, 600, 72)
+        self._boss_panel_rect = boss_panel
+        draw_round_panel(surf, boss_panel, fill=(24, 24, 42), border=panel_border,
+                         radius=14, width=3, shadow=True)
+        boss_name = "Сергей"
         if stunned:
-            _src = getattr(self, "_stun_source", "")
-            st_phrase = f"оглушён ({_src})" if _src else "оглушён!"
-        else:
-            st_phrase = f"Фаза {self.boss_phase} из 3 · {self.battle_time:.0f} с"
-        draw_text(surf, fm.current(14), st_phrase, (958, 24), (255, 230, 140) if stunned else (255, 204, 218), anchor="topright")
+            _src = str(getattr(self, "_stun_source", "") or "")
+            boss_name = f"Сергей · оглушён ({_src})" if _src else "Сергей · оглушён"
+        draw_text(surf, fit_font_v(fm, boss_name, 18, boss_panel.w - 150, bold=True),
+                  boss_name, (boss_panel.x + 16, boss_panel.y + 7),
+                  (255, 230, 90) if stunned else (255, 156, 176))
+        # Фаза боя — тремя точками в правом верхнем углу панели (без лишнего текста).
+        for i in range(3):
+            pip_x = boss_panel.right - 22 - (2 - i) * 20
+            pip_y = boss_panel.y + 17
+            on = i < int(self.boss_phase)
+            pygame.draw.circle(surf, (255, 122, 152) if on else (78, 70, 96), (pip_x, pip_y), 6)
+            if on:
+                pygame.draw.circle(surf, (255, 232, 240), (pip_x, pip_y), 6, 2)
         bar_fill = (255, 214, 40) if stunned else (240, 66, 98)
         bar_bg = (96, 78, 10) if stunned else (54, 26, 40)
-        draw_bar(surf, (322, 50, 636, 28), self.boss_hp / max(1.0, self.boss_max_hp), bar_fill, bar_bg, border=(255, 214, 222), radius=6)
-        draw_text(surf, fm.current(16, bold=True), f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)} HP", (640, 64), (255, 255, 255), anchor="center", outline=2)
+        hp_bar = pygame.Rect(boss_panel.x + 16, boss_panel.y + 34, boss_panel.w - 32, 28)
+        draw_bar(surf, hp_bar, self.boss_hp / max(1.0, self.boss_max_hp), bar_fill, bar_bg,
+                 border=(255, 214, 222), radius=6)
+        draw_text(surf, fm.current(16, bold=True),
+                  f"{int(math.ceil(self.boss_hp))} / {int(self.boss_max_hp)}",
+                  hp_bar.center, (255, 255, 255), anchor="center", outline=2)
+
+        # Активные угрозы — компактной стопкой сразу под панелью Сергея.
+        alert_y = boss_panel.bottom + 30
         if getattr(self, "_blackout_t", None) is not None and self.state == "fight":
             left = max(0.0, self._blackout_t)
             hot = left <= 3.0 and int(self.time * 4) % 2 == 0
-            draw_text(surf, fm.current(28, bold=True), f"ДО ОТКЛЮЧКИ {math.ceil(left)}",
-                      (640, 140), (255, 110, 60) if hot else (255, 62, 62), anchor="center", outline=3)
+            draw_text(surf, fm.current(24, bold=True), f"ДО ОТКЛЮЧКИ {math.ceil(left)}",
+                      (sw // 2, alert_y), (255, 110, 60) if hot else (255, 62, 62),
+                      anchor="midtop", outline=3)
+            alert_y += 30
         if self._time_stop_timer > 0.0 and self.state == "fight":
-            draw_text(surf, fm.current(22, bold=True),
+            draw_text(surf, fm.current(20, bold=True),
                       f"СЕКУНДНАЯ ПАУЗА · {self._time_stop_timer:.1f} с",
-                      (640, 178), (140, 210, 255), anchor="center", outline=3)
+                      (sw // 2, alert_y), (140, 210, 255), anchor="midtop", outline=3)
+            alert_y += 26
         if self._last_stand_timer > 0.0 and self.state == "fight":
             draw_text(surf, fm.current(18, bold=True),
                       f"ПРЕДСМЕРТНЫЙ РЫВОК ×2 · {self._last_stand_timer:.1f} с",
-                      (640, 208), (255, 110, 110), anchor="center", outline=3)
+                      (sw // 2, alert_y), (255, 110, 110), anchor="midtop", outline=3)
 
-        # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: режим и подсказка управления / пауза ---
-        draw_round_panel(surf, (14, 12, 276, 104), fill=(20, 32, 36), border=(120, 220, 150), radius=12, width=2, shadow=True)
-        mlabel = "Сергей + Аня" if self.mode == MODE_ANYA else "Сергей + Фам Суль"
-        draw_text(surf, fm.current(15, bold=True), mlabel, (28, 20), (168, 255, 190))
-        draw_text(surf, fm.current(13), "Диам. 2560 · Обзор 1280", (28, 42), (220, 240, 226))
-        if self.mode != MODE_FAMSUL:   # в баре с Фам Суль подсказки клавиш сверху не выводим
-            draw_text(surf, fm.current(13), "[Esc] пауза  [R] парирование", (28, 62), (235, 245, 235))
-            draw_text(surf, fm.current(13), "ЛКМ — мана · ПКМ — отражение", (28, 82), (255, 218, 244))
-        # Подобранная карта музея — иконкой в интерфейсе, под плашкой режима:
+        # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: только подсказки управления (без имени режима) ---
+        # Кому именно мы противостоим, видно по полосе HP сверху, поэтому отдельная
+        # плашка режима/диаметра арены была чистым дублем и убрана.
+        hint_panel = pygame.Rect(14, 12, 258, 58)
+        draw_round_panel(surf, hint_panel, fill=(20, 26, 36), border=(96, 132, 160),
+                         radius=12, width=2, shadow=True)
+        hint_lines = ["[Shift] обзор · [Esc] пауза"]
+        if self.mode == MODE_FAMSUL:
+            hint_lines.append("[B] шот-рулетка · [V] Влад")
+        else:
+            hint_lines.append("[R] парирование · [V] Влад")
+        for i, line in enumerate(hint_lines):
+            draw_text(surf, fit_font_v(fm, line, 12, hint_panel.w - 24), line,
+                      (hint_panel.x + 12, hint_panel.y + 12 + i * 22), (176, 194, 214))
+        # Подобранная карта музея — иконкой в интерфейсе, под плашкой подсказок:
         if self.anime_map_carried:
             self._draw_anime_map_chip(surf, fm)
 
-        # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: песня и следующий дроп (для Фам Суль) или трек Ани ---
+        # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: только то, что реально влияет на бой ---
         if self.mode == MODE_FAMSUL:
-            draw_round_panel(surf, (992, 12, 274, 108), fill=(32, 20, 48), border=(216, 118, 238), radius=12, width=2, shadow=True)
-            ts = self._song_pos()
-            draw_text(surf, fm.current(15, bold=True), "DEMON'S-SHOT", (1006, 20), (255, 184, 244))
-            draw_text(surf, fm.current(14), f"Песня: {format_clock(ts)} / 4:15", (1006, 43), (238, 226, 255))
-            dw = in_drop(ts)
-            if dw:
-                draw_text(surf, fm.current(14, bold=True), "ДРОП ИДЁТ! Держись!", (1006, 66), (255, 232, 110))
-            else:
-                ni = next_drop_info(ts)
-                if ni:
-                    dt_n, w_info = ni
-                    draw_text(surf, fm.current(12), f"Дроп через {max(0, dt_n):.1f} с:", (1006, 66), (205, 190, 240))
-                    _drop_title = w_info["title"][:30]
-                    draw_text(surf, fit_font_v(fm, _drop_title, 12, 252), _drop_title, (1006, 85), (255, 196, 238))
-            _xmel = f"Хмель: {self.player_drunk:.0f}/100 · Фам Суль {self.famsul_drunk:.1f}/40"
-            draw_text(surf, fit_font_v(fm, _xmel, 12, 252), _xmel, (1006, 103), (255, 198, 236))
+            # Хмель Фам Суль: 40/40 оглушает Сергея — единственная нужная цифра.
+            chip = pygame.Rect(sw - 250, 12, 236, 40)
+            draw_round_panel(surf, chip, fill=(32, 20, 48), border=(216, 118, 238),
+                             radius=12, width=2, shadow=True)
+            _xmel = f"Фам Суль {self.famsul_drunk:.1f}/40"
+            draw_text(surf, fit_font_v(fm, _xmel, 14, chip.w - 24, bold=True), _xmel,
+                      (chip.centerx, chip.centery - 1), (255, 198, 236), anchor="center")
+            # Дроп — сиюминутное событие боя: показываем ТОЛЬКО когда он идёт.
+            if in_drop(self._song_pos()):
+                drop_badge = pygame.Rect(chip.x, chip.bottom + 8, chip.w, 34)
+                pulse = 0.5 + 0.5 * math.sin(self.time * 9.0)
+                draw_round_panel(surf, drop_badge,
+                                 fill=(int(96 + 40 * pulse), 74, 20),
+                                 border=(255, 232, 110), radius=10, width=2, shadow=True)
+                draw_text(surf, fm.current(15, bold=True), "ДРОП ИДЁТ — ДЕРЖИСЬ!",
+                          drop_badge.center, (255, 244, 190), anchor="center")
+            self.roulette_btn_rect = pygame.Rect(chip.x, chip.bottom + 52, chip.w, 42)
         else:
-            draw_round_panel(surf, (992, 12, 274, 76), fill=(20, 32, 48), border=(110, 195, 255), radius=12, width=2, shadow=True)
-            draw_text(surf, fm.current(14, bold=True), "«Светлячки в небе»", (1006, 22), (155, 222, 255))
-            draw_text(surf, fm.current(13), "Аня ПРЯЧЕТСЯ!" if self.companion_hiding else "Прятки за Сергеем: <275px", (1006, 46), (255, 170, 205) if self.companion_hiding else (222, 238, 255))
-            draw_text(surf, fm.current(13), "Аня кидает помидоры!", (1006, 65), (255, 180, 180))
+            # В бою с Аней кнопки рулетки нет: панель справа не нужна вовсе.
+            self.roulette_btn_rect = None
 
         # --- ЛЕВЫЙ НИЖНИЙ УГОЛ: HP и мана димаса ---
-        bar_panel = pygame.Rect(14, sh - 156, 304, 142)
+        bar_panel_h = 122 if self.mode == MODE_FAMSUL else 96
+        bar_panel = pygame.Rect(14, sh - bar_panel_h - 14, 304, bar_panel_h)
         draw_round_panel(surf, bar_panel, fill=(22, 30, 40), border=(120, 224, 255), radius=12, width=2, shadow=True)
         draw_text(surf, fm.current(14, bold=True), "димас ботяра" + (" (ФЕМБОЙ!)" if self.femboy_timer > 0 else ""), (bar_panel.x + 12, bar_panel.y + 7), (255, 196, 240) if self.femboy_timer > 0 else (200, 240, 255))
         # HP 140:
@@ -9077,12 +9114,8 @@ class BattleScene:
             draw_bar(surf, (bar_panel.x + 12, bar_panel.y + 90, bar_panel.w - 24, 22), value / 100,
                      (230, 180, 78) if value > 35 else (240, 82, 95), (45, 30, 40), border=(255, 220, 160), radius=5)
             draw_text(surf, fm.current(13, bold=True), f"Трезвость {math.ceil(value)}%", (bar_panel.centerx, bar_panel.y + 101), (255, 255, 255), anchor="center", outline=1)
-        else:
-            _mana_note = (f"Мана потрачено: {self.mana_spent_total:.0f} (ачивка ≤40!)"
-                          if not self.femboy_timer else "Веер сердечек без остановки!")
-            # Строка должна влезать в плашку (304px), иначе висит за её краем:
-            _f = fit_font_v(fm, _mana_note, 12, bar_panel.w - 24)
-            draw_text(surf, _f, _mana_note, (bar_panel.x + 12, bar_panel.y + 86), (210, 222, 246))
+        # (Строка «Мана потрачено: N (ачивка ≤40!)» убрана: это была не боевая
+        # информация, а подсказка про достижение — она только засоряла плашку.)
 
         # Анимированные иконки активных эффектов редких зелий (над плашкой Влада):
         chips: list[tuple[str, tuple[int, int, int], pygame.Surface | None, float]] = []
@@ -9197,19 +9230,14 @@ class BattleScene:
             elif cd > 0.05 and act != "ult":
                 draw_text(surf, fm.current(11, bold=True), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
 
-        # Кнопка шот-рулетки в режиме Фам Суль (в свободном углу справа под панелью песни, не перекрывает субтитры!):
-        if self.mode == MODE_FAMSUL:
-            self.roulette_btn_rect = pygame.Rect(1012, 132, 254, 42)
+        # Кнопка шот-рулетки (Фам Суль) — под плашкой хмеля, в свободном правом углу:
+        if self.mode == MODE_FAMSUL and self.roulette_btn_rect is not None:
             rdy = self.roulette_key_cd <= 0
-            draw_round_panel(surf, self.roulette_btn_rect, fill=(74, 32, 86) if rdy else (44, 30, 56), border=(255, 170, 236) if rdy else (110, 92, 128), radius=10, width=2, shadow=True)
+            draw_round_panel(surf, self.roulette_btn_rect, fill=(74, 32, 86) if rdy else (44, 30, 56),
+                             border=(255, 170, 236) if rdy else (110, 92, 128), radius=10, width=2, shadow=True)
             _btn = f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}"
             draw_text(surf, fit_font_v(fm, _btn, 14, self.roulette_btn_rect.w - 16, bold=True), _btn,
-                      (self.roulette_btn_rect.centerx, self.roulette_btn_rect.y + 12), (255, 228, 250), anchor="center")
-            # Подпись под панелью рулетки — Фам Суль и перегар (строго в ширину панели):
-            _note = "Переполнение 40/40 оглушит Сергея!"
-            _f = fit_font_v(fm, _note, 12, self.roulette_btn_rect.w)
-            draw_text(surf, _f, _note, (self.roulette_btn_rect.centerx, self.roulette_btn_rect.bottom + 17),
-                      (255, 214, 244), anchor="center", outline=3)
+                      self.roulette_btn_rect.center, (255, 228, 250), anchor="center")
 
         # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
         # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):

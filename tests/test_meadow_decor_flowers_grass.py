@@ -66,9 +66,9 @@ def test_meadow_layer_draws_only_visible_flowers_and_grass(app, monkeypatch):
     drawn: list[pygame.Surface] = []
     orig = A.blit_meadow
 
-    def spy(s, camera, image, x, y, t, phase=0.0, screen=None):
+    def spy(s, camera, image, x, y, t, phase=0.0, screen=None, **kwargs):
         drawn.append(image)
-        return orig(s, camera, image, x, y, t, phase, screen)
+        return orig(s, camera, image, x, y, t, phase, screen, **kwargs)
 
     monkeypatch.setattr(A, "blit_meadow", spy)
     flowers, grass = A.meadow_decor_sprites()
@@ -126,9 +126,9 @@ def test_story_plot_scene_draws_meadow_layer(app, monkeypatch):
     drawn: list[pygame.Surface] = []
     orig = A.blit_meadow
 
-    def spy(surf_, camera, image, x, y, t, phase=0.0, screen=None):
+    def spy(surf_, camera, image, x, y, t, phase=0.0, screen=None, **kwargs):
         drawn.append(image)
-        return orig(surf_, camera, image, x, y, t, phase, screen)
+        return orig(surf_, camera, image, x, y, t, phase, screen, **kwargs)
 
     monkeypatch.setattr(A, "blit_meadow", spy)
     for _ in range(3):
