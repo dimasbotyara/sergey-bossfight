@@ -238,3 +238,6 @@ __pycache__/
 
 # Локальные диагностические скрипты (не часть игры)
 .scratch/
+
+# Обратная совместимость: symlink ломал Windows-сборку PyInstaller (create symbolic link)
+assets/stockfish-lite/stockfish

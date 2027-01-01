@@ -170,6 +170,8 @@ class MainMenuScene(BaseScene):
         # Esc и кнопка закрытия не выходят из игры сразу: сначала спрашиваем
         # подтверждение, а «Нет»/Esc просто возвращают в главное меню.
         self.exit_confirm_open = False
+        self.exit_confirm_t = 0.0
+        self.exit_confirm_duration = 0.24
         self.exit_confirm_panel = pygame.Rect(380, 230, 520, 260)
         self.exit_yes = Button(
             (420, 410, 210, 52), "Да", self.confirm_exit,
@@ -586,9 +588,14 @@ class MainMenuScene(BaseScene):
         if self.exit_confirm_open or self._other_menu_overlay_open():
             return
         self.exit_confirm_open = True
+        self.exit_confirm_t = 0.0
         self.app.sounds.play_synth("ui_click", volume=0.75, category="ui")
 
-    def _update_exit_confirm(self, inp) -> None:
+    def _update_exit_confirm(self, inp, dt: float = 0.0) -> None:
+        self.exit_confirm_t = min(
+            self.exit_confirm_duration + 1.0,
+            self.exit_confirm_t + max(0.0, float(dt)),
+        )
         # Y/Enter подтверждают, а Esc/N отменяют — как в других модальных окнах.
         if inp.esc_pressed() or inp.scancode_pressed(pygame.KSCAN_N):
             self.cancel_exit()
@@ -613,27 +620,33 @@ class MainMenuScene(BaseScene):
         self.app.input.quit_requested = True
 
     def _draw_exit_confirm(self, surf: pygame.Surface, th: dict, fm) -> None:
-        draw_modal_veil(surf, 185, 1.0, color=(6, 8, 18))
         panel = self.exit_confirm_panel
-        draw_round_panel(
-            surf, panel, fill=th["panel"], border=(255, 132, 150),
-            radius=18, width=3, shadow=True,
+
+        def _draw_body(dst: pygame.Surface) -> None:
+            draw_round_panel(
+                dst, panel, fill=th["panel"], border=(255, 132, 150),
+                radius=18, width=3, shadow=True,
+            )
+            draw_text(
+                dst, fm.current(28, bold=True), "Выйти из игры?",
+                (panel.centerx, panel.y + 28), (255, 198, 210),
+                anchor="midtop", shadow=True,
+            )
+            draw_text_lines(
+                dst, fm.current(17), "Вы уверены, что хотите закрыть «Сергей Боссфайт»?",
+                (panel.x + 40, panel.y + 88), panel.w - 80,
+                color=th["text"], line_height=24, max_lines=2,
+            )
+            draw_text(
+                dst, fm.current(13), "Y / Enter — да   ·   Esc / N — нет",
+                (panel.centerx, panel.y + 150), th["muted"], anchor="midtop",
+            )
+            draw_buttons(dst, self.exit_buttons, self.app)
+
+        draw_animated_panel(
+            surf, panel, self.exit_confirm_t, self.exit_confirm_duration, _draw_body,
+            veil_alpha=185, veil_color=(6, 8, 18), start_scale=0.88, slide_y=20.0, overshoot=1.4,
         )
-        draw_text(
-            surf, fm.current(28, bold=True), "Выйти из игры?",
-            (panel.centerx, panel.y + 28), (255, 198, 210),
-            anchor="midtop", shadow=True,
-        )
-        draw_text_lines(
-            surf, fm.current(17), "Вы уверены, что хотите закрыть «Сергей Боссфайт»?",
-            (panel.x + 40, panel.y + 88), panel.w - 80,
-            color=th["text"], line_height=24, max_lines=2,
-        )
-        draw_text(
-            surf, fm.current(13), "Y / Enter — да   ·   Esc / N — нет",
-            (panel.centerx, panel.y + 150), th["muted"], anchor="midtop",
-        )
-        draw_buttons(surf, self.exit_buttons, self.app)
 
     # ------------------------------------------------------------------
     def poke_sergey(self) -> None:
@@ -751,7 +764,7 @@ class MainMenuScene(BaseScene):
 
         # Пока открыто подтверждение выхода, остальное меню не получает ввод.
         if self.exit_confirm_open:
-            self._update_exit_confirm(inp)
+            self._update_exit_confirm(inp, dt)
             return
 
         # Блокировка «Свободного боя»: имена компаньонов меняются раз в секунду,

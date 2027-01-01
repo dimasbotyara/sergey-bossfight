@@ -18,7 +18,7 @@ For those who read code: installation and flags, the test suite and screenshot g
 <a id="sec-new"></a>
 ## ✨ What is new and polished in v0.1.0
 
-The version in code is **`0.1.4`** (`game/__init__.py` → `__version__ = "0.1.4"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.4`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
+The version in code is **`0.1.5`** (`game/__init__.py` → `__version__ = "0.1.5"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.5`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
 
 **v0.1.2 highlights:** releases now ship as **single-file (onefile)** executables — unzip and run one file; Sergey's stun is unmissable (whole HP bar turns yellow, name reads «Сергей (в стане)», big stars circle his head); lemon puddles telegraph before they spill; blink fires **instantly on press** towards the cursor (max-range point if the cursor is farther, half-range without mana); DEMON'S-SHOT scripted attacks now trigger **1 s before** their lyric line; the drop groove pulses harder on the beat.
 
@@ -94,10 +94,10 @@ Local build (for your current OS):
 ```bash
 pip install pyinstaller
 python tools/build_release.py --smoke-seconds 3
-# Result: dist/sergey-bossfight-0.1.4-windows-x64.zip or ...-linux-x64.zip (each holds one onefile executable)
+# Result: dist/sergey-bossfight-0.1.5-windows-x64.zip or ...-linux-x64.zip (each holds one onefile executable)
 ```
 
-To cut `v0.1.4`: `git tag v0.1.4 && git push origin v0.1.4`, or run the workflow manually from the Actions tab. The Windows build is made with `--windowed` (see `tools/build_release.py`, `win32` only): the game opens with no console window; the Linux build is unchanged.
+To cut `v0.1.5`: `git tag v0.1.5 && git push origin v0.1.5`, or run the workflow manually from the Actions tab. The Windows build is made with `--windowed` (see `tools/build_release.py`, `win32` only): the game opens with no console window; the Linux build is unchanged.
 
 On a normal start (`python main.py`, windowed Pygame) the game creates a window on a fixed logical canvas of **`1280×720`** (`CANVAS_W = 1280`, `CANVAS_H = 720`), scaled according to the display-mode settings. By default the window size itself follows the monitor (the `resolution_auto` setting): the largest of `1280×720`, `1600×900`, `1920×1080`, `2560×1440` that fits on the screen; in fullscreen, “Auto” takes the monitor resolution.
 
@@ -542,7 +542,7 @@ sergey-bossfight/
 │   ├── create_icon.py / prepare_assets.py / prepare_sprites.py / synth_sources.py
 ├── assets/                  # image/sound/font/video packs (sergey/, emotes/, memes/, mainmenu/, videos/ .bin frames, fonts …)
 ├── game/
-│   ├── __init__.py          # __version__ = "0.1.4"
+│   ├── __init__.py          # __version__ = "0.1.5"
 │   ├── app.py               # App: window/canvas 1280×720, step/draw/present loop, titles and log transitions, F12 screenshots
 │   ├── video_player.py      # VideoStream/VideoOverlay: .bin frames 12 fps, cinema + TikTok, effective_end without loop
 │   ├── core/                # config.py (paths/constants/arena), settings.py (40 defaults, sanitization),

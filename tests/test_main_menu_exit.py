@@ -54,6 +54,24 @@ def test_close_button_uses_rpg_icon_and_opens_the_same_confirmation(app):
     assert app.running
 
 
+def test_exit_confirmation_has_opening_animation(app):
+    menu = _clean_menu(app)
+    menu.open_exit_confirm()
+    assert menu.exit_confirm_t == 0.0
+    assert menu.exit_confirm_duration > 0.0
+    app.step(0.05)
+    assert 0.0 < menu.exit_confirm_t < menu.exit_confirm_duration
+    app.draw(app.canvas)
+    for _ in range(15):
+        app.step(1.0 / 60.0)
+        app.draw(app.canvas)
+    assert menu.exit_confirm_t >= menu.exit_confirm_duration
+    # Повторное открытие снова запускает анимацию с начала.
+    menu.cancel_exit()
+    menu.open_exit_confirm()
+    assert menu.exit_confirm_t == 0.0
+
+
 def test_esc_closes_an_open_overlay_instead_of_opening_exit_confirmation(app):
     menu = _clean_menu(app)
     menu.toggle_difficulty()
