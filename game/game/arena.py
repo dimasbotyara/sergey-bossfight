@@ -13,7 +13,8 @@ import random
 import pygame
 
 from game.core.config import ARENA_RADIUS, get_data_dir
-from game.core.utils import ARENA_SAFE_RADIUS, clamp_to_arena, zoom_scaled
+from game.core.utils import (ARENA_SAFE_RADIUS, clamp_to_arena, get_smooth_scaled,
+                             zoom_scaled)
 
 # Версия запечённой земли на диске: bump при любом изменении _bake_ground или плитки (иначе загрузится старая картинка):
 # v3 (0.1.1): запекание земли усилено (контрастнее лужайки/пятна/пучки/цветочки),
@@ -356,19 +357,48 @@ def is_meadow_prop(pr: Prop) -> bool:
 
 def blit_meadow(surf: pygame.Surface, camera, image: pygame.Surface, x: float, y: float,
                 t: float, phase: float = 0.0,
-                screen: tuple[float, float] | None = None) -> None:
+                screen: tuple[float, float] | None = None,
+                scaled: pygame.Surface | None = None) -> None:
     """Один цветок/пучок травы: «ножки» стоят в мировой точке (x, y), верх покачивается.
 
     ``screen`` — уже посчитанные экранные координаты (чтобы не пересчитывать камеру дважды).
+    ``scaled`` — спрайт, уже уменьшенный под текущий зум камеры (см. `MeadowLayer.draw`):
+    тогда `zoom_scaled` не вызывается 600+ раз за кадр. Если не передан — масштабируем здесь.
     Спрайт масштабируется вместе с камерой (`camera.zoom`), иначе при Shift-отдалении
     цветы и трава оставались бы в натуральную величину — крупнее всего остального мира.
     """
     z = float(getattr(camera, "zoom", 1.0)) or 1.0
-    img = zoom_scaled(image, z)
+    img = scaled if scaled is not None else zoom_scaled(image, z)
     w, h = img.get_size()
     sx, sy = screen if screen is not None else camera.world_to_screen_xy(x, y)
     sway = math.sin(t * 1.55 + phase) * 1.7 * z
     surf.blit(img, (int(sx - w / 2 + sway), int(sy - h)))
+
+
+def prop_zoom_image(pr: "Prop", zoom: float) -> pygame.Surface:
+    """Спрайт пропа под текущий зум камеры с кэшем НА САМОМ ПРОПЕ.
+
+    При Shift-отдалении FPS проседал в том числе из-за того, что каждый кадр для
+    каждой травинки/дерева/ящика заново шёл путь `zoom_scaled` →
+    `get_smooth_scaled` (weakref-словарь + LRU). Здесь результат запоминается
+    прямо у пропа, поэтому повторный кадр — это чтение одного элемента словаря.
+    """
+    z = float(zoom) or 1.0
+    if abs(z - 1.0) < 1e-4:
+        return pr.surf
+    cache = pr.__dict__.get("_zoom_images")
+    if cache is None:
+        cache = {}
+        pr._zoom_images = cache
+    key = (max(1, int(round(pr.surf.get_width() * z))),
+           max(1, int(round(pr.surf.get_height() * z))))
+    img = cache.get(key)
+    if img is None:
+        if len(cache) >= 4:
+            cache.clear()
+        img = get_smooth_scaled(pr.surf, key)
+        cache[key] = img
+    return img
 
 
 class MeadowLayer:
@@ -422,8 +452,19 @@ class MeadowLayer:
         if not visible:
             return
         visible.sort(key=lambda pr: pr.y)     # ближние цветы поверх дальних
+        # Масштабируем каждый УНИКАЛЬНЫЙ спрайт луга один раз за кадр (их ~16, а не 600+):
+        # при отдалении камеры это была самая дорогая часть кадра.
+        z = float(getattr(camera, "zoom", 1.0)) or 1.0
+        scaled_by_sprite: dict[pygame.Surface, pygame.Surface] = {}
+        to_screen = camera.world_to_screen_xy
         for pr in visible:
-            blit_meadow(surf, camera, pr.surf, pr.x, pr.y, t, pr.sway_phase)
+            image = pr.surf
+            img = scaled_by_sprite.get(image)
+            if img is None:
+                img = zoom_scaled(image, z) if abs(z - 1.0) >= 1e-4 else image
+                scaled_by_sprite[image] = img
+            blit_meadow(surf, camera, image, pr.x, pr.y, t, pr.sway_phase,
+                        screen=to_screen(pr.x, pr.y), scaled=img)
 
 
 # Деревья южной кромки, которые ВЫРВАНЫ всегда — это проём к дому.
@@ -448,6 +489,10 @@ class ArenaWorld:
         self.barrels_list: list[Prop] = []
         self._circle_cache: pygame.Surface | None = None
         self._ring_cache: pygame.Surface | None = None
+        # Земля, отмасштабированная под зум камеры: {ширина_px: Surface}. Пересчёт —
+        # только при смене зума (Shift-отдаление), а не каждый кадр.
+        self._ground_scaled: dict[int, pygame.Surface] = {}
+        self._ground_scaled_circle: dict[int, pygame.Surface] = {}
         self._build_props()
         if ground_cache is not None:
             self.ground_cache = ground_cache
@@ -810,6 +855,27 @@ class ArenaWorld:
         return cc
 
     # ------------------------------------------------------------------
+    def _scaled_ground(self, src_surf: pygame.Surface, size: int, cache: dict) -> pygame.Surface:
+        """Вся земля `src_surf`, отмасштабированная под ТЕКУЩИЙ зум камеры (с кэшем).
+
+        Зачем: раньше при каждом кадре вырезался видимый кусок 2560×1440 и
+        масштабировался целиком (`pygame.transform.scale`) — при Shift-отдалении
+        это ~3,7 млн пикселей на кадр, и FPS заметно проседал. Теперь вся земля
+        масштабируется один раз на размер (`size` = ширина в пикселях экрана) и
+        дальше просто блитится нужным куском 1:1.
+        """
+        scaled = cache.get(size)
+        if scaled is not None:
+            return scaled
+        if len(cache) >= 3:
+            cache.clear()
+        if size == src_surf.get_width():
+            scaled = src_surf
+        else:
+            scaled = pygame.transform.scale(src_surf, (size, size))
+        cache[size] = scaled
+        return scaled
+
     def draw_ground(self, surf: pygame.Surface, camera, *, clear: bool = True) -> None:
         """Рисует точную видимую область `ground_cache` в тех же экранных координатах, что и мир.
 
@@ -825,27 +891,33 @@ class ArenaWorld:
         wya, wyb = min(wy0, wy1), max(wy0, wy1)
         src_surf = self.ground_cache if clear else self._circle_clipped()  # вне круга — прозрачно (трава участка под аренной видна)
         S = src_surf.get_width()
+        z = float(getattr(camera, "zoom", 1.0)) or 1.0
+        # Вся земля в масштабе камеры (кэш по размеру): при зуме 1.0 — исходная поверхность.
+        size_px = max(1, int(round(S * z)))
+        cache = self._ground_scaled if clear else self._ground_scaled_circle
+        scaled = self._scaled_ground(src_surf, size_px, cache)
+        ratio = size_px / float(S)     # мировые пиксели -> пиксели масштабированной земли
         # В кэше мировая точка (wx, wy) лежит в пикселе (wx + ARENA_RADIUS, wy + ARENA_RADIUS):
-        gx0 = int(math.floor(wxa + ARENA_RADIUS))
-        gy0 = int(math.floor(wya + ARENA_RADIUS))
-        gx1 = int(math.ceil(wxb + ARENA_RADIUS))
-        gy1 = int(math.ceil(wyb + ARENA_RADIUS))
-        src_r = pygame.Rect(gx0, gy0, max(1, gx1 - gx0), max(1, gy1 - gy0)).clip(pygame.Rect(0, 0, S, S))
+        sx0 = int(math.floor((wxa + ARENA_RADIUS) * ratio))
+        sy0 = int(math.floor((wya + ARENA_RADIUS) * ratio))
+        sx1 = int(math.ceil((wxb + ARENA_RADIUS) * ratio))
+        sy1 = int(math.ceil((wyb + ARENA_RADIUS) * ratio))
+        src_r = pygame.Rect(sx0, sy0, max(1, sx1 - sx0), max(1, sy1 - sy0)).clip(
+            pygame.Rect(0, 0, scaled.get_width(), scaled.get_height()))
         if src_r.w <= 0 or src_r.h <= 0:
             if clear:
                 surf.fill((64, 108, 52))
             return
-        piece = src_surf.subsurface(src_r)
-        z = camera.zoom
-        # Экранные координаты верхнего левого угла выбранного куска (мировая точка = src_r.left - ARENA_RADIUS):
-        ex, ey = camera.world_to_screen_xy(src_r.left - ARENA_RADIUS, src_r.top - ARENA_RADIUS)
-        dw, dh = max(1, int(math.ceil(src_r.w * z))), max(1, int(math.ceil(src_r.h * z)))
+        piece = scaled.subsurface(src_r)
+        # Экранные координаты верхнего левого угла выбранного куска
+        # (мировая точка = src_r.left / ratio - ARENA_RADIUS):
+        ex, ey = camera.world_to_screen_xy(src_r.left / ratio - ARENA_RADIUS,
+                                           src_r.top / ratio - ARENA_RADIUS)
+        dw, dh = piece.get_size()
         # Заливаем фон только если кусок земли не перекрывает весь экран
         # (и только если вызывающий этого не отключил):
         if clear and (ex > 0 or ey > 0 or ex + dw < sw or ey + dh < sh):
             surf.fill((64, 108, 52))
-        if (dw, dh) != piece.get_size():
-            piece = pygame.transform.scale(piece, (dw, dh))
         surf.blit(piece, (ex, ey))
 
 
@@ -982,11 +1054,44 @@ def _save_plot_ground(surf: pygame.Surface) -> None:
     _save_png_cache(_plot_ground_cache_path(), surf)
 
 
+# Сколько плиток травы склеивать в один «блок» для блита. При отдалении камеры
+# (Shift) на экран попадает вчетверо больше плиток: без склейки это ~900 мелких
+# блитов на кадр, из-за которых FPS заметно проседал. Блок 4×4 даёт ~70 блитов.
+GRASS_BLOCK_REPS = 4
+
+
+def _grass_block(tile_cache: dict, tile: pygame.Surface, ts: int, ths: int) -> pygame.Surface:
+    """Склеенный блок `GRASS_BLOCK_REPS²` плиток нужного размера (кэш в `tile_cache`)."""
+    reps = GRASS_BLOCK_REPS
+    key = (ts, ths, reps)
+    blocks = tile_cache.get("blocks")
+    if blocks is None:
+        blocks = {}
+        tile_cache["blocks"] = blocks
+    block = blocks.get(key)
+    if block is not None:
+        return block
+    if len(blocks) >= 8:      # анимация зума меняет размер каждый кадр — не копим мусор
+        blocks.clear()
+    block = pygame.Surface((ts * reps, ths * reps))
+    try:
+        block = block.convert()
+    except pygame.error:
+        pass
+    for iy in range(reps):
+        for ix in range(reps):
+            block.blit(tile, (ix * ts, iy * ths))
+    blocks[key] = block
+    return block
+
+
 def draw_grass_everywhere(surf: pygame.Surface, camera, tile, tile_cache: dict) -> None:
     """Бесшовная трава по всему экрану (мировое выравнивание) — «та же земля» везде,
     в том числе за пределами запечённой земли (лазейка вне круга арены / за участком).
 
-    `tile` — запечённая 64×64-плитка `grass_base`; `tile_cache` — {"scaled": {zoom_px: Surface}}.
+    `tile` — запечённая 64×64-плитка `grass_base`; `tile_cache` — {"scaled": {zoom_px: Surface},
+    "blocks": {...}}. Плитка масштабируется под камеру (Shift-отдаление), а экран
+    застилается блоками 4×4 плитки: блитов в кадре в ~16 раз меньше.
     """
     if tile is None:
         return
@@ -995,24 +1100,39 @@ def draw_grass_everywhere(surf: pygame.Surface, camera, tile, tile_cache: dict) 
     tw, th = tile.get_width(), tile.get_height()
     use = tile
     ts = max(8, int(round(tw * z)))
-    if ts != tw:
-        scaled = tile_cache.get("scaled", {}).get(ts)
+    ths = max(8, int(round(th * z)))
+    if ts != tw or ths != th:
+        scaled_map = tile_cache.get("scaled")
+        if scaled_map is None:
+            scaled_map = {}
+            tile_cache["scaled"] = scaled_map
+        scaled = scaled_map.get((ts, ths))
         if scaled is None:
-            scaled = pygame.transform.scale(tile, (ts, max(1, int(round(th * z)))))
-            tile_cache.setdefault("scaled", {})[ts] = scaled
+            if len(scaled_map) >= 8:
+                scaled_map.clear()
+            scaled = pygame.transform.scale(tile, (ts, ths))
+            scaled_map[(ts, ths)] = scaled
         use = scaled
+    block = _grass_block(tile_cache, use, ts, ths)
+    bw, bh = block.get_size()
     wx0, wy0 = camera.screen_to_world_xy(0, 0)
     wx1, wy1 = camera.screen_to_world_xy(sw, sh)
     wxa, wxb = min(wx0, wx1), max(wx0, wx1)
     wya, wyb = min(wy0, wy1), max(wy0, wy1)
-    wy = math.floor(wya / th) * th
-    while wy < wyb:
-        wx = math.floor(wxa / tw) * tw
-        while wx < wxb:
-            ex, ey = camera.world_to_screen_xy(wx, wy)
-            surf.blit(use, (ex, ey))
-            wx += tw
-        wy += th
+    # Экранная позиция первой (частично видимой) плитки — она же начало блока:
+    ex0, ey0 = camera.world_to_screen_xy(math.floor(wxa / tw) * tw,
+                                         math.floor(wya / th) * th)
+    if ex0 > 0:
+        ex0 -= bw * int(math.ceil(ex0 / bw))
+    if ey0 > 0:
+        ey0 -= bh * int(math.ceil(ey0 / bh))
+    ey = ey0
+    while ey < sh:
+        ex = ex0
+        while ex < sw:
+            surf.blit(block, (ex, ey))
+            ex += bw
+        ey += bh
 
 
 class PlotGround:
@@ -1030,7 +1150,8 @@ class PlotGround:
         if self._tile is None:
             chunks = getattr(assets, "grass_chunks", [None])
             self._tile = chunks[0] if chunks else None
-        self._tile_scaled: dict[int, pygame.Surface] = {}
+        # Кэш плитки травы (в т.ч. склеенные блоки 4×4) — общий для всех кадров участка.
+        self._tile_cache: dict = {}
         cached = _load_plot_ground(self.rect)
         if cached is not None:
             self.surf = cached
@@ -1040,7 +1161,7 @@ class PlotGround:
 
     def _draw_tiled_grass(self, surf: pygame.Surface, camera, z: float) -> None:
         """Бесшовная плитка травы по всему экрану — общая реализация `draw_grass_everywhere`."""
-        draw_grass_everywhere(surf, camera, self._tile, {"scaled": self._tile_scaled})
+        draw_grass_everywhere(surf, camera, self._tile, self._tile_cache)
 
     def draw(self, surf: pygame.Surface, camera) -> None:
         """Заливает экран той же травой (плитка вне участка), затем кладёт видимую часть запечённой травы."""

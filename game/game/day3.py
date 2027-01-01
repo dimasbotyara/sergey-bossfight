@@ -274,6 +274,9 @@ class StoryDay3Scene(BaseScene):
             queue_bark(getattr(self.app, "profile", None), "welcome_back")
         # Подтверждение дорогой покупки: {item_id, index} или None.
         self._shop_confirm: dict | None = None
+        # Меню оплаты ТикТока у Навального: пустой dict, пока окно открыто
+        # (в нём же лежат прямоугольники кнопок «Оплатить» / «Отмена»).
+        self._tiktok_confirm: dict | None = None
         # Меню повторного подхода («Магазин / Шахматы / Пока!») и партия
         # в шахматы с движком (см. game/game/chess_match.py).
         self._navalny_menu_buttons: list[pygame.Rect] = []
@@ -1946,6 +1949,8 @@ class StoryDay3Scene(BaseScene):
         self.prompt = ""
         self.moving = False
         self._navalny_menu_hover = None
+        self._tiktok_confirm = None
+        self._refresh_coins()          # в панели виден настоящий баланс монет
         self._navalny_menu_buttons = self._navalny_menu_rects()
         try:
             self.app.sounds.play_synth("ui_click", volume=0.6)
@@ -1956,6 +1961,7 @@ class StoryDay3Scene(BaseScene):
         self.phase = "walk"
         self._navalny_menu_buttons = []
         self._navalny_menu_hover = None
+        self._tiktok_confirm = None
 
     def _navalny_menu_choice(self, index: int) -> None:
         label = NAVALNY_MENU_CHOICES[index] if 0 <= index < len(NAVALNY_MENU_CHOICES) else ""
@@ -1964,7 +1970,8 @@ class StoryDay3Scene(BaseScene):
             self._navalny_menu_buttons = []
             self._open_shop()
         elif label == "ТикТоки":
-            self._buy_and_watch_tiktok()
+            # Сначала окно оплаты с ценой: покупка только по кнопке «Оплатить».
+            self._open_tiktok_confirm()
         elif label == "Шахматы":
             self.phase = "walk"
             self._navalny_menu_buttons = []
@@ -1972,6 +1979,51 @@ class StoryDay3Scene(BaseScene):
                 self._open_chess()
         else:  # «Пока!»
             self._close_navalny_menu()
+
+    # --- ТикТоки у Навального: окно оплаты ---------------------------------
+    def _tiktok_shop_info(self) -> dict:
+        """Цена, баланс и остаток роликов — для кнопки «ТикТоки» и окна оплаты."""
+        from game.game.tiktok_shop import TIKTOK_SHOP_PRICE, available_ids
+        self._refresh_coins()
+        left = len(available_ids(self._loadout_profile()))
+        return {
+            "price": int(TIKTOK_SHOP_PRICE),
+            "coins": int(self.coins),
+            "left": int(left),
+            "sold_out": left <= 0,
+            "enough": int(self.coins) >= int(TIKTOK_SHOP_PRICE) and left > 0,
+        }
+
+    def _open_tiktok_confirm(self) -> None:
+        """Кнопка «ТикТоки»: показать цену и спросить подтверждение оплаты."""
+        self._tiktok_confirm = {}
+        try:
+            self.app.sounds.play_synth("ui_click", volume=0.6)
+        except Exception:
+            pass
+
+    def _close_tiktok_confirm(self) -> None:
+        self._tiktok_confirm = None
+
+    def _confirm_tiktok_purchase(self) -> None:
+        """«Оплатить» в окне оплаты: списываем 500 монет и включаем ролик."""
+        info = self._tiktok_shop_info()
+        self._tiktok_confirm = None
+        if info["sold_out"]:
+            self.push_toast("Все ТикТоки у Навального уже куплены")
+            try:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            except Exception:
+                pass
+            return
+        if not info["enough"]:
+            self.push_toast(f"Не хватает монет: нужно {info['price']}")
+            try:
+                self.app.sounds.play_synth("ui_error", volume=0.4, cooldown=0.2)
+            except Exception:
+                pass
+            return
+        self._buy_and_watch_tiktok()
 
     def _buy_and_watch_tiktok(self) -> None:
         """Платный ТикТок у Навального: 500 монет за уникальный ролик, пропуск через 30 с.
@@ -2013,6 +2065,23 @@ class StoryDay3Scene(BaseScene):
         self.prompt = ""
         self._navalny_menu_buttons = self._navalny_menu_rects()
         mouse = self._inp_mouse_pos(inp)
+        # Окно оплаты ТикТока открыто — ввод целиком его (как в диалоге покупки в магазине).
+        if self._tiktok_confirm is not None:
+            if inp.esc_pressed():
+                self._close_tiktok_confirm()
+                return
+            if self._inp_mouse_pressed(inp, 1):
+                pay = self._tiktok_confirm.get("pay_rect")
+                cancel = self._tiktok_confirm.get("cancel_rect")
+                if pay is not None and pay.collidepoint(mouse):
+                    self._confirm_tiktok_purchase()
+                    return
+                # «Отмена», клик мимо окна и Esc — просто закрывают окно оплаты.
+                if cancel is not None and cancel.collidepoint(mouse):
+                    self._close_tiktok_confirm()
+                    return
+                self._close_tiktok_confirm()
+            return
         self._navalny_menu_hover = None
         for i, rect in enumerate(self._navalny_menu_buttons):
             if rect.collidepoint(mouse):
@@ -2055,6 +2124,11 @@ class StoryDay3Scene(BaseScene):
                   "«Привет, брат. Чего надо?»",
                   (panel.x + 250, panel.y + 22 + fm.current(PX_TITLE, bold=True).get_height()),
                   th["muted"])
+        # Баланс монет прямо в панели: без него цена ТикТока была «числом из воздуха».
+        shop = self._tiktok_shop_info()
+        _draw_fit_px(surf, fm, f"Монеты: {shop['coins']}", 220,
+                     (panel.right - 20, panel.y + 16), 14, COIN_RED, bold=True,
+                     anchor="topright")
         labels = NAVALNY_MENU_CHOICES
         for i, rect in enumerate(self._navalny_menu_buttons):
             hover = self._navalny_menu_hover == i
@@ -2076,8 +2150,72 @@ class StoryDay3Scene(BaseScene):
                 text = (222, 255, 226)
             draw_round_panel(surf, rect, fill=fill, border=border, radius=12,
                              width=2, shadow=hover)
-            draw_text(surf, fm.current(PX_BODY, bold=True), labels[i],
-                      rect.center, text, anchor="center")
+            if labels[i] == "ТикТоки":
+                # Цена видна сразу на кнопке — сколько стоит просмотр ТикТока.
+                if shop["sold_out"]:
+                    price_lbl, price_col = "всё куплено", th["muted"]
+                else:
+                    price_lbl, price_col = f"{shop['price']} монет", COIN_RED
+                draw_text(surf, fm.current(PX_BODY, bold=True), labels[i],
+                          (rect.x + 18, rect.centery), text, anchor="midleft")
+                _draw_fit_px(surf, fm, price_lbl, rect.w - 150, (rect.right - 16, rect.centery),
+                             14, price_col, bold=True, anchor="midright")
+            else:
+                draw_text(surf, fm.current(PX_BODY, bold=True), labels[i],
+                          rect.center, text, anchor="center")
+        if self._tiktok_confirm is not None:
+            self._draw_tiktok_confirm(surf, th, shop)
+
+    def _draw_tiktok_confirm(self, surf: pygame.Surface, th: dict, shop: dict) -> None:
+        """Окно оплаты ТикТока: цена, баланс и кнопки «Оплатить» / «Отмена»."""
+        fm = self.app.fonts
+        sw, sh = surf.get_size()
+        veil = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 150))
+        surf.blit(veil, (0, 0))
+        pw, ph = 500, 228
+        panel = pygame.Rect((sw - pw) // 2, (sh - ph) // 2, pw, ph)
+        draw_round_panel(surf, panel, fill=(24, 26, 44), border=(255, 150, 210),
+                         radius=16, width=3, shadow=True)
+        draw_text(surf, fm.current(PX_BODY, bold=True), "ТикТок у Алексея Навального",
+                  (panel.centerx, panel.y + 18), (255, 216, 240), anchor="midtop")
+        # Цена — крупно, красным (цвет красных монет).
+        _draw_fit_px(surf, fm, f"Просмотр стоит {shop['price']} красных монет",
+                     pw - 48, (panel.centerx, panel.y + 60), 15, COIN_RED, bold=True,
+                     anchor="midtop")
+        _draw_fit_px(surf, fm, f"У тебя: {shop['coins']} монет",
+                     pw - 48, (panel.centerx, panel.y + 88), 14, th["text"], anchor="midtop")
+        if shop["sold_out"]:
+            note, note_col = "Все ТикТоки у Навального уже куплены", th["muted"]
+        elif not shop["enough"]:
+            note = f"Не хватает {shop['price'] - shop['coins']} монет"
+            note_col = (255, 170, 120)
+        else:
+            note, note_col = "После оплаты ролик запустится сразу", th["muted"]
+        _draw_fit_px(surf, fm, note, pw - 48, (panel.centerx, panel.y + 116), 12,
+                     note_col, anchor="midtop")
+        bw, bh, gap = 170, 46, 24
+        pay_rect = pygame.Rect(panel.centerx - bw - gap // 2, panel.bottom - bh - 18, bw, bh)
+        cancel_rect = pygame.Rect(panel.centerx + gap // 2, panel.bottom - bh - 18, bw, bh)
+        mouse = self._inp_mouse_pos(getattr(self.app, "input", None))
+        can_pay = bool(shop["enough"])
+        if can_pay:
+            pay_fill = (60, 140, 80) if pay_rect.collidepoint(mouse) else (40, 100, 60)
+            pay_border, pay_text = (120, 230, 140), (220, 255, 220)
+        else:
+            pay_fill = (56, 56, 68)
+            pay_border, pay_text = (100, 100, 118), (150, 150, 168)
+        draw_round_panel(surf, pay_rect, fill=pay_fill, border=pay_border,
+                         radius=10, width=2, shadow=False)
+        draw_text(surf, fm.current(PX_BODY, bold=True), "Оплатить",
+                  pay_rect.center, pay_text, anchor="center")
+        cancel_fill = (140, 60, 60) if cancel_rect.collidepoint(mouse) else (100, 40, 40)
+        draw_round_panel(surf, cancel_rect, fill=cancel_fill, border=(230, 120, 120),
+                         radius=10, width=2, shadow=False)
+        draw_text(surf, fm.current(PX_BODY, bold=True), "Отмена",
+                  cancel_rect.center, (255, 220, 220), anchor="center")
+        self._tiktok_confirm["pay_rect"] = pay_rect
+        self._tiktok_confirm["cancel_rect"] = cancel_rect
 
     # --- шахматы ---------------------------------------------------------------
     def _maybe_chess_intro(self, on_done) -> bool:
