@@ -646,6 +646,7 @@ class MainMenuScene(BaseScene):
         draw_animated_panel(
             surf, panel, self.exit_confirm_t, self.exit_confirm_duration, _draw_body,
             veil_alpha=185, veil_color=(6, 8, 18), start_scale=0.88, slide_y=20.0, overshoot=1.4,
+            cache_key=self,
         )
 
     # ------------------------------------------------------------------
@@ -1095,6 +1096,7 @@ class MainMenuScene(BaseScene):
             draw_animated_panel(
                 surf, panel, self.tutorial_prompt_t, self.tutorial_prompt_duration, _draw_tut,
                 veil_alpha=185, veil_color=(0, 0, 0), start_scale=0.86, slide_y=24.0, overshoot=1.5,
+                cache_key=self,
             )
             return
 

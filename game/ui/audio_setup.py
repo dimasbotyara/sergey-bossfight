@@ -320,5 +320,5 @@ class AudioSetupOverlay:
     def draw(self, surf: pygame.Surface) -> None:
         draw_animated_panel(
             surf, self.panel_rect, self.open_t, self.open_duration, self._draw_body,
-            veil_alpha=205, veil_color=(6, 6, 16), start_scale=0.89, slide_y=22.0,
+            veil_alpha=205, veil_color=(6, 6, 16), start_scale=0.89, slide_y=22.0, cache_key=self,
         )

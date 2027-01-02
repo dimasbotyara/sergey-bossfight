@@ -94,4 +94,5 @@ def draw_pause_overlay(surf: pygame.Surface, app, buttons, vol_row: PauseVolume,
 
     draw_animated_panel(surf, panel, float(anim_t), float(anim_dur), _draw_body,
                         veil_alpha=176, veil_color=PALETTE["veil"],
-                        start_scale=0.88, slide_y=20.0, overshoot=1.4)
+                        start_scale=0.88, slide_y=20.0, overshoot=1.4,
+                        cache_key=(title, footnote, vol_row))
