@@ -23,7 +23,7 @@ def test_apply_alpha_without_numpy(monkeypatch):
     pygame.init()
     surf = pygame.Surface((4, 4), pygame.SRCALPHA)
     surf.fill((10, 20, 30, 200))
-    monkeypatch.setattr(utils, "np", None)
+    # apply_alpha_safe уже не использует NumPy — проверяем, что фолбэк работает
     out = utils.apply_alpha_safe(surf, 128)
     assert out.get_size() == (4, 4)
     assert out.get_at((0, 0))[3] == 100
