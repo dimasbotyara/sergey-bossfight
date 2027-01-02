@@ -98,6 +98,11 @@ class SoundBank:
         self._pool_cursor = POOL_FIRST
         self._cooldowns: dict[str, float] = {}   # ключ -> оставшийся cooldown в секундах
         self._active_memes: list[pygame.mixer.Channel] = []
+        self._voice_chans: list[pygame.mixer.Channel] = []   # каналы фраз Сергея (тоже «мем»-тракт)
+        # Выключатель мем-звуков на время добивания Сергея: пока включён,
+        # `play_meme`/`play_sergey_voice` ничего не играют, а уже звучащие
+        # мем-каналы останавливаются (см. `set_memes_muted`).
+        self._memes_muted: bool = False
         self._sfx_chans: list[pygame.mixer.Channel] = []
         self._paused_channels: list[pygame.mixer.Channel] = []
         self._battle_audio_paused: bool = False
@@ -273,6 +278,7 @@ class SoundBank:
                 if self._cooldowns[k] <= 0.0:
                     del self._cooldowns[k]
         self._active_memes = [c for c in self._active_memes if c.get_busy()]
+        self._voice_chans = [c for c in self._voice_chans if c.get_busy()]
         self._sfx_chans = [c for c in self._sfx_chans if c.get_busy()]
 
     # ------------------------------------------------------------------
@@ -315,6 +321,36 @@ class SoundBank:
             ch.stop()
 
     # ------------------------------------------------------------------
+    # Выключение мем-звуков (добивание Сергея после победы)
+    # ------------------------------------------------------------------
+    @property
+    def memes_muted(self) -> bool:
+        """Мем-звуки и фразы Сергея временно выключены (идёт финальное добивание)."""
+        return self._memes_muted
+
+    def stop_active_memes(self) -> None:
+        """Остановить уже играющие мемы и фразы Сергея прямо сейчас."""
+        for ch in (*self._active_memes, *self._voice_chans):
+            try:
+                self._untrack_paused(ch)
+                ch.stop()
+            except Exception:
+                pass
+        self._active_memes.clear()
+        self._voice_chans.clear()
+
+    def set_memes_muted(self, muted: bool) -> None:
+        """Включить/выключить мем-звуки.
+
+        При включении мьюта звучащие мемы/фразы останавливаются сразу, а новые
+        `play_meme`/`play_sergey_voice` молчат до снятия мьюта (бой снимает его
+        в `enter()`/`leave()` сцены, чтобы мемы снова играли в меню и новом бою).
+        """
+        self._memes_muted = bool(muted)
+        if self._memes_muted:
+            self.stop_active_memes()
+
+    # ------------------------------------------------------------------
     # Мемы из assets/memes/*.mp3 -> подготовленные .ogg
     # ------------------------------------------------------------------
     def meme_keys(self) -> list[str]:
@@ -339,6 +375,8 @@ class SoundBank:
         max_voices: int | None = None,
         channel_idx: int | None = None,
     ) -> pygame.mixer.Channel | None:
+        if self._memes_muted:
+            return None   # финальное добивание: мем-звуки выключены
         stem = self._norm_meme_stem(name)
         if cooldown > 0.0 and self._cooldowns.get("meme:" + stem, 0.0) > 0.0:
             return None
@@ -433,6 +471,8 @@ class SoundBank:
         Громкость — по категории «мем» (`master * meme_volume`), как у мем-звуков боя.
         `channel_idx` — только для фразы смерти (выделенный CH_DISAPP разочарования).
         """
+        if self._memes_muted:
+            return None   # финальное добивание: фразы/мемы не звучат
         key = str(key)
         if cooldown > 0.0 and self._cooldowns.get("sergey:" + key, 0.0) > 0.0:
             return None
@@ -448,6 +488,7 @@ class SoundBank:
         ch.play(snd)
         if channel_idx is None:
             self._sfx_chans.append(ch)
+            self._voice_chans.append(ch)   # чтобы `stop_active_memes` мог остановить фразу
         self.last_played_meme = key
         self.last_played_clip = key
         if cooldown > 0.0:
@@ -611,6 +652,7 @@ class SoundBank:
                 continue
             ch.stop()
         self._active_memes.clear()
+        self._voice_chans.clear()
         self._sfx_chans = [c for c in self._sfx_chans if c.get_busy()]
         self._chess_voice_ch = None
         self._chess_move_ch = None
@@ -626,6 +668,7 @@ class SoundBank:
         self._chan(CH_HYMN).stop()
         self._chan(CH_VIDEO).stop()
         self._active_memes.clear()
+        self._voice_chans.clear()
         self._sfx_chans.clear()
         self._chess_voice_ch = None
         self._chess_move_ch = None

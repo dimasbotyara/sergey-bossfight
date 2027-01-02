@@ -23,7 +23,8 @@
 - Компаньонка стоит рядом с Сергеем, при приближении игрока прячется за его спину (рисуется ПОД/ЗА
   спрайтом Сергея). Удар или клик по ней НЕ наносит ей урона — курсор мгновенно становится «запретом»
   (`tile_0015`, индекс 15 в паке), а Сергей перехватывает удар на себя (звук, эмоции-частицы, реплика защиты).
-- 23-й кодекс и шот-рулетка: в режиме Фам Суль вызывается по таймеру или клавишей `B` (`R` занят парированием).
+- 23-й кодекс и шот-рулетка: в режиме Фам Суль рулетка вызывается ТОЛЬКО сама (по авто-таймеру);
+  вручную (клавиша/кнопка) её открыть нельзя.
 """
 from __future__ import annotations
 
@@ -476,6 +477,11 @@ class BattleScene:
         self.player_moving = False
         self.mana_spent_total = 0.0
         self.damage_taken = 0.0
+        # Урон Сергею за ТЕКУЩУЮ попытку (для карточки победы): только фактически
+        # снятые HP (без оверкилла последнего удара), сброс — при респавне.
+        # Накопительная статистика профиля `damage_dealt` сюда не примешивается.
+        self.damage_dealt = 0.0
+        self._aura_achievement_done = False   # ачивка «Ощутил ауру» уже проверена в этом бою
 
         self.shot_cd = 0.0
         self.slash_cd = 0.0
@@ -705,7 +711,9 @@ class BattleScene:
         self._death_buttons: list[Button] = []
         self._win_buttons: list[Button] = []
         self.vlad_badge_rect = pygame.Rect(18, 478, 236, 76)
-        self.roulette_btn_rect = pygame.Rect(18, 560, 236, 34)
+        # Кнопки шот-рулетки в HUD больше нет: рулетка открывается ТОЛЬКО сама
+        # (по авто-таймеру), вручную её не вызвать. Поле оставлено для совместимости.
+        self.roulette_btn_rect = None
 
         # Стартовые баночки и сердечки на арене, чтобы игрок мог восполнять ману сразу:
         self._spawn_initial_pickups()
@@ -750,6 +758,7 @@ class BattleScene:
     # ------------------------------------------------------------------
     def enter(self) -> None:
         # Уходим от любых звуков прошлой попытки и начинаем настоящий бой — здесь меню-трек ОБРЫВАЕТСЯ!
+        self._set_memes_muted(False)   # мемы снова разрешены (мьют был только на добивании прошлой победы)
         self.app.sounds.stop_vhs_noise()
         self.app.sounds.stop_rezero()
         self.app.sounds.stop_video_audio()
@@ -779,6 +788,7 @@ class BattleScene:
         self.finisher = None
         self._victory_menu_visible = False
         # Смерть, Re:Zero, салют, VHS, гимн, видео, мемы, эхо — ничего из боя не должно доигрывать в меню:
+        self._set_memes_muted(False)   # в меню мемы снова можно слушать (музей звуков и пр.)
         self.app.sounds.stop_battle_audio()
         self.app.music.stop()
 
@@ -800,8 +810,20 @@ class BattleScene:
     def say(self, who: str, text: str, emotes=None, life: float = 4.2) -> None:
         self.bubbles[who] = {"text": text, "life": life, "max_life": life, "emotes": list(emotes or [])}
 
+    def _set_memes_muted(self, muted: bool) -> None:
+        """Выключить/включить мем-звуки боя (на добивании мемы молчат).
+
+        Заглушки звуков в тестах метода могут не иметь — тогда тихо пропускаем.
+        """
+        fn = getattr(getattr(self.app, "sounds", None), "set_memes_muted", None)
+        if fn is not None:
+            fn(bool(muted))
+
     def _play_sergey_voice(self, spec_or_key, *, volume: float = 1.0, cooldown: float = 0.0):
         """Проиграть голосовую фразу Сергея по спецификации/ключу (тихо None у заглушек звуков в тестах)."""
+        # На финальной анимации добивания фразы (мем-тракт) не звучат вообще.
+        if self.state == "victory" and getattr(self, "finisher", None) is not None:
+            return None
         fn = getattr(getattr(self.app, "sounds", None), "play_sergey_voice", None)
         if fn is None:
             return None
@@ -942,18 +964,10 @@ class BattleScene:
             if self.tiktok_timer <= 0.0 and self.tiktok_enabled:
                 self.trigger_tiktok()
 
-        # Хоткей шот-рулетки B (`KSCAN_B` — работает и на «И» в русской раскладке!):
+        # Шот-рулетку вручную открыть НЕЛЬЗЯ (клавиша B и кнопка в HUD убраны):
+        # она появляется только сама — по авто-таймеру ниже. Кулдаун выводим в ноль
+        # вхолостую, чтобы старые проверки готовности не врали.
         self.roulette_key_cd = max(0.0, self.roulette_key_cd - dt)
-        if inp.scancode_pressed(pygame.KSCAN_B):
-            if self.mode == MODE_FAMSUL:
-                if self.roulette_key_cd <= 0.0:
-                    self.start_roulette(by_player=True)
-                else:
-                    self.app.sounds.play_synth("ui_error", volume=0.6)
-                    self.fx.notice(f"Шот-рулетка остынет через {self.roulette_key_cd:.0f} с", (255, 200, 130), duration=1.4)
-            else:
-                self.app.sounds.play_synth("ui_error", volume=0.6)
-                self.fx.notice("Шот-рулетка проводится в режиме с Фам Суль!", (255, 210, 140), duration=2.0, sub="Выбери режим с Фам Суль в главном меню — там рюмки, дропы и DEMON'S SHOT.")
 
         if self.mode == MODE_FAMSUL and self.state == "fight":
             self.roulette_auto_timer -= dt
@@ -2681,12 +2695,7 @@ class BattleScene:
     def _handle_direct_mouse_interactions(self, inp) -> None:
         if inp.mouse_pressed(1):
             mx, my = inp.mouse_pos
-            # Клик по кнопке шот-рулетки в HUD (режим Фам Суль):
-            if self.mode == MODE_FAMSUL and self.roulette_btn_rect.collidepoint(mx, my):
-                if self.roulette_key_cd <= 0.0:
-                    self.start_roulette(by_player=True)
-                inp.pressed_mouse.discard(1)
-                return
+            # Кнопки шот-рулетки в HUD нет: вручную рулетку не открыть (только авто-таймер).
             # Попытка кликнуть / ударить мышкой прямо по компаньонке:
             if self._mouse_hits_companion((mx, my)) and self.state == "fight":
                 self.try_hit_companion(source="click", damage=22.0)
@@ -5370,7 +5379,13 @@ class BattleScene:
             crit_mana = bool(_ls.get("crit_red", True))
         if dmg <= 0.0:
             return 0.0
+        # Урон за текущую попытку считаем по факту снятых HP: последний удар
+        # не может «добить» счётчик сверх оставшегося здоровья Сергея
+        # (иначе на «прогулке» с 2400 HP в карточке победы всплывали бы
+        # десятки тысяч — там жил накопительный стат профиля за всю карьеру).
+        applied = min(dmg, max(0.0, self.boss_hp))
         self.boss_hp = max(0.0, self.boss_hp - dmg)
+        self.damage_dealt = float(getattr(self, "damage_dealt", 0.0)) + applied
         self.app.profile.add_stat("damage_dealt", dmg, save=False)
         # «Вампирский клык» (0.5% от удара) и «Мана-вампир» (+0.6 за попадание).
         _heal_pct = float(_ls.get("boss_dmg_heal_pct", 0.0))
@@ -5610,7 +5625,9 @@ class BattleScene:
     # Шот-рулетка и её влияние на бой
     # ------------------------------------------------------------------
     def start_roulette(self, by_player: bool = False):
-        """Открывает шот-рулетку (в боевом времени Фам Суль — по таймеру или клавишей B)."""
+        """Открывает шот-рулетку. Игрок вызвать её не может: она появляется
+        только сама (авто-таймер боя / атаки босса). `by_player` — внутренний
+        признак источника (влияет лишь на следующий авто-таймер)."""
         # Шот-рулетка есть ТОЛЬКО в режиме Фам Суль (режим Ани идёт по «Светлячкам» и её не использует)!
         if self.mode != MODE_FAMSUL or self.state != "fight":
             return None
@@ -6390,6 +6407,7 @@ class BattleScene:
         self.famsul_drunk = 0.0
         self.mana_spent_total = 0.0
         self.damage_taken = 0.0
+        self.damage_dealt = 0.0   # новая попытка — урон за бой считаем с нуля
         self.femboy_timer = 0.0
         self.ult_cd = 0.0
         self.shield_timer = 0.0
@@ -6541,7 +6559,14 @@ class BattleScene:
             rng=self.rng,
         )
         self.finisher.begin()
+        # На финальной анимации добивания мем-звуки и фразы Сергея молчат —
+        # звучит только песня добивания (мьют снимается в `enter()`/`leave()`).
+        self._set_memes_muted(True)
         self.app.music.start_finisher_music(self.finisher.song_key, rng=self.rng)
+        # Реальная длина файла песни: по ней таймлайн узнает конец песни
+        # (плавный возврат цветов + ачивка «Ощутил ауру»).
+        self.finisher.set_song_duration(getattr(self.app.music, "finisher_duration", 0.0))
+        self._aura_achievement_done = False
 
     def _replay_after_win(self) -> None:
         self.app.start_battle(self.mode, skip_intro=True, start_song_offset=self.start_song_offset)
@@ -6555,6 +6580,12 @@ class BattleScene:
             return
         self.finisher.update(dt)
         self._victory_menu_visible = bool(self.finisher.menu_visible)
+        # Песня добивания доиграла до конца, пока игрок сидел в меню победы, —
+        # выдаём «Ощутил ауру» один раз за бой (при читах `grant` сам промолчит).
+        if self.finisher.song_finished and not getattr(self, "_aura_achievement_done", False):
+            self._aura_achievement_done = True
+            if not getattr(self, "cheats_used", False):
+                self.app.achievements.grant("aura_felt")
 
     def _update_victory(self, dt: float, inp) -> None:
         if getattr(self, "story_mode", False):
@@ -6626,7 +6657,9 @@ class BattleScene:
             ("Потрачено маны", f"{int(round(self.mana_spent_total))}", (128, 214, 255)),
             ("Сложность", diff_txt, (255, 180, 240)),
             ("Попыток в сессии", f"{int(self.app.profile.stat('battles_started'))} боёв", (188, 244, 170)),
-            ("Урон нанесён", f"{int(round(self.app.profile.stat('damage_dealt')))}", (255, 226, 128)),
+            # Урон ИМЕННО за этот бой (фактически снятые HP Сергея), а не накопительная
+            # статистика профиля за всю карьеру — иначе здесь всплывали десятки тысяч.
+            ("Урон нанесён", f"{int(round(float(getattr(self, 'damage_dealt', 0.0))))}", (255, 226, 128)),
         ]
         for i, (k, v, col) in enumerate(stats_cards):
             cx_i, row_i = i % 3, i // 3
@@ -7802,7 +7835,7 @@ class BattleScene:
 
     def _draw_anime_map_chip(self, surf: pygame.Surface, fm) -> None:
         """Иконка карты в HUD: игрок видит, что карта музея уже в кармане."""
-        chip = pygame.Rect(14, 80, 258, 46)
+        chip = pygame.Rect(14, 12, 258, 46)
         draw_round_panel(surf, chip, fill=(30, 26, 22), border=MUSEUM_ACCENT, radius=10,
                          width=2, shadow=True)
         icon = old_map_icon(28)
@@ -8849,14 +8882,12 @@ class BattleScene:
     def _top_ui_rects(self, surf: pygame.Surface) -> list[pygame.Rect]:
         """Прямоугольники верхних панелей HUD, кнопки рулетки и баннеров событий — сюда текст не пускаем."""
         sw = surf.get_width()
-        # Новый компактный верх HUD: подсказки слева, полоса Сергея по центру,
-        # плашка хмеля/рулетки справа — только в бою с Фам Суль.
-        rects = [
-            pygame.Rect(10, 8, 266, 66),
-            pygame.Rect(sw // 2 - 320, 6, 640, 92),
-        ]
-        if self.mode == MODE_FAMSUL:
-            rects.append(pygame.Rect(sw - 256, 8, 248, 152))
+        # Верх HUD теперь лёгкий: полоса Сергея по центру и (если подобрана)
+        # иконка карты музея слева. Подсказок управления и правых плашек
+        # («Фам Суль», «ДРОП ИДЁТ», рулетка) больше нет — места под них не держим.
+        rects = [pygame.Rect(sw // 2 - 320, 6, 640, 92)]
+        if getattr(self, "anime_map_carried", False):
+            rects.append(pygame.Rect(14, 12, 258, 46))
         rb = getattr(self, "roulette_btn_rect", None)
         if rb is not None:
             rects.append(pygame.Rect(rb).inflate(16, 14))
@@ -9056,46 +9087,18 @@ class BattleScene:
                       f"ПРЕДСМЕРТНЫЙ РЫВОК ×2 · {self._last_stand_timer:.1f} с",
                       (sw // 2, alert_y), (255, 110, 110), anchor="midtop", outline=3)
 
-        # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: только подсказки управления (без имени режима) ---
-        # Кому именно мы противостоим, видно по полосе HP сверху, поэтому отдельная
-        # плашка режима/диаметра арены была чистым дублем и убрана.
-        hint_panel = pygame.Rect(14, 12, 258, 58)
-        draw_round_panel(surf, hint_panel, fill=(20, 26, 36), border=(96, 132, 160),
-                         radius=12, width=2, shadow=True)
-        hint_lines = ["[Shift] обзор · [Esc] пауза"]
-        if self.mode == MODE_FAMSUL:
-            hint_lines.append("[B] шот-рулетка · [V] Влад")
-        else:
-            hint_lines.append("[R] парирование · [V] Влад")
-        for i, line in enumerate(hint_lines):
-            draw_text(surf, fit_font_v(fm, line, 12, hint_panel.w - 24), line,
-                      (hint_panel.x + 12, hint_panel.y + 12 + i * 22), (176, 194, 214))
-        # Подобранная карта музея — иконкой в интерфейсе, под плашкой подсказок:
+        # --- ЛЕВЫЙ ВЕРХНИЙ УГОЛ: подсказки управления убраны полностью ---
+        # Плашка «[Shift] обзор · [Esc] пауза» больше не рисуется: управление
+        # видно в настройках/паузе, а в бою она лишь занимала экран.
+        # Подобранная карта музея — иконкой в интерфейсе слева вверху:
         if self.anime_map_carried:
             self._draw_anime_map_chip(surf, fm)
 
-        # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: только то, что реально влияет на бой ---
-        if self.mode == MODE_FAMSUL:
-            # Хмель Фам Суль: 40/40 оглушает Сергея — единственная нужная цифра.
-            chip = pygame.Rect(sw - 250, 12, 236, 40)
-            draw_round_panel(surf, chip, fill=(32, 20, 48), border=(216, 118, 238),
-                             radius=12, width=2, shadow=True)
-            _xmel = f"Фам Суль {self.famsul_drunk:.1f}/40"
-            draw_text(surf, fit_font_v(fm, _xmel, 14, chip.w - 24, bold=True), _xmel,
-                      (chip.centerx, chip.centery - 1), (255, 198, 236), anchor="center")
-            # Дроп — сиюминутное событие боя: показываем ТОЛЬКО когда он идёт.
-            if in_drop(self._song_pos()):
-                drop_badge = pygame.Rect(chip.x, chip.bottom + 8, chip.w, 34)
-                pulse = 0.5 + 0.5 * math.sin(self.time * 9.0)
-                draw_round_panel(surf, drop_badge,
-                                 fill=(int(96 + 40 * pulse), 74, 20),
-                                 border=(255, 232, 110), radius=10, width=2, shadow=True)
-                draw_text(surf, fm.current(15, bold=True), "ДРОП ИДЁТ — ДЕРЖИСЬ!",
-                          drop_badge.center, (255, 244, 190), anchor="center")
-            self.roulette_btn_rect = pygame.Rect(chip.x, chip.bottom + 52, chip.w, 42)
-        else:
-            # В бою с Аней кнопки рулетки нет: панель справа не нужна вовсе.
-            self.roulette_btn_rect = None
+        # --- ПРАВЫЙ ВЕРХНИЙ УГОЛ: плашки убраны ---
+        # «Фам Суль N/40» (хмель до оглушения), «ДРОП ИДЁТ — ДЕРЖИСЬ!» и кнопка
+        # «Шот-рулетка [B] ГОТОВА!» больше не рисуются. Рулетка появляется только
+        # сама (авто-таймер), вручную её открыть нельзя — кнопки нет вовсе.
+        self.roulette_btn_rect = None
 
         # --- ЛЕВЫЙ НИЖНИЙ УГОЛ: HP и мана димаса ---
         bar_panel_h = 122 if self.mode == MODE_FAMSUL else 96
@@ -9230,14 +9233,7 @@ class BattleScene:
             elif cd > 0.05 and act != "ult":
                 draw_text(surf, fm.current(11, bold=True), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
 
-        # Кнопка шот-рулетки (Фам Суль) — под плашкой хмеля, в свободном правом углу:
-        if self.mode == MODE_FAMSUL and self.roulette_btn_rect is not None:
-            rdy = self.roulette_key_cd <= 0
-            draw_round_panel(surf, self.roulette_btn_rect, fill=(74, 32, 86) if rdy else (44, 30, 56),
-                             border=(255, 170, 236) if rdy else (110, 92, 128), radius=10, width=2, shadow=True)
-            _btn = f"Шот-рулетка [B] {'ГОТОВА!' if rdy else f'({int(self.roulette_key_cd)}с)'}"
-            draw_text(surf, fit_font_v(fm, _btn, 14, self.roulette_btn_rect.w - 16, bold=True), _btn,
-                      self.roulette_btn_rect.center, (255, 228, 250), anchor="center")
+        # Кнопки шот-рулетки в HUD нет (рулетка — только авто-появление по таймеру).
 
         # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
         # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):

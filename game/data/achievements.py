@@ -47,6 +47,8 @@ ACHIEVEMENT_DEFS: list[dict] = [
     # сессии суммарно (статистика `mommy_asmr_seconds`), но только при громкости ≥ 1%.
     dict(id="gunslop", title="Гунслоп", desc="Прослушайте 10м mommy asmr на хотя бы 1% громкости",
          category="Музыка и дропы", emote="inloved", secret=False, target=600, reward="Гунслушатель"),
+    dict(id="aura_felt", title="Ощутил ауру", desc="Прослушайте песню добивания до конца",
+         category="Музыка и дропы", emote="drunk", secret=False, target=1, reward="Аура услышана"),
     dict(id="drink_win_1", title="Минимум крепости", desc="Выбрать самый слабый напиток в шот-рулетке.",
          category="Выпивка", emote="nerd", secret=False, target=1, reward="Тайный сомелье"),
     dict(id="drink_lose_1", title="Перепутал бутылочку", desc="Ошибиться в шот-рулетке и испытать на себе крепкий напиток.",
