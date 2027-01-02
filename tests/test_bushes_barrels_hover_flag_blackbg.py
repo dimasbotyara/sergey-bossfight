@@ -64,18 +64,80 @@ def test_barrel_explosion_hurts_player_only_when_close(app):
     pr = b.arena.barrels_list[0]
     pr.x, pr.y = 0.0, 0.0
     b.boss_pos = pygame.Vector2(900.0, 900.0)
-    # Далеко от бочки: взрыва достаточно, игрок не страдает:
+    # Далеко от бочки: взрыва достаточно, игрок не страдает и не станится/не подлетает:
     b.player_pos = pygame.Vector2(500.0, 0.0)
     b.player_hp = b.max_player_hp
     b._damage_prop(pr, 9999.0)
     assert not pr.alive
     assert b.player_hp == pytest.approx(b.max_player_hp)
-    # Вплотную: та же бочка бьёт игрока:
+    assert b.ejected is False
+    # Вплотную: та же бочка бьёт игрока — игрок станится и подлетает:
     pr.alive, pr.hp = True, 24.0
     b.player_pos = pygame.Vector2(60.0, 0.0)
     b.invuln_timer = 0.0
     b._damage_prop(pr, 9999.0)
     assert b.player_hp < b.max_player_hp
+    assert b.ejected is True
+    assert b.eject_t == 0.0
+    assert b.eject_vel.x > 0.0  # отлетает вправо от бочки в (0,0)
+
+
+def test_barrel_explosion_player_stun_launch_and_recovery(app):
+    """При получении урона от взрыва бочки игрок станится, подлетает (как на питбайке в Дне 2,
+
+    но без фраз) и через 0.85 с управление возвращается."""
+    b = app.start_battle(MODE_ANYA, skip_intro=True)
+    b.invuln_timer = 0.0
+    b.shield_hp = 0.0
+    b.shield_timer = 0.0
+    b.cheat_god = False
+    pr = b.arena.barrels_list[0]
+    pr.x, pr.y = 100.0, 100.0
+    b.player_pos = pygame.Vector2(100.0, 150.0)  # южнее бочки
+    b._damage_prop(pr, 9999.0)
+    assert b.ejected is True
+    assert b.eject_vel.y > 0.0  # отлетает на юг
+    assert getattr(b, "crash_phrase", "") == ""  # без текстовых фраз
+
+    # Во время стана/вылета действия заблокированы:
+    assert b.try_shoot_mana() is False
+    assert b.do_dash() is False
+    assert b.do_slash() is False
+    assert b.do_parry() is False
+    assert b.do_shield() is False
+    assert b.try_blink() is False
+
+    # Отрисовка в воздухе с вращением и тенью не падает:
+    app.draw()
+
+    # Физика вылета: обновляем кадры
+    initial_y = b.player_pos.y
+    for _ in range(30):  # ~0.5 с
+        b._update_player(1.0 / 60.0, app.input)
+    assert b.ejected is True
+    assert b.player_pos.y > initial_y
+    assert b.eject_spin > 0.0
+
+    # Завершение вылета (0.85 с):
+    for _ in range(30):  # ещё 0.5 с -> суммарно 1.0 с
+        b._update_player(1.0 / 60.0, app.input)
+    assert b.ejected is False
+
+    # Управление вернулось:
+    assert b.do_shield() is True
+
+
+def test_barrel_explosion_invulnerable_or_shielded_does_not_eject(app):
+    """Если игрок не получил урон (например, неуязвим), он не станится и не подлетает."""
+    b = app.start_battle(MODE_ANYA, skip_intro=True)
+    pr = b.arena.barrels_list[0]
+    pr.x, pr.y = 0.0, 0.0
+    b.player_pos = pygame.Vector2(50.0, 0.0)
+    b.invuln_timer = 2.0  # неуязвим
+    hp_before = b.player_hp
+    b._damage_prop(pr, 9999.0)
+    assert b.player_hp == hp_before
+    assert b.ejected is False
 
 
 def test_roulette_hover_glass_and_sin_card(app):
