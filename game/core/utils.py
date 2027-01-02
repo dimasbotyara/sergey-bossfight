@@ -9,10 +9,6 @@ from collections import OrderedDict
 from functools import lru_cache
 from typing import Iterable, Sequence
 
-try:
-    import numpy as np
-except ImportError:  # NumPy может быть недоступен на старых CPU
-    np = None
 import pygame
 
 Color = tuple[int, int, int]
@@ -311,9 +307,19 @@ _PANEL_CACHE_MAX_PX = 6_000_000          # суммарная площадь к�
 _PANEL_CACHE_ITEM_MAX_PX = 700_000       # крупные модалки не кэшируем (их и так мало)
 
 
+# Чистые offscreen-буферы анимаций (модалки, музеи): под панелью всегда прозрачно,
+# поэтому кэш панелей можно безопасно использовать и на SRCALPHA-цели.
+_PANEL_CACHE_ALLOWED: "weakref.WeakSet[pygame.Surface]" = weakref.WeakSet()
+
+
+def allow_panel_cache(surf: pygame.Surface) -> None:
+    """Разрешает `_panel_cacheable` для этого переиспользуемого прозрачного буфера."""
+    _PANEL_CACHE_ALLOWED.add(surf)
+
+
 def _panel_cacheable(surf: pygame.Surface, r: pygame.Rect, fill, border, width: int) -> bool:
-    if surf.get_flags() & pygame.SRCALPHA:
-        return False                      # на SRCALPHA-целях результат блита отличается от прямого рисования
+    if (surf.get_flags() & pygame.SRCALPHA) and surf not in _PANEL_CACHE_ALLOWED:
+        return False
     if len(fill) != 3 or (border is not None and (len(border) != 3 or width <= 0)):
         return False
     if r.w <= 0 or r.h <= 0 or (r.w + 16) * (r.h + 16) > _PANEL_CACHE_ITEM_MAX_PX:
@@ -418,13 +424,31 @@ def zoom_scaled(surf: pygame.Surface, zoom: float) -> pygame.Surface:
     )
 
 
+def fade_alpha_inplace(surf: pygame.Surface, alpha: int) -> pygame.Surface:
+    """Умножает альфу **временной** SRCALPHA-поверхности на place (без копии и NumPy).
+
+    Используется для кадров анимаций, где поверхность только что создана
+    (`pygame.transform.scale`) и больше нигде не переиспользуется.
+    """
+    a = max(0, min(255, int(alpha)))
+    if a >= 255 or not (surf.get_flags() & pygame.SRCALPHA):
+        return surf
+    if a <= 0:
+        surf.fill((0, 0, 0, 0))
+        return surf
+    # SDL-блит с BLEND_RGBA_MULT: один проход на C, идентичен умножению альфы на a/255.
+    surf.fill((255, 255, 255, a), special_flags=pygame.BLEND_RGBA_MULT)
+    return surf
+
+
 def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
     """Кроссплатформенно умножает прозрачность SRCALPHA-поверхности без `set_alpha()`.
 
     На Linux (SDL 2.32 / sdl2-compat поверх SDL3) вызов `set_alpha()` на поверхности
     с попиксельной альфой (`SRCALPHA`) может сбрасывать маску прозрачности в чёрный
-    прямоугольник или игнорировать глобальную альфу. Запись альфы прямо в RGBA-буфер
-    одинаково работает на Windows, Linux и macOS.
+    прямоугольник или игнорировать глобальную альфу. Умножение через
+    `BLEND_RGBA_MULT` одинаково работает на Windows, Linux и macOS и не требует
+    прохода по пикселям в Python/NumPy.
     """
     a = max(0, min(255, int(alpha)))
     if a >= 255:
@@ -433,28 +457,20 @@ def apply_alpha_safe(surf: pygame.Surface, alpha: int) -> pygame.Surface:
     if a <= 0 or w <= 0 or h <= 0:
         return pygame.Surface((max(1, w), max(1, h)), pygame.SRCALPHA)
     out = surf.copy()
-    if not (out.get_flags() & pygame.SRCALPHA):
-        try:
-            out = out.convert_alpha()
-        except pygame.error:
-            pass
-    if np is not None:
-        try:
-            px = pygame.surfarray.pixels_alpha(out)
-            px[:] = ((px.astype(np.uint16) * a) // 255).astype(np.uint8)
-            del px
-            return out
-        except (ImportError, ValueError, pygame.error):
-            pass
-    # Чистый Python/pygame-путь: RGBA-буфер без NumPy.
-    buf = bytearray(pygame.image.tobytes(surf, "RGBA"))
-    for i in range(3, len(buf), 4):
-        buf[i] = (buf[i] * a) // 255
-    fallback = pygame.image.frombuffer(bytes(buf), (w, h), "RGBA")
+    if out.get_flags() & pygame.SRCALPHA:
+        return fade_alpha_inplace(out, a)
     try:
-        return fallback.convert_alpha()
+        out = out.convert_alpha()
+        return fade_alpha_inplace(out, a)
     except pygame.error:
-        return fallback
+        buf = bytearray(pygame.image.tobytes(surf, "RGBA"))
+        for i in range(3, len(buf), 4):
+            buf[i] = (buf[i] * a) // 255
+        fallback = pygame.image.frombuffer(bytes(buf), (w, h), "RGBA")
+        try:
+            return fallback.convert_alpha()
+        except pygame.error:
+            return fallback
 
 
 def apply_alpha_cached(surf: pygame.Surface, alpha: int) -> pygame.Surface:

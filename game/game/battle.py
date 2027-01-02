@@ -83,7 +83,7 @@ from game.core.coin_rewards import award_battle_coin_reward, compute_coin_reward
 from game.fx.finisher import FinisherState, MENU_ANIM_DURATION, MENU_ANIM_SLIDE
 from game.data import anime_museum as anime_museum_data
 from game.data.loadout import (ABILITY_BY_ID, ABILITY_SLOT_ACTIONS,
-                               DIG_MAX_DURATION,
+                               ABILITY_SLOT_COUNT, DIG_MAX_DURATION,
                                derive_stats as derive_loadout_stats,
                                loadout_state)
 from game.data.codex_data import ALL_CODEX_IDS, CODEX_MAP, COMMON_CODEX_IDS
@@ -159,6 +159,37 @@ from game.data.dialogue_lines import DRINK_CHALLENGE_REACT
 
 _GROUND_ELLIPSE_CACHE: OrderedDict[tuple, pygame.Surface] = OrderedDict()
 _FIT_FONT_V_CACHE: OrderedDict[tuple, int] = OrderedDict()
+_ABILITY_ICON_CACHE: dict[tuple[int, int], pygame.Surface] = {}
+
+
+def _ability_icon(tile_id: int, size: int) -> pygame.Surface | None:
+    """Пиксельная иконка способности из kenney 1-bit (кэш по номеру тайла и размеру)."""
+    key = (int(tile_id), int(size))
+    im = _ABILITY_ICON_CACHE.get(key)
+    if im is not None:
+        return im
+    try:
+        from game.map_editor import load_tile_icons
+        tiles = load_tile_icons()
+        if 0 <= key[0] < len(tiles):
+            im = pygame.transform.scale(tiles[key[0]], (size, size))
+            _ABILITY_ICON_CACHE[key] = im
+            return im
+    except (ImportError, OSError, pygame.error, ValueError):
+        pass
+    return None
+
+
+def _draw_pixel_cd_bar(surf: pygame.Surface, rect: pygame.Rect, frac: float,
+                       color: tuple[int, int, int]) -> None:
+    """Пиксельный сегментированный прогрессбар перезарядки (тёмная дорожка + блоки)."""
+    pygame.draw.rect(surf, (12, 16, 30), rect)
+    seg, gap = 4, 2
+    count = max(1, (rect.w + gap) // (seg + gap))
+    filled = int(round(clamp(frac, 0.0, 1.0) * count))
+    for i in range(filled):
+        x = rect.x + i * (seg + gap)
+        pygame.draw.rect(surf, color, (x, rect.y + 1, min(seg, rect.right - x), rect.h - 2))
 
 
 # Мягкие тени кругов на земле — рисуем плоскими эллипсами (псевдо-3D вид сверху):
@@ -9194,49 +9225,102 @@ class BattleScene:
         draw_text(surf, fit_font_v(fm, vtxt, 14, vtext_w, bold=True), vtxt, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 14), (255, 228, 120) if v_charges >= 2 else (140, 238, 255))
         draw_text(surf, fit_font_v(fm, vsub, 12, vtext_w), vsub, (self.vlad_badge_rect.x + 76, self.vlad_badge_rect.y + 38), (210, 218, 245))
 
-        # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактная панель навыков с иконками клавиш из Kenney! ---
-        sk_panel = pygame.Rect(sw - 324, sh - 156, 310, 142)
-        draw_round_panel(surf, sk_panel, fill=(22, 26, 44), border=(190, 148, 255), radius=12, width=2, shadow=True)
-        # Подписи слотов — фактическое снаряжение из гардероба: перетащил
-        # способность на другую клавишу — панель честно показывает её там.
-        def _slot_label(act):
-            if act in ABILITY_SLOT_ACTIONS:
-                ab = self._slot_ability(ABILITY_SLOT_ACTIONS.index(act))
-                return ab["short"] if ab else "— пусто"
-            return {"attack": "Мана", "ult": "ФЕМБОЙ (F)"}.get(act, act)
-        acts = [
-            ("attack", "Мана"), ("slash", _slot_label("slash")), ("parry", _slot_label("parry")),
-            ("shield", _slot_label("shield")), ("blink", _slot_label("blink")), ("ult", "ФЕМБОЙ (F)"),
-        ]
-        bindings = self.app.settings.bindings
-        for i, (act, lbl) in enumerate(acts):
-            col_i, row_i = i % 3, i // 3
-            cell_x = sk_panel.x + 52 + col_i * 100
-            cell_y = sk_panel.y + 30 + row_i * 56
-            blist = bindings.get(act) or []
-            if blist:
-                try:
-                    self.app.assets.draw_binding_icon(surf, blist[0], (cell_x, cell_y), scale=1.65)
-                except Exception:
-                    pass
-            short_lbl = lbl.replace(" [R]", "")
-            draw_text(surf, fm.current(11), short_lbl, (cell_x, cell_y + 22), (232, 232, 255), anchor="center")
-            _base_cd = {"dash": self.dash_cd, "parry": self.parry_cd, "blink": self.blink_cd,
-                        "shield": self.shield_timer, "slash": self.slash_cd,
-                        "dig": self.dig_cd, "time_stop": self._time_stop_cd,
-                        "time_machine": self._time_machine_cd}
-            _cd_base = (self._slot_base(ABILITY_SLOT_ACTIONS.index(act))
-                        if act in ABILITY_SLOT_ACTIONS else act)
-            cd = {"ult": self.ult_cd}.get(act, _base_cd.get(_cd_base, 0.0))
-            if _cd_base == "blink" and self._blink_no_cd_timer > 0.0:
-                draw_text(surf, fm.current(13, bold=True), "∞", (cell_x + 22, cell_y - 10), (220, 134, 255), outline=2)
-            elif cd > 0.05 and act != "ult":
-                draw_text(surf, fm.current(11, bold=True), f"{cd:.1f}", (cell_x + 22, cell_y - 8), (255, 180, 110), outline=2)
+        # --- ПРАВЫЙ НИЖНИЙ УГОЛ: компактный вертикальный список способностей ---
+        self._draw_ability_hud(surf, fm)
 
         # Кнопки шот-рулетки в HUD нет (рулетка — только авто-появление по таймеру).
 
         # Субтитры рисуются ОТДЕЛЬНЫМ слоем `draw_subtitles_layer` ПОВЕРХ эмоций
         # (частицы эмоций рисует App после сцены боя и раньше накрывали текст субтитров):
+
+    # ------------------------------------------------------------------
+    def _draw_ability_hud(self, surf: pygame.Surface, fm) -> None:
+        """Список способностей сверху вниз: клавиша, иконка, имя, пиксельный кд.
+
+        Кулдауны — сегментированные прогрессбары, которые появляются только пока
+        способность на перезарядке (вместе с оставшимся временем). Строка атаки
+        «Мана» убрана: мана видна в полосе игрока слева снизу.
+        """
+        sw, sh = surf.get_size()
+        bindings = self.app.settings.bindings
+        ls = getattr(self, "_loadout_stats", None) or {}
+        cd_scale = self._cd_scale()
+        p_dash = self._ability_params("dash")
+        p_slash = self._ability_params("slash")
+        p_parry = self._ability_params("parry")
+        p_shield = self._ability_params("shield")
+        p_blink = self._ability_params("blink")
+        p_dig = self._ability_params("dig")
+        p_time_stop = self._ability_params("time_stop")
+        p_time_machine = self._ability_params("time_machine")
+        cd_totals = {
+            "dash": max(0.1, 1.05 * float(p_dash.get("cd_mult", 1.0)) * cd_scale),
+            "slash": max(0.1, (0.42 if self.femboy_timer <= 0 else 2.5)
+                         * float(p_slash.get("cd_mult", 1.0)) * cd_scale),
+            "parry": max(0.1, 0.85 * float(p_parry.get("cd_mult", 1.0))),
+            "shield": max(0.1, float(p_shield.get("duration", 3.5))),
+            "blink": max(0.1, 3.6 * float(p_blink.get("cd_mult", 1.0)) * cd_scale),
+            "dig": max(0.1, float(p_dig.get("cd", 50.0))),
+            "time_stop": max(0.1, float(p_time_stop.get("cd", 40.0)) * cd_scale),
+            "time_machine": max(0.1, float(p_time_machine.get("cd", 40.0)) * cd_scale),
+            "ult": max(0.1, 25.0 * float(ls.get("ult_cd_mult", 1.0))),
+        }
+        cd_values = {
+            "dash": self.dash_cd, "slash": self.slash_cd, "parry": self.parry_cd,
+            "shield": self.shield_timer, "blink": self.blink_cd, "dig": self.dig_cd,
+            "time_stop": self._time_stop_cd, "time_machine": self._time_machine_cd,
+            "ult": self.ult_cd,
+        }
+
+        # Подписи слотов — фактическое снаряжение из гардероба (перетащил
+        # способность на другую клавишу — панель показывает её на этой строке).
+        rows: list[tuple[str, str, int | None, float, float, bool]] = []
+        for slot, act in enumerate(ABILITY_SLOT_ACTIONS[:ABILITY_SLOT_COUNT]):
+            ab = self._slot_ability(slot)
+            base = self._slot_base(slot) or ""
+            rows.append((
+                act, ab["short"] if ab else "—", ab.get("icon") if ab else None,
+                cd_values.get(base, 0.0), cd_totals.get(base, 1.0),
+                base == "blink" and self._blink_no_cd_timer > 0.0,
+            ))
+        rows.append(("ult", "Фембой", 770, self.ult_cd, cd_totals["ult"], False))
+
+        row_h, gap = 28, 2
+        panel_w = 210
+        panel_h = len(rows) * row_h + (len(rows) - 1) * gap + 14
+        sk_panel = pygame.Rect(sw - panel_w - 14, sh - panel_h - 14, panel_w, panel_h)
+        self.ability_panel_rect = sk_panel
+        draw_round_panel(surf, sk_panel, fill=(22, 26, 44), border=(190, 148, 255),
+                         radius=12, width=2, shadow=True)
+        f_cd = fm.current(11, bold=True)
+        for i, (act, lbl, icon_id, cd, cd_total, infinite) in enumerate(rows):
+            row = pygame.Rect(sk_panel.x + 7, sk_panel.y + 7 + i * (row_h + gap),
+                              sk_panel.w - 14, row_h)
+            ready = cd <= 0.05
+            pygame.draw.rect(surf, (32, 38, 62) if ready else (24, 26, 44), row, border_radius=5)
+            pygame.draw.rect(surf, (92, 126, 178) if ready else (64, 68, 96),
+                             row, width=1, border_radius=5)
+            blist = bindings.get(act) or []
+            if blist:
+                try:
+                    self.app.assets.draw_binding_icon(surf, blist[0], (row.x + 18, row.centery), scale=0.9)
+                except Exception:
+                    pass
+            icon = _ability_icon(icon_id, 20) if icon_id is not None else None
+            if icon is not None:
+                surf.blit(icon, icon.get_rect(center=(row.x + 45, row.centery)))
+            draw_text(surf, fit_font_v(fm, lbl, 14, 100, bold=True), lbl,
+                      (row.x + 60, row.centery), (240, 244, 255) if ready else (176, 186, 212),
+                      anchor="midleft")
+            if infinite:
+                draw_text(surf, f_cd, "∞", (row.right - 6, row.centery),
+                          (220, 134, 255), anchor="midright", outline=1)
+            elif not ready:
+                txt = f"{cd:.1f}с" if cd < 10 else f"{math.ceil(cd)}с"
+                draw_text(surf, f_cd, txt, (row.right - 5, row.centery),
+                          (255, 196, 130), anchor="midright", outline=1)
+                _draw_pixel_cd_bar(surf, pygame.Rect(row.x + 60, row.bottom - 5, row.w - 66, 4),
+                                   1.0 - cd / cd_total, (255, 174, 96))
 
     # ------------------------------------------------------------------
     def _draw_pause_overlay(self, surf: pygame.Surface) -> None:

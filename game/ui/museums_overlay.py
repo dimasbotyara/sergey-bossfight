@@ -372,7 +372,9 @@ class MuseumsOverlay:
         pad = 24
         bw, bh = pr.w + pad * 2, pr.h + pad * 2
         if self._panel_buf is None or self._panel_buf.get_size() != (bw, bh):
+            from game.core.utils import allow_panel_cache
             self._panel_buf = pygame.Surface((bw, bh), pygame.SRCALPHA)
+            allow_panel_cache(self._panel_buf)
         buf = self._panel_buf
         buf.fill((0, 0, 0, 0))
 
@@ -396,11 +398,11 @@ class MuseumsOverlay:
         drop_y = int(round((1.0 - _ease_out_cubic(min(1.0, raw_p))) * 22.0))
         sw_t = max(1, int(round(bw * scale)))
         sh_t = max(1, int(round(bh * scale)))
-        scaled = pygame.transform.smoothscale(buf, (sw_t, sh_t))
+        scaled = pygame.transform.scale(buf, (sw_t, sh_t))
         a = int(round(255 * _ease_out_cubic(min(1.0, raw_p * 1.4))))
         if a < 255:
-            from game.core.utils import apply_alpha_safe
-            scaled = apply_alpha_safe(scaled, a)
+            from game.core.utils import fade_alpha_inplace
+            fade_alpha_inplace(scaled, a)
         from game.core.native_text import active_overlay_for
         ov = active_overlay_for(surf)
         if ov is not None:

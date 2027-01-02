@@ -95,7 +95,7 @@ class TikTokMuseumScene(BaseScene):
 
             draw_animated_panel(
                 surf, self.panel_rect, self.open_t, self.open_duration, self._draw_contents,
-                veil_alpha=0, start_scale=0.94, slide_y=14.0, pad=0, overshoot=1.2,
+                veil_alpha=0, start_scale=0.94, slide_y=14.0, pad=0, overshoot=1.2, cache_key=self,
             )
         else:
             self._draw_contents(surf)

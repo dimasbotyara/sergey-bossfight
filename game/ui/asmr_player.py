@@ -351,5 +351,5 @@ class AsmrPlayerOverlay:
     def draw(self, surf: pygame.Surface) -> None:
         draw_animated_panel(
             surf, self.panel_rect, self.open_t, self.open_duration, self._draw_body,
-            veil_alpha=190, veil_color=(12, 4, 14), start_scale=0.9, slide_y=18.0,
+            veil_alpha=190, veil_color=(12, 4, 14), start_scale=0.9, slide_y=18.0, cache_key=self,
         )

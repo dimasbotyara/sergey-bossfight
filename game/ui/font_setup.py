@@ -123,6 +123,7 @@ class FontSetupOverlay:
             start_scale=0.86,
             slide_y=24.0,
             overshoot=1.5,
+            cache_key=self,
         )
 
     def _draw_content(self, surface: pygame.Surface) -> None:

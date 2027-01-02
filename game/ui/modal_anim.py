@@ -56,6 +56,33 @@ def draw_modal_veil(
         ov.dim(a)
 
 
+# Переиспользуемый прозрачный буфер для короткой анимации открытия модалок:
+# выделять полноэкранную поверхность каждый кадр дорого, а содержимое панели
+# рисуется всегда в одних и тех же экранных координатах.
+_SCRATCH: "OrderedDict[tuple[int, int], pygame.Surface]" = OrderedDict()
+# Снимок содержимого панели на время короткой анимации: содержимое модалок почти
+# не меняется за ~0.3 с, поэтому перерисовываем его не каждый кадр, а 4 раза за
+# анимацию (остаётся плавный отклик на разделители/наведение без перегрузки CPU).
+_CONTENT_CACHE: "OrderedDict[tuple, pygame.Surface]" = OrderedDict()
+_LAST_OPEN_T: "OrderedDict[object, float]" = OrderedDict()
+_CONTENT_STEPS = 4
+_CONTENT_CACHE_MAX = 12
+
+
+def _scratch_surface(size: tuple[int, int]) -> pygame.Surface:
+    full = _SCRATCH.get(size)
+    if full is None:
+        from game.core.utils import allow_panel_cache
+        full = pygame.Surface(size, pygame.SRCALPHA)
+        allow_panel_cache(full)
+        _SCRATCH[size] = full
+        while len(_SCRATCH) > 2:
+            _SCRATCH.popitem(last=False)
+    else:
+        _SCRATCH.move_to_end(size)
+    return full
+
+
 def draw_animated_panel(
     surf: pygame.Surface,
     panel_rect: pygame.Rect,
@@ -69,6 +96,7 @@ def draw_animated_panel(
     slide_y: float = 20.0,
     pad: int = 22,
     overshoot: float = 1.35,
+    cache_key: object = None,
 ) -> None:
     """Рисует вуаль и анимированную панель (pop-in + fade + лёгкий подъём).
 
@@ -87,20 +115,52 @@ def draw_animated_panel(
     alpha = max(0, min(255, int(round(255 * e_move))))
 
     sw, sh = surf.get_size()
-    # Буфер рисуем в тех же экранных координатах (сдвиг = ox, oy), чтобы координаты кнопок совпадали 1:1.
-    full = pygame.Surface((sw, sh), pygame.SRCALPHA)
-    draw_content(full)
-
     crop = panel_rect.inflate(pad * 2, pad * 2).clip(pygame.Rect(0, 0, sw, sh))
     if crop.w <= 0 or crop.h <= 0:
         return
-    sub = full.subsurface(crop).copy()
-    nw = max(1, int(round(sub.get_width() * scale)))
-    nh = max(1, int(round(sub.get_height() * scale)))
-    scaled = pygame.transform.smoothscale(sub, (nw, nh))
+    key = None if cache_key is None else (
+        cache_key, crop.size, panel_rect.x, panel_rect.y, panel_rect.w, panel_rect.h,
+        int(p * _CONTENT_STEPS),
+    )
+    # Новый цикл открытия (open_t пошёл с начала) обязан один раз нарисовать
+    # содержимое «вживую»: так не остаётся снимков прошлого показа и не ломается
+    # перехват отрисованного текста в тестах/отладке.
+    is_fresh = False
+    if cache_key is not None:
+        prev_open_t = _LAST_OPEN_T.get(cache_key)
+        is_fresh = prev_open_t is None or open_t <= 0.0 or open_t < prev_open_t - 1e-4
+        _LAST_OPEN_T[cache_key] = float(open_t)
+        _LAST_OPEN_T.move_to_end(cache_key)
+        while len(_LAST_OPEN_T) > _CONTENT_CACHE_MAX:
+            _LAST_OPEN_T.popitem(last=False)
+        if is_fresh:
+            for k in [k for k in _CONTENT_CACHE if k[0] == cache_key]:
+                _CONTENT_CACHE.pop(k, None)
+    snap = None if (key is None or is_fresh) else _CONTENT_CACHE.get(key)
+    if snap is None:
+        # Буфер рисуем в тех же экранных координатах, чтобы координаты кнопок совпадали 1:1.
+        # Чистим только область кропа: она целиком перерисовывается, а буфер живёт между кадрами.
+        full = _scratch_surface((sw, sh))
+        full.fill((0, 0, 0, 0), crop)
+        draw_content(full)
+        if key is None:
+            sub = full.subsurface(crop)
+        else:
+            snap = full.subsurface(crop).copy()
+            _CONTENT_CACHE[key] = snap
+            while len(_CONTENT_CACHE) > _CONTENT_CACHE_MAX:
+                _CONTENT_CACHE.popitem(last=False)
+            sub = snap
+    else:
+        _CONTENT_CACHE.move_to_end(key)
+        sub = snap
+    nw = max(1, int(round(crop.w * scale)))
+    nh = max(1, int(round(crop.h * scale)))
+    # Пиксельная игра: nearest-scale в ~5 раз быстрее smoothscale и не размывает шрифт.
+    scaled = pygame.transform.scale(sub, (nw, nh))
     if alpha < 255:
-        from game.core.utils import apply_alpha_safe
-        scaled = apply_alpha_safe(scaled, alpha)
+        from game.core.utils import fade_alpha_inplace
+        fade_alpha_inplace(scaled, alpha)
     dst_rect = scaled.get_rect(center=(crop.centerx, crop.centery + drop_y))
     from game.core.native_text import active_overlay_for
     ov = active_overlay_for(surf)
