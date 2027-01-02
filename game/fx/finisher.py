@@ -19,6 +19,8 @@
 - 10.0 с (через 5 с после эффекта): меню победы появляется с плавной
   анимацией (всплытие + проявление). Чёрно-белый мир остаётся до выхода
   игрока из меню победы (сцена покидается).
+- Когда файл песни добивания доигрывает до конца, ч/б мир плавно (4 с)
+  растворяется в обычных цветах — даже если игрок всё ещё сидит в меню победы.
 """
 from __future__ import annotations
 
@@ -66,6 +68,7 @@ COMPANION_FLEE_START_SPEED = 230.0  # компаньонка сбегает вн
 COMPANION_FLEE_END_SPEED = 560.0
 MENU_ANIM_DURATION = 0.55        # длительность появления меню победы (секунды)
 MENU_ANIM_SLIDE = 44.0           # на сколько px меню всплывает снизу
+COLOR_RETURN_DURATION = 4.0      # плавный возврат цветов после конца песни добивания (секунды)
 
 
 def _silhouette(src: pygame.Surface, color: tuple[int, int, int]) -> pygame.Surface:
@@ -160,6 +163,12 @@ class FinisherState:
 
         self.elapsed = 0.0
         self.time = 0.0
+        # Песня добивания: бой ставит реальную длину файла через
+        # `set_song_duration()` сразу после `start_finisher_music()`.
+        # До этого (или если длина неизвестна) конец песни не наступает.
+        self.song_duration: float = 0.0
+        self.song_end_at: float | None = None   # секунда таймлайна, когда файл песни закончится
+        self.song_finished: bool = False        # обновляется в `update()`
         self.bw_active = False
         self.shattered = False
         self.shard_spread = 1.0
@@ -212,6 +221,40 @@ class FinisherState:
     def player_standing(self) -> bool:
         return self.elapsed >= self.stand_at
 
+    def set_song_duration(self, duration: float, start_offset: float | None = None) -> None:
+        """Сообщить таймлайну реальную длину файла песни добивания.
+
+        Песня стартует с `start_offset` секунды файла, поэтому в игровом
+        таймлайне она закончится через `duration - start_offset` секунд
+        после победы. Именно с этого момента цвета плавно возвращаются
+        в норму (см. `bw_blend`).
+        """
+        duration = float(duration or 0.0)
+        self.song_duration = duration
+        offset = self.start_offset if start_offset is None else float(start_offset)
+        self.song_end_at = max(0.0, duration - offset) if duration > 0.0 else None
+        self.song_finished = self._is_song_finished()
+
+    def _is_song_finished(self) -> bool:
+        return self.song_end_at is not None and self.elapsed >= self.song_end_at
+
+    @property
+    def bw_blend(self) -> float:
+        """Насколько мир ещё бело-чёрный: 1.0 — полный ч/б, 0.0 — обычные цвета.
+
+        До конца песни добивания — строго 1.0. После конца песни плавно
+        (smoothstep) уходит в 0 за `COLOR_RETURN_DURATION` секунд: игрок,
+        долго сидящий в меню победы после тишины, видит, как мир оживает.
+        """
+        if self.elapsed < self.white_at or self.song_end_at is None:
+            return 1.0 if self.elapsed >= self.white_at else 0.0
+        t = self.elapsed - self.song_end_at
+        if t <= 0.0:
+            return 1.0
+        p = min(1.0, t / max(1e-6, COLOR_RETURN_DURATION))
+        smooth = p * p * (3.0 - 2.0 * p)
+        return 1.0 - smooth
+
     @property
     def menu_anim_t(self) -> float:
         """Сколько секунд прошло с момента появления меню победы (для анимации)."""
@@ -262,7 +305,10 @@ class FinisherState:
             self._place_player_standing()
 
         # Переход в бело-чёрный мир (за 0.1 с до дропа) и инверсия на 0.2 с.
-        self.bw_active = self.elapsed >= self.white_at
+        # После конца песни добивания ч/б плавно растворяется в обычных цветах;
+        # когда растворение закончилось (`bw_blend == 0`), бой рисует обычный мир сам.
+        self.song_finished = self._is_song_finished()
+        self.bw_active = self.elapsed >= self.white_at and self.bw_blend > 0.0
         self.invert_active = self.drop_time <= self.elapsed < self.invert_end
 
         # Осколки появляются прямо на дропе и плавно отлетают друг от друга.
@@ -544,6 +590,32 @@ class FinisherState:
         return out
 
     def draw_world(self, surf: pygame.Surface) -> None:
+        """Бело-чёрный мир добивания с плавным растворением в обычных цветах.
+
+        Пока песня добивания играет, `bw_blend == 1` и рисуется только ч/б мир
+        (как раньше). После её конца ч/б слой постепенно теряет непрозрачность
+        поверх обычного мира боя (`battle._draw_world`), пока цвета полностью
+        не вернутся. При `bw_blend == 0` сразу рисуется обычный мир.
+        """
+        blend = float(self.bw_blend)
+        battle = self.battle
+        draw_normal = getattr(battle, "_draw_world", None)
+        if blend <= 0.0:
+            if draw_normal is not None:
+                draw_normal(surf)
+            else:
+                self._draw_bw_world(surf)
+            return
+        if blend >= 1.0 or draw_normal is None:
+            self._draw_bw_world(surf)
+            return
+        bw_layer = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        self._draw_bw_world(bw_layer)
+        draw_normal(surf)
+        bw_layer.set_alpha(int(round(255.0 * blend)))
+        surf.blit(bw_layer, (0, 0))
+
+    def _draw_bw_world(self, surf: pygame.Surface) -> None:
         """Рисует белый (или инвертированный чёрный) мир с чёрными (белыми) силуэтами."""
         b = self.battle
         cam = b.camera

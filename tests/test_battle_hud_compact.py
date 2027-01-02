@@ -53,13 +53,14 @@ def test_hud_has_no_duplicate_or_tech_noise(app, mode):
 
 
 @pytest.mark.parametrize("mode", [MODE_ANYA, MODE_FAMSUL])
-def test_hud_keeps_only_actionable_controls_hint(app, mode):
+def test_hud_has_no_controls_hint_panel(app, mode):
+    """Подсказка «[Shift] обзор · [Esc] пауза» убрана полностью (и вторая строка про рулетку/Влада)."""
     b = _battle(app, mode)
     with capture_rendered_texts() as texts:
         b.draw(app.canvas)
-    hints = [t for t in texts if "[Shift] обзор" in t]
-    assert hints, "подсказка по управлению должна остаться"
-    assert len(hints) == 1, "подсказка не должна дублироваться"
+    assert not any("[Shift] обзор" in t for t in texts)
+    assert not any("[Esc] пауза" in t for t in texts)
+    assert not any("[B] шот-рулетка" in t for t in texts)
 
 
 def test_boss_panel_shows_phase_as_pips_not_text(app):
@@ -72,13 +73,14 @@ def test_boss_panel_shows_phase_as_pips_not_text(app):
     assert abs(b._boss_panel_rect.centerx - app.canvas.get_width() // 2) <= 2
 
 
-def test_famsul_hud_keeps_drunk_chip_and_roulette(app):
+def test_famsul_hud_has_no_right_badges_or_roulette_button(app):
+    """Правой верхней стопки больше нет: ни «Фам Суль N/40», ни кнопки рулетки."""
     b = _battle(app, MODE_FAMSUL)
     with capture_rendered_texts() as texts:
         b.draw(app.canvas)
-    assert any("Фам Суль" in t and "/40" in t for t in texts), "хмель Фам Суль — боевая цифра"
-    assert b.roulette_btn_rect is not None
-    assert any("Шот-рулетка" in t for t in texts)
+    assert not any("Фам Суль" in t and "/40" in t for t in texts)
+    assert b.roulette_btn_rect is None
+    assert not any("Шот-рулетка [B]" in t for t in texts)
 
 
 def test_anya_hud_has_no_roulette_button(app):
@@ -88,19 +90,15 @@ def test_anya_hud_has_no_roulette_button(app):
     assert b.roulette_btn_rect is None
 
 
-def test_drop_badge_appears_only_while_the_drop_is_running(app, monkeypatch):
+def test_drop_badge_never_appears_even_during_drop(app, monkeypatch):
+    """Плашка «ДРОП ИДЁТ — ДЕРЖИСЬ!» убрана: не появляется даже внутри дропа."""
     b = _battle(app, MODE_FAMSUL)
     from game.game import battle as B
-
-    monkeypatch.setattr(B, "in_drop", lambda t: False)
-    with capture_rendered_texts() as texts:
-        b.draw(app.canvas)
-    assert not any("ДРОП ИДЁТ" in t for t in texts)
 
     monkeypatch.setattr(B, "in_drop", lambda t: True)
     with capture_rendered_texts() as texts:
         b.draw(app.canvas)
-    assert any("ДРОП ИДЁТ" in t for t in texts)
+    assert not any("ДРОП ИДЁТ" in t for t in texts)
 
 
 def test_top_ui_zones_follow_the_compact_hud(app):

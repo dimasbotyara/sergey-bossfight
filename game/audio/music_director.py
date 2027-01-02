@@ -99,6 +99,15 @@ class MusicDirector:
         self.finisher_song_key: str | None = None
         self.finisher_drop_time_song: float = 0.0
         self.finisher_start_offset: float = 0.0
+        # Реальные длины песен добивания (секунды файла): по ним бой понимает,
+        # когда песня закончилась, и плавно возвращает цвета из ч/б мира.
+        # 0.0 = «неизвестно» (нет микшера/файла) — тогда конец песни не наступает.
+        self.finisher_durations: dict[str, float] = {
+            key: self._probe_audio_duration(path, fallback=0.0)
+            for key, path in self.finisher_paths.items()
+        }
+        self.finisher_duration: float = 0.0     # длина текущей песни добивания
+        self.finisher_finished: bool = False    # текущая песня добивания доиграла до конца
 
         # Mommy ASMR (плеер на вкладке автора): произвольный файл из плейлиста,
         # играет в том же канале music — поэтому меню на это время заглушается.
@@ -412,6 +421,14 @@ class MusicDirector:
         self.finisher_song_key = key
         self.finisher_drop_time_song = drop_in_song
         self.finisher_start_offset = offset
+        # Длина выбранной песни: если в `__init__` микшер ещё не был готов,
+        # пробуем ещё раз прямо перед стартом.
+        duration = float(self.finisher_durations.get(key, 0.0) or 0.0)
+        if duration <= 0.0:
+            duration = self._probe_audio_duration(self.finisher_paths[key], fallback=0.0)
+            self.finisher_durations[key] = duration
+        self.finisher_duration = duration
+        self.finisher_finished = False
         self._do_load_and_play(track, start_offset=offset, loops=0)
         return key
 
@@ -479,6 +496,12 @@ class MusicDirector:
             else:
                 self.song_time += max(0.0, float(dt))
             self.elapsed_playing += max(0.0, float(dt))
+            # Песня добивания доиграла до конца файла (и loops=0 её уже не повторит):
+            if (not self.finisher_finished
+                    and str(self.current_track or "").startswith("finisher_")
+                    and self.finisher_duration > 0.0
+                    and self.song_time >= self.finisher_duration):
+                self.finisher_finished = True
 
     # --- Информация о дропах и битах для боёвки и тренировки ---
     def drop_window_at(self, t: float | None = None) -> dict | None:
