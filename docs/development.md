@@ -18,7 +18,7 @@ For those who read code: installation and flags, the test suite and screenshot g
 <a id="sec-new"></a>
 ## ✨ What is new and polished in v0.1.0
 
-The version in code is **`0.1.5`** (`game/__init__.py` → `__version__ = "0.1.5"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.5`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
+The version in code is **`0.1.6`** (`game/__init__.py` → `__version__ = "0.1.6"`), and everywhere in service plates and the window title it is printed with the **`v`** prefix: **`Сергей Боссфайт v0.1.6`** (in release builds, too — the Windows executable is windowed, see below, so no console shows).
 
 **v0.1.2 highlights:** releases now ship as **single-file (onefile)** executables — unzip and run one file; Sergey's stun is unmissable (whole HP bar turns yellow, name reads «Сергей (в стане)», big stars circle his head); lemon puddles telegraph before they spill; blink fires **instantly on press** towards the cursor (max-range point if the cursor is farther, half-range without mana); DEMON'S-SHOT scripted attacks now trigger **1 s before** their lyric line; the drop groove pulses harder on the beat.
 
@@ -542,7 +542,7 @@ sergey-bossfight/
 │   ├── create_icon.py / prepare_assets.py / prepare_sprites.py / synth_sources.py
 ├── assets/                  # image/sound/font/video packs (sergey/, emotes/, memes/, mainmenu/, videos/ .bin frames, fonts …)
 ├── game/
-│   ├── __init__.py          # __version__ = "0.1.5"
+│   ├── __init__.py          # __version__ = "0.1.6"
 │   ├── app.py               # App: window/canvas 1280×720, step/draw/present loop, titles and log transitions, F12 screenshots
 │   ├── video_player.py      # VideoStream/VideoOverlay: .bin frames 12 fps, cinema + TikTok, effective_end without loop
 │   ├── core/                # config.py (paths/constants/arena), settings.py (40 defaults, sanitization),
