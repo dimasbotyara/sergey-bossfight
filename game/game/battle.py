@@ -506,6 +506,11 @@ class BattleScene:
         self.famsul_drunk = 0.0                     # в режиме Фам Суль сохраняется часть хмеля между раундами
         self.player_dir = "up"
         self.player_moving = False
+        self.ejected = False
+        self.eject_t = 0.0
+        self.eject_spin = 0.0
+        self.eject_vel = pygame.Vector2(0.0, 0.0)
+        self._eject_pos = pygame.Vector2(self.player_pos)
         self.mana_spent_total = 0.0
         self.damage_taken = 0.0
         # Урон Сергею за ТЕКУЩУЮ попытку (для карточки победы): только фактически
@@ -1468,6 +1473,10 @@ class BattleScene:
         if self.shield_timer <= 0:
             self.shield_hp = 0.0
 
+        if getattr(self, "ejected", False):
+            self._update_eject(dt)
+            return
+
         bindings = self._bindings()
         mv = inp.movement_vector(bindings)
         moving = mv.length_squared() > 0.01
@@ -1655,6 +1664,8 @@ class BattleScene:
     # --- Публичные боевые действия игрока (можно вызывать и клавишами, и из тестов) ---
     def do_dash(self, mv=None, moving: bool = False) -> bool:
         """Рывок с неуязвимостью. Параметры — от лучшей надетой dash-версии."""
+        if getattr(self, "ejected", False):
+            return False
         p = self._ability_params("dash")
         charges = int(p.get("charges", 1))
         if charges > 1:
@@ -1708,6 +1719,8 @@ class BattleScene:
 
     def do_shield(self) -> bool:
         """Bubble-щит по нажатию клавиши слота с щитом (параметры — лучшей версии)."""
+        if getattr(self, "ejected", False):
+            return False
         p = self._ability_params("shield")
         if self.shield_timer > 0.5 or not self._spend_ability(float(p.get("cost_base", 20.0))):
             return False
@@ -1731,6 +1744,8 @@ class BattleScene:
     def try_blink(self, target_pos: tuple[float, float] | None = None,
                   hold: float | None = None) -> bool:
         """Телепорт к курсору; если он дальше дальности — на всю дальность в его сторону."""
+        if getattr(self, "ejected", False):
+            return False
         if self.blink_cd > 0:
             return False
         _bp = self._ability_params("blink")
@@ -1774,6 +1789,8 @@ class BattleScene:
 
     def _do_blink_return(self) -> bool:
         """«Блинк-возврат»: вернуться на точку старта в течение 2 с после прыжка."""
+        if getattr(self, "ejected", False):
+            return False
         pos = self._blink_return_pos
         if pos is None:
             return False
@@ -1791,6 +1808,8 @@ class BattleScene:
 
     def do_time_stop(self) -> bool:
         """«Секундная пауза»: 4 с все вражеские снаряды движутся в 4 раза медленнее."""
+        if getattr(self, "ejected", False):
+            return False
         p = self._ability_params("time_stop")
         if self._time_stop_cd > 0.0 or not self._spend_ability(float(p.get("cost_base", 20.0))):
             return False
@@ -1806,6 +1825,8 @@ class BattleScene:
 
     def do_time_machine(self) -> bool:
         """«Машина времени»: откат игрока на 1.5 с назад вместе с HP (КД 40 с)."""
+        if getattr(self, "ejected", False):
+            return False
         p = self._ability_params("time_machine")
         if self._time_machine_cd > 0.0:
             return False
@@ -1836,6 +1857,8 @@ class BattleScene:
         return True
 
     def try_shoot_mana(self, target_pos: tuple[float, float] | None = None) -> bool:
+        if getattr(self, "ejected", False):
+            return False
         if self.shot_cd > 0:
             return False
         fem = self.femboy_timer > 0
@@ -1884,6 +1907,8 @@ class BattleScene:
         return True
 
     def do_slash(self) -> bool:
+        if getattr(self, "ejected", False):
+            return False
         # «Разрез маной» (cleave) — вариант дуги: снаряды НЕ отражает, зато
         # рубит Сергея напрямую ⅘ урона мана-выстрела (18 → 14.4) и стоит
         # 2.5 маны. Анимация — эпичный тройной замах с волной и тряской.
@@ -1991,6 +2016,8 @@ class BattleScene:
         числе в фазе зарывания), в фазе зарывания снижения урона нет,
         полного запрета действий в яме нет.
         """
+        if getattr(self, "ejected", False):
+            return False
         if self.dig_cd > 0.0 or self._dig_busy():
             return False
         p = self._ability_params("dig")
@@ -2089,6 +2116,8 @@ class BattleScene:
             self._end_dig("время вышло")
 
     def do_parry(self) -> bool:
+        if getattr(self, "ejected", False):
+            return False
         if self.parry_cd > 0 or not self._spend_ability(0):
             return False
         _pp = self._ability_params("parry")
@@ -2118,6 +2147,8 @@ class BattleScene:
         return True
 
     def try_femboy_ult(self) -> bool:
+        if getattr(self, "ejected", False):
+            return False
         if self.femboy_timer > 0.5 or self.ult_cd > 0.0 or not self._spend_ability(0):
             return False
         _ls = getattr(self, "_loadout_stats", None) or {}
@@ -2404,7 +2435,40 @@ class BattleScene:
                 if self.boss_pos.distance_to(pygame.Vector2(pr.x, pr.y)) < 165.0:
                     self.damage_boss(55.0, source="barrel")
                 if self.player_pos.distance_to(pygame.Vector2(pr.x, pr.y)) <= 130.0:
-                    self._hurt_player(10.0, source="barrel")
+                    hurt = self._hurt_player(10.0, source="barrel")
+                    if hurt and self.player_hp > 0 and self.state == "fight":
+                        self._eject_player_from_explosion(pr.x, pr.y)
+
+    def _eject_player_from_explosion(self, src_x: float, src_y: float) -> None:
+        """Взрыв бочки рядом: игрок станится и подлетает как на питбайке во 2-м дне сюжетки (без фраз)."""
+        self.ejected = True
+        self.eject_t = 0.0
+        self.eject_spin = 0.0
+        diff = self.player_pos - pygame.Vector2(src_x, src_y)
+        if diff.length_squared() > 0.01:
+            dir_vec = diff.normalize()
+        else:
+            dir_vec = pygame.Vector2(0.0, 1.0)
+        self.eject_vel = dir_vec * 380.0
+        self._eject_pos = pygame.Vector2(self.player_pos)
+        self.player_moving = False
+        self.dash_timer = 0.0
+        self._blink_hold = None
+
+    def _update_eject(self, dt: float) -> None:
+        self.eject_t += dt
+        self.eject_spin += 560.0 * dt
+        pos = getattr(self, "_eject_pos", self.player_pos)
+        pos += self.eject_vel * dt
+        self.eject_vel *= math.exp(-2.4 * dt)
+        if not self.cheat_noclip:
+            pos = self.arena.push_out(pos, PLAYER_RADIUS)
+            pos = clamp_to_arena(pos, margin=PLAYER_RADIUS + 4.0)
+        self.player_pos.update(pos.x, pos.y)
+        self.player_moving = False
+        if self.eject_t >= 0.85:
+            self.ejected = False
+            self.player_dir = "down"
 
     def _apply_pickup(self, pk: dict) -> None:
         kind = pk["kind"]
@@ -6412,6 +6476,11 @@ class BattleScene:
         self.anya_rush = None
         self.player_hp = self.max_player_hp
         self.player_mana = self.max_player_mana
+        self.ejected = False
+        self.eject_t = 0.0
+        self.eject_spin = 0.0
+        self.eject_vel.update(0.0, 0.0)
+        self._eject_pos.update(self.player_pos.x, self.player_pos.y)
         self._phoenix_used = False  # новая попытка — феникс снова готов
         self._last_stand_used = False
         self._last_stand_timer = 0.0
@@ -8506,6 +8575,19 @@ class BattleScene:
         # Мерцание во время рывка или короткой неуязвимости:
         if self.invuln_timer > 0 and int(self.time * 22) % 2 == 0:
             im = apply_alpha_cached(im, 165)
+        if getattr(self, "ejected", False):
+            # Вылет от взрыва бочки (как на питбайке во 2-м дне сюжетки): тень на земле, сам димас — в воздухе и крутится.
+            sh_r = max(6, int(20 * z))
+            pygame.draw.ellipse(surf, (30, 60, 30, 140), (int(px - sh_r), int(py - 4), sh_r * 2, max(4, int(9 * z))))
+            hop = int(math.sin(min(1.0, self.eject_t / 0.85) * math.pi) * 42 * z)
+            work = im.copy()
+            if work.get_alpha() < 255:
+                work.fill((255, 255, 255, work.get_alpha()), special_flags=pygame.BLEND_RGBA_MULT)
+            spun = ensure_srcalpha(pygame.transform.rotate(work.premul_alpha(), float(getattr(self, "eject_spin", 0.0))))
+            r = spun.get_rect(midbottom=(px, py - hop))
+            surf.blit(spun, r, special_flags=pygame.BLEND_PREMULTIPLIED)
+            self._last_player_rect = r.copy()
+            return
         if self.mode == MODE_FAMSUL and self.state == "fight" and self.sobriety <= 90:
             # Пьяное покачивание вращаем в PREMULTIPLIED пространстве: обычная интерполяция
             # к прозрачным ЧЁРНЫМ угловым пикселям даёт тёмную/чёрную кайму вокруг спрайта
